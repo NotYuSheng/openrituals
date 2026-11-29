@@ -14,7 +14,8 @@ OpenRituals: open-source sprint rituals on top of GitLab. Read `README.md`,
 - **Never copy GitLab `ee/` code** (proprietary licence). Reimplement from docs and API
   behaviour.
 - **API first.** The UI may only use the public API. New UI behaviour needs an API endpoint
-  in the OpenAPI spec first.
+  in the OpenAPI spec first. After changing a route or schema, run `pnpm openapi` and commit
+  `docs/openapi.json`; a test fails when it is out of date.
 - **Outward writes are drafts.** Posting to chat, commenting on tickets or changing GitLab
   data goes through the drafts flow unless a token has `write:direct`.
 - **No real team data in fixtures.** Use the sample team (Alex, Sam, Jordan; projects
