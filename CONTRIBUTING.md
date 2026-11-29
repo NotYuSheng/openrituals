@@ -21,18 +21,18 @@ Types are the same as for commits (below), plus `spike/` for throwaway experimen
 <type>(<optional scope>): <lowercase imperative summary, no full stop>
 ```
 
-| Type       | For                                        |
-| ---------- | ------------------------------------------ |
-| `feat`     | Something new a user or agent can do       |
-| `fix`      | A bug fix                                  |
-| `docs`     | Documentation only                         |
-| `refactor` | Code change that neither fixes nor adds    |
-| `perf`     | Faster or lighter                          |
-| `test`     | Tests only                                 |
-| `build`    | Dockerfiles, packaging, dependencies       |
-| `ci`       | GitHub Actions                             |
-| `chore`    | Anything else (tooling, repo settings)     |
-| `revert`   | Reverting an earlier commit                |
+| Type       | For                                     |
+| ---------- | --------------------------------------- |
+| `feat`     | Something new a user or agent can do    |
+| `fix`      | A bug fix                               |
+| `docs`     | Documentation only                      |
+| `refactor` | Code change that neither fixes nor adds |
+| `perf`     | Faster or lighter                       |
+| `test`     | Tests only                              |
+| `build`    | Dockerfiles, packaging, dependencies    |
+| `ci`       | GitHub Actions                          |
+| `chore`    | Anything else (tooling, repo settings)  |
+| `revert`   | Reverting an earlier commit             |
 
 Scopes are optional; use the area touched: `api`, `web`, `shared`, `deploy`, `dev`, `deps`.
 Mark breaking changes with `!` (`feat(api)!: rename /api/v1/sprint`) and explain them in the
@@ -56,6 +56,6 @@ schema, run `pnpm openapi` and commit `docs/openapi.json`.
 
 ## Code comments
 
-Explain *why*, not *what*: the constraint, the GitLab quirk, the bug a line prevents. Don't
+Explain _why_, not _what_: the constraint, the GitLab quirk, the bug a line prevents. Don't
 narrate the code or leave commented-out code. Every exported function and schema gets a
 one-line doc comment saying what it is for.
