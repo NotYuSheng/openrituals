@@ -5,6 +5,7 @@ import {
   DEFAULT_PATTERN,
   daysBetween,
   ErrorSchema,
+  MAX_RANGE_DAYS,
   TimeOffInputSchema,
   TimeOffSchema,
   WorkingPatternSchema,
@@ -13,9 +14,6 @@ import type { AuthVariables } from "../auth/routes.js";
 import { gitlabFailure, json, unauthenticated } from "../http.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import type { AvailabilityStore } from "./store.js";
-
-/** Longest range one availability request can cover, in days. */
-export const MAX_RANGE_DAYS = 186;
 
 export interface AvailabilityDeps {
   directory: TeamDirectory;

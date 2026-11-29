@@ -123,7 +123,9 @@ export function SprintPanel({ group }: { group: string }) {
   );
 
   useEffect(() => {
-    sprintSeq.current++; // drop any sprint still loading for the previous group
+    // Drop anything still loading for the previous group.
+    sprintSeq.current++;
+    milestonesSeq.current++;
     setMilestone("");
     setSprint({ kind: "idle" });
     setMilestones({ kind: "idle" });

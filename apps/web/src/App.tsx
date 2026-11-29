@@ -30,9 +30,22 @@ export function App() {
   const [page, go] = usePage();
   /** Chosen group: ?group= first, then the instance default once meta has loaded. */
   const [group, setGroup] = useState(() => readGroup(window.location.search, null));
+  /** Bumped on every "Open group", so submitting the same group again retries. */
+  const [reload, setReload] = useState(0);
+  /** Pages are mounted on first visit and kept, so switching back keeps their state. */
+  const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]));
+  useEffect(() => setVisited((v) => (v.has(page) ? v : new Set(v).add(page))), [page]);
+  const defaultGroup = meta.kind === "ok" ? meta.value.defaultGroup : null;
+  // Back/forward can land on a URL with another ?group=; follow it.
+  useEffect(() => {
+    const onPop = () => setGroup(readGroup(window.location.search, defaultGroup));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [defaultGroup]);
   const chooseGroup = (g: string) => {
     setGroup(g);
     setGroupInUrl(g);
+    setReload((n) => n + 1);
   };
   const signinError = new URLSearchParams(window.location.search).get("signin_error");
 
@@ -134,7 +147,16 @@ export function App() {
       {meta.kind === "ok" && me.kind === "ok" && me.value && (
         <>
           <GroupPicker group={group} onChange={chooseGroup} />
-          {page === "team" ? <TeamPage group={group} /> : <SprintPanel group={group} />}
+          {visited.has("sprint") && (
+            <div hidden={page !== "sprint"}>
+              <SprintPanel key={reload} group={group} />
+            </div>
+          )}
+          {visited.has("team") && (
+            <div hidden={page !== "team"}>
+              <TeamPage key={reload} group={group} />
+            </div>
+          )}
         </>
       )}
 

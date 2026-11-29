@@ -2,6 +2,8 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  daysBetween,
+  MAX_RANGE_DAYS,
   type Portion,
   type TeamMember,
   TIME_OFF_KINDS,
@@ -49,7 +51,10 @@ export function TeamPage({ group }: { group: string }) {
   const load = useCallback(() => {
     if (!group) return;
     const n = ++seq.current;
-    setData((d) => (d.kind === "ok" ? d : { kind: "loading" }));
+    // Keep showing the grid while reloading the same weeks (after a save), not other weeks.
+    setData((d) =>
+      d.kind === "ok" && d.value.from === from && d.value.to === to ? d : { kind: "loading" },
+    );
     const q = new URLSearchParams({ group, from, to });
     fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
       .then((value) => n === seq.current && setData({ kind: "ok", value }))
@@ -296,18 +301,19 @@ function Legend() {
 }
 
 /** Opens a native modal dialog (focus trap, Escape to close) for its lifetime. */
-function useModal(onClose: () => void) {
+function useModal(onClose: () => void, busy: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
     const cancel = (e: Event) => {
       e.preventDefault();
-      onClose();
+      // Escape mid-save would hide the result, including an error.
+      if (!busy) onClose();
     };
     d?.addEventListener("cancel", cancel);
     return () => d?.removeEventListener("cancel", cancel);
-  }, [onClose]);
+  }, [onClose, busy]);
   return ref;
 }
 
@@ -329,7 +335,6 @@ function TimeOffDialog({
   onSwitch: (entry: TimeOff | null) => void;
 }) {
   const close = useCallback(() => onClose(false), [onClose]);
-  const ref = useModal(close);
   const id = useId();
   const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
   const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? "leave");
@@ -340,6 +345,7 @@ function TimeOffDialog({
   const [note, setNote] = useState(entry?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ref = useModal(close, busy);
 
   // Re-seed the form when switching between entries on the same day.
   useEffect(() => {
@@ -357,9 +363,31 @@ function TimeOffDialog({
     (p) => data.me.lead || p.gitlabUserId === data.me.gitlabUserId,
   );
   const person = data.people.find((p) => p.gitlabUserId === personId) ?? initialPerson;
-  const others = data.timeOff.filter(
+  // The grid only loaded time off for the weeks on screen. When the draft reaches past them,
+  // fetch the draft's own dates so "takes N days" counts bookings outside the grid too.
+  const outside =
+    Boolean(startDate && endDate && endDate >= startDate) &&
+    (startDate < data.from || endDate > data.to) &&
+    daysBetween(startDate, endDate) < MAX_RANGE_DAYS;
+  const [extra, setExtra] = useState<{ key: string; timeOff: TimeOff[] } | null>(null);
+  const extraKey = `${startDate}:${endDate}`;
+  useEffect(() => {
+    if (!outside) return;
+    let live = true;
+    const q = new URLSearchParams({ group, from: startDate, to: endDate });
+    fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
+      .then((v) => live && setExtra({ key: extraKey, timeOff: v.timeOff }))
+      .catch(() => live && setExtra(null));
+    return () => {
+      live = false;
+    };
+  }, [outside, group, startDate, endDate, extraKey]);
+  const known = new Map(data.timeOff.map((t) => [t.id, t]));
+  if (outside && extra?.key === extraKey) for (const t of extra.timeOff) known.set(t.id, t);
+  const others = [...known.values()].filter(
     (t) => t.gitlabUserId === person.gitlabUserId && t.id !== entry?.id,
   );
+  const checking = outside && extra?.key !== extraKey;
   const range = { from: data.from, to: data.to };
   const impact = previewImpact(person, others, { startDate, endDate, portion }, range);
   const sameDay = data.timeOff.filter(
@@ -525,7 +553,7 @@ function TimeOffDialog({
 
         <p className="av-impact" aria-live="polite">
           {impact
-            ? impactText(impact, range)
+            ? `${impactText(impact, range)}${checking ? " Checking dates outside these weeks…" : ""}`
             : "Choose a valid date range to see the effect on capacity."}
         </p>
 
@@ -581,11 +609,11 @@ function PatternDialog({
   onClose: (changed: boolean) => void;
 }) {
   const close = useCallback(() => onClose(false), [onClose]);
-  const ref = useModal(close);
   const id = useId();
   const [days, setDays] = useState<WorkingPattern>(person.pattern);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ref = useModal(close, busy);
 
   const save = async () => {
     setBusy(true);
