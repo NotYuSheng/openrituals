@@ -7,7 +7,7 @@ timeline, daily standups, team availability, planning, retros, the review queue,
 sprint session. GitLab stays the only place tickets live. OpenRituals stores only what
 GitLab has no place for (standups, retro cards, leave and exam days, approvals).
 
-> Status: early design. Nothing is usable yet. See the [roadmap](docs/roadmap.md).
+> Status: early development. The dev environment runs; no features yet. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -22,12 +22,12 @@ GitLab has no place for (standups, retro cards, leave and exam days, approvals).
 
 ## What it does
 
-| Area | Screens |
-|---|---|
-| Sprint | Roadmap (swimlanes by person), Health (capacity + computed RAG), Calendar |
-| Rituals | Standup, Planning, Retro, Sprint session |
-| Team | Availability (working patterns, leave, exams, holidays), Review queue |
-| Agents | Drafts inbox with approvals, scoped API tokens, audit log, MCP server |
+| Area    | Screens                                                                   |
+| ------- | ------------------------------------------------------------------------- |
+| Sprint  | Roadmap (swimlanes by person), Health (capacity + computed RAG), Calendar |
+| Rituals | Standup, Planning, Retro, Sprint session                                  |
+| Team    | Availability (working patterns, leave, exams, holidays), Review queue     |
+| Agents  | Drafts inbox with approvals, scoped API tokens, audit log, MCP server     |
 
 Screen-by-screen notes are in [docs/design](docs/design/README.md).
 
@@ -49,6 +49,32 @@ Screen-by-screen notes are in [docs/design](docs/design/README.md).
 OpenRituals signs people in with GitLab (OAuth / OpenID Connect, available on the free
 edition). It calls GitLab as that person, so everyone sees only what GitLab already lets
 them see. Agents use a token tied to a person and never get more access than that person.
+
+## Quick start (development)
+
+Needs Docker with Compose v2.20+, plus `curl` and `jq` on the host for the seed script
+(`sudo apt install curl jq` or `brew install jq`). Node 22+ and pnpm 10 only if you run
+apps outside Docker.
+
+```bash
+cp .env.example .env
+docker compose up -d --build        # API, web app, Postgres and a throwaway GitLab CE
+# GitLab's first boot takes a few minutes:
+until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/sign_in)" = 200 ]; do sleep 10; done
+dev/gitlab/seed.sh                  # sample team, projects, a sprint milestone and issues
+```
+
+| Service                                | URL                   |
+| -------------------------------------- | --------------------- |
+| Web app                                | http://127.0.0.1:8080 |
+| API (and `/docs`, `/openapi.json`)     | http://127.0.0.1:3100 |
+| GitLab (root / `openrituals-dev-only`) | http://127.0.0.1:8929 |
+
+Point at your own GitLab instead: `docker compose up -d --build web api postgres` with
+`GITLAB_URL` set on the `api` service.
+
+Without Docker: `pnpm install`, then `pnpm dev` (API on :3000, web on :5173 with a proxy
+to the API; use `PORT=3101 pnpm dev` if 3000 is taken). Checks: `pnpm check` runs lint, typecheck, tests and build, the same as CI.
 
 ## Contributing
 

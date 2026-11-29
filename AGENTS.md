@@ -38,4 +38,4 @@ Licence: AGPL-3.0. Only add dependencies with licences compatible with AGPL-3.0.
 
 ## Status
 
-Early design (M0). Licence and stack decided; no application code yet.
+M0. Workspace, dev environment and CI exist; features not started. Run `pnpm check` (lint, typecheck, test, build) before opening a PR.

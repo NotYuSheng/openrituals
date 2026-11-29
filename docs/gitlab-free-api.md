@@ -3,28 +3,28 @@
 Findings from spikes #3 (dates, time, status) and #4 (version and edition), run on
 2026-11-29 against three throwaway instances seeded with the sample team:
 
-| Instance | Image | Port |
-|---|---|---|
-| CE 19.6.2 (latest) | `gitlab/gitlab-ce:latest` | 8929 |
-| CE 18.5.4 (an older install) | `gitlab/gitlab-ce:18.5.4-ce.0` | 8930 |
-| EE 19.6.2 without a licence (= Free tier on the EE image) | `gitlab/gitlab-ee:latest` | 8931 |
+| Instance                                                  | Image                          | Port |
+| --------------------------------------------------------- | ------------------------------ | ---- |
+| CE 19.6.2 (latest)                                        | `gitlab/gitlab-ce:latest`      | 8929 |
+| CE 18.5.4 (an older install)                              | `gitlab/gitlab-ce:18.5.4-ce.0` | 8930 |
+| EE 19.6.2 without a licence (= Free tier on the EE image) | `gitlab/gitlab-ee:latest`      | 8931 |
 
 Raw output: [`spikes/gitlab-free-api/results-*.txt`](../spikes/gitlab-free-api/).
 Reproduce: start [`dev/gitlab`](../dev/gitlab/docker-compose.yml), then run
-`spikes/gitlab-free-api/seed.sh` and `probe.sh` (see the spike README).
+`dev/gitlab/seed.sh` and `probe.sh` (see the spike README).
 
 ## Summary
 
-| Need | CE 18.5 | CE 19.6 | EE 19.6, no licence | OpenRituals approach |
-|---|---|---|---|---|
-| Issue **start date** | GraphQL only | REST and GraphQL | REST and GraphQL | Read and write through GraphQL work items |
-| Due date | Yes | Yes | Yes | GraphQL work items |
-| Time estimate / spent | Yes (seconds) | Yes | Yes | GraphQL `TimeTracking` widget |
-| Status history | Label events | Label events | Label events | REST `resource_label_events` |
-| Whole sprint in one call | Yes | Yes | Yes | [`sprint-query.graphql`](../spikes/gitlab-free-api/sprint-query.graphql) |
-| Scoped labels exclusive | No | No | No | OpenRituals enforces one status |
-| `plan` in `/version` | **Missing** | `free` | `free` | Use it when present, probe otherwise |
-| Weight, health status, iteration, epic on issues | Absent | Absent | Absent | Paid adapters only |
+| Need                                             | CE 18.5       | CE 19.6          | EE 19.6, no licence | OpenRituals approach                                                     |
+| ------------------------------------------------ | ------------- | ---------------- | ------------------- | ------------------------------------------------------------------------ |
+| Issue **start date**                             | GraphQL only  | REST and GraphQL | REST and GraphQL    | Read and write through GraphQL work items                                |
+| Due date                                         | Yes           | Yes              | Yes                 | GraphQL work items                                                       |
+| Time estimate / spent                            | Yes (seconds) | Yes              | Yes                 | GraphQL `TimeTracking` widget                                            |
+| Status history                                   | Label events  | Label events     | Label events        | REST `resource_label_events`                                             |
+| Whole sprint in one call                         | Yes           | Yes              | Yes                 | [`sprint-query.graphql`](../spikes/gitlab-free-api/sprint-query.graphql) |
+| Scoped labels exclusive                          | No            | No               | No                  | OpenRituals enforces one status                                          |
+| `plan` in `/version`                             | **Missing**   | `free`           | `free`              | Use it when present, probe otherwise                                     |
+| Weight, health status, iteration, epic on issues | Absent        | Absent           | Absent              | Paid adapters only                                                       |
 
 ## Dates
 
@@ -76,15 +76,15 @@ when `startDate` is empty: the first time the ticket got the "in progress" statu
 
 What we saw, with an ordinary developer's `read_api` token as well as an admin token:
 
-| Signal | CE 18.5 | CE 19.6 | EE 19.6, no licence |
-|---|---|---|---|
-| `GET /api/v4/version` → `version` | `18.5.4` | `19.6.2` | `19.6.2-ee` |
-| → `enterprise` | `false` | `false` | `true` |
-| → `plan` | (missing) | `free` | `free` |
-| GraphQL `metadata { version enterprise }` | same | same | same |
-| `GET /license` (admin) | 404 | 404 | 200, `null` (no licence) |
-| GraphQL `group.iterations` | field doesn't exist | field doesn't exist | error: "does not exist or you don't have permission" |
-| GraphQL `group.epics` | field doesn't exist | field doesn't exist | **no error, empty list** |
+| Signal                                    | CE 18.5             | CE 19.6             | EE 19.6, no licence                                  |
+| ----------------------------------------- | ------------------- | ------------------- | ---------------------------------------------------- |
+| `GET /api/v4/version` → `version`         | `18.5.4`            | `19.6.2`            | `19.6.2-ee`                                          |
+| → `enterprise`                            | `false`             | `false`             | `true`                                               |
+| → `plan`                                  | (missing)           | `free`              | `free`                                               |
+| GraphQL `metadata { version enterprise }` | same                | same                | same                                                 |
+| `GET /license` (admin)                    | 404                 | 404                 | 200, `null` (no licence)                             |
+| GraphQL `group.iterations`                | field doesn't exist | field doesn't exist | error: "does not exist or you don't have permission" |
+| GraphQL `group.epics`                     | field doesn't exist | field doesn't exist | **no error, empty list**                             |
 
 `/version` needs a token (401 without one); `read_api` is enough.
 
