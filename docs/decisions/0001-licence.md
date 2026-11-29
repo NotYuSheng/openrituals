@@ -9,12 +9,12 @@
 OpenRituals is a self-hosted web application. The two options considered were MIT (most
 permissive) and AGPL-3.0 (copyleft that also covers software offered over a network).
 
-| | MIT | AGPL-3.0 |
-|---|---|---|
-| Use, change, self-host | Yes | Yes |
-| Changed version run as a hosted service | Changes can stay private | Changes must be published under AGPL |
-| Closed commercial product built on it | Allowed | Not without a separate licence |
-| Internal use by companies | Relaxed | Fine, though some companies ban AGPL by policy |
+|                                         | MIT                      | AGPL-3.0                                       |
+| --------------------------------------- | ------------------------ | ---------------------------------------------- |
+| Use, change, self-host                  | Yes                      | Yes                                            |
+| Changed version run as a hosted service | Changes can stay private | Changes must be published under AGPL           |
+| Closed commercial product built on it   | Allowed                  | Not without a separate licence                 |
+| Internal use by companies               | Relaxed                  | Fine, though some companies ban AGPL by policy |
 
 Comparable tools (Plane, Parabol) use AGPL-3.0.
 

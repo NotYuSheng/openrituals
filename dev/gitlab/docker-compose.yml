@@ -1,7 +1,7 @@
 # Throwaway GitLab for local development and API spikes. Not for production.
 # Usage: docker compose -f dev/gitlab/docker-compose.yml up -d   (first boot takes a few minutes)
 # Edition: set GITLAB_IMAGE=gitlab/gitlab-ee:latest to test the EE image without a licence (= Free tier).
-name: openrituals-gitlab
+name: openrituals-gitlab # ignored when included from compose.yaml
 services:
   gitlab:
     image: ${GITLAB_IMAGE:-gitlab/gitlab-ce:latest}
@@ -19,10 +19,10 @@ services:
         sidekiq['concurrency'] = 10
     shm_size: 256m
     volumes:
-      - config:/etc/gitlab
-      - logs:/var/log/gitlab
-      - data:/var/opt/gitlab
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
 volumes:
-  config:
-  logs:
-  data:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:

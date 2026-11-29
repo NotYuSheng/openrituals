@@ -1,0 +1,42 @@
+# Local development: API, web app, Postgres and a throwaway GitLab CE.
+#   cp .env.example .env && docker compose up -d --build
+# Web app: http://127.0.0.1:8080   API: http://127.0.0.1:3100   GitLab: http://127.0.0.1:8929
+# Without GitLab (e.g. pointing at your own): docker compose up -d --build web api postgres
+name: openrituals
+
+include:
+  - dev/gitlab/docker-compose.yml
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: openrituals
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}
+      POSTGRES_DB: openrituals
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openrituals"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    environment:
+      DATABASE_URL: postgres://openrituals:${POSTGRES_PASSWORD:-openrituals-dev-only}@postgres:5432/openrituals
+      GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
+      OPENRITUALS_VERSION: 0.0.0-dev
+    ports:
+      - "127.0.0.1:${API_PORT:-3100}:3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on: [api]
+
+volumes:
+  pgdata:

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Seed a throwaway GitLab with the sample team for the Free-API spike (#3) and edition spike (#4).
 # Needs: a running dev GitLab (dev/gitlab/docker-compose.yml), curl, jq.
-# Usage: spikes/gitlab-free-api/seed.sh
+# Usage: dev/gitlab/seed.sh
 set -euo pipefail
 
 GL=${GL:-http://127.0.0.1:8929}
-CONTAINER=${CONTAINER:-openrituals-gitlab-gitlab-1}
+CONTAINER=${CONTAINER:-openrituals-gitlab-1}
 TOKEN=${TOKEN:-glpat-openrituals-dev-spike-0001}   # dev-only token, created below
 API="$GL/api/v4"
 
