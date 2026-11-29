@@ -6,8 +6,8 @@ import { GitLabError } from "../gitlab/oauth.js";
 /** GitLab access levels: Maintainer and Owner are treated as team leads. */
 export const LEAD_ACCESS_LEVEL = 40;
 
-/** Members fetched per group at most (100 per page). */
-const MAX_PAGES = 20;
+/** Members fetched per group at most: 50 pages of 100. Larger groups get a clear error. */
+const MAX_PAGES = 50;
 
 /** Membership changes rarely; re-check at most this often per person and group. */
 const TTL_MS = 60_000;
@@ -23,6 +23,11 @@ export interface Member {
 
 export interface Team {
   group: { id: number; path: string; name: string };
+  /**
+   * Where this team's availability lives: the top-level group's lowercase path. Teams in the
+   * same organisation share it; a group someone creates elsewhere can't reach it.
+   */
+  scope: string;
   members: Member[];
 }
 
@@ -55,10 +60,17 @@ export class TeamDirectory {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** The team, with the caller among its members; NotAMemberError otherwise. */
-  async team(session: Session, groupPath: string): Promise<{ team: Team; me: Member }> {
+  /**
+   * The team, with the caller among its members; NotAMemberError otherwise. Pass
+   * `fresh: true` before a write, so a removed or demoted person loses access at once.
+   */
+  async team(
+    session: Session,
+    groupPath: string,
+    { fresh = false } = {},
+  ): Promise<{ team: Team; me: Member }> {
     const key = `${session.gitlabUserId}:${groupPath.toLowerCase()}`;
-    const hit = this.#cache.get(key);
+    const hit = fresh ? undefined : this.#cache.get(key);
     let team = hit && this.now() - hit.at < TTL_MS ? hit.team : null;
     if (!team) {
       team = await this.#fetch(session, groupPath);
@@ -76,7 +88,13 @@ export class TeamDirectory {
     );
     const members: Member[] = [];
     let page = "1";
-    for (let i = 0; i < MAX_PAGES && page; i++) {
+    for (let i = 0; page; i++) {
+      if (i === MAX_PAGES) {
+        throw new GitLabError(
+          `${g.full_path} has more than ${MAX_PAGES * 100} members; OpenRituals reads at most that many`,
+          413,
+        );
+      }
       const res = await this.gitlab.fetch(
         session,
         `/api/v4/groups/${g.id}/members/all?per_page=100&page=${page}`,
@@ -103,6 +121,10 @@ export class TeamDirectory {
       page = res.headers.get("x-next-page") ?? "";
     }
     members.sort((a, b) => a.name.localeCompare(b.name) || a.username.localeCompare(b.username));
-    return { group: { id: g.id, path: g.full_path, name: g.name }, members };
+    return {
+      group: { id: g.id, path: g.full_path, name: g.name },
+      scope: (g.full_path.split("/")[0] ?? g.full_path).toLowerCase(),
+      members,
+    };
   }
 }

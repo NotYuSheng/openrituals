@@ -147,10 +147,13 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores working patterns and time off", async () => {
     const store = new PgAvailabilityStore(sql);
-    expect((await store.patterns([2, 3])).size).toBe(0);
-    await store.setPattern(3, [1, 1, 1, 1, 0.5, 0, 0], 3);
-    await store.setPattern(3, [1, 1, 1, 0.5, 0, 0, 0], 4);
-    expect(await store.patterns([2, 3])).toEqual(new Map([[3, [1, 1, 1, 0.5, 0, 0, 0]]]));
+    expect((await store.patterns("my-team", [2, 3])).size).toBe(0);
+    await store.setPattern("my-team", 3, [1, 1, 1, 1, 0.5, 0, 0], 3);
+    await store.setPattern("my-team", 3, [1, 1, 1, 0.5, 0, 0, 0], 4);
+    await store.setPattern("elsewhere", 3, [0, 0, 0, 0, 0, 0, 0], 66);
+    expect(await store.patterns("my-team", [2, 3])).toEqual(
+      new Map([[3, [1, 1, 1, 0.5, 0, 0, 0]]]),
+    );
 
     const base = {
       gitlabUserId: 3,
@@ -160,12 +163,12 @@ describe.skipIf(!url)("Postgres", () => {
       note: "Paper 2",
       createdBy: 4,
     };
-    const a = await store.createTimeOff({
+    const a = await store.createTimeOff("my-team", {
       ...base,
       startDate: "2026-11-30",
       endDate: "2026-12-01",
     });
-    await store.createTimeOff({
+    await store.createTimeOff("my-team", {
       ...base,
       gitlabUserId: 2,
       startDate: "2026-12-10",
@@ -174,28 +177,36 @@ describe.skipIf(!url)("Postgres", () => {
     expect(a).toMatchObject({ startDate: "2026-11-30", endDate: "2026-12-01", createdBy: 4 });
 
     // Overlap is inclusive at both ends.
-    expect(await store.timeOff([2, 3], "2026-12-01", "2026-12-09")).toHaveLength(1);
-    expect(await store.timeOff([2, 3], "2026-12-02", "2026-12-09")).toHaveLength(0);
-    expect(await store.timeOff([3], "2026-11-01", "2026-12-31")).toHaveLength(1);
-    expect(await store.timeOff([], "2026-11-01", "2026-12-31")).toEqual([]);
+    expect(await store.timeOff("my-team", [2, 3], "2026-12-01", "2026-12-09")).toHaveLength(1);
+    expect(await store.timeOff("my-team", [2, 3], "2026-12-02", "2026-12-09")).toHaveLength(0);
+    expect(await store.timeOff("my-team", [3], "2026-11-01", "2026-12-31")).toHaveLength(1);
+    expect(await store.timeOff("my-team", [], "2026-11-01", "2026-12-31")).toEqual([]);
+    // Another scope sees nothing and can't touch the entry.
+    expect(await store.timeOff("elsewhere", [3], "2026-11-01", "2026-12-31")).toEqual([]);
+    expect(await store.getTimeOff("elsewhere", a.id)).toBeNull();
+    expect(await store.deleteTimeOff("elsewhere", a.id)).toBe(false);
 
-    const changed = await store.updateTimeOff(a.id, {
+    const changed = await store.updateTimeOff("my-team", a.id, {
       ...base,
       kind: "leave",
       startDate: "2026-11-30",
       endDate: "2026-11-30",
     });
     expect(changed).toMatchObject({ kind: "leave", endDate: "2026-11-30", createdBy: 4 });
-    expect(await store.getTimeOff("not-a-uuid")).toBeNull();
-    expect(await store.deleteTimeOff(a.id)).toBe(true);
-    expect(await store.getTimeOff(a.id)).toBeNull();
+    expect(await store.getTimeOff("my-team", "not-a-uuid")).toBeNull();
+    expect(await store.deleteTimeOff("my-team", a.id)).toBe(true);
+    expect(await store.getTimeOff("my-team", a.id)).toBeNull();
     expect(
-      await store.updateTimeOff(a.id, { ...base, startDate: "2026-11-30", endDate: "2026-11-30" }),
+      await store.updateTimeOff("my-team", a.id, {
+        ...base,
+        startDate: "2026-11-30",
+        endDate: "2026-11-30",
+      }),
     ).toBeNull();
 
     // The database itself refuses a reversed range.
     await expect(
-      store.createTimeOff({ ...base, startDate: "2026-12-02", endDate: "2026-12-01" }),
+      store.createTimeOff("my-team", { ...base, startDate: "2026-12-02", endDate: "2026-12-01" }),
     ).rejects.toThrow();
   });
 });

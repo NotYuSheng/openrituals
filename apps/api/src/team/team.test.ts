@@ -15,6 +15,7 @@ const PEOPLE = {
   alex: { id: 2, name: "Alex", level: 30 },
   jordan: { id: 4, name: "Jordan", level: 40 },
   outsider: { id: 9, name: "Outsider", level: 0 },
+  mallory: { id: 66, name: "Mallory", level: 50 },
 } as const;
 type Who = keyof typeof PEOPLE;
 
@@ -29,14 +30,28 @@ const member = (username: Who, over: Record<string, unknown> = {}) => ({
 });
 
 function fakeGitLab() {
-  const state = { calls: 0, down: false };
+  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false };
   const impl: typeof fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     if (state.down) return new Response("maintenance", { status: 503 });
     if (url.pathname === "/api/v4/groups/my-team")
       return Response.json({ id: 5, full_path: "my-team", name: "My Team" });
+    // Someone else's top-level group, with Sam added as a member and Mallory as Owner.
+    if (url.pathname === "/api/v4/groups/mallory-grp")
+      return Response.json({ id: 66, full_path: "mallory-grp", name: "Mallory" });
+    if (url.pathname === "/api/v4/groups/66/members/all")
+      return Response.json([member("mallory"), member("sam")]);
+    // A sibling team in the same organisation: Alex only.
+    if (url.pathname === "/api/v4/groups/my-team%2Fother")
+      return Response.json({ id: 7, full_path: "My-Team/other", name: "Other" });
+    if (url.pathname === "/api/v4/groups/7/members/all")
+      return Response.json([member("alex"), member("jordan")]);
     if (url.pathname === "/api/v4/groups/5/members/all") {
+      if (state.hugeGroup) {
+        const page = Number(url.searchParams.get("page"));
+        return Response.json([member("sam")], { headers: { "x-next-page": String(page + 1) } });
+      }
       // Two pages, a bot, a blocked user, and Jordan listed twice (inherited + direct).
       if (url.searchParams.get("page") === "2") {
         return Response.json([member("jordan", { access_level: 30 })]);
@@ -44,7 +59,7 @@ function fakeGitLab() {
       return Response.json(
         [
           member("sam"),
-          member("jordan"),
+          member("jordan", { access_level: state.jordanLevel }),
           member("alex"),
           { ...member("alex"), id: 50, username: "project_7_bot_1a2b", name: "Bot" },
           { ...member("alex"), id: 51, username: "gone", name: "Gone", state: "blocked" },
@@ -304,6 +319,92 @@ describe("availability API", () => {
     clock.t += 61_000;
     await as("sam").get(`/api/v1/availability?${RANGE}`);
     expect(gl.state.calls).toBeGreaterThan(after);
+  });
+
+  it("keeps calendars apart between organisations, so a group owner elsewhere can't edit them", async () => {
+    const { as } = await setup();
+    const real = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3),
+    );
+    const { id } = await real.json();
+
+    // Mallory owns her own group and added Sam to it, so she is a "lead" there…
+    const mallory = await (
+      await as("mallory").get(
+        "/api/v1/availability?group=mallory-grp&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    // …but she sees none of Sam's real time off,
+    expect(mallory.timeOff).toEqual([]);
+    // can't delete it,
+    expect(
+      (await as("mallory").send("DELETE", `/api/v1/availability/time-off/${id}?group=mallory-grp`))
+        .status,
+    ).toBe(404);
+    // and what she sets for Sam stays in her group.
+    await as("mallory").send("PUT", "/api/v1/availability/patterns/3?group=mallory-grp", {
+      days: [0, 0, 0, 0, 0, 0, 0],
+    });
+    await as("mallory").send(
+      "POST",
+      "/api/v1/availability/time-off?group=mallory-grp",
+      exam(3, { kind: "leave" }),
+    );
+    const mine = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    const sam = mine.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam.patternSet).toBe(false);
+    expect(mine.timeOff.map((t: { kind: string }) => t.kind)).toEqual(["exam"]);
+  });
+
+  it("shares one calendar across teams of the same organisation", async () => {
+    const { as } = await setup();
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", exam(2));
+    const other = await (
+      await as("alex").get(
+        "/api/v1/availability?group=my-team%2Fother&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(other.timeOff).toHaveLength(1);
+  });
+
+  it("answers the same for a missing entry and one outside your team", async () => {
+    const { as } = await setup();
+    const { id } = await (
+      await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", exam(3))
+    ).json();
+    // Jordan leads the sibling team, where Sam isn't a member.
+    const hidden = await as("jordan").send(
+      "DELETE",
+      `/api/v1/availability/time-off/${id}?group=my-team%2Fother`,
+    );
+    const missing = await as("jordan").send(
+      "DELETE",
+      "/api/v1/availability/time-off/00000000-0000-0000-0000-000000000000?group=my-team%2Fother",
+    );
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual(await missing.json());
+  });
+
+  it("checks roles afresh before a write", async () => {
+    const { as, gl } = await setup();
+    await as("jordan").get(`/api/v1/availability?${RANGE}`); // cached as a lead
+    gl.state.jordanLevel = 30; // demoted in GitLab
+    const res = await as("jordan").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(2),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses groups larger than it reads, instead of dropping members", async () => {
+    const { as, gl } = await setup();
+    gl.state.hugeGroup = true;
+    const res = await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toMatch(/more than 5000 members/);
   });
 
   it("reports GitLab outages as 502 and storage failures as 503", async () => {

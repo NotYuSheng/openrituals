@@ -7,7 +7,8 @@ import { z } from "zod";
 
 /** Usual working days, Monday first. Each day is 1 (works), 0.5 (half day) or 0 (off). */
 export const WorkingPatternSchema = z
-  .array(z.literal([0, 0.5, 1]))
+  // A union of literals, not z.literal([...]): the OpenAPI generator only emits the first value.
+  .array(z.union([z.literal(0), z.literal(0.5), z.literal(1)]))
   .length(7)
   .meta({
     id: "WorkingPattern",

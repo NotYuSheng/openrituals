@@ -113,6 +113,9 @@ class HttpError extends Error {
 const deny = (status: Fail["status"], error: string, message: string) =>
   new HttpError({ status, body: { error, message } });
 
+// The same answer for "no such entry" and "an entry you can't see", so IDs can't be probed.
+const noEntry = () => deny(404, "not_found", "That time-off entry doesn't exist");
+
 /** Self, or a lead editing a member of their group. */
 function assertCanEdit(me: Member, team: Team, targetUserId: number) {
   if (!team.members.some((m) => m.gitlabUserId === targetUserId)) {
@@ -125,6 +128,15 @@ function assertCanEdit(me: Member, team: Team, targetUserId: number) {
       "Only group Maintainers and Owners can change other people's availability",
     );
   }
+}
+
+/** An entry in the team's scope belonging to one of its members; 404 otherwise. */
+async function findEntry(deps: AvailabilityDeps, team: Team, id: string) {
+  const entry = await stored(deps.store.getTimeOff(team.scope, id));
+  if (!entry || !team.members.some((m) => m.gitlabUserId === entry.gitlabUserId)) {
+    throw noEntry();
+  }
+  return entry;
 }
 
 /** A storage (database) failure, kept apart from GitLab failures so it maps to 503. */
@@ -174,7 +186,10 @@ export function registerAvailabilityRoutes(
       const { team, me } = await deps.directory.team(session, group);
       const ids = team.members.map((m) => m.gitlabUserId);
       const [patterns, timeOff] = await stored(
-        Promise.all([deps.store.patterns(ids), deps.store.timeOff(ids, from, to)]),
+        Promise.all([
+          deps.store.patterns(team.scope, ids),
+          deps.store.timeOff(team.scope, ids, from, to),
+        ]),
       );
       return c.json(
         {
@@ -208,9 +223,9 @@ export function registerAvailabilityRoutes(
     const { group } = c.req.valid("query");
     const { days } = c.req.valid("json");
     try {
-      const { team, me } = await deps.directory.team(session, group);
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
       assertCanEdit(me, team, gitlabUserId);
-      await stored(deps.store.setPattern(gitlabUserId, days, me.gitlabUserId));
+      await stored(deps.store.setPattern(team.scope, gitlabUserId, days, me.gitlabUserId));
       return c.json({ gitlabUserId, days }, 200);
     } catch (err) {
       const f = toFail(err);
@@ -224,10 +239,10 @@ export function registerAvailabilityRoutes(
     const { group } = c.req.valid("query");
     const input = c.req.valid("json");
     try {
-      const { team, me } = await deps.directory.team(session, group);
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
       assertCanEdit(me, team, input.gitlabUserId);
       const created = await stored(
-        deps.store.createTimeOff({ ...input, createdBy: me.gitlabUserId }),
+        deps.store.createTimeOff(team.scope, { ...input, createdBy: me.gitlabUserId }),
       );
       return c.json(created, 201);
     } catch (err) {
@@ -243,14 +258,13 @@ export function registerAvailabilityRoutes(
     const { group } = c.req.valid("query");
     const input = c.req.valid("json");
     try {
-      const { team, me } = await deps.directory.team(session, group);
-      const existing = await stored(deps.store.getTimeOff(id));
-      if (!existing) throw deny(404, "not_found", "That time-off entry doesn't exist");
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      const existing = await findEntry(deps, team, id);
       // Moving an entry to someone else needs rights over both people.
       assertCanEdit(me, team, existing.gitlabUserId);
       assertCanEdit(me, team, input.gitlabUserId);
-      const updated = await stored(deps.store.updateTimeOff(id, input));
-      if (!updated) throw deny(404, "not_found", "That time-off entry doesn't exist");
+      const updated = await stored(deps.store.updateTimeOff(team.scope, id, input));
+      if (!updated) throw noEntry();
       return c.json(updated, 200);
     } catch (err) {
       const f = toFail(err);
@@ -264,11 +278,10 @@ export function registerAvailabilityRoutes(
     const { id } = c.req.valid("param");
     const { group } = c.req.valid("query");
     try {
-      const { team, me } = await deps.directory.team(session, group);
-      const existing = await stored(deps.store.getTimeOff(id));
-      if (!existing) throw deny(404, "not_found", "That time-off entry doesn't exist");
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      const existing = await findEntry(deps, team, id);
       assertCanEdit(me, team, existing.gitlabUserId);
-      await stored(deps.store.deleteTimeOff(id));
+      await stored(deps.store.deleteTimeOff(team.scope, id));
       return c.body(null, 204);
     } catch (err) {
       const f = toFail(err);

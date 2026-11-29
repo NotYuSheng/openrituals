@@ -1,16 +1,20 @@
--- Availability (#17). Stored per person (GitLab user ID), not per group: someone in two teams
--- has one set of working days and one set of time off, visible to the teams they're in.
+-- Availability (#17). Stored per person within a scope: the top-level GitLab group (lowercase
+-- path). Someone in two teams of the same organisation has one calendar; a group created
+-- elsewhere gets a separate one, so its owner can't change what the person's real teams see.
 
 create table working_patterns (
-  gitlab_user_id  bigint primary key,
+  scope           text        not null,
+  gitlab_user_id  bigint      not null,
   -- Monday to Sunday: 1 = works, 0.5 = half day, 0 = off.
   days            real[]      not null check (array_length(days, 1) = 7),
   updated_by      bigint      not null,
-  updated_at      timestamptz not null default now()
+  updated_at      timestamptz not null default now(),
+  primary key (scope, gitlab_user_id)
 );
 
 create table time_off (
   id              uuid primary key default gen_random_uuid(),
+  scope           text        not null,
   gitlab_user_id  bigint      not null,
   kind            text        not null
                   check (kind in ('leave', 'exam', 'study', 'in_lieu', 'training', 'other')),
@@ -25,4 +29,5 @@ create table time_off (
   check (end_date >= start_date)
 );
 
-create index time_off_user_dates_idx on time_off (gitlab_user_id, start_date, end_date);
+create index time_off_scope_user_dates_idx
+  on time_off (scope, gitlab_user_id, start_date, end_date);

@@ -102,6 +102,8 @@ if (auth && sessions && config.gitlab.publicUrl) {
     sessions,
     { ...DEFAULT_SYNC, freshForMs: config.sync.freshForMs },
   );
+  if (!sql)
+    console.warn("No database configured: availability is kept in memory and lost on restart.");
   availability = {
     directory: new TeamDirectory(client),
     store: sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore(),

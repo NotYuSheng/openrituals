@@ -506,9 +506,25 @@
       "WorkingPattern": {
         "type": "array",
         "items": {
-          "type": "number",
-          "enum": [
-            0
+          "anyOf": [
+            {
+              "type": "number",
+              "enum": [
+                0
+              ]
+            },
+            {
+              "type": "number",
+              "enum": [
+                0.5
+              ]
+            },
+            {
+              "type": "number",
+              "enum": [
+                1
+              ]
+            }
           ]
         },
         "description": "Monday to Sunday; 1 = works, 0.5 = half day, 0 = doesn't work",

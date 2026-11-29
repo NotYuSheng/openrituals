@@ -46,11 +46,14 @@ rendered with `scripts/plantuml-gen.sh`.
 A team is a GitLab group. Its people are the group's active members, including inherited
 ones, as the signed-in person sees them (bots and blocked users are left out). Roles come
 from GitLab: **Maintainers and Owners are leads**, everyone else is a member. Membership is
-re-read from GitLab at most once a minute per person.
+cached for a minute per person for reads.
 
-Availability (working pattern, time off) is stored per person, not per group: someone in
-two teams has one calendar, visible to the members of each team they're in, notes
-included. Anyone can change their own; leads can change anyone's in their group.
+Availability (working pattern, time off) is stored per person **within an organisation**:
+the top-level group. Someone in two teams under `my-org/` has one calendar, visible to the
+members of each of those teams, notes included. Anyone can change their own; leads can
+change anyone's in their group. A group created under another top-level namespace gets a
+separate calendar, so a person who creates a group and adds you to it can't change what your
+real teams see. Membership is re-read from GitLab before every write.
 
 ## Authentication
 
