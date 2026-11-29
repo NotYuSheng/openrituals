@@ -4,7 +4,7 @@ Milestones are ordered; each one is usable on its own. Issues carry a priority l
 (`P0` must-have for the milestone, `P1` should-have, `P2` nice-to-have) and a size
 (`size:S` ≤1 day, `size:M` 2–3 days, `size:L` ~1 week).
 
-The live, prioritised view is the GitHub Project linked from the repo.
+The live, prioritised view is the [OpenRituals roadmap project](https://github.com/users/NotYuSheng/projects/22).
 
 ## M0 · Foundations
 
