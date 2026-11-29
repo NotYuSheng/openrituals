@@ -16,12 +16,18 @@
 - **API service.** Holds the GitLab sign-in, calls GitLab on behalf of the person, caches
   GitLab data, stores ritual data, and generates the OpenAPI spec from code.
 - **Web app.** The UI. Uses only the public API. Installable as a PWA.
+- **Worker.** Background jobs: GitLab sync and cache, scheduled refresh, reminders, and
+  chat posts and GitLab writes once a draft is approved. Jobs are queued in Postgres.
 - **MCP server.** A thin wrapper over the public API so agents get typed tools
   (`get_sprint_health`, `list_overdue`, `draft_standup_summary`, …).
 - **Postgres.** Only data GitLab cannot hold. Tickets are never copied as a source of truth;
   the cache can be dropped and rebuilt.
 
-Stack: to be decided in M0 (FastAPI or a TypeScript framework with schema-first OpenAPI).
+Stack: TypeScript on Node.js (Hono + zod for the API, React + Vite for the PWA), PostgreSQL,
+one Docker image per container. See [decisions/0002-stack.md](decisions/0002-stack.md).
+
+C4 container view: [c4-container.puml](c4-container.puml) ([PNG](c4-container.png)),
+rendered with `scripts/plantuml-gen.sh`.
 
 ## Data ownership
 

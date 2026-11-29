@@ -1,0 +1,48 @@
+@startuml
+!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title OpenRituals — C4 Container Diagram v1.0.0
+
+Person(member, "Team member", "Posts standups, adds time off, votes in retros, on desktop or phone")
+Person(lead, "Team lead", "Runs planning, health checks and the sprint session; approves agent drafts")
+
+System_Boundary(system, "OpenRituals (Docker Compose / Helm)") {
+
+  Container(web, "Web app (PWA)", "TypeScript, Docker (nginx)", "Desktop and phone UI; installable, offline cache, push; uses only the public API")
+
+  System_Boundary(backend, "Backend") {
+    Container(api, "API service", "TypeScript, Node.js, Docker", "REST + OpenAPI; GitLab sign-in, tokens, drafts and approvals, rules engine, audit log")
+    Container(mcp, "MCP server", "TypeScript, Node.js, Docker", "Typed agent tools over the public API; write tools create drafts")
+    Container(worker, "Worker", "TypeScript, Node.js, Docker", "GitLab sync and cache, scheduled refresh, reminders, chat posts and GitLab writes after approval")
+
+    ContainerDb(db, "Database", "PostgreSQL, Docker", "Standups, retro, availability, team rules, drafts, tokens, audit log, GitLab cache, job queue")
+  }
+}
+
+System_Boundary(external, "External Systems") {
+  Container(gitlab, "GitLab (Free or paid)", "REST, GraphQL, OAuth 2.0 / OIDC", "Source of truth for tickets, milestones, MRs and people")
+  Container(agent, "Coding agent", "Claude Code or any MCP / HTTP client", "Runs checks and drafts updates on behalf of a person")
+  Container(chat, "Team chat", "Incoming webhook", "Receives standup digests and approved posts")
+  Container(push, "Web Push service", "Browser vendor push", "Delivers phone and desktop notifications")
+  Container(cal, "Calendar apps", "iCalendar (.ics)", "Holiday feeds in; team and personal feeds out")
+}
+
+' Relationships
+Rel(member, web, "Uses", "HTTPS")
+Rel(lead, web, "Uses", "HTTPS")
+Rel(web, api, "Calls", "HTTPS, JSON")
+Rel(agent, mcp, "Calls tools", "MCP over HTTP, token")
+Rel(agent, api, "Calls directly", "HTTPS, token")
+Rel(mcp, api, "Calls", "HTTPS, JSON")
+Rel(api, db, "Reads and writes", "SQL")
+Rel(worker, db, "Reads jobs, writes cache", "SQL")
+Rel(api, gitlab, "Signs people in; reads and writes as that person", "OAuth 2.0 / OIDC, REST, GraphQL")
+Rel(worker, gitlab, "Syncs milestones, issues, MRs as each person", "REST, GraphQL")
+Rel(worker, chat, "Posts approved messages", "HTTPS webhook")
+Rel(worker, push, "Sends notifications", "Web Push")
+Rel(cal, api, "Subscribes to feeds", "HTTPS, .ics")
+Rel(worker, cal, "Imports holiday feeds", "HTTPS, .ics")
+
+@enduml
