@@ -1,0 +1,26 @@
+# One query for a sprint: every work item in the group's milestone with the fields OpenRituals needs.
+# Verified on GitLab CE 18.5.4, CE 19.6.2 and EE 19.6.2 without a licence (see results-*.txt).
+query Sprint($group: ID!, $milestone: [String!]) {
+  group(fullPath: $group) {
+    workItems(milestoneTitle: $milestone, includeDescendants: true, first: 100) {
+      count
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        iid
+        title
+        state
+        webUrl
+        namespace { fullPath }
+        workItemType { name }
+        widgets {
+          type
+          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+          ... on WorkItemWidgetAssignees { assignees { nodes { username } } }
+          ... on WorkItemWidgetLabels { labels { nodes { title } } }
+          ... on WorkItemWidgetMilestone { milestone { title startDate dueDate } }
+          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+        }
+      }
+    }
+  }
+}
