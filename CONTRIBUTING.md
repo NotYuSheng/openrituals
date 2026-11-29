@@ -1,0 +1,61 @@
+# Contributing
+
+Thanks for helping. Read `AGENTS.md` for the project rules (GitLab Free first, API first,
+sample data only); this file covers how changes get in.
+
+## Branches
+
+`<type>/<issue>-<short-slug>`, from an up-to-date `main`:
+
+- `feat/17-availability-api`
+- `fix/52-roadmap-weekend-shading`
+- `docs/self-hosting-tls` (no issue: `<type>/<slug>`)
+
+Types are the same as for commits (below), plus `spike/` for throwaway experiments.
+
+## Commits and pull request titles
+
+[Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<optional scope>): <lowercase imperative summary, no full stop>
+```
+
+| Type       | For                                        |
+| ---------- | ------------------------------------------ |
+| `feat`     | Something new a user or agent can do       |
+| `fix`      | A bug fix                                  |
+| `docs`     | Documentation only                         |
+| `refactor` | Code change that neither fixes nor adds    |
+| `perf`     | Faster or lighter                          |
+| `test`     | Tests only                                 |
+| `build`    | Dockerfiles, packaging, dependencies       |
+| `ci`       | GitHub Actions                             |
+| `chore`    | Anything else (tooling, repo settings)     |
+| `revert`   | Reverting an earlier commit                |
+
+Scopes are optional; use the area touched: `api`, `web`, `shared`, `deploy`, `dev`, `deps`.
+Mark breaking changes with `!` (`feat(api)!: rename /api/v1/sprint`) and explain them in the
+body.
+
+Examples:
+
+- `feat(api): add availability endpoints`
+- `fix(web): keep the filter when switching milestones`
+- `chore(deps): bump hono to 4.12`
+
+## Merging
+
+Pull requests are **squash-merged**: the PR title becomes the single commit on `main` and
+the PR description its body. So the PR title must follow the format above (a check enforces
+it, and the branch name), and commits inside a PR can be as messy as you like.
+
+The PR description says what changed and why, how it was tested, and which issue it
+closes (`Closes #17`). Before opening it, run `pnpm check`; after changing an API route or
+schema, run `pnpm openapi` and commit `docs/openapi.json`.
+
+## Code comments
+
+Explain *why*, not *what*: the constraint, the GitLab quirk, the bug a line prevents. Don't
+narrate the code or leave commented-out code. Every exported function and schema gets a
+one-line doc comment saying what it is for.

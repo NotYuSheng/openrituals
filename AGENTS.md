@@ -37,6 +37,12 @@ PostgreSQL. One Docker image per app. See `docs/decisions/0002-stack.md` and
 
 Licence: AGPL-3.0. Only add dependencies with licences compatible with AGPL-3.0.
 
+## Branches, commits, merging
+
+Follow `CONTRIBUTING.md`: branches `<type>/<issue>-<slug>`, Conventional Commit PR titles
+(`feat(api): add availability endpoints`), squash merge only. Run `pnpm check` (lint,
+typecheck, test, build) before opening a PR.
+
 ## Status
 
-M0. Workspace, dev environment and CI exist; features not started. Run `pnpm check` (lint, typecheck, test, build) before opening a PR.
+M0 and M1 (timeline) are done; M2 (team and health) is in progress. See `docs/roadmap.md`.

@@ -87,8 +87,8 @@ to the API; use `PORT=3101 pnpm dev` if 3000 is taken). Checks: `pnpm check` run
 
 ## Contributing
 
-Not open for contributions yet; the first milestone is the foundations. Watch the repo or
-browse the [issues](../../issues) to follow along.
+Not open for outside contributions yet. Watch the repo or browse the [issues](../../issues)
+to follow along. Branch, commit and merge conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
