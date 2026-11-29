@@ -1,0 +1,9 @@
+apiVersion: v2
+name: openrituals
+description: Open-source sprint rituals for GitLab teams
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://github.com/NotYuSheng/openrituals
+sources: [https://github.com/NotYuSheng/openrituals]
+keywords: [gitlab, agile, scrum, sprint, roadmap]

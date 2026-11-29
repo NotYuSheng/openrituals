@@ -12,10 +12,14 @@ RUN pnpm --filter @openrituals/api... build \
  && pnpm deploy --legacy --filter @openrituals/api --prod /out
 
 FROM node:26-alpine
-ENV NODE_ENV=production PORT=3000
+ARG OPENRITUALS_VERSION=0.0.0-dev
+ENV NODE_ENV=production PORT=3000 OPENRITUALS_VERSION=${OPENRITUALS_VERSION}
+LABEL org.opencontainers.image.source="https://github.com/NotYuSheng/openrituals" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 WORKDIR /app
 COPY --from=build /out .
-USER node
+# Numeric so Kubernetes runAsNonRoot can verify it (1000 = node in node:alpine)
+USER 1000:1000
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1
 CMD ["node", "dist/index.js"]

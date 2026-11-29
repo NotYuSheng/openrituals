@@ -1,0 +1,69 @@
+# Where people open OpenRituals. GitLab redirects to <publicUrl>/auth/callback.
+publicUrl: https://rituals.example.com
+
+gitlab:
+  # How the API reaches GitLab (server to server)
+  url: https://gitlab.example.com
+  # How browsers reach GitLab, if different from `url`
+  publicUrl: ""
+  scopes: "openid profile email read_api"
+
+# GitLab group opened by default (optional)
+defaultGroup: ""
+
+# Secrets: either set them here (stored in a Secret created by the chart)...
+secrets:
+  gitlabClientId: ""
+  gitlabClientSecret: ""
+  # 32+ random characters: openssl rand -base64 48
+  sessionSecret: ""
+  # Only when postgres.enabled=false: postgres://user:password@host:5432/db
+  databaseUrl: ""
+# ...or point at an existing Secret with keys GITLAB_CLIENT_ID, GITLAB_CLIENT_SECRET,
+# SESSION_SECRET and (with an external database) DATABASE_URL.
+existingSecret: ""
+
+image:
+  registry: ghcr.io/notyusheng
+  # Defaults to the chart's appVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  # Extra environment variables, e.g. SYNC_INTERVAL_MINUTES
+  extraEnv: []
+
+web:
+  replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# A single-replica Postgres for trying OpenRituals out. Use a managed or operator-run
+# Postgres in production (postgres.enabled=false plus secrets.databaseUrl).
+postgres:
+  enabled: true
+  image: postgres:18-alpine
+  password: ""
+  storage: 5Gi
+  storageClass: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: rituals.example.com
+  tls:
+    enabled: false
+    secretName: openrituals-tls
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: { drop: [ALL] }

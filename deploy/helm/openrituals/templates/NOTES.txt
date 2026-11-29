@@ -1,0 +1,9 @@
+OpenRituals is starting.
+
+1. Register an OAuth application on GitLab with the redirect URI:
+     {{ .Values.publicUrl }}/auth/callback
+   (docs/setup-gitlab-oauth.md)
+2. Open {{ .Values.publicUrl }}{{ if not .Values.ingress.enabled }}
+   No ingress is enabled; for a quick look:
+     kubectl port-forward svc/{{ .Release.Name }}-web 8080:8080{{ end }}
+3. Check health: kubectl exec deploy/{{ .Release.Name }}-api -- wget -qO- localhost:3000/healthz

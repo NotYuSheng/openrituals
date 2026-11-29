@@ -1,0 +1,47 @@
+# OpenRituals with published images. Copy this folder, fill in .env (see .env.example),
+# then: docker compose up -d
+# Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of `web` for HTTPS.
+name: openrituals
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openrituals
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: openrituals
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openrituals"]
+      interval: 5s
+      retries: 20
+
+  api:
+    image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: openrituals
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: openrituals
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      GITLAB_URL: ${GITLAB_URL:?set GITLAB_URL in .env}
+      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-}
+      GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:?set GITLAB_CLIENT_ID in .env}
+      GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:?set GITLAB_CLIENT_SECRET in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      DEFAULT_GROUP: ${DEFAULT_GROUP:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    image: ghcr.io/notyusheng/openrituals-web:${OPENRITUALS_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    depends_on: [api]
+
+volumes:
+  pgdata:
