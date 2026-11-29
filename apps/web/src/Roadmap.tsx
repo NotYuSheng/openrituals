@@ -1,5 +1,5 @@
 import type { Person, Sprint } from "@openrituals/shared";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import {
   type Bar,
   buildRoadmap,
@@ -138,19 +138,7 @@ export function Roadmap({
           )}
         </div>
 
-        {r.lanes.length === 0 && (
-          <p className="rm-empty">
-            {filter === "all"
-              ? "No tickets with dates in this milestone yet."
-              : "No tickets on the timeline match this filter."}
-          </p>
-        )}
-        {filter === "need_dates" && r.unplacedCount > 0 && (
-          <p className="rm-empty" style={{ position: "relative" }}>
-            {r.unplacedCount} more ticket{r.unplacedCount === 1 ? " has" : "s have"} no due date and{" "}
-            {r.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning details" below.
-          </p>
-        )}
+        <EmptyNotes layout={r} filter={filter} />
 
         {r.lanes.map((lane) => (
           <section key={lane.key || "unassigned"} aria-label={lane.title}>
@@ -333,13 +321,16 @@ export function Tray({ items }: { items: TrayItem[] }) {
 }
 
 /** Copies the sprint as a Mermaid gantt block; falls back to a selectable text box. */
-export function CopyMermaid({ text }: { text: string }) {
+export function CopyMermaid({ text, filtered }: { text: string; filtered: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
       setState("copied");
-      setTimeout(() => setState("idle"), 2500);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setState("idle"), 2500);
     } catch {
       setState("manual");
     }
@@ -347,7 +338,7 @@ export function CopyMermaid({ text }: { text: string }) {
   return (
     <div className="rm-copy">
       <button type="button" className="rm-chip-btn" onClick={copy}>
-        {state === "copied" ? "Copied" : "Copy as Mermaid"}
+        {state === "copied" ? "Copied" : filtered ? "Copy this view as Mermaid" : "Copy as Mermaid"}
       </button>
       <span role="status" className="rm-meta">
         {state === "copied" ? "Paste it into a GitLab milestone description." : ""}
@@ -366,16 +357,18 @@ export function CopyMermaid({ text }: { text: string }) {
 export function RoadmapList({
   layout,
   milestoneTitle,
+  filter = "all",
 }: {
   layout: RoadmapLayout;
   milestoneTitle: string;
+  filter?: Filter;
 }) {
   const n = layout.days.length;
   const pct = (col: number) => `${((col - 1) / n) * 100}%`;
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
     <section className="rm-list" aria-label={`Roadmap for ${milestoneTitle}`}>
-      {layout.lanes.length === 0 && <p className="rm-empty">No tickets on the timeline match.</p>}
+      <EmptyNotes layout={layout} filter={filter} />
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="rm-list-lane">
@@ -424,5 +417,27 @@ export function RoadmapList({
         </section>
       ))}
     </section>
+  );
+}
+
+/** Empty-state and "see the tray" notes, shared by the chart and the phone list. */
+function EmptyNotes({ layout, filter }: { layout: RoadmapLayout; filter: Filter }) {
+  return (
+    <>
+      {layout.lanes.length === 0 && (
+        <p className="rm-empty" style={{ position: "relative" }}>
+          {filter === "all"
+            ? "No tickets with dates in this milestone yet."
+            : "No tickets on the timeline match this filter."}
+        </p>
+      )}
+      {filter === "need_dates" && layout.unplacedCount > 0 && (
+        <p className="rm-empty" style={{ position: "relative" }}>
+          {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no due
+          date and {layout.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning
+          details" below.
+        </p>
+      )}
+    </>
   );
 }

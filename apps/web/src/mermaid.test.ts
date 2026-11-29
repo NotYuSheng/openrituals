@@ -76,4 +76,33 @@ describe("toMermaid", () => {
   it("strips characters that break Mermaid task lines", () => {
     expect(out).toContain("core#6 Fix colons and #12 entities :crit,");
   });
+
+  it("never starts a task after its due date, and strips backticks", () => {
+    const odd = toMermaid(
+      sprint([
+        item(7, { startDate: "2026-11-20", dueDate: "2026-11-15", title: "Remove ``` blocks" }),
+      ]),
+      "2026-11-10",
+    );
+    expect(odd).toMatch(/core#7 Remove blocks :t\d+, 2026-11-15, 2026-11-16/);
+    expect(odd.match(/```/g)).toHaveLength(2); // only the fence itself
+  });
+
+  it("keeps people with the same name in separate sections", () => {
+    const twins = toMermaid(
+      sprint([
+        item(8, { assignees: [{ username: "alex1", name: "Alex", avatarUrl: null }] }),
+        item(9, { assignees: [{ username: "alex2", name: "Alex", avatarUrl: null }] }),
+      ]),
+      "2026-11-10",
+    );
+    expect(twins.match(/section Alex/g)).toHaveLength(2);
+  });
+
+  it("exports only the given items (the filtered view)", () => {
+    const s = sprint([item(1), item(2)]);
+    const one = toMermaid(s, "2026-11-10", [item(2)]);
+    expect(one).toContain("core#2");
+    expect(one).not.toContain("core#1 ");
+  });
 });

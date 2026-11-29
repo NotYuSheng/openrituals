@@ -161,20 +161,21 @@ export function App() {
 /** Phone navigation (#15). Sections not built yet are shown but disabled. */
 function TabBar() {
   const tabs = [
-    { label: "Today", ready: false },
-    { label: "Sprint", ready: true, current: true },
-    { label: "Rituals", ready: false },
-    { label: "Team", ready: false },
-    { label: "Inbox", ready: false },
+    { label: "Today" },
+    { label: "Sprint", current: true },
+    { label: "Rituals" },
+    { label: "Team" },
+    { label: "Inbox" },
   ];
   return (
     <nav className="tabbar" aria-label="Main">
       {tabs.map((t) =>
-        t.ready ? (
-          <a key={t.label} href="/" aria-current={t.current ? "page" : undefined} className="is-on">
+        t.current ? (
+          // The current section: not a link, so tapping it keeps the view (and its URL) as is.
+          <span key={t.label} aria-current="page" className="is-on">
             <span className="tabbar-mark" />
             {t.label}
-          </a>
+          </span>
         ) : (
           <span key={t.label} aria-disabled="true" title="Coming soon">
             <span className="tabbar-mark" />

@@ -276,8 +276,15 @@ function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["spr
         filter={view.filter}
         layout={layout}
       />
-      <RoadmapList layout={layout} milestoneTitle={sprint.milestone.title} />
-      <CopyMermaid text={toMermaid(sprint, today)} />
+      <RoadmapList layout={layout} milestoneTitle={sprint.milestone.title} filter={view.filter} />
+      <CopyMermaid
+        text={toMermaid(
+          sprint,
+          today,
+          layout.lanes.flatMap((l) => l.bars.map((b) => b.item)),
+        )}
+        filtered={view.filter !== "all"}
+      />
       <Tray items={layout.tray} />
     </>
   );

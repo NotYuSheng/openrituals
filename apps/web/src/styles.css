@@ -536,7 +536,7 @@ a {
 }
 
 .tabbar a,
-.tabbar span[aria-disabled] {
+.tabbar > span {
   flex: 1;
   min-height: 48px;
   display: flex;

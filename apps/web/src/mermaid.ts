@@ -9,7 +9,11 @@ import { statusOf } from "./roadmapLayout.js";
  * `crit` (combined with `active` when work has started). Tickets without a due date are left
  * out; tickets without a start date start at the sprint start.
  */
-export function toMermaid(sprint: Sprint, today: string): string {
+export function toMermaid(
+  sprint: Sprint,
+  today: string,
+  items: SprintItem[] = sprint.items,
+): string {
   const lines = [
     "```mermaid",
     "gantt",
@@ -18,25 +22,33 @@ export function toMermaid(sprint: Sprint, today: string): string {
     "  axisFormat %d %b",
   ];
 
-  const byPerson = new Map<string, SprintItem[]>();
-  for (const item of sprint.items) {
+  // Keyed by username (unique), shown by name; "" = unassigned, listed last.
+  const byPerson = new Map<string, { name: string; items: SprintItem[] }>();
+  for (const item of items) {
     if (!item.dueDate) continue;
-    const name = item.assignees[0]?.name ?? "Unassigned";
-    byPerson.set(name, [...(byPerson.get(name) ?? []), item]);
+    const person = item.assignees[0];
+    const key = person ? `@${person.username}` : "";
+    const entry = byPerson.get(key) ?? {
+      name: person?.name || person?.username || "Unassigned",
+      items: [],
+    };
+    entry.items.push(item);
+    byPerson.set(key, entry);
   }
-  const people = [...byPerson.keys()].sort((a, b) =>
-    a === "Unassigned" ? 1 : b === "Unassigned" ? -1 : a.localeCompare(b),
+  const people = [...byPerson.entries()].sort(([ka, a], [kb, b]) =>
+    ka === "" ? 1 : kb === "" ? -1 : a.name.localeCompare(b.name) || ka.localeCompare(kb),
   );
 
   let n = 0;
-  for (const person of people) {
-    lines.push(`  section ${clean(person)}`);
-    const items = (byPerson.get(person) ?? []).sort((a, b) =>
+  for (const [, person] of people) {
+    lines.push(`  section ${clean(person.name)}`);
+    const sorted = person.items.sort((a, b) =>
       (a.startDate ?? "").localeCompare(b.startDate ?? ""),
     );
-    for (const item of items) {
+    for (const item of sorted) {
       const due = item.dueDate as string;
-      const start = item.startDate ?? earlier(sprint.milestone.startDate, due);
+      // Never start after the due date: Mermaid can't draw a negative bar.
+      const start = earlier(item.startDate ?? sprint.milestone.startDate, due);
       const tags = taskTags(item, today);
       const label = clean(`${shortRef(item)} ${item.title}`);
       // Mermaid end dates are exclusive: add a day so the due date is included.
@@ -65,10 +77,10 @@ function taskTags(item: SprintItem, today: string): string[] {
 const shortRef = (item: SprintItem) => `${item.projectPath.split("/").at(-1)}#${item.iid}`;
 
 /**
- * Mermaid gantt treats ":" as the task/metadata separator, and "#123;" as an entity code.
- * Dropping ":" and ";" handles both.
+ * Mermaid gantt treats ":" as the task/metadata separator and "#123;" as an entity code, and a
+ * backtick could close the Markdown fence. Dropping ":", ";" and "`" handles all three.
  */
-const clean = (s: string) => s.replace(/[:;]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+const clean = (s: string) => s.replace(/[:;`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
 const earlier = (a: string | null, b: string) => (a && a <= b ? a : b);
 
