@@ -13,6 +13,7 @@ defaultGroup: ""
 
 # Secrets: either set them here (stored in a Secret created by the chart)...
 secrets:
+  # Numeric IDs: pass with --set-string so Helm keeps them as text
   gitlabClientId: ""
   gitlabClientSecret: ""
   # 32+ random characters: openssl rand -base64 48
@@ -20,14 +21,16 @@ secrets:
   # Only when postgres.enabled=false: postgres://user:password@host:5432/db
   databaseUrl: ""
 # ...or point at an existing Secret with keys GITLAB_CLIENT_ID, GITLAB_CLIENT_SECRET,
-# SESSION_SECRET and (with an external database) DATABASE_URL.
+# SESSION_SECRET, plus PGPASSWORD (bundled Postgres) or DATABASE_URL (external database).
+# Pods aren't restarted when that Secret changes: run `kubectl rollout restart` after rotating.
 existingSecret: ""
 
 image:
   registry: ghcr.io/notyusheng
-  # Defaults to the chart's appVersion
+  # Defaults to the chart's appVersion. Pin a version; "latest" is pulled on every start.
   tag: ""
-  pullPolicy: IfNotPresent
+  # Defaults to IfNotPresent, or Always when the tag is "latest"
+  pullPolicy: ""
 
 api:
   replicas: 1

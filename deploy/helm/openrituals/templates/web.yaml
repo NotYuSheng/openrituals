@@ -17,7 +17,7 @@ spec:
       containers:
         - name: web
           image: {{ include "openrituals.image" (dict "root" . "app" "web") }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ include "openrituals.pullPolicy" . }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           ports: [{ name: http, containerPort: 8080 }]
           env:

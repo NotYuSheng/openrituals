@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/coverage", "!spikes/**/results-*.txt", "!docs/openapi.json"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/coverage",
+      "!spikes/**/results-*.txt",
+      "!docs/openapi.json",
+      "!deploy/helm/**/templates"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

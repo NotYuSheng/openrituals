@@ -11,3 +11,7 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- define "openrituals.secretName" -}}
 {{ .Values.existingSecret | default (printf "%s-secrets" .Release.Name) }}
 {{- end }}
+{{- define "openrituals.pullPolicy" -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion | toString -}}
+{{- .Values.image.pullPolicy | default (ternary "Always" "IfNotPresent" (eq $tag "latest")) -}}
+{{- end }}

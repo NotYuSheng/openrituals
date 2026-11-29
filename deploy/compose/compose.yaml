@@ -19,7 +19,7 @@ services:
       retries: 20
 
   api:
-    image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:-latest}
+    image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:?set OPENRITUALS_TAG in .env}
     restart: unless-stopped
     environment:
       PGHOST: postgres
@@ -37,7 +37,7 @@ services:
       postgres: { condition: service_healthy }
 
   web:
-    image: ghcr.io/notyusheng/openrituals-web:${OPENRITUALS_TAG:-latest}
+    image: ghcr.io/notyusheng/openrituals-web:${OPENRITUALS_TAG:?set OPENRITUALS_TAG in .env}
     restart: unless-stopped
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"

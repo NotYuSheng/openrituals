@@ -7,7 +7,8 @@ GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 - `ghcr.io/notyusheng/openrituals-web:<version>`
 
 Tags: the full version (`0.1.0`), the minor line (`0.1`), and `sha-<commit>`. Pin a version
-in production.
+in production. (No release has been published yet; until then build the images from this
+repository.)
 
 Before you start, register an OAuth application on your GitLab:
 [setup-gitlab-oauth.md](setup-gitlab-oauth.md). Its redirect URI is
@@ -46,6 +47,10 @@ helm install rituals deploy/helm/openrituals \
 - **Secrets:** instead of `secrets.*`, point `existingSecret` at a Secret with the keys
   `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`, `SESSION_SECRET`, and `DATABASE_URL` (external
   database) or `PGPASSWORD` (bundled one).
+- **Rotating secrets** in an `existingSecret` doesn't restart pods; run
+  `kubectl rollout restart deploy/<release>-api` afterwards. With `secrets.*`, `helm upgrade`
+  restarts them.
+- **Numeric values** such as a numeric client ID: pass them with `--set-string`.
 - **Probes:** readiness uses `/healthz`, which reports the database. Liveness only checks
   that the process answers, so a database outage doesn't restart the API in a loop.
 
@@ -71,8 +76,9 @@ See `deploy/helm/openrituals/values.yaml` for every option.
 | `COOKIE_SECURE`                                          | no       | `true` on https                 | Force `Secure` cookies on or off.                                               |
 | `PORT`                                                   | no       | `3000`                          | API listen port inside the container.                                           |
 
-Without a database the API still runs, but sessions and the cache live in memory and are
-lost on restart. Don't do that in production.
+The published images refuse to start without a database (`NODE_ENV=production`), because
+in-memory sessions would be lost on restart and differ between replicas. For a throwaway
+demo, `ALLOW_IN_MEMORY=true` overrides this.
 
 The **web** container has one setting: `API_UPSTREAM` (default `api:3000`), the
 host and port where it reaches the API.
@@ -88,6 +94,13 @@ one transaction each, under a Postgres advisory lock, so several API replicas ca
 once safely. The GitLab cache table can always be emptied: it is rebuilt from GitLab.
 
 Rolling back to an older image after a migration isn't supported. Restore the backup instead.
+
+## Releasing
+
+Maintainers: bump `appVersion` (and `version`) in `deploy/helm/openrituals/Chart.yaml` and
+the default `OPENRITUALS_TAG` in `deploy/compose/.env.example`, then push a `vX.Y.Z` tag. The
+release workflow publishes the images. To test a multi-arch build without publishing, run
+the workflow by hand with `push` unticked.
 
 ## Health and operations
 

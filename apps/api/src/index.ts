@@ -46,6 +46,16 @@ async function migrateWithRetry(db: NonNullable<typeof sql>) {
 }
 if (sql) void migrateWithRetry(sql);
 
+// In production a database is required: in-memory sessions would sign people out on every
+// restart and differ between replicas. ALLOW_IN_MEMORY=true overrides for demos.
+if (!sql && process.env.NODE_ENV === "production" && process.env.ALLOW_IN_MEMORY !== "true") {
+  console.error(
+    "No database configured. Set DATABASE_URL (or PGHOST/PGUSER/PGPASSWORD/PGDATABASE). " +
+      "For a throwaway demo without a database, set ALLOW_IN_MEMORY=true.",
+  );
+  process.exit(1);
+}
+
 let sessions: SessionStore | undefined;
 let auth: AuthDeps | undefined;
 if (config.oauthReady && config.sessionSecret && config.gitlab.url && config.gitlab.publicUrl) {
