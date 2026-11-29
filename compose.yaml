@@ -38,6 +38,7 @@ services:
       GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
       GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
+      DEFAULT_GROUP: ${DEFAULT_GROUP:-my-team}
     ports:
       - "127.0.0.1:${API_PORT:-3100}:3000"
     depends_on:

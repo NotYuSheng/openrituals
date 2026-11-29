@@ -16,6 +16,12 @@ const ConfigSchema = z
     /** At least 32 characters; encrypts GitLab tokens at rest and the OAuth state cookie. */
     SESSION_SECRET: z.string().min(32).optional(),
     SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    /** GitLab group the web app opens by default, e.g. my-team or my-org/my-team. */
+    DEFAULT_GROUP: z.string().optional(),
+    /** Minutes cached GitLab data counts as fresh. */
+    SYNC_FRESH_MINUTES: z.coerce.number().positive().default(5),
+    /** Minutes between background refreshes of recently viewed sprints (0 = off). */
+    SYNC_INTERVAL_MINUTES: z.coerce.number().min(0).default(10),
     COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   })
   .transform((env) => {
@@ -39,6 +45,11 @@ const ConfigSchema = z
       oauthReady,
       sessionSecret: env.SESSION_SECRET ?? null,
       sessionTtlDays: env.SESSION_TTL_DAYS,
+      defaultGroup: env.DEFAULT_GROUP ?? null,
+      sync: {
+        freshForMs: env.SYNC_FRESH_MINUTES * 60_000,
+        intervalMs: env.SYNC_INTERVAL_MINUTES * 60_000,
+      },
       cookieSecure: env.COOKIE_SECURE
         ? env.COOKIE_SECURE === "true"
         : publicUrl.startsWith("https://"),

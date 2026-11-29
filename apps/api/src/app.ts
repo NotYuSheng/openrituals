@@ -17,6 +17,8 @@ import {
 } from "./auth/routes.js";
 import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
+import { registerSprintRoutes } from "./sprints/routes.js";
+import type { SprintService } from "./sprints/service.js";
 
 export interface AppDeps {
   version: string;
@@ -25,6 +27,10 @@ export interface AppDeps {
   pingDatabase?: () => Promise<boolean>;
   /** Present when GitLab sign-in is configured. */
   auth?: AuthDeps;
+  /** GitLab data through the per-person cache; present with `auth`. */
+  sprints?: SprintService;
+  /** Group the web app opens by default. */
+  defaultGroup?: string | null;
   fetch?: typeof fetch;
 }
 
@@ -92,6 +98,7 @@ export function createApp(deps: AppDeps) {
         version: deps.version,
         gitlabUrl: deps.gitlabUrl,
         signIn: { gitlab: Boolean(auth) },
+        defaultGroup: deps.defaultGroup ?? null,
       },
       200,
     ),
@@ -126,6 +133,8 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: "gitlab_unavailable", message }, 502);
     }
   });
+
+  registerSprintRoutes(app, deps.sprints ?? null);
 
   if (auth) app.route("/", authRoutes(auth));
 

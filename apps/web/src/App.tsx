@@ -1,5 +1,6 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { useCallback, useEffect, useState } from "react";
+import { SprintPanel } from "./SprintPanel.js";
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -109,6 +110,10 @@ export function App() {
             Sign out
           </button>
         </section>
+      )}
+
+      {meta.kind === "ok" && me.kind === "ok" && me.value && (
+        <SprintPanel defaultGroup={meta.value.defaultGroup} />
       )}
 
       {meta.kind === "ok" && me.kind === "ok" && !me.value && (
