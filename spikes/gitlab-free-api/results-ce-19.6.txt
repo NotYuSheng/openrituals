@@ -1,0 +1,55 @@
+
+### Edition and version (REST /metadata, /version)
+{"version":"19.6.2","revision":"1d622aeef06","enterprise":false,"kas":true}
+{"version":"19.6.2","revision":"1d622aeef06","kas":{"enabled":true,"externalUrl":"ws://localhost:8929/-/kubernetes-agent/","externalK8sProxyUrl":"http://localhost:8929/-/kubernetes-agent/k8s-proxy/","version":"19.6.2"},"enterprise":false,"plan":"free"}
+
+### Edition (GraphQL metadata)
+{"data":{"metadata":{"version":"19.6.2","revision":"1d622aeef06","enterprise":false}}}
+
+### Licence endpoint (admin only; EE only)
+GET /license -> HTTP 404
+{"plan":null,"expired":null,"message":null}
+
+### Paid-feature probes (GraphQL)
+{"data":null,"errors":["Field 'iterations' doesn't exist on type 'Group'"]}
+{"data":null,"errors":["Field 'epics' doesn't exist on type 'Group'"]}
+{"data":null,"errors":["Field 'iterationCadences' doesn't exist on type 'Group'"]}
+
+### REST issue: which planning fields exist
+{"has_start_date":true,"start_date":"2026-11-12","due_date":"2026-11-18","milestone":"Sprint 2","assignees":["sam"],"labels":["status::In Progress","status::New","status::Review"],"has_weight":false,"weight":null,"has_health_status":false,"health_status":null,"has_iteration":false,"has_epic":false,"time_stats":{"time_estimate":86400,"total_time_spent":86400,"human_time_estimate":"3d","human_total_time_spent":"3d"},"task_completion_status":{"count":0,"completed_count":0}}
+
+### REST time stats
+{"time_estimate":86400,"total_time_spent":86400,"human_time_estimate":"3d","human_total_time_spent":"3d"}
+
+### REST resource label events (status history)
+{"created_at":"2026-11-29T09:49:31.043Z","action":"add","label":"status::New","user":"root"}
+{"created_at":"2026-11-29T09:49:33.461Z","action":"add","label":"status::In Progress","user":"root"}
+{"created_at":"2026-11-29T09:49:34.596Z","action":"add","label":"status::Review","user":"root"}
+
+### Scoped label exclusivity (labels left on the issue after adding In Progress then Review)
+["status::In Progress","status::New","status::Review"]
+
+### Group milestone issues (REST)
+[{"ref":null,"state":"opened","due_date":"2026-12-04","assignee":"sam"},{"ref":null,"state":"opened","due_date":"2026-11-19","assignee":"alex"},{"ref":null,"state":"opened","due_date":"2026-11-19","assignee":"sam"},{"ref":null,"state":"opened","due_date":"2026-11-18","assignee":"sam"},{"ref":null,"state":"opened","due_date":null,"assignee":"alex"},{"ref":null,"state":"opened","due_date":null,"assignee":"alex"},{"ref":null,"state":"opened","due_date":"2026-11-25","assignee":"alex"},{"ref":null,"state":"closed","due_date":"2026-11-19","assignee":"alex"}]
+
+### Group issues filtered by milestone (REST, one call)
+X-Total: 8
+8
+
+### GraphQL: does WorkItemWidgetStartAndDueDate exist?
+{"type":null,"errors":[]}
+
+### GraphQL: work item dates for the harness issue
+{"item":{"iid":"5","title":"Load-test harness","dates":[{"type":"START_AND_DUE_DATE","startDate":"2026-11-12","dueDate":"2026-11-18"}]},"errors":[]}
+
+### GraphQL: set a start date via workItemUpdate
+{"dates":[{"type":"START_AND_DUE_DATE","startDate":"2026-11-12","dueDate":"2026-11-18"}],"errors":[]}
+
+### REST after GraphQL update: does start_date appear?
+{"has_start_date":true,"start_date":"2026-11-12","due_date":"2026-11-18"}
+
+### GraphQL: one query for a sprint (group issues by milestone with time and labels)
+{"count":8,"first":{"reference":"my-team/app#1","state":"opened","dueDate":"2026-12-04","timeEstimate":230400,"totalTimeSpent":0,"assignees":{"nodes":[{"username":"sam"}]},"labels":{"nodes":[{"title":"status::New"}]}},"errors":[]}
+
+### GraphQL: work items in a group by milestone, with start dates
+{"count":8,"sample":[{"iid":"1","title":"Clustering prototype","dates":{"type":"START_AND_DUE_DATE","startDate":"2026-11-17","dueDate":"2026-12-04"}},{"iid":"1","title":"Enable webhooks in staging","dates":{"type":"START_AND_DUE_DATE","startDate":"2026-11-13","dueDate":"2026-11-19"}},{"iid":"6","title":"Spike: single-node load ceiling","dates":{"type":"START_AND_DUE_DATE","startDate":"2026-11-17","dueDate":"2026-11-19"}}],"errors":[]}
