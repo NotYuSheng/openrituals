@@ -94,6 +94,7 @@ export class GitLabOAuth {
   async revoke(token: string): Promise<void> {
     await this.fetchImpl(new URL("/oauth/revoke", this.config.url), {
       method: "POST",
+      signal: AbortSignal.timeout(5_000),
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         token,

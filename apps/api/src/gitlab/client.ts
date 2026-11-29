@@ -6,6 +6,8 @@ const REFRESH_MARGIN_MS = 60_000;
 
 export class SessionExpiredError extends Error {}
 
+type TokenSet = Pick<Session, "accessToken" | "refreshToken" | "accessExpiresAt">;
+
 /**
  * Calls the GitLab API as the signed-in person, refreshing their access token when needed.
  * There is deliberately no service token: OpenRituals only ever sees what the person can see.
@@ -58,24 +60,53 @@ export class GitLabClient {
     return session.accessToken;
   }
 
-  async #refresh(session: Session, now: Date): Promise<string> {
+  /**
+   * One refresh per session at a time. GitLab rotates refresh tokens, so two parallel
+   * refreshes with the same token would make the second fail and sign the person out.
+   * Across API replicas, a failed refresh re-reads the session: if another replica already
+   * rotated the tokens, those are used instead.
+   */
+  #refresh(session: Session, now: Date): Promise<string> {
+    const pending = this.#inflight.get(session.idHash);
+    if (pending) return pending.then((t) => this.#adopt(session, t));
+    const run = this.#doRefresh(session, now).finally(() => this.#inflight.delete(session.idHash));
+    this.#inflight.set(session.idHash, run);
+    return run.then((t) => this.#adopt(session, t));
+  }
+
+  readonly #inflight = new Map<string, Promise<TokenSet>>();
+
+  #adopt(session: Session, t: TokenSet): string {
+    Object.assign(session, t);
+    return t.accessToken;
+  }
+
+  async #doRefresh(session: Session, now: Date): Promise<TokenSet> {
     if (!session.refreshToken) throw new SessionExpiredError("No refresh token");
-    let tokens: Awaited<ReturnType<GitLabOAuth["refresh"]>>;
+    const used = session.refreshToken;
     try {
-      tokens = await this.oauth.refresh(session.refreshToken, now);
+      const tokens = await this.oauth.refresh(used, now);
+      const update: TokenSet = {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken ?? used,
+        accessExpiresAt: tokens.accessExpiresAt,
+      };
+      await this.sessions.updateTokens(session.idHash, update);
+      return update;
     } catch (err) {
       if (err instanceof GitLabError && err.status >= 400 && err.status < 500) {
+        const latest = await this.sessions.get(session.idHash);
+        if (latest?.refreshToken && latest.refreshToken !== used) {
+          // Someone else (another replica) refreshed first; their tokens are valid.
+          return {
+            accessToken: latest.accessToken,
+            refreshToken: latest.refreshToken,
+            accessExpiresAt: latest.accessExpiresAt,
+          };
+        }
         throw new SessionExpiredError("GitLab refused to refresh the token");
       }
       throw err;
     }
-    const update = {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken ?? session.refreshToken,
-      accessExpiresAt: tokens.accessExpiresAt,
-    };
-    await this.sessions.updateTokens(session.idHash, update);
-    Object.assign(session, update);
-    return update.accessToken;
   }
 }

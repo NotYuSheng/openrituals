@@ -6,8 +6,11 @@ import { pkceChallenge, randomToken, type Sealer, sha256 } from "./crypto.js";
 import type { Session, SessionStore } from "./sessions.js";
 
 export const SESSION_COOKIE = "or_session";
-const OAUTH_COOKIE = "or_oauth";
+/** One flow cookie per sign-in attempt, so sign-ins started in two tabs don't clash. */
+const flowCookie = (state: string) => `or_oauth_${state}`;
 const OAUTH_TTL_S = 600;
+/** Update last_seen_at at most this often per session. */
+const TOUCH_EVERY_MS = 5 * 60_000;
 
 export interface AuthDeps {
   oauth: GitLabOAuth;
@@ -43,6 +46,9 @@ export function sessionMiddleware(sessions: SessionStore | null) {
     if (sessions && id) {
       const session = await sessions.get(sha256(id)).catch(() => null);
       c.set("session", session);
+      if (session && Date.now() - session.lastSeenAt.getTime() > TOUCH_EVERY_MS) {
+        void sessions.touch(session.idHash).catch(() => undefined);
+      }
     }
     await next();
   });
@@ -60,7 +66,7 @@ export function authRoutes(deps: AuthDeps) {
       returnTo: safeReturnTo(c.req.query("returnTo")),
       exp: now().getTime() + OAUTH_TTL_S * 1000,
     };
-    setCookie(c, OAUTH_COOKIE, deps.sealer.seal(JSON.stringify(flow)), {
+    setCookie(c, flowCookie(flow.state), deps.sealer.seal(JSON.stringify(flow)), {
       ...cookieBase,
       path: "/auth",
       maxAge: OAUTH_TTL_S,
@@ -71,8 +77,10 @@ export function authRoutes(deps: AuthDeps) {
   app.get("/auth/callback", async (c) => {
     const fail = (reason: string) =>
       c.redirect(`${deps.publicUrl}/?signin_error=${encodeURIComponent(reason)}`, 302);
-    const raw = getCookie(c, OAUTH_COOKIE);
-    deleteCookie(c, OAUTH_COOKIE, { path: "/auth" });
+    const state = c.req.query("state") ?? "";
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(state)) return fail("state_mismatch");
+    const raw = getCookie(c, flowCookie(state));
+    deleteCookie(c, flowCookie(state), { path: "/auth" });
 
     const opened = raw ? deps.sealer.open(raw) : null;
     let flow: OAuthState | null = null;
@@ -82,7 +90,7 @@ export function authRoutes(deps: AuthDeps) {
       flow = null;
     }
     if (!flow || flow.exp < now().getTime()) return fail("expired");
-    if (c.req.query("state") !== flow.state) return fail("state_mismatch");
+    if (state !== flow.state) return fail("state_mismatch");
     if (c.req.query("error")) return fail(c.req.query("error") ?? "denied");
     const code = c.req.query("code");
     if (!code) return fail("missing_code");
@@ -103,6 +111,7 @@ export function authRoutes(deps: AuthDeps) {
         accessExpiresAt: tokens.accessExpiresAt,
         scopes: tokens.scopes ?? deps.oauth.config.scopes,
         expiresAt: new Date(now().getTime() + ttlMs),
+        lastSeenAt: now(),
       });
       setCookie(c, SESSION_COOKIE, sessionId, { ...cookieBase, path: "/", maxAge: ttlMs / 1000 });
       return c.redirect(`${deps.publicUrl}${flow.returnTo}`, 302);
@@ -116,8 +125,11 @@ export function authRoutes(deps: AuthDeps) {
     const session = c.get("session");
     if (session) {
       await deps.sessions.delete(session.idHash);
-      await deps.oauth.revoke(session.accessToken);
-      if (session.refreshToken) await deps.oauth.revoke(session.refreshToken);
+      // Best effort and bounded (5 s each, in parallel): a slow GitLab must not block sign-out.
+      await Promise.allSettled([
+        deps.oauth.revoke(session.accessToken),
+        ...(session.refreshToken ? [deps.oauth.revoke(session.refreshToken)] : []),
+      ]);
     }
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return c.body(null, 204);

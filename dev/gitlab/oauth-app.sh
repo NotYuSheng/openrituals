@@ -5,7 +5,7 @@
 # Usage: dev/gitlab/oauth-app.sh
 set -euo pipefail
 
-GL=${GL:-http://127.0.0.1:8929}
+GL=${GL:-http://127.0.0.1:${GITLAB_PORT:-8929}}
 TOKEN=${TOKEN:-glpat-openrituals-dev-spike-0001}   # created by dev/gitlab/seed.sh
 PUBLIC_URL=${PUBLIC_URL:-http://127.0.0.1:8080}
 ENV_FILE=${ENV_FILE:-.env}

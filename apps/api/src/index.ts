@@ -18,10 +18,29 @@ const sql = databaseUrl
     ? postgres({ max: 5 })
     : undefined;
 
-if (sql) {
-  const applied = await migrate(sql);
-  if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
+/**
+ * Migrate in the background with backoff so the API starts (and /healthz reports the database
+ * as unreachable) even while Postgres is still coming up or restarting.
+ */
+let migrated = false;
+async function migrateWithRetry(db: NonNullable<typeof sql>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const applied = await migrate(db);
+      if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
+      migrated = true;
+      return;
+    } catch (err) {
+      const wait = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+      console.error(
+        `Database not ready (attempt ${attempt}), retrying in ${wait / 1000}s:`,
+        String(err),
+      );
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
 }
+if (sql) void migrateWithRetry(sql);
 
 let sessions: SessionStore | undefined;
 let auth: AuthDeps | undefined;
@@ -60,7 +79,7 @@ const app = createApp({
   ...(sql && {
     pingDatabase: async () => {
       await sql`select 1`;
-      return true;
+      return migrated;
     },
   }),
   ...(auth && { auth }),

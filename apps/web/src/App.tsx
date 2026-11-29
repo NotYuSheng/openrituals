@@ -1,4 +1,4 @@
-import { type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
+import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { useCallback, useEffect, useState } from "react";
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
@@ -12,7 +12,13 @@ const SIGNIN_ERRORS: Record<string, string> = {
 
 async function getJson(url: string) {
   const res = await fetch(url, { credentials: "same-origin" });
-  return { status: res.status, body: res.ok ? await res.json() : null };
+  const body = await res.json().catch(() => null);
+  const parsed = res.ok ? null : ErrorSchema.safeParse(body);
+  return {
+    status: res.status,
+    body: res.ok ? body : null,
+    error: parsed?.success ? parsed.data.message : null,
+  };
 }
 
 export function App() {
@@ -70,6 +76,20 @@ export function App() {
       )}
 
       {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
+
+      {meta.kind === "ok" && me.kind === "error" && (
+        <section aria-label="Sign-in status">
+          <p role="alert" style={{ color: "#8A3A0B" }}>
+            Couldn't check your sign-in: {me.message}
+          </p>
+          <button type="button" onClick={loadMe} style={{ minHeight: 44, padding: "0 16px" }}>
+            Try again
+          </button>{" "}
+          {meta.value.signIn.gitlab && (
+            <a href={`/auth/login?returnTo=${returnTo}`}>Sign in with GitLab again</a>
+          )}
+        </section>
+      )}
 
       {meta.kind === "ok" && me.kind === "ok" && me.value && (
         <section aria-label="Signed in" style={{ display: "flex", alignItems: "center", gap: 12 }}>

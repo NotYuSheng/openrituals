@@ -100,13 +100,19 @@ const cookieValue = (res: Response, name: string) =>
     ?.split(";")[0]
     ?.slice(name.length + 1);
 
+/** The flow cookie is named after the state, so tests carry "name=value" as a whole. */
+const flowCookiePair = (res: Response) =>
+  res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith("or_oauth_"))
+    ?.split(";")[0];
+
 async function signIn(t: ReturnType<typeof setup>, returnTo = "/sprint") {
   const login = await t.app.request(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`);
   const authorize = new URL(login.headers.get("location") ?? "");
-  const flowCookie = cookieValue(login, "or_oauth");
   const callback = await t.app.request(
     `/auth/callback?code=good-code&state=${authorize.searchParams.get("state")}`,
-    { headers: { cookie: `or_oauth=${flowCookie}` } },
+    { headers: { cookie: flowCookiePair(login) ?? "" } },
   );
   return { login, authorize, callback, session: cookieValue(callback, "or_session") };
 }
@@ -121,7 +127,7 @@ describe("GitLab sign-in", () => {
     expect(authorize.searchParams.get("redirect_uri")).toBe(`${PUBLIC}/auth/callback`);
     expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
     expect(authorize.searchParams.get("scope")).toBe("openid profile email read_api");
-    const flowCookie = login.headers.getSetCookie().find((c) => c.startsWith("or_oauth="));
+    const flowCookie = login.headers.getSetCookie().find((c) => c.startsWith("or_oauth_"));
     expect(flowCookie).toMatch(/HttpOnly/);
     expect(flowCookie).toMatch(/Path=\/auth/);
   });
@@ -164,21 +170,26 @@ describe("GitLab sign-in", () => {
     expect(await res.json()).toMatchObject({ error: "unauthenticated" });
   });
 
-  it("rejects a callback whose state doesn't match", async () => {
+  it("rejects a callback whose state matches no sign-in in progress", async () => {
     const t = setup();
     const login = await t.app.request("/auth/login");
-    const res = await t.app.request("/auth/callback?code=good-code&state=forged", {
-      headers: { cookie: `or_oauth=${cookieValue(login, "or_oauth")}` },
+    const res = await t.app.request("/auth/callback?code=good-code&state=forged-state-value-123", {
+      headers: { cookie: flowCookiePair(login) ?? "" },
     });
-    expect(res.headers.get("location")).toBe(`${PUBLIC}/?signin_error=state_mismatch`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/?signin_error=expired`);
+    const bad = await t.app.request("/auth/callback?code=good-code&state=<script>");
+    expect(bad.headers.get("location")).toBe(`${PUBLIC}/?signin_error=state_mismatch`);
     expect(t.sessions.sessions.size).toBe(0);
   });
 
   it("rejects a callback with a tampered or missing flow cookie", async () => {
     const t = setup();
-    const res = await t.app.request("/auth/callback?code=good-code&state=x", {
-      headers: { cookie: "or_oauth=v1.not.real.cookie" },
-    });
+    const res = await t.app.request(
+      "/auth/callback?code=good-code&state=abcdefghijklmnopqrstuvwx",
+      {
+        headers: { cookie: "or_oauth_abcdefghijklmnopqrstuvwx=v1.not.real.cookie" },
+      },
+    );
     expect(res.headers.get("location")).toBe(`${PUBLIC}/?signin_error=expired`);
   });
 
@@ -187,7 +198,7 @@ describe("GitLab sign-in", () => {
     const login = await t.app.request("/auth/login");
     const state = new URL(login.headers.get("location") ?? "").searchParams.get("state");
     const res = await t.app.request(`/auth/callback?code=bad-code&state=${state}`, {
-      headers: { cookie: `or_oauth=${cookieValue(login, "or_oauth")}` },
+      headers: { cookie: flowCookiePair(login) ?? "" },
     });
     expect(res.headers.get("location")).toBe(`${PUBLIC}/?signin_error=gitlab_error`);
     expect(t.sessions.sessions.size).toBe(0);
@@ -226,6 +237,7 @@ describe("GitLab client token refresh", () => {
     accessExpiresAt: new Date("2026-12-01T09:00:30Z"),
     scopes: "read_api",
     expiresAt: new Date("2027-01-01T00:00:00Z"),
+    lastSeenAt: new Date("2026-12-01T08:00:00Z"),
     ...over,
   });
 
@@ -262,6 +274,103 @@ describe("GitLab client token refresh", () => {
     await expect(
       client.fetch(session, "/api/v4/user", {}, new Date("2026-12-01T09:00:00Z")),
     ).rejects.toBeInstanceOf(SessionExpiredError);
+  });
+});
+
+describe("review fixes", () => {
+  const session = (over: Partial<Session> = {}): Session => ({
+    idHash: "h",
+    gitlabUserId: 3,
+    username: "sam",
+    name: "Sam",
+    avatarUrl: null,
+    accessToken: "access-0",
+    refreshToken: "refresh-0",
+    accessExpiresAt: new Date("2026-12-01T09:00:30Z"),
+    scopes: "read_api",
+    expiresAt: new Date("2027-01-01T00:00:00Z"),
+    lastSeenAt: new Date("2026-12-01T08:00:00Z"),
+    ...over,
+  });
+
+  it("refreshes once when two requests need a new token at the same time", async () => {
+    const t = setup();
+    const store = new MemorySessionStore();
+    await store.create(session());
+    const client = new GitLabClient(t.oauth, store, t.gl.impl);
+    const now = new Date("2026-12-01T09:00:00Z");
+    // Each request loads its own copy of the session, as the middleware does.
+    const [a, b] = await Promise.all([
+      client.fetch((await store.get("h", now)) as Session, "/api/v4/user", {}, now),
+      client.fetch((await store.get("h", now)) as Session, "/api/v4/user", {}, now),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(t.gl.calls.filter((c) => c.url === "/oauth/token")).toHaveLength(1);
+  });
+
+  it("adopts tokens another replica already rotated instead of signing out", async () => {
+    const t = setup();
+    t.gl.state.refreshWorks = false; // our refresh token was already used elsewhere
+    const store = new MemorySessionStore();
+    await store.create(session());
+    t.gl.valid.add("access-from-replica");
+    const stale = (await store.get("h", new Date("2026-12-01T09:00:00Z"))) as Session;
+    await store.updateTokens("h", {
+      accessToken: "access-from-replica",
+      refreshToken: "refresh-from-replica",
+      accessExpiresAt: new Date("2026-12-01T11:00:00Z"),
+    });
+    const client = new GitLabClient(t.oauth, store, t.gl.impl);
+    const res = await client.fetch(stale, "/api/v4/user", {}, new Date("2026-12-01T09:00:00Z"));
+    expect(res.status).toBe(200);
+    expect(stale.accessToken).toBe("access-from-replica");
+  });
+
+  it("answers /api/v1/me with a JSON 502 when GitLab fails", async () => {
+    const t = setup();
+    const { session: id } = await signIn(t);
+    const down: typeof fetch = async () => new Response("maintenance", { status: 503 });
+    const app = createApp({
+      version: "1",
+      gitlabUrl: GITLAB_PUBLIC,
+      fetch: down,
+      auth: {
+        oauth: t.oauth,
+        sessions: t.sessions,
+        sealer: t.sealer,
+        publicUrl: PUBLIC,
+        cookieSecure: false,
+        sessionTtlDays: 30,
+      },
+    });
+    const res = await app.request("/api/v1/me", { headers: { cookie: `or_session=${id}` } });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      error: "gitlab_unavailable",
+      message: "GitLab returned 503",
+    });
+  });
+
+  it("lets sign-ins started in two tabs both complete", async () => {
+    const t = setup();
+    const loginA = await t.app.request("/auth/login");
+    const loginB = await t.app.request("/auth/login");
+    const stateA = new URL(loginA.headers.get("location") ?? "").searchParams.get("state");
+    const both = [flowCookiePair(loginA), flowCookiePair(loginB)].join("; ");
+    const res = await t.app.request(`/auth/callback?code=good-code&state=${stateA}`, {
+      headers: { cookie: both },
+    });
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/`);
+    expect(t.sessions.sessions.size).toBe(1);
+  });
+
+  it("records activity at most every few minutes", async () => {
+    const t = setup();
+    const { session: id } = await signIn(t);
+    const stored = [...t.sessions.sessions.values()][0] as Session;
+    stored.lastSeenAt = new Date(Date.now() - 10 * 60_000);
+    await t.app.request("/api/v1/meta", { headers: { cookie: `or_session=${id}` } });
+    expect(Date.now() - stored.lastSeenAt.getTime()).toBeLessThan(5_000);
   });
 });
 

@@ -12,6 +12,7 @@ export interface Session {
   accessExpiresAt: Date | null;
   scopes: string;
   expiresAt: Date;
+  lastSeenAt: Date;
 }
 
 export interface SessionStore {
@@ -43,6 +44,7 @@ interface Row {
   access_expires_at: Date | null;
   scopes: string;
   expires_at: Date;
+  last_seen_at: Date;
 }
 
 export class PgSessionStore implements SessionStore {
@@ -54,10 +56,10 @@ export class PgSessionStore implements SessionStore {
   async create(s: Session): Promise<void> {
     await this.sql`
       insert into sessions (id_hash, gitlab_user_id, username, name, avatar_url,
-        access_token_enc, refresh_token_enc, access_expires_at, scopes, expires_at)
+        access_token_enc, refresh_token_enc, access_expires_at, scopes, expires_at, last_seen_at)
       values (${s.idHash}, ${s.gitlabUserId}, ${s.username}, ${s.name}, ${s.avatarUrl},
         ${this.codec.seal(s.accessToken)}, ${s.refreshToken ? this.codec.seal(s.refreshToken) : null},
-        ${s.accessExpiresAt}, ${s.scopes}, ${s.expiresAt})`;
+        ${s.accessExpiresAt}, ${s.scopes}, ${s.expiresAt}, ${s.lastSeenAt})`;
   }
 
   async get(idHash: string, now = new Date()): Promise<Session | null> {
@@ -66,6 +68,8 @@ export class PgSessionStore implements SessionStore {
     if (!row) return null;
     const accessToken = this.codec.open(row.access_token_enc);
     if (accessToken === null) return null; // sealed with a different SESSION_SECRET
+    const refreshToken = row.refresh_token_enc ? this.codec.open(row.refresh_token_enc) : null;
+    if (row.refresh_token_enc && refreshToken === null) return null; // corrupt: end the session now
     return {
       idHash: row.id_hash,
       gitlabUserId: Number(row.gitlab_user_id),
@@ -73,10 +77,11 @@ export class PgSessionStore implements SessionStore {
       name: row.name,
       avatarUrl: row.avatar_url,
       accessToken,
-      refreshToken: row.refresh_token_enc ? this.codec.open(row.refresh_token_enc) : null,
+      refreshToken,
       accessExpiresAt: row.access_expires_at,
       scopes: row.scopes,
       expiresAt: row.expires_at,
+      lastSeenAt: row.last_seen_at,
     };
   }
 
@@ -124,7 +129,10 @@ export class MemorySessionStore implements SessionStore {
     const s = this.sessions.get(idHash);
     if (s) Object.assign(s, t);
   }
-  async touch() {}
+  async touch(idHash: string, now = new Date()) {
+    const s = this.sessions.get(idHash);
+    if (s) s.lastSeenAt = now;
+  }
   async delete(idHash: string) {
     this.sessions.delete(idHash);
   }

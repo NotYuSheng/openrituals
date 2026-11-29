@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Sql } from "postgres";
 
 const MIGRATIONS_DIR = new URL("./migrations/", import.meta.url);
@@ -8,7 +9,10 @@ const MIGRATIONS_DIR = new URL("./migrations/", import.meta.url);
  * Applies pending `NNNN_name.sql` files in order, each in its own transaction.
  * A Postgres advisory lock keeps two API replicas from migrating at the same time.
  */
-export async function migrate(sql: Sql, dir: string = MIGRATIONS_DIR.pathname): Promise<string[]> {
+export async function migrate(
+  sql: Sql,
+  dir: string = fileURLToPath(MIGRATIONS_DIR),
+): Promise<string[]> {
   const files = (await readdir(dir)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
   const applied: string[] = [];
 

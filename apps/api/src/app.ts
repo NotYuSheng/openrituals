@@ -16,7 +16,7 @@ import {
   sessionMiddleware,
 } from "./auth/routes.js";
 import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
-import { GitLabUser } from "./gitlab/oauth.js";
+import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 
 export interface AppDeps {
   version: string;
@@ -60,6 +60,7 @@ const meRoute = createRoute({
   responses: {
     200: json(MeSchema, "Signed in"),
     401: json(ErrorSchema, "Not signed in, or the GitLab session has expired"),
+    502: json(ErrorSchema, "GitLab could not be reached or returned an error"),
   },
 });
 
@@ -117,7 +118,12 @@ export function createApp(deps: AppDeps) {
         c.header("set-cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
         return c.json(unauthenticated("Your GitLab session expired; sign in again"), 401);
       }
-      throw err;
+      console.error("GitLab request for /api/v1/me failed", err);
+      const message =
+        err instanceof GitLabError
+          ? `GitLab returned ${err.status}`
+          : "GitLab could not be reached";
+      return c.json({ error: "gitlab_unavailable", message }, 502);
     }
   });
 

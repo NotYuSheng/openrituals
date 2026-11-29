@@ -39,6 +39,7 @@ describe.skipIf(!url)("Postgres", () => {
       accessExpiresAt: null,
       scopes: "read_api",
       expiresAt,
+      lastSeenAt: new Date(),
     });
 
     const [raw] =
@@ -77,7 +78,27 @@ describe.skipIf(!url)("Postgres", () => {
       accessExpiresAt: null,
       scopes: "read_api",
       expiresAt: new Date(Date.now() + 60_000),
+      lastSeenAt: new Date(),
     });
     expect(await b.get("rotated")).toBeNull();
+  });
+
+  it("ends the session when only the refresh token can't be decrypted", async () => {
+    const store = new PgSessionStore(sql, new Sealer("secret-c-that-is-long-enough-12345678"));
+    await store.create({
+      idHash: "corrupt",
+      gitlabUserId: 2,
+      username: "alex",
+      name: "Alex",
+      avatarUrl: null,
+      accessToken: "t",
+      refreshToken: "r",
+      accessExpiresAt: null,
+      scopes: "read_api",
+      expiresAt: new Date(Date.now() + 60_000),
+      lastSeenAt: new Date(),
+    });
+    await sql`update sessions set refresh_token_enc = 'v1.bad.bad.bad' where id_hash = 'corrupt'`;
+    expect(await store.get("corrupt")).toBeNull();
   });
 });

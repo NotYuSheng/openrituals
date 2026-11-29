@@ -33,7 +33,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
       # The API reaches GitLab on the compose network; browsers use the published port.
       GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
-      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-http://localhost:8929}
+      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-http://localhost:${GITLAB_PORT:-8929}}
       # Written by dev/gitlab/oauth-app.sh
       GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
       GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:-}
