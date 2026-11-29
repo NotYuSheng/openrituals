@@ -340,9 +340,99 @@ a {
   justify-self: end;
 }
 
-/* Tickets without a due date (until the tray, #11). */
-.rm-unplaced {
+/* Roadmap controls */
+.rm-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.rm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rm-chip-btn,
+.rm-segmented button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #d5dae1;
+  background: var(--surface);
+  color: #3b4350;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.rm-chip-btn.is-late {
+  border-color: var(--late-line);
+  background: var(--late-soft);
+  color: var(--late-ink);
+}
+
+.rm-chip-btn.is-on,
+.rm-segmented button.is-on {
+  background: #eef2fc;
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.rm-segmented {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.rm-segmented button {
+  border-radius: 0;
+  font-weight: 500;
+}
+
+.rm-segmented button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.rm-segmented button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.rm-segmented button + button {
+  border-left: 0;
+}
+
+/* Tray */
+.rm-tray {
+  margin-top: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.rm-tray h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.rm-tray ul {
+  list-style: none;
+  padding: 0;
   margin: 12px 0 0;
-  padding-left: 18px;
-  font-size: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.rm-tray-card {
+  border: 1.5px dashed #b9c0ca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }

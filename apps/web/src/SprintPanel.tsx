@@ -7,7 +7,8 @@ import {
   type SyncInfo,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Roadmap } from "./Roadmap.js";
+import { FilterChips, GroupByControl, localToday, Roadmap, Tray } from "./Roadmap.js";
+import { buildRoadmap, type Filter, type GroupBy } from "./roadmapLayout.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -201,31 +202,72 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
             {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
             tickets
           </p>
-          <Roadmap sprint={sprint.value.sprint} />
-          {(() => {
-            const unplaced = sprint.value.sprint.items.filter((x) => !x.dueDate);
-            if (unplaced.length === 0) return null;
-            return (
-              <section aria-label="Tickets without a due date">
-                <p className="rm-meta" style={{ marginBottom: 0 }}>
-                  {unplaced.length} ticket{unplaced.length === 1 ? " has" : "s have"} no due date
-                  and can't be placed on the timeline:
-                </p>
-                <ul className="rm-unplaced">
-                  {unplaced.map((i) => (
-                    <li key={i.ref}>
-                      <a className="rm-ref" href={i.webUrl}>
-                        {i.ref}
-                      </a>{" "}
-                      {i.title} · {i.assignees.map((a) => a.name).join(", ") || "unassigned"}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })()}
+          <RoadmapSection sprint={sprint.value.sprint} />
         </>
       )}
     </section>
+  );
+}
+
+const GROUP_BYS: GroupBy[] = ["person", "project", "status"];
+const FILTER_IDS: Filter[] = ["all", "overdue", "need_dates", "no_status", "not_started"];
+
+/** Reads ?by= and ?filter= so a view can be shared as a link. */
+export function readViewParams(search: string): { groupBy: GroupBy; filter: Filter } {
+  const q = new URLSearchParams(search);
+  const by = q.get("by") as GroupBy | null;
+  const filter = q.get("filter") as Filter | null;
+  return {
+    groupBy: by && GROUP_BYS.includes(by) ? by : "person",
+    filter: filter && FILTER_IDS.includes(filter) ? filter : "all",
+  };
+}
+
+export function writeViewParams(
+  search: string,
+  view: { groupBy: GroupBy; filter: Filter },
+): string {
+  const q = new URLSearchParams(search);
+  if (view.groupBy === "person") q.delete("by");
+  else q.set("by", view.groupBy);
+  if (view.filter === "all") q.delete("filter");
+  else q.set("filter", view.filter);
+  const out = q.toString();
+  return out ? `?${out}` : "";
+}
+
+function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["sprint"] }) {
+  const [view, setView] = useState(() => readViewParams(window.location.search));
+  const update = (next: Partial<typeof view>) => {
+    const merged = { ...view, ...next };
+    setView(merged);
+    const search = writeViewParams(window.location.search, merged);
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${search}${window.location.hash}`,
+    );
+  };
+  const today = localToday();
+  const layout = buildRoadmap(sprint, today, view);
+  return (
+    <>
+      <div className="rm-controls">
+        <FilterChips
+          counts={layout.counts}
+          filter={view.filter}
+          onChange={(filter) => update({ filter })}
+        />
+        <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
+      </div>
+      <Roadmap
+        sprint={sprint}
+        today={today}
+        groupBy={view.groupBy}
+        filter={view.filter}
+        layout={layout}
+      />
+      <Tray items={layout.tray} />
+    </>
   );
 }
