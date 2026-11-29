@@ -29,8 +29,15 @@ services:
       PGUSER: openrituals
       PGPASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}
       PGDATABASE: openrituals
-      GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
       OPENRITUALS_VERSION: 0.0.0-dev
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
+      # The API reaches GitLab on the compose network; browsers use the published port.
+      GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
+      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-http://localhost:${GITLAB_PORT:-8929}}
+      # Written by dev/gitlab/oauth-app.sh
+      GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
+      GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
       - "127.0.0.1:${API_PORT:-3100}:3000"
     depends_on:

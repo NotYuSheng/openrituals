@@ -1,13 +1,37 @@
 import { swaggerUI } from "@hono/swagger-ui";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { type Health, HealthSchema, MetaSchema } from "@openrituals/shared";
+import {
+  type ApiError,
+  ErrorSchema,
+  type Health,
+  HealthSchema,
+  MeSchema,
+  MetaSchema,
+} from "@openrituals/shared";
+import {
+  type AuthDeps,
+  type AuthVariables,
+  authRoutes,
+  SESSION_COOKIE,
+  sessionMiddleware,
+} from "./auth/routes.js";
+import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
+import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 
 export interface AppDeps {
   version: string;
   gitlabUrl: string | null;
   /** Returns true when the database answers; undefined when no database is configured. */
   pingDatabase?: () => Promise<boolean>;
+  /** Present when GitLab sign-in is configured. */
+  auth?: AuthDeps;
+  fetch?: typeof fetch;
 }
+
+const json = <T>(schema: T, description: string) => ({
+  description,
+  content: { "application/json": { schema } },
+});
 
 const healthRoute = createRoute({
   method: "get",
@@ -15,11 +39,8 @@ const healthRoute = createRoute({
   tags: ["system"],
   summary: "Liveness and dependency status",
   responses: {
-    200: { description: "Healthy", content: { "application/json": { schema: HealthSchema } } },
-    503: {
-      description: "A dependency is down",
-      content: { "application/json": { schema: HealthSchema } },
-    },
+    200: json(HealthSchema, "Healthy"),
+    503: json(HealthSchema, "A dependency is down"),
   },
 });
 
@@ -28,13 +49,32 @@ const metaRoute = createRoute({
   path: "/api/v1/meta",
   tags: ["system"],
   summary: "Facts about this OpenRituals instance",
+  responses: { 200: json(MetaSchema, "Instance facts") },
+});
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/api/v1/me",
+  tags: ["auth"],
+  summary: "The signed-in person, fetched from GitLab with their own token",
   responses: {
-    200: { description: "Instance facts", content: { "application/json": { schema: MetaSchema } } },
+    200: json(MeSchema, "Signed in"),
+    401: json(ErrorSchema, "Not signed in, or the GitLab session has expired"),
+    502: json(ErrorSchema, "GitLab could not be reached or returned an error"),
   },
 });
 
+const unauthenticated = (message = "Sign in with GitLab first"): ApiError => ({
+  error: "unauthenticated",
+  message,
+});
+
 export function createApp(deps: AppDeps) {
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono<{ Variables: AuthVariables }>();
+  const auth = deps.auth;
+  const gitlab = auth ? new GitLabClient(auth.oauth, auth.sessions, deps.fetch) : null;
+
+  app.use("*", sessionMiddleware(auth?.sessions ?? null));
 
   app.openapi(healthRoute, async (c) => {
     let database: Health["database"] = "not_configured";
@@ -46,8 +86,48 @@ export function createApp(deps: AppDeps) {
   });
 
   app.openapi(metaRoute, (c) =>
-    c.json({ name: "OpenRituals" as const, version: deps.version, gitlabUrl: deps.gitlabUrl }, 200),
+    c.json(
+      {
+        name: "OpenRituals" as const,
+        version: deps.version,
+        gitlabUrl: deps.gitlabUrl,
+        signIn: { gitlab: Boolean(auth) },
+      },
+      200,
+    ),
   );
+
+  app.openapi(meRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !gitlab) return c.json(unauthenticated(), 401);
+    try {
+      const user = GitLabUser.parse(await gitlab.json(session, "/api/v4/user"));
+      return c.json(
+        {
+          gitlabUserId: user.id,
+          username: user.username,
+          name: user.name,
+          avatarUrl: user.avatar_url ?? null,
+          webUrl: user.web_url ?? null,
+        },
+        200,
+      );
+    } catch (err) {
+      if (err instanceof SessionExpiredError) {
+        await auth?.sessions.delete(session.idHash);
+        c.header("set-cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+        return c.json(unauthenticated("Your GitLab session expired; sign in again"), 401);
+      }
+      console.error("GitLab request for /api/v1/me failed", err);
+      const message =
+        err instanceof GitLabError
+          ? `GitLab returned ${err.status}`
+          : "GitLab could not be reached";
+      return c.json({ error: "gitlab_unavailable", message }, 502);
+    }
+  });
+
+  if (auth) app.route("/", authRoutes(auth));
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",

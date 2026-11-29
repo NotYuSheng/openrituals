@@ -4,7 +4,7 @@
 # Usage: dev/gitlab/seed.sh
 set -euo pipefail
 
-GL=${GL:-http://127.0.0.1:8929}
+GL=${GL:-http://127.0.0.1:${GITLAB_PORT:-8929}}
 CONTAINER=${CONTAINER:-openrituals-gitlab-1}
 TOKEN=${TOKEN:-glpat-openrituals-dev-spike-0001}   # dev-only token, created below
 API="$GL/api/v4"

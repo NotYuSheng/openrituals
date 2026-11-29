@@ -6,6 +6,9 @@ export const MetaSchema = z
     name: z.literal("OpenRituals"),
     version: z.string().meta({ example: "0.0.0" }),
     gitlabUrl: z.url().nullable().meta({ example: "https://gitlab.example.com" }),
+    signIn: z.object({
+      gitlab: z.boolean().meta({ description: "Whether GitLab sign-in is configured" }),
+    }),
   })
   .meta({ id: "Meta" });
 export type Meta = z.infer<typeof MetaSchema>;
@@ -18,3 +21,24 @@ export const HealthSchema = z
   })
   .meta({ id: "Health" });
 export type Health = z.infer<typeof HealthSchema>;
+
+/** The signed-in person, as GitLab reports them right now. GET /api/v1/me. */
+export const MeSchema = z
+  .object({
+    gitlabUserId: z.number().int(),
+    username: z.string().meta({ example: "sam" }),
+    name: z.string().meta({ example: "Sam" }),
+    avatarUrl: z.string().nullable(),
+    webUrl: z.string().nullable(),
+  })
+  .meta({ id: "Me" });
+export type Me = z.infer<typeof MeSchema>;
+
+/** Error body for every non-2xx JSON response. */
+export const ErrorSchema = z
+  .object({
+    error: z.string().meta({ example: "unauthenticated" }),
+    message: z.string(),
+  })
+  .meta({ id: "Error" });
+export type ApiError = z.infer<typeof ErrorSchema>;

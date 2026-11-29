@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+const ConfigSchema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    OPENRITUALS_VERSION: z.string().default("0.0.0-dev"),
+    /** Origin people open in the browser, e.g. https://rituals.example.com. Used for the OAuth redirect. */
+    PUBLIC_URL: z.url().default("http://localhost:5173"),
+    /** GitLab as the API reaches it (server to server). */
+    GITLAB_URL: z.url().optional(),
+    /** GitLab as browsers reach it, if different (e.g. inside Docker). Defaults to GITLAB_URL. */
+    GITLAB_PUBLIC_URL: z.url().optional(),
+    GITLAB_CLIENT_ID: z.string().min(1).optional(),
+    GITLAB_CLIENT_SECRET: z.string().min(1).optional(),
+    GITLAB_SCOPES: z.string().default("openid profile email read_api"),
+    /** At least 32 characters; encrypts GitLab tokens at rest and the OAuth state cookie. */
+    SESSION_SECRET: z.string().min(32).optional(),
+    SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  })
+  .transform((env) => {
+    const trim = (u: string | undefined) => u?.replace(/\/+$/, "");
+    const gitlabUrl = trim(env.GITLAB_URL) ?? null;
+    const publicUrl = trim(env.PUBLIC_URL) ?? env.PUBLIC_URL;
+    const oauthReady = Boolean(
+      gitlabUrl && env.GITLAB_CLIENT_ID && env.GITLAB_CLIENT_SECRET && env.SESSION_SECRET,
+    );
+    return {
+      port: env.PORT,
+      version: env.OPENRITUALS_VERSION,
+      publicUrl,
+      gitlab: {
+        url: gitlabUrl,
+        publicUrl: trim(env.GITLAB_PUBLIC_URL) ?? gitlabUrl,
+        clientId: env.GITLAB_CLIENT_ID ?? null,
+        clientSecret: env.GITLAB_CLIENT_SECRET ?? null,
+        scopes: env.GITLAB_SCOPES,
+      },
+      oauthReady,
+      sessionSecret: env.SESSION_SECRET ?? null,
+      sessionTtlDays: env.SESSION_TTL_DAYS,
+      cookieSecure: env.COOKIE_SECURE
+        ? env.COOKIE_SECURE === "true"
+        : publicUrl.startsWith("https://"),
+    };
+  });
+
+export type Config = z.infer<typeof ConfigSchema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // Compose passes unset variables as empty strings; treat them as not set.
+  const cleaned = Object.fromEntries(
+    Object.entries(env).filter(([, v]) => v !== undefined && v !== ""),
+  );
+  return ConfigSchema.parse(cleaned);
+}
