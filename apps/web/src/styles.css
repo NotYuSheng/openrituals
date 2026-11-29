@@ -340,13 +340,6 @@ a {
   justify-self: end;
 }
 
-/* Tickets without a due date (until the tray, #11). */
-.rm-unplaced {
-  margin: 12px 0 0;
-  padding-left: 18px;
-  font-size: 14px;
-}
-
 /* Roadmap controls */
 .rm-controls {
   display: flex;
@@ -364,7 +357,7 @@ a {
 
 .rm-chip-btn,
 .rm-segmented button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid #d5dae1;
   background: var(--surface);

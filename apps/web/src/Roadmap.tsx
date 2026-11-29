@@ -6,6 +6,7 @@ import {
   type Counts,
   type Filter,
   type GroupBy,
+  type Roadmap as RoadmapLayout,
   STATUS_LABEL,
   shortDate,
   type TrayItem,
@@ -51,13 +52,16 @@ export function Roadmap({
   today = localToday(),
   groupBy = "person",
   filter = "all",
+  layout,
 }: {
   sprint: Sprint;
   today?: string;
   groupBy?: GroupBy;
   filter?: Filter;
+  /** Precomputed layout, when the caller already built one. */
+  layout?: RoadmapLayout;
 }) {
-  const r = buildRoadmap(sprint, today, { groupBy, filter });
+  const r = layout ?? buildRoadmap(sprint, today, { groupBy, filter });
   const grid = { "--days": r.days.length } as CSSProperties;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
@@ -139,6 +143,12 @@ export function Roadmap({
             {filter === "all"
               ? "No tickets with dates in this milestone yet."
               : "No tickets on the timeline match this filter."}
+          </p>
+        )}
+        {filter === "need_dates" && r.unplacedCount > 0 && (
+          <p className="rm-empty" style={{ position: "relative" }}>
+            {r.unplacedCount} more ticket{r.unplacedCount === 1 ? " has" : "s have"} no due date and{" "}
+            {r.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning details" below.
           </p>
         )}
 

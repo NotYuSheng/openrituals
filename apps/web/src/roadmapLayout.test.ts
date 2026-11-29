@@ -98,7 +98,9 @@ describe("buildRoadmap", () => {
 
   it("leaves tickets without a due date for the tray", () => {
     const r = buildRoadmap(sprint([item(1), item(2, { dueDate: null })]), "2026-11-15");
-    expect(r.unplaced.map((i) => i.iid)).toEqual([2]);
+    expect(r.unplacedCount).toBe(1);
+    expect(r.tray.map((t) => t.item.iid)).toEqual([2]);
+    expect(r.lanes.flatMap((l) => l.bars.map((b) => b.item.iid))).toEqual([1]);
   });
 
   it("widens to include today and bars outside the milestone, within a cap", () => {
@@ -178,9 +180,9 @@ describe("filters, grouping and the tray", () => {
   it("counts each chip", () => {
     expect(buildRoadmap(s, today).counts).toEqual({
       overdue: 1, // #1 (#5 is closed)
-      need_dates: 1, // #4
-      no_status: 2, // #3, #4
-      not_started: 2, // #2 and #4 (#3 starts in the future)
+      need_dates: 1, // #4 (open, no due date: listed in the tray)
+      no_status: 1, // #3 (#4 has no status but can't be on the timeline)
+      not_started: 1, // #2 (#3 starts in the future, #4 isn't on the timeline)
     });
   });
 
@@ -220,5 +222,24 @@ describe("filters, grouping and the tray", () => {
       [10, ["start date"]],
       [11, ["due date", "assignee"]],
     ]);
+  });
+
+  it("leaves closed tickets out of the tray and the need-dates count", () => {
+    const closed = item(20, { state: "closed", startDate: null, assignees: [] });
+    expect(trayItems([closed])).toEqual([]);
+    expect(buildRoadmap(sprint([closed]), today).counts.need_dates).toBe(0);
+  });
+
+  it("treats any status:: label as a status, and an open status::Done ticket as done", () => {
+    const blocked = item(21, { labels: ["status::Blocked"] });
+    const doneButOpen = item(22, { labels: ["status::Done"] });
+    const r = buildRoadmap(sprint([blocked, doneButOpen]), today);
+    expect(r.counts.no_status).toBe(0);
+    expect(statusOf(doneButOpen)).toBe("done");
+    expect(isNotStarted(doneButOpen, today)).toBe(false);
+  });
+
+  it("counts a ticket starting today as due to have started", () => {
+    expect(isNotStarted(item(23, { startDate: today, dueDate: "2026-12-04" }), today)).toBe(true);
   });
 });

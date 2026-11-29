@@ -6,6 +6,7 @@ export type Status = "done" | "review" | "in_progress" | "not_started";
 export function statusOf(item: SprintItem): Status {
   if (item.state === "closed") return "done";
   const labels = item.labels.map((l) => l.toLowerCase());
+  if (labels.includes("status::done")) return "done"; // done but not closed yet
   if (labels.includes("status::review")) return "review";
   if (labels.includes("status::in progress")) return "in_progress";
   return "not_started";
@@ -66,30 +67,33 @@ export interface Roadmap {
   todayCol: number | null;
   sprintEndCol: number | null;
   lanes: Lane[];
-  /** Tickets with no due date can't be placed (shown in the tray, #11). */
-  unplaced: SprintItem[];
+  /** Open tickets with no due date: not on the timeline, listed in the tray. */
+  unplacedCount: number;
   /** Tickets missing a start date, due date or assignee. */
   tray: TrayItem[];
   counts: Counts;
 }
 
-const STATUS_LABELS = ["status::new", "status::in progress", "status::review", "status::done"];
-
-/** Open ticket with none of the status labels. */
+/** Open ticket with no `status::` label at all. */
 export const hasNoStatus = (i: SprintItem) =>
-  i.state === "open" && !i.labels.some((l) => STATUS_LABELS.includes(l.toLowerCase()));
+  i.state === "open" && !i.labels.some((l) => l.toLowerCase().startsWith("status::"));
 
-/** Open, past its start date, and neither in progress nor in review. */
+/** Open, due to have started (start date today or earlier), and not in progress, review or done. */
 export const isNotStarted = (i: SprintItem, today: string) =>
   i.state === "open" &&
-  Boolean(i.startDate && i.startDate < today) &&
+  Boolean(i.startDate && i.startDate <= today) &&
   statusOf(i) === "not_started";
+
+/** Open and missing a start or due date. */
+const needsDates = (i: SprintItem) => i.state === "open" && (!i.startDate || !i.dueDate);
 
 export const isOverdue = (i: SprintItem, today: string) =>
   i.state === "open" && Boolean(i.dueDate && i.dueDate < today);
 
+/** Open tickets missing a start date, due date or assignee. Closed work isn't a planning gap. */
 export function trayItems(items: SprintItem[]): TrayItem[] {
   return items
+    .filter((item) => item.state === "open")
     .map((item) => ({
       item,
       missing: [
@@ -106,7 +110,7 @@ function matches(filter: Filter, i: SprintItem, today: string): boolean {
     case "overdue":
       return isOverdue(i, today);
     case "need_dates":
-      return !i.startDate || !i.dueDate;
+      return needsDates(i);
     case "no_status":
       return hasNoStatus(i);
     case "not_started":
@@ -139,17 +143,19 @@ export function buildRoadmap(
 ): Roadmap {
   const groupBy = options.groupBy ?? "person";
   const filter = options.filter ?? "all";
-  const counts: Counts = {
-    overdue: sprint.items.filter((i) => isOverdue(i, today)).length,
-    need_dates: sprint.items.filter((i) => !i.startDate || !i.dueDate).length,
-    no_status: sprint.items.filter(hasNoStatus).length,
-    not_started: sprint.items.filter((i) => isNotStarted(i, today)).length,
-  };
-  const tray = trayItems(sprint.items);
   // The date range uses every placed ticket so filtering doesn't make the chart jump.
   const allPlaced = sprint.items.filter((i) => i.dueDate);
+  // Chips count what their filter can show on the timeline. "Need dates" also counts
+  // tickets with no due date: those are listed in the tray, which the view points to.
+  const counts: Counts = {
+    overdue: allPlaced.filter((i) => isOverdue(i, today)).length,
+    need_dates: sprint.items.filter(needsDates).length,
+    no_status: allPlaced.filter(hasNoStatus).length,
+    not_started: allPlaced.filter((i) => isNotStarted(i, today)).length,
+  };
+  const tray = trayItems(sprint.items);
   const placed = allPlaced.filter((i) => matches(filter, i, today));
-  const unplaced = sprint.items.filter((i) => !i.dueDate);
+  const unplacedCount = sprint.items.filter((i) => !i.dueDate && i.state === "open").length;
 
   /** Where a bar starts: its start date, else the sprint start, else its due date. */
   const barStart = (i: SprintItem) => {
@@ -247,7 +253,7 @@ export function buildRoadmap(
     (a, b) => laneOrder(a, groupBy) - laneOrder(b, groupBy) || a.title.localeCompare(b.title),
   );
 
-  return { days, todayCol, sprintEndCol, lanes: ordered, unplaced, tray, counts };
+  return { days, todayCol, sprintEndCol, lanes: ordered, unplacedCount, tray, counts };
 }
 
 const STATUS_ORDER: Status[] = ["in_progress", "review", "not_started", "done"];
@@ -268,7 +274,7 @@ function laneFor(
     lane = { key, title: STATUS_LABEL[status] };
   } else {
     const person = item.assignees[0] ?? null;
-    key = person?.username ?? "";
+    key = person ? `@${person.username}` : "";
     lane = { key, title: person?.name ?? "Unassigned", person };
   }
   const existing = lanes.get(key);

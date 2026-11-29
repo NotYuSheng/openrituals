@@ -249,19 +249,25 @@ function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["spr
     );
   };
   const today = localToday();
-  const { counts, tray } = buildRoadmap(sprint, today);
+  const layout = buildRoadmap(sprint, today, view);
   return (
     <>
       <div className="rm-controls">
         <FilterChips
-          counts={counts}
+          counts={layout.counts}
           filter={view.filter}
           onChange={(filter) => update({ filter })}
         />
         <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
       </div>
-      <Roadmap sprint={sprint} today={today} groupBy={view.groupBy} filter={view.filter} />
-      <Tray items={tray} />
+      <Roadmap
+        sprint={sprint}
+        today={today}
+        groupBy={view.groupBy}
+        filter={view.filter}
+        layout={layout}
+      />
+      <Tray items={layout.tray} />
     </>
   );
 }

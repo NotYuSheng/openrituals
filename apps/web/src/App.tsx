@@ -56,7 +56,10 @@ export function App() {
     loadMe();
   };
 
-  const returnTo = encodeURIComponent(window.location.pathname);
+  // Keep the query (e.g. a shared ?by=&filter= view) and hash through sign-in.
+  const returnTo = encodeURIComponent(
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
 
   return (
     <main
