@@ -25,11 +25,13 @@ export interface Bar {
   /** 1-based grid columns: the bar spans [startCol, endCol). */
   startCol: number;
   endCol: number;
-  /** The start date was missing, so the bar starts at the sprint start. */
+  /** The start date was missing: the bar starts at the sprint start (or on the due date). */
   startEstimated: boolean;
   /** Bar continues past the visible range on either side. */
   clippedStart: boolean;
   clippedEnd: boolean;
+  /** The whole bar is outside the range: drawn as a one-day marker at that edge. */
+  offRange: "before" | "after" | null;
   /** Open and past due: a tail from the day after the due date up to today. */
   tail: { startCol: number; endCol: number } | null;
   overdueDays: number;
@@ -53,31 +55,56 @@ const DAY_MS = 86_400_000;
 const toUtc = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const fromUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((toUtc(b) - toUtc(a)) / DAY_MS);
+const shift = (iso: string, days: number) => fromUtc(toUtc(iso) + days * DAY_MS);
+const minDate = (ds: string[], fallback = "9999-12-31") =>
+  ds.reduce((a, b) => (b < a ? b : a), fallback);
+const maxDate = (ds: string[], fallback = "0000-01-01") =>
+  ds.reduce((a, b) => (b > a ? b : a), fallback);
 
 /**
  * Lays a sprint out on a day grid. Pure, so it can be tested without a browser.
- * The range is the milestone's dates, widened to include today and every placed bar,
- * capped at 120 days so a stray date can't produce a huge grid.
+ * The range is anchored on the milestone and today, widened for bars outside it, and capped at
+ * 120 days. A far-off date gets clipped or drawn as an edge marker; it never moves the anchor
+ * out of view.
  */
 export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
   const placed = sprint.items.filter((i) => i.dueDate);
   const unplaced = sprint.items.filter((i) => !i.dueDate);
 
-  const candidates = [
-    sprint.milestone.startDate,
-    sprint.milestone.dueDate,
-    today,
-    ...placed.flatMap((i) => [i.startDate, i.dueDate]),
-  ].filter((d): d is string => Boolean(d));
-  let from = sprint.milestone.startDate ?? candidates.reduce((a, b) => (a < b ? a : b), today);
-  let to = sprint.milestone.dueDate ?? candidates.reduce((a, b) => (a > b ? a : b), today);
-  if (today < from) from = today;
-  if (today > to) to = today;
-  for (const i of placed) {
-    if (i.startDate && i.startDate < from) from = i.startDate;
-    if (i.dueDate && i.dueDate > to) to = i.dueDate;
+  /** Where a bar starts: its start date, else the sprint start, else its due date. */
+  const barStart = (i: SprintItem) => {
+    const due = i.dueDate as string;
+    if (i.startDate) return i.startDate;
+    const ms = sprint.milestone.startDate;
+    return ms && ms <= due ? ms : due;
+  };
+
+  // Anchor: the milestone and today. Bars widen the range, but never so far that the
+  // anchor drops out: an outlier gets clipped instead of moving the whole chart.
+  const dated = placed.flatMap((i) => [barStart(i), i.dueDate as string]);
+  const anchorFrom = minDate([sprint.milestone.startDate ?? minDate(dated, today), today]);
+  const anchorTo = maxDate([sprint.milestone.dueDate ?? maxDate(dated, today), today]);
+  let from = minDate([anchorFrom, ...dated]);
+  let to = maxDate([anchorTo, ...dated]);
+  const MAX_DAYS = 120;
+  if (daysBetween(from, to) + 1 > MAX_DAYS) {
+    const anchorDays = daysBetween(anchorFrom, anchorTo) + 1;
+    if (anchorDays >= MAX_DAYS) {
+      // Very long milestone: keep the window around today.
+      from = shift(today, -Math.floor(MAX_DAYS / 2));
+      to = shift(from, MAX_DAYS - 1);
+    } else {
+      const spare = MAX_DAYS - anchorDays;
+      const wantBefore = daysBetween(from, anchorFrom);
+      const wantAfter = daysBetween(anchorTo, to);
+      let before = Math.min(wantBefore, Math.ceil(spare / 2));
+      let after = Math.min(wantAfter, spare - before);
+      before = Math.min(wantBefore, spare - after);
+      after = Math.min(wantAfter, spare - before);
+      from = shift(anchorFrom, -before);
+      to = shift(anchorTo, after);
+    }
   }
-  if (daysBetween(from, to) > 119) to = fromUtc(toUtc(from) + 119 * DAY_MS);
 
   const days: Day[] = [];
   for (let ms = toUtc(from); ms <= toUtc(to); ms += DAY_MS) {
@@ -104,26 +131,25 @@ export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
   for (const item of placed) {
     const due = item.dueDate as string;
     const startEstimated = !item.startDate;
-    const start =
-      item.startDate ??
-      (sprint.milestone.startDate && sprint.milestone.startDate <= due
-        ? sprint.milestone.startDate
-        : due);
-    const rawStart = col(start);
+    const rawStart = col(barStart(item));
     const rawEnd = col(due) + 1;
     const status = statusOf(item);
     const overdueDays = status !== "done" && due < today ? daysBetween(due, today) : 0;
+    const offRange = rawEnd <= 1 ? "before" : rawStart > n ? "after" : null;
+    // Today past the range: the tail runs to the right edge.
+    const tailEnd = todayCol !== null ? todayCol + 1 : today > to ? n + 1 : null;
     const bar: Bar = {
       item,
       status,
-      startCol: clamp(rawStart),
-      endCol: clamp(rawEnd),
+      startCol: offRange === "before" ? 1 : offRange === "after" ? n : clamp(rawStart),
+      endCol: offRange === "before" ? 2 : offRange === "after" ? n + 1 : clamp(rawEnd),
       startEstimated,
       clippedStart: rawStart < 1,
       clippedEnd: rawEnd > n + 1,
+      offRange,
       tail:
-        overdueDays > 0 && todayCol !== null
-          ? { startCol: clamp(rawEnd), endCol: clamp(todayCol + 1) }
+        overdueDays > 0 && tailEnd !== null && clamp(rawEnd) < tailEnd
+          ? { startCol: clamp(rawEnd), endCol: tailEnd }
           : null,
       overdueDays,
     };

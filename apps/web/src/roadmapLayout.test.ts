@@ -1,6 +1,6 @@
 import type { Sprint, SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { buildRoadmap, statusOf } from "./roadmap.js";
+import { buildRoadmap, statusOf } from "./roadmapLayout.js";
 
 const person = (username: string, name: string) => ({ username, name, avatarUrl: null });
 const alex = person("alex", "Alex");
@@ -108,5 +108,52 @@ describe("buildRoadmap", () => {
     const far = buildRoadmap(sprint([item(1, { dueDate: "2027-12-31" })]), "2026-11-15");
     expect(far.days).toHaveLength(120);
     expect(far.lanes[0]?.bars[0]?.clippedEnd).toBe(true);
+  });
+
+  it("keeps the sprint and today in view when one ticket starts far in the past", () => {
+    const r = buildRoadmap(sprint([item(1), item(2, { startDate: "2025-06-01" })]), "2026-11-29");
+    expect(r.days).toHaveLength(120);
+    expect(r.todayCol).not.toBeNull();
+    expect(r.sprintEndCol).not.toBeNull();
+    const outlier = r.lanes[0]?.bars.find((b) => b.item.iid === 2);
+    expect(outlier).toMatchObject({ startCol: 1, clippedStart: true, offRange: null });
+    const normal = r.lanes[0]?.bars.find((b) => b.item.iid === 1);
+    expect(normal?.tail).not.toBeNull();
+  });
+
+  it("draws a bar wholly outside the range as a marker at that edge", () => {
+    const r = buildRoadmap(
+      sprint([item(1, { startDate: "2028-06-01", dueDate: "2028-06-30" }), item(2)]),
+      "2026-11-29",
+    );
+    const off = r.lanes[0]?.bars.find((b) => b.item.iid === 1);
+    expect(off).toMatchObject({
+      offRange: "after",
+      startCol: r.days.length,
+      endCol: r.days.length + 1,
+    });
+  });
+
+  it("widens the range for a ticket with no start date due before the sprint", () => {
+    const r = buildRoadmap(
+      sprint([item(1, { startDate: null, dueDate: "2026-11-05" })]),
+      "2026-11-29",
+    );
+    expect(r.days[0]?.date).toBe("2026-11-05");
+    expect(r.lanes[0]?.bars[0]).toMatchObject({
+      startCol: 1,
+      endCol: 2,
+      startEstimated: true,
+      offRange: null,
+    });
+  });
+
+  it("keeps today in view when the milestone and today are more than 120 days apart", () => {
+    const longSprint = sprint([item(1, { startDate: "2026-01-01", dueDate: "2026-01-10" })]);
+    longSprint.milestone.startDate = "2026-01-01";
+    longSprint.milestone.dueDate = "2026-03-31";
+    const r = buildRoadmap(longSprint, "2026-11-29");
+    // Long anchor (milestone + today > 120 days): the window centres on today.
+    expect(r.todayCol).not.toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import type { Person, Sprint } from "@openrituals/shared";
 import type { CSSProperties } from "react";
-import { type Bar, buildRoadmap, STATUS_LABEL, shortDate } from "./roadmap.js";
+import { type Bar, buildRoadmap, STATUS_LABEL, shortDate } from "./roadmapLayout.js";
 
 /** Today in the viewer's time zone, as YYYY-MM-DD. */
 export function localToday(now = new Date()): string {
@@ -13,7 +13,7 @@ const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 function Avatar({ person }: { person: Person | null }) {
   return (
     <span className="rm-avatar" aria-hidden="true">
-      {person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : (person?.name[0] ?? "?")}
+      {person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : person?.name?.[0] || "?"}
     </span>
   );
 }
@@ -21,14 +21,20 @@ function Avatar({ person }: { person: Person | null }) {
 function barMeta(bar: Bar): { text: string; late: boolean } {
   const { item } = bar;
   const range = `${item.startDate ? shortDate(item.startDate) : "no start date"} → ${shortDate(item.dueDate as string)}`;
-  if (bar.status === "done") return { text: `${range} · done`, late: false };
+  const outside =
+    bar.offRange === "before"
+      ? " · before this chart"
+      : bar.offRange === "after"
+        ? " · after this chart"
+        : "";
+  if (bar.status === "done") return { text: `${range} · done${outside}`, late: false };
   if (bar.overdueDays > 0) {
     return {
-      text: `${range} · ${bar.overdueDays} day${bar.overdueDays === 1 ? "" : "s"} overdue`,
+      text: `${range} · ${bar.overdueDays} day${bar.overdueDays === 1 ? "" : "s"} overdue${outside}`,
       late: true,
     };
   }
-  return { text: range, late: false };
+  return { text: `${range}${outside}`, late: false };
 }
 
 export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; today?: string }) {
@@ -159,6 +165,7 @@ export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; toda
                           bar.startEstimated ? "is-estimated-start" : "",
                           bar.clippedStart ? "is-clipped-start" : "",
                           bar.clippedEnd ? "is-clipped-end" : "",
+                          bar.offRange ? `is-off-${bar.offRange}` : "",
                         ].join(" ")}
                         style={{ gridColumn: `${bar.startCol} / ${bar.endCol}` }}
                       />
@@ -193,7 +200,7 @@ export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; toda
           </span>
           <span>
             <i className="rm-swatch st-review" style={{ borderLeft: "3px dotted var(--ink)" }} />
-            No start date (starts at sprint start)
+            No start date (estimated start)
           </span>
         </div>
       </div>

@@ -327,3 +327,22 @@ a {
   padding: 24px 16px;
   color: var(--muted);
 }
+
+/* A bar entirely outside the visible range: a narrow arrow at that edge. */
+.rm-bar.is-off-before,
+.rm-bar.is-off-after {
+  width: 10px;
+  justify-self: start;
+  border-radius: 2px;
+}
+
+.rm-bar.is-off-after {
+  justify-self: end;
+}
+
+/* Tickets without a due date (until the tray, #11). */
+.rm-unplaced {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
