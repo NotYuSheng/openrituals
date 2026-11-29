@@ -4,7 +4,12 @@ import { HealthSchema, MetaSchema } from "./index.js";
 describe("shared schemas", () => {
   it("accepts a valid meta document", () => {
     expect(
-      MetaSchema.parse({ name: "OpenRituals", version: "0.0.0", gitlabUrl: null }),
+      MetaSchema.parse({
+        name: "OpenRituals",
+        version: "0.0.0",
+        gitlabUrl: null,
+        signIn: { gitlab: false },
+      }),
     ).toMatchObject({ name: "OpenRituals" });
   });
 

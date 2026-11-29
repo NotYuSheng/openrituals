@@ -1,22 +1,55 @@
-import { type Meta, MetaSchema } from "@openrituals/shared";
-import { useEffect, useState } from "react";
+import { type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
+import { useCallback, useEffect, useState } from "react";
 
-type State = { kind: "loading" } | { kind: "ok"; meta: Meta } | { kind: "error"; message: string };
+type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
+
+const SIGNIN_ERRORS: Record<string, string> = {
+  expired: "The sign-in took too long or was started in another browser. Try again.",
+  state_mismatch: "The sign-in couldn't be verified. Try again.",
+  access_denied: "You declined access on GitLab.",
+  gitlab_error: "GitLab didn't accept the sign-in. Check the OAuth application settings.",
+};
+
+async function getJson(url: string) {
+  const res = await fetch(url, { credentials: "same-origin" });
+  return { status: res.status, body: res.ok ? await res.json() : null };
+}
 
 export function App() {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [meta, setMeta] = useState<Load<Meta>>({ kind: "loading" });
+  const [me, setMe] = useState<Load<Me | null>>({ kind: "loading" });
+  const signinError = new URLSearchParams(window.location.search).get("signin_error");
+
+  const loadMe = useCallback(() => {
+    getJson("/api/v1/me")
+      .then(({ status, body }) =>
+        setMe(
+          status === 401
+            ? { kind: "ok", value: null }
+            : { kind: "ok", value: MeSchema.parse(body) },
+        ),
+      )
+      .catch((err: unknown) => setMe({ kind: "error", message: String(err) }));
+  }, []);
 
   useEffect(() => {
-    fetch("/api/v1/meta")
-      .then((res) => {
-        if (!res.ok) throw new Error(`API returned ${res.status}`);
-        return res.json();
+    getJson("/api/v1/meta")
+      .then(({ status, body }) => {
+        if (status !== 200) throw new Error(`API returned ${status}`);
+        setMeta({ kind: "ok", value: MetaSchema.parse(body) });
       })
-      .then((json) => setState({ kind: "ok", meta: MetaSchema.parse(json) }))
       .catch((err: unknown) =>
-        setState({ kind: "error", message: err instanceof Error ? err.message : String(err) }),
+        setMeta({ kind: "error", message: err instanceof Error ? err.message : String(err) }),
       );
-  }, []);
+    loadMe();
+  }, [loadMe]);
+
+  const signOut = async () => {
+    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+    loadMe();
+  };
+
+  const returnTo = encodeURIComponent(window.location.pathname);
 
   return (
     <main
@@ -25,25 +58,72 @@ export function App() {
         maxWidth: 640,
         margin: "48px auto",
         padding: "0 16px",
+        lineHeight: 1.5,
       }}
     >
       <h1>OpenRituals</h1>
-      <p>
-        Open-source sprint rituals for GitLab teams. Nothing to see yet: this page checks the API.
-      </p>
-      {state.kind === "loading" && <p>Checking the API…</p>}
-      {state.kind === "error" && <p role="alert">API not reachable: {state.message}</p>}
-      {state.kind === "ok" && (
-        <dl>
-          <dt>API version</dt>
-          <dd>{state.meta.version}</dd>
-          <dt>GitLab</dt>
-          <dd>{state.meta.gitlabUrl ?? "not configured"}</dd>
-        </dl>
+
+      {signinError && (
+        <p role="alert" style={{ color: "#8A3A0B" }}>
+          {SIGNIN_ERRORS[signinError] ?? `Sign-in failed (${signinError}).`}
+        </p>
       )}
-      <p>
-        <a href="/docs">API docs</a> · <a href="/openapi.json">OpenAPI spec</a>
-      </p>
+
+      {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
+
+      {meta.kind === "ok" && me.kind === "ok" && me.value && (
+        <section aria-label="Signed in" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {me.value.avatarUrl && (
+            <img
+              src={me.value.avatarUrl}
+              alt=""
+              width={40}
+              height={40}
+              style={{ borderRadius: "50%" }}
+            />
+          )}
+          <p style={{ margin: 0 }}>
+            Signed in as <strong>{me.value.name}</strong> (@{me.value.username})
+          </p>
+          <button type="button" onClick={signOut} style={{ minHeight: 44, padding: "0 16px" }}>
+            Sign out
+          </button>
+        </section>
+      )}
+
+      {meta.kind === "ok" && me.kind === "ok" && !me.value && (
+        <section aria-label="Sign in">
+          {meta.value.signIn.gitlab ? (
+            <a
+              href={`/auth/login?returnTo=${returnTo}`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                minHeight: 44,
+                padding: "0 20px",
+                borderRadius: 8,
+                background: "#2557D6",
+                color: "#FFFFFF",
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              Sign in with GitLab
+            </a>
+          ) : (
+            <p>
+              GitLab sign-in isn't configured yet. See <code>docs/setup-gitlab-oauth.md</code>.
+            </p>
+          )}
+        </section>
+      )}
+
+      {meta.kind === "ok" && (
+        <p style={{ color: "#59606B" }}>
+          API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
+          <a href="/docs">API docs</a>
+        </p>
+      )}
     </main>
   );
 }

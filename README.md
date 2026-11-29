@@ -46,8 +46,8 @@ Screen-by-screen notes are in [docs/design](docs/design/README.md).
 
 ## Sign-in
 
-OpenRituals signs people in with GitLab (OAuth / OpenID Connect, available on the free
-edition). It calls GitLab as that person, so everyone sees only what GitLab already lets
+OpenRituals signs people in with GitLab (OAuth 2.0 with PKCE, available on the free
+edition; setup in [docs/setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)). It calls GitLab as that person, so everyone sees only what GitLab already lets
 them see. Agents use a token tied to a person and never get more access than that person.
 
 ## Quick start (development)
@@ -62,6 +62,8 @@ docker compose up -d --build        # API, web app, Postgres and a throwaway Git
 # GitLab's first boot takes a few minutes:
 until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/sign_in)" = 200 ]; do sleep 10; done
 dev/gitlab/seed.sh                  # sample team, projects, a sprint milestone and issues
+dev/gitlab/oauth-app.sh             # registers GitLab sign-in and writes .env
+docker compose up -d api            # pick up the sign-in settings
 ```
 
 | Service                                | URL                   |
