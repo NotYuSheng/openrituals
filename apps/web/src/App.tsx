@@ -146,6 +146,8 @@ export function App() {
         </section>
       )}
 
+      {meta.kind === "ok" && me.kind === "ok" && me.value && <TabBar />}
+
       {meta.kind === "ok" && (
         <p style={{ color: "#59606B" }}>
           API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
@@ -153,5 +155,35 @@ export function App() {
         </p>
       )}
     </main>
+  );
+}
+
+/** Phone navigation (#15). Sections not built yet are shown but disabled. */
+function TabBar() {
+  const tabs = [
+    { label: "Today" },
+    { label: "Sprint", current: true },
+    { label: "Rituals" },
+    { label: "Team" },
+    { label: "Inbox" },
+  ];
+  return (
+    <nav className="tabbar" aria-label="Main">
+      {tabs.map((t) =>
+        t.current ? (
+          // The current section: not a link, so tapping it keeps the view (and its URL) as is.
+          <span key={t.label} aria-current="page" className="is-on">
+            <span className="tabbar-mark" />
+            {t.label}
+          </span>
+        ) : (
+          <span key={t.label} aria-disabled="true" title="Coming soon">
+            <span className="tabbar-mark" />
+            {t.label}
+            <small>soon</small>
+          </span>
+        ),
+      )}
+    </nav>
   );
 }

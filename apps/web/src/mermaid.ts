@@ -1,0 +1,91 @@
+import type { Sprint, SprintItem } from "@openrituals/shared";
+import { statusOf } from "./roadmapLayout.js";
+
+/**
+ * A Mermaid gantt chart of the sprint, grouped by person, for pasting into a GitLab milestone
+ * description (GitLab renders ```mermaid blocks natively, on Free too).
+ *
+ * Task states: closed/done → `done`; in progress or review → `active`; open and past due →
+ * `crit` (combined with `active` when work has started). Tickets without a due date are left
+ * out; tickets without a start date start at the sprint start.
+ */
+export function toMermaid(
+  sprint: Sprint,
+  today: string,
+  items: SprintItem[] = sprint.items,
+): string {
+  const lines = [
+    "```mermaid",
+    "gantt",
+    `  title ${clean(`${sprint.milestone.title} (${sprint.group})`)}`,
+    "  dateFormat YYYY-MM-DD",
+    "  axisFormat %d %b",
+  ];
+
+  // Keyed by username (unique), shown by name; "" = unassigned, listed last.
+  const byPerson = new Map<string, { name: string; items: SprintItem[] }>();
+  for (const item of items) {
+    if (!item.dueDate) continue;
+    const person = item.assignees[0];
+    const key = person ? `@${person.username}` : "";
+    const entry = byPerson.get(key) ?? {
+      name: person?.name || person?.username || "Unassigned",
+      items: [],
+    };
+    entry.items.push(item);
+    byPerson.set(key, entry);
+  }
+  const people = [...byPerson.entries()].sort(([ka, a], [kb, b]) =>
+    ka === "" ? 1 : kb === "" ? -1 : a.name.localeCompare(b.name) || ka.localeCompare(kb),
+  );
+
+  let n = 0;
+  for (const [, person] of people) {
+    lines.push(`  section ${clean(person.name)}`);
+    const sorted = person.items.sort((a, b) =>
+      (a.startDate ?? "").localeCompare(b.startDate ?? ""),
+    );
+    for (const item of sorted) {
+      const due = item.dueDate as string;
+      // Never start after the due date: Mermaid can't draw a negative bar.
+      const start = earlier(item.startDate ?? sprint.milestone.startDate, due);
+      const tags = taskTags(item, today);
+      const label = clean(`${shortRef(item)} ${item.title}`);
+      // Mermaid end dates are exclusive: add a day so the due date is included.
+      lines.push(`    ${label} :${[...tags, `t${++n}`, start, addDay(due)].join(", ")}`);
+    }
+  }
+  if (n === 0)
+    lines.push(
+      "  section No dated tickets",
+      "    Nothing to show :milestone, m0, " + today + ", 0d",
+    );
+  lines.push("```");
+  return lines.join("\n");
+}
+
+function taskTags(item: SprintItem, today: string): string[] {
+  const status = statusOf(item);
+  if (status === "done") return ["done"];
+  const tags: string[] = [];
+  if (item.dueDate && item.dueDate < today) tags.push("crit");
+  if (status === "in_progress" || status === "review") tags.push("active");
+  return tags;
+}
+
+/** "core#5" rather than "my-team/core#5", to keep labels short. */
+const shortRef = (item: SprintItem) => `${item.projectPath.split("/").at(-1)}#${item.iid}`;
+
+/**
+ * Mermaid gantt treats ":" as the task/metadata separator and "#123;" as an entity code, and a
+ * backtick could close the Markdown fence. Dropping ":", ";" and "`" handles all three.
+ */
+const clean = (s: string) => s.replace(/[:;`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+
+const earlier = (a: string | null, b: string) => (a && a <= b ? a : b);
+
+function addDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}

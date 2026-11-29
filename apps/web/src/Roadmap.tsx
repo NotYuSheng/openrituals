@@ -1,5 +1,5 @@
 import type { Person, Sprint } from "@openrituals/shared";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import {
   type Bar,
   buildRoadmap,
@@ -138,19 +138,7 @@ export function Roadmap({
           )}
         </div>
 
-        {r.lanes.length === 0 && (
-          <p className="rm-empty">
-            {filter === "all"
-              ? "No tickets with dates in this milestone yet."
-              : "No tickets on the timeline match this filter."}
-          </p>
-        )}
-        {filter === "need_dates" && r.unplacedCount > 0 && (
-          <p className="rm-empty" style={{ position: "relative" }}>
-            {r.unplacedCount} more ticket{r.unplacedCount === 1 ? " has" : "s have"} no due date and{" "}
-            {r.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning details" below.
-          </p>
-        )}
+        <EmptyNotes layout={r} filter={filter} />
 
         {r.lanes.map((lane) => (
           <section key={lane.key || "unassigned"} aria-label={lane.title}>
@@ -329,5 +317,127 @@ export function Tray({ items }: { items: TrayItem[] }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Copies the sprint as a Mermaid gantt block; falls back to a selectable text box. */
+export function CopyMermaid({ text, filtered }: { text: string; filtered: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setState("idle"), 2500);
+    } catch {
+      setState("manual");
+    }
+  };
+  return (
+    <div className="rm-copy">
+      <button type="button" className="rm-chip-btn" onClick={copy}>
+        {state === "copied" ? "Copied" : filtered ? "Copy this view as Mermaid" : "Copy as Mermaid"}
+      </button>
+      <span role="status" className="rm-meta">
+        {state === "copied" ? "Paste it into a GitLab milestone description." : ""}
+      </span>
+      {state === "manual" && (
+        <label className="rm-copy-manual">
+          Copy this into a GitLab milestone description:
+          <textarea readOnly rows={8} value={text} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Phone layout (#15): a list per lane, each ticket with a mini timeline. */
+export function RoadmapList({
+  layout,
+  milestoneTitle,
+  filter = "all",
+}: {
+  layout: RoadmapLayout;
+  milestoneTitle: string;
+  filter?: Filter;
+}) {
+  const n = layout.days.length;
+  const pct = (col: number) => `${((col - 1) / n) * 100}%`;
+  const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
+  return (
+    <section className="rm-list" aria-label={`Roadmap for ${milestoneTitle}`}>
+      <EmptyNotes layout={layout} filter={filter} />
+      {layout.lanes.map((lane) => (
+        <section key={lane.key || "~unassigned"} aria-label={lane.title}>
+          <h3 className="rm-list-lane">
+            {lane.person !== undefined && <Avatar person={lane.person} />}
+            {lane.title}
+            <small>
+              {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
+            </small>
+          </h3>
+          <ul>
+            {lane.bars.map((bar) => {
+              const meta = barMeta(bar);
+              return (
+                <li key={bar.item.ref} className="rm-list-card">
+                  <div className="rm-list-top">
+                    <a className="rm-ref" href={bar.item.webUrl}>
+                      {bar.item.ref}
+                    </a>
+                    <span className={`rm-chip st-${bar.status}`}>{STATUS_LABEL[bar.status]}</span>
+                  </div>
+                  <span className="rm-title">{bar.item.title}</span>
+                  <span className={`rm-meta${meta.late ? " is-late" : ""}`}>{meta.text}</span>
+                  <span className="rm-mini" aria-hidden="true">
+                    {bar.tail && (
+                      <span
+                        className="rm-mini-tail"
+                        style={{
+                          left: pct(bar.tail.startCol),
+                          width: `${((bar.tail.endCol - bar.tail.startCol) / n) * 100}%`,
+                        }}
+                      />
+                    )}
+                    <span
+                      className={`rm-mini-bar st-${bar.status}`}
+                      style={{
+                        left: pct(bar.startCol),
+                        width: `${((bar.endCol - bar.startCol) / n) * 100}%`,
+                      }}
+                    />
+                    {todayLeft && <span className="rm-mini-today" style={{ left: todayLeft }} />}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </section>
+  );
+}
+
+/** Empty-state and "see the tray" notes, shared by the chart and the phone list. */
+function EmptyNotes({ layout, filter }: { layout: RoadmapLayout; filter: Filter }) {
+  return (
+    <>
+      {layout.lanes.length === 0 && (
+        <p className="rm-empty" style={{ position: "relative" }}>
+          {filter === "all"
+            ? "No tickets with dates in this milestone yet."
+            : "No tickets on the timeline match this filter."}
+        </p>
+      )}
+      {filter === "need_dates" && layout.unplacedCount > 0 && (
+        <p className="rm-empty" style={{ position: "relative" }}>
+          {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no due
+          date and {layout.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning
+          details" below.
+        </p>
+      )}
+    </>
   );
 }

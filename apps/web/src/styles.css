@@ -436,3 +436,165 @@ a {
   gap: 4px;
   min-width: 0;
 }
+
+/* Copy as Mermaid */
+.rm-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.rm-copy-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  font-size: 14px;
+}
+
+.rm-copy-manual textarea {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
+/* Phone list (#15): hidden on wider screens, replaces the chart below 640px. */
+.rm-list,
+.tabbar {
+  display: none;
+}
+
+.rm-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rm-list-lane {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+
+.rm-list-lane small {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rm-list-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rm-list-top {
+  display: flex;
+  align-items: center;
+}
+
+.rm-mini {
+  position: relative;
+  display: block;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 5px;
+  background: #f1f3f6;
+}
+
+.rm-mini-bar,
+.rm-mini-tail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border-radius: 5px;
+}
+
+.rm-mini-tail {
+  background: repeating-linear-gradient(135deg, #f8d9c6 0 4px, var(--late-soft) 4px 8px);
+  border: 1px solid var(--late-line);
+}
+
+.rm-mini-today {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--accent);
+}
+
+.tabbar a,
+.tabbar > span {
+  flex: 1;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.tabbar small {
+  font-weight: 400;
+  font-size: 10px;
+}
+
+.tabbar .is-on {
+  color: var(--accent-ink);
+}
+
+.tabbar-mark {
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.tabbar .is-on .tabbar-mark {
+  background: var(--accent);
+}
+
+@media (max-width: 639px) {
+  .rm {
+    display: none;
+  }
+
+  .rm-list {
+    display: block;
+  }
+
+  .rm-segmented {
+    margin-left: 0;
+  }
+
+  .tabbar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    padding: 4px 4px 12px;
+    z-index: 10;
+  }
+
+  body {
+    padding-bottom: 72px;
+  }
+}
