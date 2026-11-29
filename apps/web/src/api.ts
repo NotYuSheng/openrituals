@@ -1,0 +1,27 @@
+import { ErrorSchema } from "@openrituals/shared";
+
+/** GET a JSON endpoint and parse it; throws with the API's own message on failure. */
+export async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Promise<T> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  return parse(await bodyOrThrow(res));
+}
+
+/** Send JSON (or nothing) with a write method; returns the parsed body, or null for 204. */
+export async function send(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown) {
+  const res = await fetch(url, {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+  return res.status === 204 ? null : bodyOrThrow(res);
+}
+
+async function bodyOrThrow(res: Response): Promise<unknown> {
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = ErrorSchema.safeParse(body);
+    throw new Error(err.success ? err.data.message : `The API returned ${res.status}`);
+  }
+  return body;
+}

@@ -39,6 +39,9 @@ export const TIME_OFF_LABELS: Record<TimeOffKind, string> = {
 export const PortionSchema = z.enum(["full", "am", "pm"]).meta({ id: "TimeOffPortion" });
 export type Portion = z.infer<typeof PortionSchema>;
 
+/** Longest range one GET /api/v1/availability request can cover, in days. */
+export const MAX_RANGE_DAYS = 186;
+
 /** Longest single time-off entry, in days (inclusive). */
 export const MAX_TIME_OFF_DAYS = 366;
 

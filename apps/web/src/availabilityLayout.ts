@@ -1,0 +1,201 @@
+import {
+  type AvailabilityResponse,
+  addDays,
+  availableDays,
+  dayAvailability,
+  eachDay,
+  type Portion,
+  type TeamMember,
+  TIME_OFF_LABELS,
+  type TimeOff,
+  type TimeOffKind,
+  weekdayIndex,
+} from "@openrituals/shared";
+
+/** Short codes shown in grid cells, so a kind never depends on colour alone. */
+export const KIND_CODE: Record<TimeOffKind, string> = {
+  leave: "L",
+  exam: "E",
+  study: "S",
+  in_lieu: "IL",
+  training: "T",
+  other: "O",
+};
+
+const PORTION_LABEL: Record<Portion, string> = {
+  full: "all day",
+  am: "morning",
+  pm: "afternoon",
+};
+
+const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export interface Cell {
+  date: string;
+  usual: number;
+  available: number;
+  /** Entries covering this day, first added first. */
+  entries: TimeOff[];
+  /** What the cell shows: "E", "L½", "–" (not a working day), "" (working). */
+  code: string;
+  /** Kind of the first entry, for styling; null when there's no time off. */
+  kind: TimeOffKind | null;
+  /** Spelled out for screen readers and tooltips. */
+  label: string;
+}
+
+export interface Row {
+  person: TeamMember;
+  cells: Cell[];
+  /** Days available in the range, after time off. */
+  available: number;
+  /** Days the working pattern gives in the range. */
+  usual: number;
+  canEdit: boolean;
+}
+
+export interface Day {
+  date: string;
+  weekday: string;
+  dayOfMonth: number;
+  isToday: boolean;
+  /** Saturday or Sunday; shaded in the header only. */
+  isWeekend: boolean;
+}
+
+export interface Grid {
+  days: Day[];
+  rows: Row[];
+}
+
+/** Monday on or before `iso`. */
+export function startOfWeek(iso: string): string {
+  return addDays(iso, -weekdayIndex(iso));
+}
+
+const fmtDays = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+function describeCell(person: TeamMember, date: string, usual: number, entries: TimeOff[]) {
+  const when = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+  const parts = entries.map(
+    (t) =>
+      `${TIME_OFF_LABELS[t.kind]}, ${PORTION_LABEL[t.portion]}${t.reachable ? ", reachable" : ""}${t.note ? ` (${t.note})` : ""}`,
+  );
+  const base = usual === 0 ? "not a working day" : usual === 0.5 ? "half working day" : "working";
+  return `${person.name}, ${when}: ${parts.length ? parts.join("; ") : base}`;
+}
+
+/** The people × days grid for an availability response. */
+export function buildGrid(data: AvailabilityResponse, today: string): Grid {
+  const dates = eachDay(data.from, data.to);
+  const days = dates.map((date) => {
+    const wd = weekdayIndex(date);
+    return {
+      date,
+      weekday: WEEKDAY[wd] as string,
+      dayOfMonth: Number(date.slice(8)),
+      isToday: date === today,
+      isWeekend: wd >= 5,
+    };
+  });
+  const rows = data.people.map((person) => {
+    const mine = data.timeOff.filter((t) => t.gitlabUserId === person.gitlabUserId);
+    let available = 0;
+    let usual = 0;
+    const cells = dates.map((date) => {
+      const entries = mine.filter((t) => t.startDate <= date && t.endDate >= date);
+      const d = dayAvailability(date, person.pattern, entries);
+      available += d.available;
+      usual += d.usual;
+      const first = entries[0];
+      let code = d.usual === 0 ? "–" : "";
+      if (first) {
+        code = KIND_CODE[first.kind] + (d.off < 1 ? "½" : "") + (entries.length > 1 ? "+" : "");
+      }
+      return {
+        date,
+        usual: d.usual,
+        available: d.available,
+        entries,
+        code,
+        kind: first?.kind ?? null,
+        label: describeCell(person, date, d.usual, entries),
+      };
+    });
+    return {
+      person,
+      cells,
+      available,
+      usual,
+      canEdit: data.me.lead || person.gitlabUserId === data.me.gitlabUserId,
+    };
+  });
+  return { days, rows };
+}
+
+/** The fields of a time-off form that affect capacity. */
+export interface Draft {
+  startDate: string;
+  endDate: string;
+  portion: Portion;
+}
+
+export interface Impact {
+  /** Working days this entry takes off, on top of time off already booked. */
+  takes: number;
+  /** Availability in the shown range before and after saving. */
+  before: number;
+  after: number;
+}
+
+/**
+ * What saving a time-off form would do to someone's capacity, shown before saving. `others`
+ * is their existing time off; the entry being edited (if any) is left out of it by the caller.
+ */
+export function previewImpact(
+  person: TeamMember,
+  others: readonly TimeOff[],
+  draft: Draft,
+  range: { from: string; to: string },
+): Impact | null {
+  if (!draft.startDate || !draft.endDate || draft.endDate < draft.startDate) return null;
+  const withDraft = [...others, draft];
+  const own = (list: readonly Draft[]) =>
+    availableDays(person.pattern, list, draft.startDate, draft.endDate);
+  return {
+    takes: own(others) - own(withDraft),
+    before: availableDays(person.pattern, others, range.from, range.to),
+    after: availableDays(person.pattern, withDraft, range.from, range.to),
+  };
+}
+
+/** One sentence for the form, e.g. "Takes 2 working days off. 16 Nov – 13 Dec: 20 → 18 days." */
+export function impactText(impact: Impact, range: { from: string; to: string }): string {
+  const short = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  const takes =
+    impact.takes === 0
+      ? "Takes no working days off (already off, or not working then)."
+      : `Takes ${impact.takes === 1 ? "1 working day" : `${impact.takes} working days`} off.`;
+  return `${takes} ${short(range.from)} – ${short(range.to)}: ${impact.before} → ${fmtDays(impact.after)} available.`;
+}
+
+/** "Mon–Thu, Fri half day" style summary of a working pattern. */
+export function patternSummary(pattern: readonly number[]): string {
+  const total = pattern.reduce((a, b) => a + b, 0);
+  if (pattern.join() === "1,1,1,1,1,0,0") return "5 days a week (Mon–Fri)";
+  const days = pattern
+    .map((v, i) => (v === 1 ? WEEKDAY[i] : v === 0.5 ? `${WEEKDAY[i]} ½` : null))
+    .filter(Boolean)
+    .join(", ");
+  return `${fmtDays(total)} a week${days ? ` (${days})` : ""}`;
+}
