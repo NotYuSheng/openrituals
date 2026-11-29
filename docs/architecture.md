@@ -1,0 +1,74 @@
+# Architecture (draft)
+
+```
+ browser / phone (PWA)      coding agent (MCP or HTTP)
+           \                    /
+            \                  /
+         OpenRituals API  (OpenAPI, scoped tokens, drafts, audit)
+            |          \
+            |           Postgres  (standups, retro, availability, drafts, cache)
+            |
+         GitLab API  (as the signed-in person)
+```
+
+## Components
+
+- **API service.** Holds the GitLab sign-in, calls GitLab on behalf of the person, caches
+  GitLab data, stores ritual data, and generates the OpenAPI spec from code.
+- **Web app.** The UI. Uses only the public API. Installable as a PWA.
+- **MCP server.** A thin wrapper over the public API so agents get typed tools
+  (`get_sprint_health`, `list_overdue`, `draft_standup_summary`, …).
+- **Postgres.** Only data GitLab cannot hold. Tickets are never copied as a source of truth;
+  the cache can be dropped and rebuilt.
+
+Stack: to be decided in M0 (FastAPI or a TypeScript framework with schema-first OpenAPI).
+
+## Data ownership
+
+| Data | Lives in |
+|---|---|
+| Tickets, dates, assignees, labels, estimates, time spent, MRs | GitLab |
+| Milestones / iterations | GitLab |
+| Standups, retro cards and votes, session notes | OpenRituals |
+| Working patterns, time off, holidays | OpenRituals |
+| Team rules (RAG thresholds, review target, spike timebox) | OpenRituals |
+| Drafts, tokens, audit log | OpenRituals |
+| Retro actions | GitLab issues (created on approval) |
+
+## Authentication
+
+- **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API
+  stores a refresh token per person and calls GitLab as them.
+- **Agents:** a personal OpenRituals token, scoped (`read`, `write:drafts`, `write:direct`),
+  always tied to a person. Optionally accept a GitLab personal access token and resolve the
+  person from it. Device-code sign-in for CLIs, if the GitLab version supports it.
+- An agent never has more access than the person it acts for.
+
+## Writes and approvals
+
+Every write that reaches people or changes GitLab is a **draft** unless the token has
+`write:direct` and the team allows it. Drafts carry a preview, the author (person and
+agent), and an approve / edit / reject action. Every write is in the audit log.
+
+## GitLab editions
+
+Built for **GitLab Free**. On start-up and on demand the API detects version and edition
+and switches on adapters for paid features. Nothing requires a paid edition.
+
+| Need | Free (default) | Premium / Ultimate (if detected) |
+|---|---|---|
+| Sprint container | Milestones | Iterations and cadences |
+| Start and due dates | Issue dates; missing start → first day "in progress" | Same, plus epic dates |
+| Rows above tickets | Person, project, label | Epics |
+| Dependencies | "Relates to" (info only) | "Blocks / blocked by" arrows |
+| Ticket health | Computed by OpenRituals | Also read/write GitLab health status |
+| Estimates | Time estimate and time spent | Weight |
+| Assignees | One | Several, capacity split |
+| Burndown | Computed from issue events | Link to GitLab's chart |
+| Status labels | Plain labels; OpenRituals enforces one status | Scoped labels |
+
+Scoped labels are Premium-only, so on Free a ticket can carry two `status::` labels.
+OpenRituals treats them as one status and flags conflicts.
+
+Do not copy code from GitLab's proprietary `ee/` directory. Reimplement behaviour
+independently.
