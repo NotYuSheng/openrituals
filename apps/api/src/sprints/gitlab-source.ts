@@ -1,0 +1,207 @@
+import type { Milestone, Person, Sprint, SprintItem } from "@openrituals/shared";
+import type { Session } from "../auth/sessions.js";
+import type { GitLabClient } from "../gitlab/client.js";
+import { graphql } from "../gitlab/graphql.js";
+import { GitLabError } from "../gitlab/oauth.js";
+
+/**
+ * Reads sprints from GitLab with GraphQL work items: one paginated query returns dates,
+ * assignees, labels and time tracking for every project in the group, on GitLab Free from
+ * 18.x (see docs/gitlab-free-api.md). Only fields that exist on CE are requested.
+ */
+
+const MILESTONES = `query Milestones($group: ID!, $after: String) {
+  group(fullPath: $group) {
+    milestones(includeAncestors: true, first: 100, after: $after, sort: DUE_DATE_DESC) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id title state startDate dueDate webPath }
+    }
+  }
+}`;
+
+const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String) {
+  group(fullPath: $group) {
+    workItems(milestoneTitle: $milestone, includeDescendants: true, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        iid title state webUrl closedAt
+        namespace { fullPath }
+        workItemType { name }
+        widgets {
+          type
+          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
+          ... on WorkItemWidgetLabels { labels { nodes { title } } }
+          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+          ... on WorkItemWidgetMilestone { milestone { id } }
+        }
+      }
+    }
+  }
+}`;
+
+/** Upper bound on pages so a misconfigured milestone can't page forever. */
+const MAX_PAGES = 50;
+
+interface MilestoneNode {
+  id: string;
+  title: string;
+  state: string;
+  startDate: string | null;
+  dueDate: string | null;
+  webPath: string | null;
+}
+
+interface Widget {
+  type: string;
+  startDate?: string | null;
+  dueDate?: string | null;
+  assignees?: { nodes: { username: string; name: string; avatarUrl: string | null }[] };
+  labels?: { nodes: { title: string }[] };
+  timeEstimate?: number | null;
+  totalTimeSpent?: number | null;
+  milestone?: { id: string } | null;
+}
+
+interface WorkItemNode {
+  iid: string;
+  title: string;
+  state: string;
+  webUrl: string;
+  closedAt: string | null;
+  namespace: { fullPath: string } | null;
+  workItemType: { name: string } | null;
+  widgets: Widget[];
+}
+
+export class GroupNotFoundError extends GitLabError {
+  constructor(group: string) {
+    super(`Group "${group}" not found, or you don't have access to it`, 404);
+  }
+}
+
+export class GitLabSprintSource {
+  constructor(
+    private readonly client: GitLabClient,
+    /** Browser-facing GitLab URL, for turning relative paths into links. */
+    private readonly gitlabPublicUrl: string,
+  ) {}
+
+  async milestones(session: Session, group: string): Promise<Milestone[]> {
+    const all: Milestone[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data: {
+        group: {
+          milestones: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: MilestoneNode[];
+          };
+        } | null;
+      } = await graphql(this.client, session, MILESTONES, { group, after });
+      if (!data.group) throw new GroupNotFoundError(group);
+      all.push(...data.group.milestones.nodes.map((m) => this.#milestone(m)));
+      if (!data.group.milestones.pageInfo.hasNextPage) break;
+      after = data.group.milestones.pageInfo.endCursor;
+    }
+    return all;
+  }
+
+  /**
+   * @param milestoneRef a milestone global ID (gid://gitlab/Milestone/1) or a title. Prefer the
+   * ID: a group and its parent can both have a "Sprint 2".
+   */
+  async sprint(session: Session, group: string, milestoneRef: string): Promise<Sprint> {
+    const milestones = await this.milestones(session, group);
+    const milestone = milestoneRef.startsWith("gid://")
+      ? milestones.find((m) => m.id === milestoneRef)
+      : milestones.find((m) => m.title === milestoneRef);
+    if (!milestone) {
+      throw new GitLabError(`Milestone "${milestoneRef}" not found in "${group}"`, 404);
+    }
+    const milestoneTitle = milestone.title;
+
+    const items: SprintItem[] = [];
+    let after: string | null = null;
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page === MAX_PAGES) {
+        truncated = true;
+        break;
+      }
+      const data: {
+        group: {
+          workItems: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: WorkItemNode[];
+          };
+        } | null;
+      } = await graphql(this.client, session, SPRINT, {
+        group,
+        milestone: [milestoneTitle],
+        after,
+      });
+      if (!data.group) throw new GroupNotFoundError(group);
+      // The title filter can match same-titled milestones in parent groups; keep this one only.
+      items.push(
+        ...data.group.workItems.nodes
+          .filter((n) => {
+            const id = n.widgets.find((w) => w.type === "MILESTONE")?.milestone?.id;
+            return id === undefined || id === milestone.id;
+          })
+          .map((n) => this.#item(n)),
+      );
+      if (!data.group.workItems.pageInfo.hasNextPage) break;
+      after = data.group.workItems.pageInfo.endCursor;
+    }
+
+    return { group, milestone, items, truncated };
+  }
+
+  #milestone(m: MilestoneNode): Milestone {
+    return {
+      id: m.id,
+      title: m.title,
+      state: m.state === "closed" ? "closed" : "active",
+      startDate: m.startDate,
+      dueDate: m.dueDate,
+      webUrl: m.webPath ? this.#absolute(m.webPath) : null,
+    };
+  }
+
+  #item(n: WorkItemNode): SprintItem {
+    const widget = (type: string) => n.widgets.find((w) => w.type === type);
+    const dates = widget("START_AND_DUE_DATE");
+    const time = widget("TIME_TRACKING");
+    const projectPath = n.namespace?.fullPath ?? "";
+    return {
+      ref: `${projectPath}#${n.iid}`,
+      iid: Number(n.iid),
+      projectPath,
+      title: n.title,
+      type: n.workItemType?.name ?? "Issue",
+      state: n.state === "CLOSED" ? "closed" : "open",
+      webUrl: n.webUrl,
+      assignees: (widget("ASSIGNEES")?.assignees?.nodes ?? []).map(
+        (a): Person => ({
+          username: a.username,
+          name: a.name,
+          avatarUrl: a.avatarUrl ? this.#absolute(a.avatarUrl) : null,
+        }),
+      ),
+      labels: (widget("LABELS")?.labels?.nodes ?? []).map((l) => l.title),
+      startDate: dates?.startDate ?? null,
+      dueDate: dates?.dueDate ?? null,
+      timeEstimate: time?.timeEstimate ?? 0,
+      timeSpent: time?.totalTimeSpent ?? 0,
+      closedAt: n.closedAt,
+    };
+  }
+
+  /** GitLab returns relative paths for uploads and web paths. */
+  #absolute(pathOrUrl: string): string {
+    return /^https?:\/\//.test(pathOrUrl)
+      ? pathOrUrl
+      : new URL(pathOrUrl, this.gitlabPublicUrl).toString();
+  }
+}

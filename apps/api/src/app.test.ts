@@ -12,6 +12,7 @@ describe("api", () => {
       version: "1.2.3",
       gitlabUrl: "https://gitlab.example.com",
       signIn: { gitlab: false },
+      defaultGroup: null,
     });
   });
 

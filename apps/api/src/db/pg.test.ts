@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
+import { PgGitLabCache } from "../sprints/cache.js";
 import { migrate } from "./migrate.js";
 
 /** Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it). */
@@ -100,5 +101,46 @@ describe.skipIf(!url)("Postgres", () => {
     });
     await sql`update sessions set refresh_token_enc = 'v1.bad.bad.bad' where id_hash = 'corrupt'`;
     expect(await store.get("corrupt")).toBeNull();
+  });
+
+  it("caches GitLab data per person, finds stale recent views, and drops cleanly", async () => {
+    const cache = new PgGitLabCache(sql);
+    const t0 = new Date("2026-12-01T09:00:00Z");
+    await cache.put(3, "k1", { items: [1, 2] }, t0);
+    await cache.put(2, "k1", { items: [1] }, t0);
+    expect(await cache.get(3, "k1")).toEqual({ payload: { items: [1, 2] }, fetchedAt: t0 });
+    await cache.put(3, "k1", { items: [3] }, new Date("2026-12-01T09:05:00Z"));
+    expect((await cache.get<{ items: number[] }>(3, "k1"))?.payload.items).toEqual([3]);
+
+    await cache.markViewed(3, "k1", new Date("2026-12-01T08:00:00Z"));
+    await cache.markViewed(2, "k1", new Date("2026-12-01T10:00:00Z"));
+    const recent = await cache.recentlyViewed(
+      new Date("2026-12-01T09:30:00Z"),
+      new Date("2026-12-01T09:10:00Z"),
+    );
+    expect(recent).toEqual([{ gitlabUserId: 2, key: "k1" }]);
+
+    expect(await cache.drop(3)).toBe(1);
+    expect(await cache.get(3, "k1")).toBeNull();
+    expect(await cache.drop()).toBe(1);
+  });
+
+  it("finds a person's most recently used live session", async () => {
+    const store = new PgSessionStore(sql, new Sealer("secret-d-that-is-long-enough-12345678"));
+    const base = {
+      gitlabUserId: 9,
+      username: "jordan",
+      name: "Jordan",
+      avatarUrl: null,
+      accessToken: "t",
+      refreshToken: null,
+      accessExpiresAt: null,
+      scopes: "read_api",
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await store.create({ ...base, idHash: "old", lastSeenAt: new Date(Date.now() - 60_000) });
+    await store.create({ ...base, idHash: "new", lastSeenAt: new Date() });
+    expect((await store.latestForUser(9))?.idHash).toBe("new");
+    expect(await store.latestForUser(12345)).toBeNull();
   });
 });

@@ -6,7 +6,11 @@ import type { AuthDeps } from "./auth/routes.js";
 import { MemorySessionStore, PgSessionStore, type SessionStore } from "./auth/sessions.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
+import { GitLabClient } from "./gitlab/client.js";
 import { GitLabOAuth } from "./gitlab/oauth.js";
+import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
+import { GitLabSprintSource } from "./sprints/gitlab-source.js";
+import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 
 const config = loadConfig();
 
@@ -73,6 +77,19 @@ if (config.oauthReady && config.sessionSecret && config.gitlab.url && config.git
   );
 }
 
+let sprints: SprintService | undefined;
+let client: GitLabClient | undefined;
+if (auth && sessions && config.gitlab.publicUrl) {
+  const cache: GitLabCache = sql ? new PgGitLabCache(sql) : new MemoryGitLabCache();
+  client = new GitLabClient(auth.oauth, sessions);
+  sprints = new SprintService(
+    new GitLabSprintSource(client, config.gitlab.publicUrl),
+    cache,
+    sessions,
+    { ...DEFAULT_SYNC, freshForMs: config.sync.freshForMs },
+  );
+}
+
 const app = createApp({
   version: config.version,
   gitlabUrl: config.gitlab.publicUrl,
@@ -83,11 +100,25 @@ const app = createApp({
     },
   }),
   ...(auth && { auth }),
+  ...(sprints && { sprints }),
+  ...(client && { gitlab: client }),
+  defaultGroup: config.defaultGroup,
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`OpenRituals API listening on :${info.port}`);
 });
+
+const syncTimer =
+  sprints && config.sync.intervalMs > 0
+    ? setInterval(() => {
+        if (sql && !migrated) return;
+        void sprints
+          ?.refreshRecent()
+          .then((n) => n && console.log(`Background sync refreshed ${n} cached view(s)`))
+          .catch((err) => console.warn("Background sync failed:", String(err)));
+      }, config.sync.intervalMs)
+    : undefined;
 
 const cleanup = sessions
   ? setInterval(() => void sessions?.deleteExpired().catch(() => undefined), 3_600_000)
@@ -96,6 +127,7 @@ const cleanup = sessions
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
     clearInterval(cleanup);
+    clearInterval(syncTimer);
     await sql?.end({ timeout: 5 });
     process.exit(0);
   });

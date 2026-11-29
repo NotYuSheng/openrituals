@@ -65,13 +65,22 @@
             "required": [
               "gitlab"
             ]
+          },
+          "defaultGroup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group opened by default",
+            "example": "my-team"
           }
         },
         "required": [
           "name",
           "version",
           "gitlabUrl",
-          "signIn"
+          "signIn",
+          "defaultGroup"
         ]
       },
       "Me": {
@@ -123,6 +132,267 @@
         "required": [
           "error",
           "message"
+        ]
+      },
+      "MilestonesResponse": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "milestones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Milestone"
+            }
+          },
+          "sync": {
+            "$ref": "#/components/schemas/SyncInfo"
+          }
+        },
+        "required": [
+          "group",
+          "milestones",
+          "sync"
+        ]
+      },
+      "Milestone": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "GitLab global ID"
+          },
+          "title": {
+            "type": "string",
+            "example": "Sprint 2"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "closed"
+            ]
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "startDate",
+          "dueDate",
+          "webUrl"
+        ]
+      },
+      "SyncInfo": {
+        "type": "object",
+        "properties": {
+          "syncedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when GitLab could not be reached and this is the last good copy"
+          },
+          "warning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "GitLab rate limit reached; retry in 30 s"
+          }
+        },
+        "required": [
+          "syncedAt",
+          "stale",
+          "warning"
+        ]
+      },
+      "SprintResponse": {
+        "type": "object",
+        "properties": {
+          "sprint": {
+            "$ref": "#/components/schemas/Sprint"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/SyncInfo"
+          }
+        },
+        "required": [
+          "sprint",
+          "sync"
+        ]
+      },
+      "Sprint": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "example": "my-team"
+          },
+          "milestone": {
+            "$ref": "#/components/schemas/Milestone"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SprintItem"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the milestone has more tickets than OpenRituals fetches (5,000)"
+          }
+        },
+        "required": [
+          "group",
+          "milestone",
+          "items",
+          "truncated"
+        ]
+      },
+      "SprintItem": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "example": "my-team/core#5"
+          },
+          "iid": {
+            "type": "integer"
+          },
+          "projectPath": {
+            "type": "string",
+            "example": "my-team/core"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "example": "Issue"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "timeEstimate": {
+            "type": "integer",
+            "description": "Seconds (GitLab: 1d = 8h)"
+          },
+          "timeSpent": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ref",
+          "iid",
+          "projectPath",
+          "title",
+          "type",
+          "state",
+          "webUrl",
+          "assignees",
+          "labels",
+          "startDate",
+          "dueDate",
+          "timeEstimate",
+          "timeSpent",
+          "closedAt"
+        ]
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "avatarUrl"
+        ]
+      },
+      "CacheDropped": {
+        "type": "object",
+        "properties": {
+          "dropped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dropped"
         ]
       }
     },
@@ -208,6 +478,254 @@
           },
           "502": {
             "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/milestones": {
+      "get": {
+        "tags": [
+          "sprints"
+        ],
+        "summary": "Milestones in a group (and its parent groups), newest due date first",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Fetch from GitLab now instead of using fresh cached data"
+            },
+            "required": false,
+            "description": "Fetch from GitLab now instead of using fresh cached data",
+            "name": "refresh",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Milestones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitLab refused access with your token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or milestone not found, or not visible to you",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached and nothing cached yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error, and nothing cached yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sprint": {
+      "get": {
+        "tags": [
+          "sprints"
+        ],
+        "summary": "Every ticket in a milestone across the group, with dates, people, labels and time",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Milestone global ID (preferred) or title",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "Milestone global ID (preferred) or title",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Fetch from GitLab now instead of using fresh cached data"
+            },
+            "required": false,
+            "description": "Fetch from GitLab now instead of using fresh cached data",
+            "name": "refresh",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sprint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SprintResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitLab refused access with your token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or milestone not found, or not visible to you",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached and nothing cached yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error, and nothing cached yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cache": {
+      "delete": {
+        "tags": [
+          "sprints"
+        ],
+        "summary": "Drop your cached GitLab data; it is re-fetched on the next view",
+        "responses": {
+          "200": {
+            "description": "Dropped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheDropped"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
             "content": {
               "application/json": {
                 "schema": {

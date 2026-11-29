@@ -25,6 +25,8 @@ export interface SessionStore {
   touch(idHash: string, now?: Date): Promise<void>;
   delete(idHash: string): Promise<void>;
   deleteExpired(now?: Date): Promise<number>;
+  /** The person's most recently used live session, for background work on their behalf. */
+  latestForUser(gitlabUserId: number, now?: Date): Promise<Session | null>;
 }
 
 /** Encrypt/decrypt hooks so the store never sees plaintext tokens at rest. */
@@ -101,6 +103,14 @@ export class PgSessionStore implements SessionStore {
     await this.sql`update sessions set last_seen_at = ${now} where id_hash = ${idHash}`;
   }
 
+  async latestForUser(gitlabUserId: number, now = new Date()): Promise<Session | null> {
+    const [row] = await this.sql<{ id_hash: string }[]>`
+      select id_hash from sessions
+      where gitlab_user_id = ${gitlabUserId} and expires_at > ${now}
+      order by last_seen_at desc limit 1`;
+    return row ? this.get(row.id_hash, now) : null;
+  }
+
   async delete(idHash: string): Promise<void> {
     await this.sql`delete from sessions where id_hash = ${idHash}`;
   }
@@ -135,6 +145,12 @@ export class MemorySessionStore implements SessionStore {
   }
   async delete(idHash: string) {
     this.sessions.delete(idHash);
+  }
+  async latestForUser(gitlabUserId: number, now = new Date()) {
+    const live = [...this.sessions.values()]
+      .filter((s) => s.gitlabUserId === gitlabUserId && s.expiresAt > now)
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
+    return live[0] ? { ...live[0] } : null;
   }
   async deleteExpired(now = new Date()) {
     let n = 0;

@@ -1,0 +1,217 @@
+import {
+  ErrorSchema,
+  type MilestonesResponse,
+  MilestonesResponseSchema,
+  type SprintResponse,
+  SprintResponseSchema,
+  type SyncInfo,
+} from "@openrituals/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type Load<T> =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "ok"; value: T }
+  | { kind: "error"; message: string };
+
+async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Promise<T> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = ErrorSchema.safeParse(body);
+    throw new Error(err.success ? err.data.message : `The API returned ${res.status}`);
+  }
+  return parse(body);
+}
+
+/** "just now", "3 min ago", "2 h ago". Re-rendered every 30 s by the caller. */
+export function syncedAgo(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 45) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+function SyncLine({
+  sync,
+  onRefresh,
+  busy,
+}: {
+  sync: SyncInfo;
+  onRefresh: () => void;
+  busy: boolean;
+}) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div
+      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "#59606B" }}
+    >
+      <span>Synced from GitLab {syncedAgo(sync.syncedAt)}</span>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={busy}
+        style={{ minHeight: 44, padding: "0 14px" }}
+      >
+        {busy ? "Refreshing…" : "Refresh"}
+      </button>
+      {sync.stale && (
+        <span role="status" style={{ color: "#8A3A0B" }}>
+          Showing the last good copy. {sync.warning}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
+  /** What's typed in the box; `group` only changes when the form is submitted. */
+  const [groupInput, setGroupInput] = useState(defaultGroup ?? "");
+  const [group, setGroup] = useState(defaultGroup ?? "");
+  /** Request counters: a response is only applied if no newer request was made since. */
+  const milestonesSeq = useRef(0);
+  const sprintSeq = useRef(0);
+  const [milestones, setMilestones] = useState<Load<MilestonesResponse>>({ kind: "idle" });
+  const [milestone, setMilestone] = useState("");
+  const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadMilestones = useCallback((g: string) => {
+    if (!g) return;
+    const seq = ++milestonesSeq.current;
+    setMilestones({ kind: "loading" });
+    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(g)}`, (v) =>
+      MilestonesResponseSchema.parse(v),
+    )
+      .then((value) => {
+        if (seq !== milestonesSeq.current) return;
+        setMilestones({ kind: "ok", value });
+        const first = value.milestones.find((m) => m.state === "active") ?? value.milestones[0];
+        setMilestone((current) =>
+          value.milestones.some((m) => m.id === current) ? current : (first?.id ?? ""),
+        );
+      })
+      .catch((err: Error) => {
+        if (seq === milestonesSeq.current) setMilestones({ kind: "error", message: err.message });
+      });
+  }, []);
+
+  const loadSprint = useCallback(
+    (refresh = false) => {
+      if (!group || !milestone) return;
+      const seq = ++sprintSeq.current;
+      if (refresh) setRefreshing(true);
+      else setSprint({ kind: "loading" });
+      const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
+      // `milestone` holds the milestone's global ID, which is unique even across parent groups.
+      fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v))
+        .then((value) => {
+          if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
+        })
+        .catch((err: Error) => {
+          if (seq === sprintSeq.current) setSprint({ kind: "error", message: err.message });
+        })
+        .finally(() => {
+          if (seq === sprintSeq.current) setRefreshing(false);
+        });
+    },
+    [group, milestone],
+  );
+
+  useEffect(() => loadMilestones(defaultGroup ?? ""), [defaultGroup, loadMilestones]);
+  useEffect(() => loadSprint(), [loadSprint]);
+
+  return (
+    <section aria-labelledby="sprint-h" style={{ marginTop: 32 }}>
+      <h2 id="sprint-h" style={{ fontSize: 20 }}>
+        Sprint
+      </h2>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const g = groupInput.trim();
+          setMilestone("");
+          setSprint({ kind: "idle" });
+          setGroup(g);
+          loadMilestones(g);
+        }}
+        style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}
+      >
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          GitLab group
+          <input
+            value={groupInput}
+            onChange={(e) => setGroupInput(e.target.value)}
+            placeholder="my-team"
+            style={{ minHeight: 40, padding: "0 8px" }}
+          />
+        </label>
+        <button type="submit" style={{ minHeight: 44, padding: "0 14px" }}>
+          Load milestones
+        </button>
+        {milestones.kind === "ok" && (
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            Milestone
+            <select
+              value={milestone}
+              onChange={(e) => setMilestone(e.target.value)}
+              style={{ minHeight: 40 }}
+            >
+              {milestones.value.milestones.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                  {m.state === "closed" ? " (closed)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </form>
+
+      {milestones.kind === "loading" && <p>Loading milestones…</p>}
+      {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
+      {milestones.kind === "ok" && milestones.value.sync.stale && (
+        <p role="status" style={{ color: "#8A3A0B" }}>
+          Milestones may be out of date. {milestones.value.sync.warning}
+        </p>
+      )}
+      {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
+        <p>This group has no milestones yet.</p>
+      )}
+
+      {sprint.kind === "loading" && <p>Loading the sprint from GitLab…</p>}
+      {sprint.kind === "error" && <p role="alert">{sprint.message}</p>}
+      {sprint.kind === "ok" && (
+        <>
+          <SyncLine sync={sprint.value.sync} onRefresh={() => loadSprint(true)} busy={refreshing} />
+          {sprint.value.sprint.truncated && (
+            <p role="status" style={{ color: "#8A3A0B" }}>
+              This milestone has more tickets than OpenRituals loads (5,000); totals are incomplete.
+            </p>
+          )}
+          <p>
+            {sprint.value.sprint.milestone.startDate ?? "?"} →{" "}
+            {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
+            tickets
+          </p>
+          <ul style={{ paddingLeft: 18 }}>
+            {sprint.value.sprint.items.map((i) => (
+              <li key={i.ref}>
+                <a href={i.webUrl}>{i.ref}</a> {i.title}
+                {i.state === "closed" ? " (closed)" : ""} ·{" "}
+                {i.assignees.map((a) => a.name).join(", ") || "unassigned"} · due{" "}
+                {i.dueDate ?? "not set"}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

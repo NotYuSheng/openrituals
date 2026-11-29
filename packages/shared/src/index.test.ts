@@ -9,6 +9,7 @@ describe("shared schemas", () => {
         version: "0.0.0",
         gitlabUrl: null,
         signIn: { gitlab: false },
+        defaultGroup: null,
       }),
     ).toMatchObject({ name: "OpenRituals" });
   });
