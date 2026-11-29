@@ -18,9 +18,13 @@ const json = <T>(schema: T, description: string) => ({
 
 const errors = {
   401: json(ErrorSchema, "Not signed in, or the GitLab session has expired"),
+  403: json(ErrorSchema, "GitLab refused access with your token"),
   404: json(ErrorSchema, "Group or milestone not found, or not visible to you"),
   429: json(ErrorSchema, "GitLab rate limit reached and nothing cached yet"),
-  502: json(ErrorSchema, "GitLab could not be reached and nothing cached yet"),
+  502: json(
+    ErrorSchema,
+    "GitLab could not be reached or returned an error, and nothing cached yet",
+  ),
 };
 
 const refresh = z
@@ -62,6 +66,7 @@ const dropCacheRoute = createRoute({
   responses: {
     200: json(z.object({ dropped: z.number().int() }).meta({ id: "CacheDropped" }), "Dropped"),
     401: errors[401],
+    503: json(ErrorSchema, "The database is unavailable"),
   },
 });
 
@@ -71,7 +76,7 @@ const unauthenticated: ApiError = {
 };
 
 /** Maps sync failures to the documented error responses. */
-function failure(err: unknown): { status: 401 | 404 | 429 | 502; body: ApiError } {
+function failure(err: unknown): { status: 401 | 403 | 404 | 429 | 502; body: ApiError } {
   if (err instanceof SessionExpiredError) {
     return {
       status: 401,
@@ -82,6 +87,16 @@ function failure(err: unknown): { status: 401 | 404 | 429 | 502; body: ApiError 
     return { status: 429, body: { error: "rate_limited", message: describe(err) } };
   if (err instanceof GitLabError && err.status === 404) {
     return { status: 404, body: { error: "not_found", message: err.message } };
+  }
+  if (err instanceof GitLabError && err.status === 403) {
+    return {
+      status: 403,
+      body: { error: "forbidden", message: "GitLab refused access with your token (403)" },
+    };
+  }
+  if (err instanceof GitLabError && err.status >= 400 && err.status < 500) {
+    // GitLab is up but rejected the request: not an outage.
+    return { status: 502, body: { error: "gitlab_error", message: err.message } };
   }
   console.error("GitLab sync failed", err);
   return { status: 502, body: { error: "gitlab_unavailable", message: describe(err) } };
@@ -120,6 +135,17 @@ export function registerSprintRoutes(
   app.openapi(dropCacheRoute, async (c) => {
     const session = c.get("session");
     if (!session || !sprints) return c.json(unauthenticated, 401);
-    return c.json({ dropped: await sprints.dropCache(session) }, 200);
+    try {
+      return c.json({ dropped: await sprints.dropCache(session) }, 200);
+    } catch (err) {
+      console.error("Dropping the cache failed", err);
+      return c.json(
+        {
+          error: "database_unavailable",
+          message: "The database is unavailable; try again shortly",
+        },
+        503,
+      );
+    }
   });
 }

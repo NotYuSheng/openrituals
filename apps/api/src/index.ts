@@ -78,9 +78,10 @@ if (config.oauthReady && config.sessionSecret && config.gitlab.url && config.git
 }
 
 let sprints: SprintService | undefined;
+let client: GitLabClient | undefined;
 if (auth && sessions && config.gitlab.publicUrl) {
   const cache: GitLabCache = sql ? new PgGitLabCache(sql) : new MemoryGitLabCache();
-  const client = new GitLabClient(auth.oauth, sessions);
+  client = new GitLabClient(auth.oauth, sessions);
   sprints = new SprintService(
     new GitLabSprintSource(client, config.gitlab.publicUrl),
     cache,
@@ -100,6 +101,7 @@ const app = createApp({
   }),
   ...(auth && { auth }),
   ...(sprints && { sprints }),
+  ...(client && { gitlab: client }),
   defaultGroup: config.defaultGroup,
 });
 
@@ -110,7 +112,7 @@ serve({ fetch: app.fetch, port: config.port }, (info) => {
 const syncTimer =
   sprints && config.sync.intervalMs > 0
     ? setInterval(() => {
-        if (!migrated) return;
+        if (sql && !migrated) return;
         void sprints
           ?.refreshRecent()
           .then((n) => n && console.log(`Background sync refreshed ${n} cached view(s)`))

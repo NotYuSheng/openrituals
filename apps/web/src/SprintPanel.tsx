@@ -6,7 +6,7 @@ import {
   SprintResponseSchema,
   type SyncInfo,
 } from "@openrituals/shared";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Load<T> =
   | { kind: "idle" }
@@ -71,7 +71,12 @@ function SyncLine({
 }
 
 export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
+  /** What's typed in the box; `group` only changes when the form is submitted. */
+  const [groupInput, setGroupInput] = useState(defaultGroup ?? "");
   const [group, setGroup] = useState(defaultGroup ?? "");
+  /** Request counters: a response is only applied if no newer request was made since. */
+  const milestonesSeq = useRef(0);
+  const sprintSeq = useRef(0);
   const [milestones, setMilestones] = useState<Load<MilestonesResponse>>({ kind: "idle" });
   const [milestone, setMilestone] = useState("");
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
@@ -79,28 +84,39 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
 
   const loadMilestones = useCallback((g: string) => {
     if (!g) return;
+    const seq = ++milestonesSeq.current;
     setMilestones({ kind: "loading" });
     fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(g)}`, (v) =>
       MilestonesResponseSchema.parse(v),
     )
       .then((value) => {
+        if (seq !== milestonesSeq.current) return;
         setMilestones({ kind: "ok", value });
         const first = value.milestones.find((m) => m.state === "active") ?? value.milestones[0];
         setMilestone((current) => current || first?.title || "");
       })
-      .catch((err: Error) => setMilestones({ kind: "error", message: err.message }));
+      .catch((err: Error) => {
+        if (seq === milestonesSeq.current) setMilestones({ kind: "error", message: err.message });
+      });
   }, []);
 
   const loadSprint = useCallback(
     (refresh = false) => {
       if (!group || !milestone) return;
+      const seq = ++sprintSeq.current;
       if (refresh) setRefreshing(true);
       else setSprint({ kind: "loading" });
       const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
       fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v))
-        .then((value) => setSprint({ kind: "ok", value }))
-        .catch((err: Error) => setSprint({ kind: "error", message: err.message }))
-        .finally(() => setRefreshing(false));
+        .then((value) => {
+          if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
+        })
+        .catch((err: Error) => {
+          if (seq === sprintSeq.current) setSprint({ kind: "error", message: err.message });
+        })
+        .finally(() => {
+          if (seq === sprintSeq.current) setRefreshing(false);
+        });
     },
     [group, milestone],
   );
@@ -116,16 +132,19 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          const g = groupInput.trim();
           setMilestone("");
-          loadMilestones(group);
+          setSprint({ kind: "idle" });
+          setGroup(g);
+          loadMilestones(g);
         }}
         style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}
       >
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           GitLab group
           <input
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
+            value={groupInput}
+            onChange={(e) => setGroupInput(e.target.value)}
             placeholder="my-team"
             style={{ minHeight: 40, padding: "0 8px" }}
           />
@@ -163,6 +182,11 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
       {sprint.kind === "ok" && (
         <>
           <SyncLine sync={sprint.value.sync} onRefresh={() => loadSprint(true)} busy={refreshing} />
+          {sprint.value.sprint.truncated && (
+            <p role="status" style={{ color: "#8A3A0B" }}>
+              This milestone has more tickets than OpenRituals loads (5,000); totals are incomplete.
+            </p>
+          )}
           <p>
             {sprint.value.sprint.milestone.startDate ?? "?"} →{" "}
             {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}

@@ -95,6 +95,9 @@ export const SprintSchema = z
     group: z.string().meta({ example: "my-team" }),
     milestone: MilestoneSchema,
     items: z.array(SprintItemSchema),
+    truncated: z.boolean().meta({
+      description: "True when the milestone has more tickets than OpenRituals fetches (5,000)",
+    }),
   })
   .meta({ id: "Sprint" });
 export type Sprint = z.infer<typeof SprintSchema>;

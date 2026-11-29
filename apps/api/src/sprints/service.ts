@@ -60,6 +60,18 @@ export class SprintService {
    * each person's own most recent session. Returns how many keys were refreshed.
    */
   async refreshRecent(): Promise<number> {
+    if (this.#refreshing) return 0; // previous run still going
+    this.#refreshing = true;
+    try {
+      return await this.#refreshRecent();
+    } finally {
+      this.#refreshing = false;
+    }
+  }
+
+  #refreshing = false;
+
+  async #refreshRecent(): Promise<number> {
     const now = this.clock();
     const keys = await this.cache.recentlyViewed(
       new Date(now.getTime() - 24 * 3_600_000),
@@ -97,6 +109,9 @@ export class SprintService {
 
     try {
       const { data, fetchedAt } = await this.#fetchAndStore<T>(session, key);
+      // Only people viewing data count as "viewed"; background refreshes don't, so an
+      // abandoned view stops being refreshed after a day.
+      void this.cache.markViewed(session.gitlabUserId, id, now).catch(() => undefined);
       return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
     } catch (err) {
       // Serve the last good copy when GitLab is busy or down; never when the session is gone.
@@ -124,8 +139,10 @@ export class SprintService {
           : await this.source.sprint(session, key[1], key[2])
       ) as T;
       const fetchedAt = this.clock();
-      await this.cache.put(session.gitlabUserId, id, data, fetchedAt);
-      await this.cache.markViewed(session.gitlabUserId, id, fetchedAt);
+      // GitLab answered: a cache write failure must not turn that into an error.
+      await this.cache
+        .put(session.gitlabUserId, id, data, fetchedAt)
+        .catch((err) => console.warn(`Could not cache ${id}:`, String(err)));
       return { data, fetchedAt };
     })().finally(() => this.#inflight.delete(flight));
     this.#inflight.set(flight, run);

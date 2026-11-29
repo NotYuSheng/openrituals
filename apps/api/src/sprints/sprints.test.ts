@@ -65,6 +65,7 @@ function fakeGitLab() {
     state.graphqlCalls++;
     state.auth.push(new Headers(init?.headers).get("authorization") ?? "");
     if (state.mode === "down") return new Response("maintenance", { status: 503 });
+    if (state.mode === "forbidden") return new Response("no", { status: 403 });
     if (state.mode === "ratelimit")
       return new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
     const { query, variables } = JSON.parse(String(init?.body)) as {
@@ -73,20 +74,46 @@ function fakeGitLab() {
     };
     if (state.mode === "nogroup") return Response.json({ data: { group: null } });
     if (query.includes("milestones(")) {
+      // Two pages: an old sprint on page 2, as in a group with many milestones.
+      const p2 = variables.after === "m-cursor";
       return Response.json({
         data: {
           group: {
             milestones: {
-              nodes: [
-                {
-                  id: "gid://gitlab/Milestone/1",
-                  title: "Sprint 2",
-                  state: "active",
-                  startDate: "2026-11-11",
-                  dueDate: "2026-12-07",
-                  webPath: "/groups/my-team/-/milestones/1",
-                },
-              ],
+              pageInfo: { hasNextPage: !p2, endCursor: p2 ? null : "m-cursor" },
+              nodes: p2
+                ? [
+                    {
+                      id: "gid://gitlab/Milestone/0",
+                      title: "Sprint 1",
+                      state: "closed",
+                      startDate: "2026-10-01",
+                      dueDate: "2026-10-31",
+                      webPath: "/groups/my-team/-/milestones/0",
+                    },
+                  ]
+                : [
+                    {
+                      id: "gid://gitlab/Milestone/1",
+                      title: "Sprint 2",
+                      state: "active",
+                      startDate: "2026-11-11",
+                      dueDate: "2026-12-07",
+                      webPath: "/groups/my-team/-/milestones/1",
+                    },
+                  ],
+            },
+          },
+        },
+      });
+    }
+    if (state.mode === "endless") {
+      return Response.json({
+        data: {
+          group: {
+            workItems: {
+              pageInfo: { hasNextPage: true, endCursor: "again" },
+              nodes: [workItem(99)],
             },
           },
         },
@@ -185,7 +212,7 @@ describe("GitLab sprint source", () => {
   it("calls GitLab with the person's own token", async () => {
     const t = setup();
     await t.source.milestones(session({ accessToken: "sams-token" }), "my-team");
-    expect(t.gl.state.auth).toEqual(["Bearer sams-token"]);
+    expect(new Set(t.gl.state.auth)).toEqual(new Set(["Bearer sams-token"]));
   });
 
   it("reports an unknown or invisible group as not found", async () => {
@@ -275,8 +302,8 @@ describe("sprint service (cache)", () => {
     const t = setup();
     const s = session();
     await Promise.all([1, 2, 3].map(() => t.service.sprint(s, "my-team", "Sprint 2")));
-    // milestones + 2 sprint pages, once
-    expect(t.gl.state.graphqlCalls).toBe(3);
+    // 2 milestone pages + 2 sprint pages, once
+    expect(t.gl.state.graphqlCalls).toBe(4);
   });
 
   it("drops a person's cache and rebuilds it from GitLab with nothing lost", async () => {
@@ -304,6 +331,49 @@ describe("sprint service (cache)", () => {
     await t.service.sprint(session(), "my-team", "Sprint 2"); // session never stored
     t.now.t = new Date(t.now.t.getTime() + 6 * 60_000);
     expect(await t.service.refreshRecent()).toBe(0);
+  });
+});
+
+describe("review fixes (sync)", () => {
+  it("pages through milestones, so older sprints are found", async () => {
+    const t = setup();
+    const ms = await t.source.milestones(session(), "my-team");
+    expect(ms.map((m) => m.title)).toEqual(["Sprint 2", "Sprint 1"]);
+    await expect(t.source.sprint(session(), "my-team", "Sprint 1")).resolves.toMatchObject({
+      milestone: { title: "Sprint 1", state: "closed" },
+    });
+  });
+
+  it("flags a sprint cut off at the page limit instead of looking complete", async () => {
+    const t = setup();
+    t.gl.state.mode = "endless";
+    const sprint = await t.source.sprint(session(), "my-team", "Sprint 2");
+    expect(sprint.truncated).toBe(true);
+    expect(sprint.items).toHaveLength(50);
+  });
+
+  it("stops refreshing a view nobody has opened for a day", async () => {
+    const t = setup();
+    const s = session();
+    await t.sessions.create(s);
+    await t.service.sprint(s, "my-team", "Sprint 2");
+    let refreshed = 0;
+    for (let i = 0; i < 30; i++) {
+      t.now.t = new Date(t.now.t.getTime() + 60 * 60_000); // hourly ticks, no views
+      refreshed += await t.service.refreshRecent();
+    }
+    expect(refreshed).toBeLessThanOrEqual(24);
+    expect(await t.service.refreshRecent()).toBe(0);
+  });
+
+  it("still returns GitLab data when writing the cache fails", async () => {
+    const t = setup();
+    t.cache.put = async () => {
+      throw new Error("database down");
+    };
+    const res = await t.service.sprint(session(), "my-team", "Sprint 2");
+    expect(res.data.items).toHaveLength(3);
+    expect(res.sync.stale).toBe(false);
   });
 });
 
@@ -337,7 +407,7 @@ describe("sprint routes", () => {
     expect(ms.status).toBe(200);
     expect(await ms.json()).toMatchObject({
       group: "my-team",
-      milestones: [{ title: "Sprint 2" }],
+      milestones: [{ title: "Sprint 2" }, { title: "Sprint 1" }],
       sync: { stale: false },
     });
 
@@ -358,6 +428,20 @@ describe("sprint routes", () => {
     expect(await limited.json()).toMatchObject({ error: "rate_limited" });
     t.gl.state.mode = "down";
     expect((await get("/api/v1/milestones?group=other")).status).toBe(502);
+    t.gl.state.mode = "forbidden";
+    const forbidden = await get("/api/v1/milestones?group=other");
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ error: "forbidden" });
+  });
+
+  it("answers a cache drop with 503 JSON when the database is down", async () => {
+    const { t, get } = await appWithSession();
+    t.cache.drop = async () => {
+      throw new Error("database down");
+    };
+    const res = await get("/api/v1/cache", { method: "DELETE" });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "database_unavailable" });
   });
 
   it("drops the caller's cache", async () => {

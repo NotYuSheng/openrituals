@@ -259,12 +259,17 @@
             "items": {
               "$ref": "#/components/schemas/SprintItem"
             }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the milestone has more tickets than OpenRituals fetches (5,000)"
           }
         },
         "required": [
           "group",
           "milestone",
-          "items"
+          "items",
+          "truncated"
         ]
       },
       "SprintItem": {
@@ -539,6 +544,16 @@
               }
             }
           },
+          "403": {
+            "description": "GitLab refused access with your token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Group or milestone not found, or not visible to you",
             "content": {
@@ -560,7 +575,7 @@
             }
           },
           "502": {
-            "description": "GitLab could not be reached and nothing cached yet",
+            "description": "GitLab could not be reached or returned an error, and nothing cached yet",
             "content": {
               "application/json": {
                 "schema": {
@@ -637,6 +652,16 @@
               }
             }
           },
+          "403": {
+            "description": "GitLab refused access with your token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Group or milestone not found, or not visible to you",
             "content": {
@@ -658,7 +683,7 @@
             }
           },
           "502": {
-            "description": "GitLab could not be reached and nothing cached yet",
+            "description": "GitLab could not be reached or returned an error, and nothing cached yet",
             "content": {
               "application/json": {
                 "schema": {
@@ -689,6 +714,16 @@
           },
           "401": {
             "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
             "content": {
               "application/json": {
                 "schema": {

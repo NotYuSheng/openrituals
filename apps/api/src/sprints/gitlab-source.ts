@@ -10,9 +10,10 @@ import { GitLabError } from "../gitlab/oauth.js";
  * 18.x (see docs/gitlab-free-api.md). Only fields that exist on CE are requested.
  */
 
-const MILESTONES = `query Milestones($group: ID!) {
+const MILESTONES = `query Milestones($group: ID!, $after: String) {
   group(fullPath: $group) {
-    milestones(includeAncestors: true, first: 100, sort: DUE_DATE_DESC) {
+    milestones(includeAncestors: true, first: 100, after: $after, sort: DUE_DATE_DESC) {
+      pageInfo { hasNextPage endCursor }
       nodes { id title state startDate dueDate webPath }
     }
   }
@@ -85,14 +86,23 @@ export class GitLabSprintSource {
   ) {}
 
   async milestones(session: Session, group: string): Promise<Milestone[]> {
-    const data = await graphql<{ group: { milestones: { nodes: MilestoneNode[] } } | null }>(
-      this.client,
-      session,
-      MILESTONES,
-      { group },
-    );
-    if (!data.group) throw new GroupNotFoundError(group);
-    return data.group.milestones.nodes.map((m) => this.#milestone(m));
+    const all: Milestone[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data: {
+        group: {
+          milestones: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: MilestoneNode[];
+          };
+        } | null;
+      } = await graphql(this.client, session, MILESTONES, { group, after });
+      if (!data.group) throw new GroupNotFoundError(group);
+      all.push(...data.group.milestones.nodes.map((m) => this.#milestone(m)));
+      if (!data.group.milestones.pageInfo.hasNextPage) break;
+      after = data.group.milestones.pageInfo.endCursor;
+    }
+    return all;
   }
 
   async sprint(session: Session, group: string, milestoneTitle: string): Promise<Sprint> {
@@ -104,7 +114,12 @@ export class GitLabSprintSource {
 
     const items: SprintItem[] = [];
     let after: string | null = null;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page === MAX_PAGES) {
+        truncated = true;
+        break;
+      }
       const data: {
         group: {
           workItems: {
@@ -123,7 +138,7 @@ export class GitLabSprintSource {
       after = data.group.workItems.pageInfo.endCursor;
     }
 
-    return { group, milestone, items };
+    return { group, milestone, items, truncated };
   }
 
   #milestone(m: MilestoneNode): Milestone {
