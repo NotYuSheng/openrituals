@@ -1,5 +1,5 @@
 import { swaggerUI } from "@hono/swagger-ui";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   type ApiError,
   ErrorSchema,
@@ -19,6 +19,7 @@ import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
+import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 
 export interface AppDeps {
   version: string;
@@ -29,6 +30,8 @@ export interface AppDeps {
   auth?: AuthDeps;
   /** GitLab data through the per-person cache; present with `auth`. */
   sprints?: SprintService;
+  /** Team membership and availability storage; present with `auth`. */
+  availability?: AvailabilityDeps;
   /** Shared GitLab client: one per process, so token refreshes are serialised per session. */
   gitlab?: GitLabClient;
   /** Group the web app opens by default. */
@@ -78,7 +81,17 @@ const unauthenticated = (message = "Sign in with GitLab first"): ApiError => ({
 });
 
 export function createApp(deps: AppDeps) {
-  const app = new OpenAPIHono<{ Variables: AuthVariables }>();
+  const app = new OpenAPIHono<{ Variables: AuthVariables }>({
+    // Invalid input gets the same error body as every other failure.
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(
+          { error: "invalid_request", message: z.prettifyError(result.error) } satisfies ApiError,
+          400,
+        );
+      }
+    },
+  });
   const auth = deps.auth;
   const gitlab = auth
     ? (deps.gitlab ?? new GitLabClient(auth.oauth, auth.sessions, deps.fetch))
@@ -139,6 +152,7 @@ export function createApp(deps: AppDeps) {
   });
 
   registerSprintRoutes(app, deps.sprints ?? null);
+  registerAvailabilityRoutes(app, deps.availability ?? null);
 
   if (auth) app.route("/", authRoutes(auth));
 

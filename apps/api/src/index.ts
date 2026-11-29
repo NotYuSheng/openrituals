@@ -11,6 +11,9 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
+import { TeamDirectory } from "./team/directory.js";
+import type { AvailabilityDeps } from "./team/routes.js";
+import { MemoryAvailabilityStore, PgAvailabilityStore } from "./team/store.js";
 
 const config = loadConfig();
 
@@ -89,6 +92,7 @@ if (config.oauthReady && config.sessionSecret && config.gitlab.url && config.git
 
 let sprints: SprintService | undefined;
 let client: GitLabClient | undefined;
+let availability: AvailabilityDeps | undefined;
 if (auth && sessions && config.gitlab.publicUrl) {
   const cache: GitLabCache = sql ? new PgGitLabCache(sql) : new MemoryGitLabCache();
   client = new GitLabClient(auth.oauth, sessions);
@@ -98,6 +102,12 @@ if (auth && sessions && config.gitlab.publicUrl) {
     sessions,
     { ...DEFAULT_SYNC, freshForMs: config.sync.freshForMs },
   );
+  if (!sql)
+    console.warn("No database configured: availability is kept in memory and lost on restart.");
+  availability = {
+    directory: new TeamDirectory(client),
+    store: sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore(),
+  };
 }
 
 const app = createApp({
@@ -112,6 +122,7 @@ const app = createApp({
   ...(auth && { auth }),
   ...(sprints && { sprints }),
   ...(client && { gitlab: client }),
+  ...(availability && { availability }),
   defaultGroup: config.defaultGroup,
 });
 

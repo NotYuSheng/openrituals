@@ -1,0 +1,422 @@
+import { describe, expect, it } from "vitest";
+import { createApp } from "../app.js";
+import { Sealer, sha256 } from "../auth/crypto.js";
+import { MemorySessionStore, type Session } from "../auth/sessions.js";
+import { GitLabClient } from "../gitlab/client.js";
+import { GitLabOAuth } from "../gitlab/oauth.js";
+import { TeamDirectory } from "./directory.js";
+import { MemoryAvailabilityStore } from "./store.js";
+
+const GITLAB = "http://gitlab.internal:8929";
+
+// The sample team: Sam and Alex are Developers, Jordan is a Maintainer (a lead).
+const PEOPLE = {
+  sam: { id: 3, name: "Sam", level: 30 },
+  alex: { id: 2, name: "Alex", level: 30 },
+  jordan: { id: 4, name: "Jordan", level: 40 },
+  outsider: { id: 9, name: "Outsider", level: 0 },
+  mallory: { id: 66, name: "Mallory", level: 50 },
+} as const;
+type Who = keyof typeof PEOPLE;
+
+const member = (username: Who, over: Record<string, unknown> = {}) => ({
+  id: PEOPLE[username].id,
+  username,
+  name: PEOPLE[username].name,
+  state: "active",
+  avatar_url: null,
+  access_level: PEOPLE[username].level,
+  ...over,
+});
+
+function fakeGitLab() {
+  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false };
+  const impl: typeof fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    state.calls++;
+    if (state.down) return new Response("maintenance", { status: 503 });
+    if (url.pathname === "/api/v4/groups/my-team")
+      return Response.json({ id: 5, full_path: "my-team", name: "My Team" });
+    // Someone else's top-level group, with Sam added as a member and Mallory as Owner.
+    if (url.pathname === "/api/v4/groups/mallory-grp")
+      return Response.json({ id: 66, full_path: "mallory-grp", name: "Mallory" });
+    if (url.pathname === "/api/v4/groups/66/members/all")
+      return Response.json([member("mallory"), member("sam")]);
+    // A sibling team in the same organisation: Alex only.
+    if (url.pathname === "/api/v4/groups/my-team%2Fother")
+      return Response.json({ id: 7, full_path: "My-Team/other", name: "Other" });
+    if (url.pathname === "/api/v4/groups/7/members/all")
+      return Response.json([member("alex"), member("jordan")]);
+    if (url.pathname === "/api/v4/groups/5/members/all") {
+      if (state.hugeGroup) {
+        const page = Number(url.searchParams.get("page"));
+        return Response.json([member("sam")], { headers: { "x-next-page": String(page + 1) } });
+      }
+      // Two pages, a bot, a blocked user, and Jordan listed twice (inherited + direct).
+      if (url.searchParams.get("page") === "2") {
+        return Response.json([member("jordan", { access_level: 30 })]);
+      }
+      return Response.json(
+        [
+          member("sam"),
+          member("jordan", { access_level: state.jordanLevel }),
+          member("alex"),
+          { ...member("alex"), id: 50, username: "project_7_bot_1a2b", name: "Bot" },
+          { ...member("alex"), id: 51, username: "gone", name: "Gone", state: "blocked" },
+        ],
+        { headers: { "x-next-page": "2" } },
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  return { impl, state };
+}
+
+const session = (who: Who): Session => ({
+  idHash: sha256(`sid-${who}`),
+  gitlabUserId: PEOPLE[who].id,
+  username: who,
+  name: PEOPLE[who].name,
+  avatarUrl: null,
+  accessToken: `token-${who}`,
+  refreshToken: null,
+  accessExpiresAt: null,
+  scopes: "read_api",
+  expiresAt: new Date("2099-01-01T00:00:00Z"),
+  lastSeenAt: new Date(),
+});
+
+async function setup() {
+  const gl = fakeGitLab();
+  const sessions = new MemorySessionStore();
+  for (const who of Object.keys(PEOPLE) as Who[]) await sessions.create(session(who));
+  const oauth = new GitLabOAuth(
+    {
+      url: GITLAB,
+      publicUrl: GITLAB,
+      clientId: "c",
+      clientSecret: "s",
+      scopes: "read_api",
+      redirectUri: "http://x/auth/callback",
+    },
+    gl.impl,
+  );
+  const client = new GitLabClient(oauth, sessions, gl.impl);
+  const store = new MemoryAvailabilityStore();
+  const clock = { t: 1_000_000 };
+  const directory = new TeamDirectory(client, () => clock.t);
+  const app = createApp({
+    version: "1",
+    gitlabUrl: GITLAB,
+    availability: { directory, store },
+    auth: {
+      oauth,
+      sessions,
+      sealer: new Sealer("team-test-secret-long-enough-1234567"),
+      publicUrl: "http://x",
+      cookieSecure: false,
+      sessionTtlDays: 30,
+    },
+  });
+  const as = (who: Who) => {
+    const headers = { cookie: `or_session=sid-${who}`, "content-type": "application/json" };
+    return {
+      get: (path: string) => app.request(path, { headers }),
+      send: (method: string, path: string, body?: unknown) =>
+        app.request(path, {
+          method,
+          headers,
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        }),
+    };
+  };
+  return { gl, store, clock, as, app };
+}
+
+const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
+const exam = (gitlabUserId: number, over: Record<string, unknown> = {}) => ({
+  gitlabUserId,
+  kind: "exam",
+  startDate: "2026-11-18",
+  endDate: "2026-11-18",
+  ...over,
+});
+
+describe("availability API", () => {
+  it("lists the group's people with default patterns, leaving out bots and blocked users", async () => {
+    const { as } = await setup();
+    const res = await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.group).toEqual({ id: 5, path: "my-team", name: "My Team" });
+    expect(body.me).toEqual({ gitlabUserId: 3, lead: false });
+    expect(body.people.map((p: { username: string }) => p.username)).toEqual([
+      "alex",
+      "jordan",
+      "sam",
+    ]);
+    // Jordan is listed twice by GitLab; the higher role wins.
+    expect(body.people[1]).toMatchObject({ lead: true, pattern: [1, 1, 1, 1, 1, 0, 0] });
+    expect(body.people[0]).toMatchObject({ lead: false, patternSet: false });
+    expect(body.timeOff).toEqual([]);
+  });
+
+  it("lets anyone add their own time off, and returns it in range", async () => {
+    const { as } = await setup();
+    const created = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3, { portion: "am", reachable: true, note: "Maths paper" }),
+    );
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({
+      gitlabUserId: 3,
+      kind: "exam",
+      portion: "am",
+      reachable: true,
+      note: "Maths paper",
+      createdBy: 3,
+    });
+    const list = await (await as("alex").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(list.timeOff).toHaveLength(1);
+    const outside = await (
+      await as("alex").get("/api/v1/availability?group=my-team&from=2026-12-01&to=2026-12-05")
+    ).json();
+    expect(outside.timeOff).toHaveLength(0);
+  });
+
+  it("only lets leads add, change or remove other people's time off", async () => {
+    const { as } = await setup();
+    const denied = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(2),
+    );
+    expect(denied.status).toBe(403);
+    expect((await denied.json()).error).toBe("forbidden");
+
+    const byLead = await as("jordan").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(2),
+    );
+    expect(byLead.status).toBe(201);
+    const { id } = await byLead.json();
+
+    const samEdits = await as("sam").send(
+      "PUT",
+      `/api/v1/availability/time-off/${id}?group=my-team`,
+      exam(2, { kind: "leave" }),
+    );
+    expect(samEdits.status).toBe(403);
+    const samDeletes = await as("sam").send(
+      "DELETE",
+      `/api/v1/availability/time-off/${id}?group=my-team`,
+    );
+    expect(samDeletes.status).toBe(403);
+
+    // Alex can manage the entry a lead added for them.
+    const alexEdits = await as("alex").send(
+      "PUT",
+      `/api/v1/availability/time-off/${id}?group=my-team`,
+      exam(2, { kind: "leave", endDate: "2026-11-20" }),
+    );
+    expect(alexEdits.status).toBe(200);
+    expect(await alexEdits.json()).toMatchObject({ kind: "leave", createdBy: 4 });
+
+    // But can't hand it over to someone else.
+    const moved = await as("alex").send(
+      "PUT",
+      `/api/v1/availability/time-off/${id}?group=my-team`,
+      exam(3),
+    );
+    expect(moved.status).toBe(403);
+
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/availability/time-off/${id}?group=my-team`)).status,
+    ).toBe(204);
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/availability/time-off/${id}?group=my-team`)).status,
+    ).toBe(404);
+  });
+
+  it("refuses people outside the group, and entries for non-members", async () => {
+    const { as } = await setup();
+    const outsider = await as("outsider").get(`/api/v1/availability?${RANGE}`);
+    expect(outsider.status).toBe(403);
+    expect((await outsider.json()).error).toBe("not_a_member");
+
+    const forStranger = await as("jordan").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(9),
+    );
+    expect(forStranger.status).toBe(404);
+    expect(
+      (await as("sam").get("/api/v1/availability?group=nope&from=2026-11-16&to=2026-11-17")).status,
+    ).toBe(404);
+  });
+
+  it("sets working patterns for yourself, or for others as a lead", async () => {
+    const { as } = await setup();
+    const parttime = { days: [1, 1, 1, 0.5, 0, 0, 0] };
+    expect(
+      (await as("sam").send("PUT", "/api/v1/availability/patterns/3?group=my-team", parttime))
+        .status,
+    ).toBe(200);
+    expect(
+      (await as("sam").send("PUT", "/api/v1/availability/patterns/2?group=my-team", parttime))
+        .status,
+    ).toBe(403);
+    expect(
+      (await as("jordan").send("PUT", "/api/v1/availability/patterns/2?group=my-team", parttime))
+        .status,
+    ).toBe(200);
+    const body = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    const sam = body.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam).toMatchObject({ pattern: parttime.days, patternSet: true });
+
+    const bad = await as("sam").send("PUT", "/api/v1/availability/patterns/3?group=my-team", {
+      days: [1, 1, 1, 1, 0.7, 0, 0],
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toBe("invalid_request");
+  });
+
+  it("validates input with the standard error body", async () => {
+    const { as } = await setup();
+    const reversed = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3, { endDate: "2026-11-01" }),
+    );
+    expect(reversed.status).toBe(400);
+    expect(await reversed.json()).toMatchObject({
+      error: "invalid_request",
+      message: expect.stringContaining("end date"),
+    });
+    expect(
+      (await as("sam").get("/api/v1/availability?group=my-team&from=2026-11-16&to=2026-11-01"))
+        .status,
+    ).toBe(400);
+    expect(
+      (await as("sam").get("/api/v1/availability?group=my-team&from=2026-01-01&to=2026-12-31"))
+        .status,
+    ).toBe(400);
+  });
+
+  it("needs a signed-in person", async () => {
+    const { app } = await setup();
+    expect((await app.request(`/api/v1/availability?${RANGE}`)).status).toBe(401);
+  });
+
+  it("caches membership briefly, then asks GitLab again", async () => {
+    const { as, gl, clock } = await setup();
+    await as("sam").get(`/api/v1/availability?${RANGE}`);
+    const after = gl.state.calls;
+    await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(gl.state.calls).toBe(after);
+    clock.t += 61_000;
+    await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(gl.state.calls).toBeGreaterThan(after);
+  });
+
+  it("keeps calendars apart between organisations, so a group owner elsewhere can't edit them", async () => {
+    const { as } = await setup();
+    const real = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3),
+    );
+    const { id } = await real.json();
+
+    // Mallory owns her own group and added Sam to it, so she is a "lead" there…
+    const mallory = await (
+      await as("mallory").get(
+        "/api/v1/availability?group=mallory-grp&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    // …but she sees none of Sam's real time off,
+    expect(mallory.timeOff).toEqual([]);
+    // can't delete it,
+    expect(
+      (await as("mallory").send("DELETE", `/api/v1/availability/time-off/${id}?group=mallory-grp`))
+        .status,
+    ).toBe(404);
+    // and what she sets for Sam stays in her group.
+    await as("mallory").send("PUT", "/api/v1/availability/patterns/3?group=mallory-grp", {
+      days: [0, 0, 0, 0, 0, 0, 0],
+    });
+    await as("mallory").send(
+      "POST",
+      "/api/v1/availability/time-off?group=mallory-grp",
+      exam(3, { kind: "leave" }),
+    );
+    const mine = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    const sam = mine.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam.patternSet).toBe(false);
+    expect(mine.timeOff.map((t: { kind: string }) => t.kind)).toEqual(["exam"]);
+  });
+
+  it("shares one calendar across teams of the same organisation", async () => {
+    const { as } = await setup();
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", exam(2));
+    const other = await (
+      await as("alex").get(
+        "/api/v1/availability?group=my-team%2Fother&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(other.timeOff).toHaveLength(1);
+  });
+
+  it("answers the same for a missing entry and one outside your team", async () => {
+    const { as } = await setup();
+    const { id } = await (
+      await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", exam(3))
+    ).json();
+    // Jordan leads the sibling team, where Sam isn't a member.
+    const hidden = await as("jordan").send(
+      "DELETE",
+      `/api/v1/availability/time-off/${id}?group=my-team%2Fother`,
+    );
+    const missing = await as("jordan").send(
+      "DELETE",
+      "/api/v1/availability/time-off/00000000-0000-0000-0000-000000000000?group=my-team%2Fother",
+    );
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual(await missing.json());
+  });
+
+  it("checks roles afresh before a write", async () => {
+    const { as, gl } = await setup();
+    await as("jordan").get(`/api/v1/availability?${RANGE}`); // cached as a lead
+    gl.state.jordanLevel = 30; // demoted in GitLab
+    const res = await as("jordan").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(2),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses groups larger than it reads, instead of dropping members", async () => {
+    const { as, gl } = await setup();
+    gl.state.hugeGroup = true;
+    const res = await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toMatch(/more than 5000 members/);
+  });
+
+  it("reports GitLab outages as 502 and storage failures as 503", async () => {
+    const { as, gl, store } = await setup();
+    gl.state.down = true;
+    expect((await as("sam").get(`/api/v1/availability?${RANGE}`)).status).toBe(502);
+    gl.state.down = false;
+    store.timeOff = async () => {
+      throw new Error("connection refused");
+    };
+    const res = await as("sam").get(`/api/v1/availability?${RANGE}`);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("database_unavailable");
+  });
+});
