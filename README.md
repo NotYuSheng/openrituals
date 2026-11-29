@@ -7,7 +7,9 @@ timeline, daily standups, team availability, planning, retros, the review queue,
 sprint session. GitLab stays the only place tickets live. OpenRituals stores only what
 GitLab has no place for (standups, retro cards, leave and exam days, approvals).
 
-> Status: early development. The dev environment runs; no features yet. See the [roadmap](docs/roadmap.md).
+> Status: early development. Sign-in, sprint sync and the roadmap work; see the [roadmap](docs/roadmap.md).
+
+![The roadmap view: one lane per person, bars from start to due date, overdue tails up to today](docs/screenshots/roadmap.png) See the [roadmap](docs/roadmap.md).
 
 ## Why
 

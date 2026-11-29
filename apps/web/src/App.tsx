@@ -62,7 +62,7 @@ export function App() {
     <main
       style={{
         fontFamily: "system-ui, sans-serif",
-        maxWidth: 640,
+        maxWidth: 1360,
         margin: "48px auto",
         padding: "0 16px",
         lineHeight: 1.5,

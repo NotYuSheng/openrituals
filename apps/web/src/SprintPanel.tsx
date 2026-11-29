@@ -7,6 +7,7 @@ import {
   type SyncInfo,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Roadmap } from "./Roadmap.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -200,16 +201,16 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
             {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
             tickets
           </p>
-          <ul style={{ paddingLeft: 18 }}>
-            {sprint.value.sprint.items.map((i) => (
-              <li key={i.ref}>
-                <a href={i.webUrl}>{i.ref}</a> {i.title}
-                {i.state === "closed" ? " (closed)" : ""} ·{" "}
-                {i.assignees.map((a) => a.name).join(", ") || "unassigned"} · due{" "}
-                {i.dueDate ?? "not set"}
-              </li>
-            ))}
-          </ul>
+          <Roadmap sprint={sprint.value.sprint} />
+          {(() => {
+            const n = sprint.value.sprint.items.filter((x) => !x.dueDate).length;
+            return n > 0 ? (
+              <p className="rm-meta">
+                {n} ticket{n === 1 ? " has" : "s have"} no due date and can't be placed on the
+                timeline.
+              </p>
+            ) : null;
+          })()}
         </>
       )}
     </section>
