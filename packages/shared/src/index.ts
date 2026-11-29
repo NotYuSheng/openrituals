@@ -123,3 +123,5 @@ export const MilestonesResponseSchema = z
   .object({ group: z.string(), milestones: z.array(MilestoneSchema), sync: SyncInfoSchema })
   .meta({ id: "MilestonesResponse" });
 export type MilestonesResponse = z.infer<typeof MilestonesResponseSchema>;
+
+export * from "./availability.js";
