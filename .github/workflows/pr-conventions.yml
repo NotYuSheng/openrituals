@@ -1,0 +1,33 @@
+name: pr-conventions
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  conventions:
+    name: pr title and branch
+    runs-on: ubuntu-latest
+    steps:
+      # The PR title becomes the squash commit on main, so it must be a Conventional Commit.
+      # Values come in through env, never interpolated into the script.
+      - name: Check
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          types='feat|fix|docs|refactor|perf|test|build|ci|chore|revert'
+          ok=1
+          if ! printf '%s' "$TITLE" | grep -qE "^($types)(\([a-z0-9-]+\))?!?: [a-z0-9].*[^.]$"; then
+            echo "::error::PR title must be a Conventional Commit, e.g. 'feat(api): add availability endpoints' (type: $types; lowercase description, no full stop). Got: $TITLE"
+            ok=0
+          fi
+          if ! printf '%s' "$BRANCH" | grep -qE "^(($types|spike)/[0-9]+-[a-z0-9-]+|($types)/[a-z0-9-]+|dependabot/.+)$"; then
+            echo "::error::Branch must be <type>/<issue>-<slug>, e.g. feat/17-availability-api (or <type>/<slug> when there is no issue). Got: $BRANCH"
+            ok=0
+          fi
+          [ "$ok" = 1 ] && echo "Title and branch follow CONTRIBUTING.md"
+          [ "$ok" = 1 ]
