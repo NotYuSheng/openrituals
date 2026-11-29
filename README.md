@@ -57,4 +57,6 @@ browse the [issues](../../issues) to follow along.
 
 ## Licence
 
-To be decided before the first release (see the licence issue).
+[GNU AGPL-3.0](LICENSE). You can use, change and self-host OpenRituals freely; if you
+run a modified version as a service for others, you must share your changes.
+See [docs/decisions/0001-licence.md](docs/decisions/0001-licence.md).
