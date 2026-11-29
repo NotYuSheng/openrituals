@@ -7,6 +7,7 @@ import {
   type SyncInfo,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Roadmap } from "./Roadmap.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -200,16 +201,29 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
             {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
             tickets
           </p>
-          <ul style={{ paddingLeft: 18 }}>
-            {sprint.value.sprint.items.map((i) => (
-              <li key={i.ref}>
-                <a href={i.webUrl}>{i.ref}</a> {i.title}
-                {i.state === "closed" ? " (closed)" : ""} ·{" "}
-                {i.assignees.map((a) => a.name).join(", ") || "unassigned"} · due{" "}
-                {i.dueDate ?? "not set"}
-              </li>
-            ))}
-          </ul>
+          <Roadmap sprint={sprint.value.sprint} />
+          {(() => {
+            const unplaced = sprint.value.sprint.items.filter((x) => !x.dueDate);
+            if (unplaced.length === 0) return null;
+            return (
+              <section aria-label="Tickets without a due date">
+                <p className="rm-meta" style={{ marginBottom: 0 }}>
+                  {unplaced.length} ticket{unplaced.length === 1 ? " has" : "s have"} no due date
+                  and can't be placed on the timeline:
+                </p>
+                <ul className="rm-unplaced">
+                  {unplaced.map((i) => (
+                    <li key={i.ref}>
+                      <a className="rm-ref" href={i.webUrl}>
+                        {i.ref}
+                      </a>{" "}
+                      {i.title} · {i.assignees.map((a) => a.name).join(", ") || "unassigned"}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })()}
         </>
       )}
     </section>
