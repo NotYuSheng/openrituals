@@ -11,6 +11,11 @@ COPY apps/web apps/web
 RUN pnpm --filter @openrituals/web... build
 
 FROM nginxinc/nginx-unprivileged:alpine
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+LABEL org.opencontainers.image.source="https://github.com/NotYuSheng/openrituals" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+# Where the API is reachable from this container (host:port). The image renders the
+# template with envsubst at start-up.
+ENV API_UPSTREAM=api:3000
+COPY apps/web/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080

@@ -52,6 +52,11 @@ OpenRituals signs people in with GitLab (OAuth 2.0 with PKCE, available on the f
 edition; setup in [docs/setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)). It calls GitLab as that person, so everyone sees only what GitLab already lets
 them see. Agents use a token tied to a person and never get more access than that person.
 
+## Self-hosting
+
+Docker Compose and a Helm chart, with images for amd64 and arm64:
+[docs/self-hosting.md](docs/self-hosting.md).
+
 ## Quick start (development)
 
 Needs Docker with Compose v2.20+, plus `curl` and `jq` on the host for the seed script
