@@ -1,0 +1,655 @@
+import {
+  type AvailabilityResponse,
+  AvailabilityResponseSchema,
+  addDays,
+  type Portion,
+  type TeamMember,
+  TIME_OFF_KINDS,
+  TIME_OFF_LABELS,
+  type TimeOff,
+  type TimeOffKind,
+  type WorkingPattern,
+} from "@openrituals/shared";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { fetchParsed, send } from "./api.js";
+import {
+  buildGrid,
+  type Cell,
+  impactText,
+  KIND_CODE,
+  patternSummary,
+  previewImpact,
+  type Row,
+  startOfWeek,
+} from "./availabilityLayout.js";
+import { localToday } from "./Roadmap.js";
+
+type Load<T> =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "ok"; value: T }
+  | { kind: "error"; message: string };
+
+/** How many weeks the grid shows at once. */
+const WEEKS = 4;
+
+type Editing =
+  | { kind: "time-off"; person: TeamMember; entry: TimeOff | null; date: string }
+  | { kind: "pattern"; person: TeamMember };
+
+/** Team → Availability (#17): who is around, day by day. */
+export function TeamPage({ group }: { group: string }) {
+  const today = localToday();
+  const [from, setFrom] = useState(() => startOfWeek(today));
+  const to = addDays(from, WEEKS * 7 - 1);
+  const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const seq = useRef(0);
+
+  const load = useCallback(() => {
+    if (!group) return;
+    const n = ++seq.current;
+    setData((d) => (d.kind === "ok" ? d : { kind: "loading" }));
+    const q = new URLSearchParams({ group, from, to });
+    fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
+      .then((value) => n === seq.current && setData({ kind: "ok", value }))
+      .catch((err: Error) => n === seq.current && setData({ kind: "error", message: err.message }));
+  }, [group, from, to]);
+
+  useEffect(() => {
+    setData({ kind: "idle" });
+  }, [group]);
+  useEffect(load, [load]);
+
+  const me =
+    data.kind === "ok"
+      ? data.value.people.find((p) => p.gitlabUserId === data.value.me.gitlabUserId)
+      : undefined;
+
+  return (
+    <section aria-labelledby="team-h" style={{ marginTop: 32 }}>
+      <h2 id="team-h" style={{ fontSize: 20 }}>
+        Availability
+      </h2>
+      {!group && <p>Choose a GitLab group above.</p>}
+
+      {group && (
+        <div className="av-controls">
+          <div className="av-range" role="group" aria-label="Weeks shown">
+            <button
+              type="button"
+              aria-label="Previous week"
+              onClick={() => setFrom(addDays(from, -7))}
+            >
+              ← Previous
+            </button>
+            <button type="button" onClick={() => setFrom(startOfWeek(today))}>
+              This week
+            </button>
+            <button type="button" aria-label="Next week" onClick={() => setFrom(addDays(from, 7))}>
+              Next →
+            </button>
+          </div>
+          <span className="av-range-label">
+            {longDate(from)} – {longDate(to)}
+          </span>
+          {me && (
+            <button
+              type="button"
+              className="av-primary"
+              onClick={() =>
+                setEditing({
+                  kind: "time-off",
+                  person: me,
+                  entry: null,
+                  date: today < from ? from : today,
+                })
+              }
+            >
+              Add time off
+            </button>
+          )}
+        </div>
+      )}
+
+      {data.kind === "loading" && <p>Loading availability…</p>}
+      {data.kind === "error" && <p role="alert">{data.message}</p>}
+      {data.kind === "ok" && (
+        <>
+          <AvailabilityGrid
+            data={data.value}
+            today={today}
+            onCell={(row, cell) =>
+              setEditing({
+                kind: "time-off",
+                person: row.person,
+                entry: cell.entries[0] ?? null,
+                date: cell.date,
+              })
+            }
+            onPattern={(row) => setEditing({ kind: "pattern", person: row.person })}
+          />
+          <Legend />
+        </>
+      )}
+
+      {editing?.kind === "time-off" && data.kind === "ok" && (
+        <TimeOffDialog
+          data={data.value}
+          group={group}
+          person={editing.person}
+          entry={editing.entry}
+          date={editing.date}
+          onClose={(changed) => {
+            setEditing(null);
+            if (changed) load();
+          }}
+          onSwitch={(entry) => setEditing({ ...editing, entry })}
+        />
+      )}
+      {editing?.kind === "pattern" && (
+        <PatternDialog
+          group={group}
+          person={editing.person}
+          onClose={(changed) => {
+            setEditing(null);
+            if (changed) load();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+const longDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+function AvailabilityGrid({
+  data,
+  today,
+  onCell,
+  onPattern,
+}: {
+  data: AvailabilityResponse;
+  today: string;
+  onCell: (row: Row, cell: Cell) => void;
+  onPattern: (row: Row) => void;
+}) {
+  const grid = buildGrid(data, today);
+  if (!grid.rows.length) return <p>No one in this group yet.</p>;
+  return (
+    <div className="av-scroll">
+      <table className="av-grid">
+        <caption className="sr-only">
+          Availability of {data.group.name} from {longDate(data.from)} to {longDate(data.to)}. Each
+          cell shows time off by code; the legend follows the table.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" className="av-person">
+              Person
+            </th>
+            {grid.days.map((d) => (
+              <th
+                key={d.date}
+                scope="col"
+                className={["av-day", d.isWeekend && "is-weekend", d.isToday && "is-today"]
+                  .filter(Boolean)
+                  .join(" ")}
+                {...(d.isToday && { "aria-current": "date" as const })}
+              >
+                <span>{d.weekday.slice(0, 2)}</span>
+                <span>{d.dayOfMonth}</span>
+              </th>
+            ))}
+            <th scope="col" className="av-total">
+              Days
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {grid.rows.map((row) => (
+            <tr key={row.person.gitlabUserId}>
+              <th scope="row" className="av-person">
+                <span className="av-name">
+                  {row.person.name}
+                  {row.person.lead && <span className="av-tag">lead</span>}
+                </span>
+                {row.canEdit ? (
+                  <button type="button" className="av-pattern" onClick={() => onPattern(row)}>
+                    {patternSummary(row.person.pattern)}
+                    <span className="sr-only">, change working days for {row.person.name}</span>
+                  </button>
+                ) : (
+                  <span className="av-pattern">{patternSummary(row.person.pattern)}</span>
+                )}
+              </th>
+              {row.cells.map((cell) => (
+                <td
+                  key={cell.date}
+                  className={[
+                    "av-cell",
+                    cell.kind && `k-${cell.kind}`,
+                    cell.usual === 0 && !cell.kind && "is-off",
+                    cell.code.includes("½") && "is-half",
+                    cell.date === today && "is-today",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {row.canEdit ? (
+                    <button
+                      type="button"
+                      title={cell.label}
+                      aria-label={cell.label}
+                      onClick={() => onCell(row, cell)}
+                    >
+                      {cell.code}
+                    </button>
+                  ) : (
+                    <span title={cell.label} aria-label={cell.label} role="img">
+                      {cell.code}
+                    </span>
+                  )}
+                </td>
+              ))}
+              <td className="av-total">
+                <strong>{row.available}</strong>
+                <span className="av-of"> / {row.usual}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <ul className="av-legend" aria-label="Legend">
+      {TIME_OFF_KINDS.map((k) => (
+        <li key={k}>
+          <span className={`av-swatch k-${k}`}>{KIND_CODE[k]}</span>
+          {TIME_OFF_LABELS[k]}
+        </li>
+      ))}
+      <li>
+        <span className="av-swatch is-half k-leave">L½</span>Half day
+      </li>
+      <li>
+        <span className="av-swatch k-leave">L+</span>More than one entry
+      </li>
+      <li>
+        <span className="av-swatch is-off">–</span>Not a working day
+      </li>
+      <li>
+        Days column: <strong>&nbsp;available&nbsp;</strong> / usual days in these weeks
+      </li>
+    </ul>
+  );
+}
+
+/** Opens a native modal dialog (focus trap, Escape to close) for its lifetime. */
+function useModal(onClose: () => void) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    const cancel = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    d?.addEventListener("cancel", cancel);
+    return () => d?.removeEventListener("cancel", cancel);
+  }, [onClose]);
+  return ref;
+}
+
+function TimeOffDialog({
+  data,
+  group,
+  person: initialPerson,
+  entry,
+  date,
+  onClose,
+  onSwitch,
+}: {
+  data: AvailabilityResponse;
+  group: string;
+  person: TeamMember;
+  entry: TimeOff | null;
+  date: string;
+  onClose: (changed: boolean) => void;
+  onSwitch: (entry: TimeOff | null) => void;
+}) {
+  const close = useCallback(() => onClose(false), [onClose]);
+  const ref = useModal(close);
+  const id = useId();
+  const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
+  const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? "leave");
+  const [startDate, setStart] = useState(entry?.startDate ?? date);
+  const [endDate, setEnd] = useState(entry?.endDate ?? date);
+  const [portion, setPortion] = useState<Portion>(entry?.portion ?? "full");
+  const [reachable, setReachable] = useState(entry?.reachable ?? false);
+  const [note, setNote] = useState(entry?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Re-seed the form when switching between entries on the same day.
+  useEffect(() => {
+    setPersonId(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
+    setKind(entry?.kind ?? "leave");
+    setStart(entry?.startDate ?? date);
+    setEnd(entry?.endDate ?? date);
+    setPortion(entry?.portion ?? "full");
+    setReachable(entry?.reachable ?? false);
+    setNote(entry?.note ?? "");
+    setError(null);
+  }, [entry, date, initialPerson]);
+
+  const editable = data.people.filter(
+    (p) => data.me.lead || p.gitlabUserId === data.me.gitlabUserId,
+  );
+  const person = data.people.find((p) => p.gitlabUserId === personId) ?? initialPerson;
+  const others = data.timeOff.filter(
+    (t) => t.gitlabUserId === person.gitlabUserId && t.id !== entry?.id,
+  );
+  const range = { from: data.from, to: data.to };
+  const impact = previewImpact(person, others, { startDate, endDate, portion }, range);
+  const sameDay = data.timeOff.filter(
+    (t) =>
+      t.gitlabUserId === initialPerson.gitlabUserId && t.startDate <= date && t.endDate >= date,
+  );
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const body = { gitlabUserId: personId, kind, startDate, endDate, portion, reachable, note };
+    const g = encodeURIComponent(group);
+    try {
+      if (entry) await send("PUT", `/api/v1/availability/time-off/${entry.id}?group=${g}`, body);
+      else await send("POST", `/api/v1/availability/time-off?group=${g}`, body);
+      onClose(true);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!entry) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await send(
+        "DELETE",
+        `/api/v1/availability/time-off/${entry.id}?group=${encodeURIComponent(group)}`,
+      );
+      onClose(true);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <h3 id={`${id}-h`}>{entry ? "Change time off" : "Add time off"}</h3>
+
+        {sameDay.length > 1 && (
+          <div className="av-switch" role="group" aria-label="Entries on this day">
+            {sameDay.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={t.id === entry?.id}
+                onClick={() => onSwitch(t)}
+              >
+                {TIME_OFF_LABELS[t.kind]}{" "}
+                {t.startDate === t.endDate ? "" : `(${t.startDate} – ${t.endDate})`}
+              </button>
+            ))}
+            <button type="button" aria-pressed={!entry} onClick={() => onSwitch(null)}>
+              New entry
+            </button>
+          </div>
+        )}
+
+        <Field label="Person">
+          {(fid) => (
+            <select
+              id={fid}
+              value={personId}
+              onChange={(e) => setPersonId(Number(e.target.value))}
+              disabled={editable.length < 2}
+            >
+              {editable.map((p) => (
+                <option key={p.gitlabUserId} value={p.gitlabUserId}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+
+        <Field label="Type">
+          {(fid) => (
+            <select id={fid} value={kind} onChange={(e) => setKind(e.target.value as TimeOffKind)}>
+              {TIME_OFF_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {TIME_OFF_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+
+        <div className="av-dates">
+          <Field label="From">
+            {(fid) => (
+              <input
+                id={fid}
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="To">
+            {(fid) => (
+              <input
+                id={fid}
+                type="date"
+                required
+                value={endDate}
+                min={startDate}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+
+        <fieldset>
+          <legend>Each day</legend>
+          {(["full", "am", "pm"] as const).map((p) => (
+            <label key={p} className="av-radio">
+              <input
+                type="radio"
+                name={`${id}-portion`}
+                checked={portion === p}
+                onChange={() => setPortion(p)}
+              />
+              {p === "full" ? "All day" : p === "am" ? "Morning only" : "Afternoon only"}
+            </label>
+          ))}
+        </fieldset>
+
+        <label className="av-check">
+          <input
+            type="checkbox"
+            checked={reachable}
+            onChange={(e) => setReachable(e.target.checked)}
+          />
+          Reachable (e.g. working from home), but not doing sprint work
+        </label>
+
+        <Field
+          label={
+            <>
+              Note <small>(seen by the team)</small>
+            </>
+          }
+        >
+          {(fid) => (
+            <input
+              id={fid}
+              value={note}
+              maxLength={500}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          )}
+        </Field>
+
+        <p className="av-impact" aria-live="polite">
+          {impact
+            ? impactText(impact, range)
+            : "Choose a valid date range to see the effect on capacity."}
+        </p>
+
+        {error && (
+          <p role="alert" className="av-error">
+            {error}
+          </p>
+        )}
+
+        <div className="av-actions">
+          <button type="submit" className="av-primary" disabled={busy || !impact}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          {entry && (
+            <button
+              type="button"
+              className="av-danger"
+              onClick={() => void remove()}
+              disabled={busy}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/** A label tied to its control by id, so a select's options never leak into its name. */
+function Field({ label, children }: { label: ReactNode; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="av-field">
+      <label htmlFor={id}>{label}</label>
+      {children(id)}
+    </div>
+  );
+}
+
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+function PatternDialog({
+  group,
+  person,
+  onClose,
+}: {
+  group: string;
+  person: TeamMember;
+  onClose: (changed: boolean) => void;
+}) {
+  const close = useCallback(() => onClose(false), [onClose]);
+  const ref = useModal(close);
+  const id = useId();
+  const [days, setDays] = useState<WorkingPattern>(person.pattern);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await send(
+        "PUT",
+        `/api/v1/availability/patterns/${person.gitlabUserId}?group=${encodeURIComponent(group)}`,
+        { days },
+      );
+      onClose(true);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <h3 id={`${id}-h`}>Working days: {person.name}</h3>
+        <div className="av-week">
+          {WEEKDAYS.map((name, i) => (
+            <Field key={name} label={name}>
+              {(fid) => (
+                <select
+                  id={fid}
+                  value={String(days[i])}
+                  onChange={(e) => {
+                    const next = [...days] as WorkingPattern;
+                    next[i] = Number(e.target.value) as WorkingPattern[number];
+                    setDays(next);
+                  }}
+                >
+                  <option value="1">Works</option>
+                  <option value="0.5">Half day</option>
+                  <option value="0">Off</option>
+                </select>
+              )}
+            </Field>
+          ))}
+        </div>
+        <p className="av-impact" aria-live="polite">
+          {patternSummary(days)}
+        </p>
+        {error && (
+          <p role="alert" className="av-error">
+            {error}
+          </p>
+        )}
+        <div className="av-actions">
+          <button type="submit" className="av-primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

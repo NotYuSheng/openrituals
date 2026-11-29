@@ -1,0 +1,160 @@
+import type { AvailabilityResponse, TeamMember, TimeOff } from "@openrituals/shared";
+import { describe, expect, it } from "vitest";
+import {
+  buildGrid,
+  impactText,
+  patternSummary,
+  previewImpact,
+  startOfWeek,
+} from "./availabilityLayout.js";
+
+const person = (id: number, name: string, over: Partial<TeamMember> = {}): TeamMember => ({
+  gitlabUserId: id,
+  username: name.toLowerCase(),
+  name,
+  avatarUrl: null,
+  lead: false,
+  pattern: [1, 1, 1, 1, 1, 0, 0],
+  patternSet: false,
+  ...over,
+});
+
+const off = (id: string, gitlabUserId: number, over: Partial<TimeOff> = {}): TimeOff => ({
+  id,
+  gitlabUserId,
+  kind: "leave",
+  startDate: "2026-11-17",
+  endDate: "2026-11-17",
+  portion: "full",
+  reachable: false,
+  note: "",
+  createdBy: gitlabUserId,
+  updatedAt: "2026-11-01T00:00:00Z",
+  ...over,
+});
+
+// 16–22 Nov 2026, Monday to Sunday.
+const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
+  group: { id: 5, path: "my-team", name: "My Team" },
+  from: "2026-11-16",
+  to: "2026-11-22",
+  me: { gitlabUserId: 3, lead: false },
+  people: [person(2, "Alex"), person(3, "Sam", { pattern: [1, 1, 1, 1, 0.5, 0, 0] })],
+  timeOff: [
+    off("a", 2, { kind: "exam", portion: "am", note: "Paper 1" }),
+    off("b", 2, { startDate: "2026-11-17", endDate: "2026-11-18" }),
+    off("c", 3, { kind: "study", startDate: "2026-11-20", endDate: "2026-11-20" }),
+  ],
+  ...over,
+});
+
+describe("buildGrid", () => {
+  it("lays out days with weekday names, weekends and today", () => {
+    const g = buildGrid(data(), "2026-11-18");
+    expect(g.days.map((d) => d.weekday)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    expect(g.days.filter((d) => d.isWeekend).map((d) => d.dayOfMonth)).toEqual([21, 22]);
+    expect(g.days.find((d) => d.isToday)?.date).toBe("2026-11-18");
+  });
+
+  it("codes cells by kind, half days and overlaps, never by colour alone", () => {
+    const [alex, sam] = buildGrid(data(), "2026-11-18").rows;
+    // Tue: exam (am) + leave (all day) overlap → whole day off, two entries.
+    expect(alex?.cells[1]).toMatchObject({ code: "E+", kind: "exam", available: 0 });
+    expect(alex?.cells[1]?.label).toBe(
+      "Alex, Tuesday 17 November: Exam, morning (Paper 1); Leave, all day",
+    );
+    expect(alex?.cells[2]?.code).toBe("L");
+    expect(alex?.cells[5]).toMatchObject({
+      code: "–",
+      label: expect.stringContaining("not a working day"),
+    });
+    expect(alex?.cells[0]?.code).toBe("");
+    // Sam works half of Friday and takes the day off: a whole-day entry, nothing left.
+    expect(sam?.cells[4]).toMatchObject({ code: "S", available: 0 });
+  });
+
+  it("totals availability and who can edit each row", () => {
+    const g = buildGrid(data(), "2026-11-18");
+    expect(g.rows.map((r) => [r.person.name, r.usual, r.available, r.canEdit])).toEqual([
+      ["Alex", 5, 3, false],
+      ["Sam", 4.5, 4, true],
+    ]);
+    const lead = buildGrid(data({ me: { gitlabUserId: 3, lead: true } }), "2026-11-18");
+    expect(lead.rows.every((r) => r.canEdit)).toBe(true);
+  });
+});
+
+describe("previewImpact", () => {
+  const range = { from: "2026-11-16", to: "2026-11-22" };
+
+  it("shows what a new entry takes off, on top of existing time off", () => {
+    const alex = person(2, "Alex");
+    const existing = [off("b", 2, { startDate: "2026-11-17", endDate: "2026-11-18" })];
+    const impact = previewImpact(
+      alex,
+      existing,
+      { startDate: "2026-11-18", endDate: "2026-11-21", portion: "full" },
+      range,
+    );
+    // Wed already off; Thu and Fri are new; Sat isn't a working day.
+    expect(impact).toEqual({ takes: 2, before: 3, after: 1 });
+    expect(impactText(impact as NonNullable<typeof impact>, range)).toBe(
+      "Takes 2 working days off. 16 Nov – 22 Nov: 3 → 1 day available.",
+    );
+  });
+
+  it("counts half days and says when nothing changes", () => {
+    const alex = person(2, "Alex");
+    expect(
+      previewImpact(
+        alex,
+        [],
+        { startDate: "2026-11-16", endDate: "2026-11-16", portion: "pm" },
+        range,
+      ),
+    ).toEqual({
+      takes: 0.5,
+      before: 5,
+      after: 4.5,
+    });
+    const weekend = previewImpact(
+      alex,
+      [],
+      { startDate: "2026-11-21", endDate: "2026-11-22", portion: "full" },
+      range,
+    );
+    expect(impactText(weekend as NonNullable<typeof weekend>, range)).toMatch(
+      /^Takes no working days off/,
+    );
+  });
+
+  it("returns nothing for an incomplete or reversed range", () => {
+    const alex = person(2, "Alex");
+    expect(
+      previewImpact(alex, [], { startDate: "", endDate: "2026-11-16", portion: "full" }, range),
+    ).toBeNull();
+    expect(
+      previewImpact(
+        alex,
+        [],
+        { startDate: "2026-11-18", endDate: "2026-11-16", portion: "full" },
+        range,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("helpers", () => {
+  it("finds the Monday of a week", () => {
+    expect(startOfWeek("2026-11-22")).toBe("2026-11-16");
+    expect(startOfWeek("2026-11-16")).toBe("2026-11-16");
+  });
+
+  it("summarises a working pattern", () => {
+    expect(patternSummary([1, 1, 1, 1, 0.5, 0, 0])).toBe(
+      "4.5 days a week (Mon, Tue, Wed, Thu, Fri ½)",
+    );
+    expect(patternSummary([0, 0, 0, 0, 0, 0, 0])).toBe("0 days a week");
+    expect(patternSummary([1, 1, 1, 1, 1, 0, 0])).toBe("5 days a week (Mon–Fri)");
+  });
+});

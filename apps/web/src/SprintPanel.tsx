@@ -1,5 +1,4 @@
 import {
-  ErrorSchema,
   type MilestonesResponse,
   MilestonesResponseSchema,
   type SprintResponse,
@@ -7,6 +6,7 @@ import {
   type SyncInfo,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchParsed } from "./api.js";
 import { toMermaid } from "./mermaid.js";
 import {
   CopyMermaid,
@@ -24,16 +24,6 @@ type Load<T> =
   | { kind: "loading" }
   | { kind: "ok"; value: T }
   | { kind: "error"; message: string };
-
-async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Promise<T> {
-  const res = await fetch(url, { credentials: "same-origin" });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const err = ErrorSchema.safeParse(body);
-    throw new Error(err.success ? err.data.message : `The API returned ${res.status}`);
-  }
-  return parse(body);
-}
 
 /** "just now", "3 min ago", "2 h ago". Re-rendered every 30 s by the caller. */
 export function syncedAgo(iso: string, now = Date.now()): string {
@@ -81,10 +71,7 @@ function SyncLine({
   );
 }
 
-export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
-  /** What's typed in the box; `group` only changes when the form is submitted. */
-  const [groupInput, setGroupInput] = useState(defaultGroup ?? "");
-  const [group, setGroup] = useState(defaultGroup ?? "");
+export function SprintPanel({ group }: { group: string }) {
   /** Request counters: a response is only applied if no newer request was made since. */
   const milestonesSeq = useRef(0);
   const sprintSeq = useRef(0);
@@ -135,7 +122,13 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
     [group, milestone],
   );
 
-  useEffect(() => loadMilestones(defaultGroup ?? ""), [defaultGroup, loadMilestones]);
+  useEffect(() => {
+    sprintSeq.current++; // drop any sprint still loading for the previous group
+    setMilestone("");
+    setSprint({ kind: "idle" });
+    setMilestones({ kind: "idle" });
+    loadMilestones(group);
+  }, [group, loadMilestones]);
   useEffect(() => loadSprint(), [loadSprint]);
 
   return (
@@ -143,33 +136,12 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
       <h2 id="sprint-h" style={{ fontSize: 20 }}>
         Sprint
       </h2>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const g = groupInput.trim();
-          setMilestone("");
-          setSprint({ kind: "idle" });
-          setGroup(g);
-          loadMilestones(g);
-        }}
-        style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}
-      >
-        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          GitLab group
-          <input
-            value={groupInput}
-            onChange={(e) => setGroupInput(e.target.value)}
-            placeholder="my-team"
-            style={{ minHeight: 40, padding: "0 8px" }}
-          />
-        </label>
-        <button type="submit" style={{ minHeight: 44, padding: "0 14px" }}>
-          Load milestones
-        </button>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
         {milestones.kind === "ok" && (
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            Milestone
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <label htmlFor="milestone-select">Milestone</label>
             <select
+              id="milestone-select"
               value={milestone}
               onChange={(e) => setMilestone(e.target.value)}
               style={{ minHeight: 40 }}
@@ -181,10 +153,11 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
         )}
-      </form>
+      </div>
 
+      {!group && <p>Choose a GitLab group above.</p>}
       {milestones.kind === "loading" && <p>Loading milestones…</p>}
       {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
       {milestones.kind === "ok" && milestones.value.sync.stale && (
