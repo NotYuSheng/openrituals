@@ -52,7 +52,9 @@ them see. Agents use a token tied to a person and never get more access than tha
 
 ## Quick start (development)
 
-Needs Docker with Compose v2.20+. Node 22+ and pnpm 10 only if you run apps outside Docker.
+Needs Docker with Compose v2.20+, plus `curl` and `jq` on the host for the seed script
+(`sudo apt install curl jq` or `brew install jq`). Node 22+ and pnpm 10 only if you run
+apps outside Docker.
 
 ```bash
 cp .env.example .env
@@ -72,7 +74,7 @@ Point at your own GitLab instead: `docker compose up -d --build web api postgres
 `GITLAB_URL` set on the `api` service.
 
 Without Docker: `pnpm install`, then `pnpm dev` (API on :3000, web on :5173 with a proxy
-to the API). Checks: `pnpm check` runs lint, typecheck, tests and build, the same as CI.
+to the API; use `PORT=3101 pnpm dev` if 3000 is taken). Checks: `pnpm check` runs lint, typecheck, tests and build, the same as CI.
 
 ## Contributing
 

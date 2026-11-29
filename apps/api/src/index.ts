@@ -4,7 +4,12 @@ import { createApp } from "./app.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const databaseUrl = process.env.DATABASE_URL;
-const sql = databaseUrl ? postgres(databaseUrl, { max: 5 }) : undefined;
+// DATABASE_URL, or the standard PG* variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
+const sql = databaseUrl
+  ? postgres(databaseUrl, { max: 5 })
+  : process.env.PGHOST
+    ? postgres({ max: 5 })
+    : undefined;
 
 const app = createApp({
   version: process.env.OPENRITUALS_VERSION ?? "0.0.0-dev",

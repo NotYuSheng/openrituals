@@ -24,7 +24,11 @@ services:
   api:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     environment:
-      DATABASE_URL: postgres://openrituals:${POSTGRES_PASSWORD:-openrituals-dev-only}@postgres:5432/openrituals
+      # Separate PG* variables so the password reaches Postgres unchanged (no URL decoding).
+      PGHOST: postgres
+      PGUSER: openrituals
+      PGPASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}
+      PGDATABASE: openrituals
       GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
       OPENRITUALS_VERSION: 0.0.0-dev
     ports:
