@@ -1,5 +1,5 @@
 import type { Person, Sprint } from "@openrituals/shared";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
 import {
   type Bar,
   buildRoadmap,
@@ -328,6 +328,101 @@ export function Tray({ items }: { items: TrayItem[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Copies the sprint as a Mermaid gantt block; falls back to a selectable text box. */
+export function CopyMermaid({ text }: { text: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+      setTimeout(() => setState("idle"), 2500);
+    } catch {
+      setState("manual");
+    }
+  };
+  return (
+    <div className="rm-copy">
+      <button type="button" className="rm-chip-btn" onClick={copy}>
+        {state === "copied" ? "Copied" : "Copy as Mermaid"}
+      </button>
+      <span role="status" className="rm-meta">
+        {state === "copied" ? "Paste it into a GitLab milestone description." : ""}
+      </span>
+      {state === "manual" && (
+        <label className="rm-copy-manual">
+          Copy this into a GitLab milestone description:
+          <textarea readOnly rows={8} value={text} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Phone layout (#15): a list per lane, each ticket with a mini timeline. */
+export function RoadmapList({
+  layout,
+  milestoneTitle,
+}: {
+  layout: RoadmapLayout;
+  milestoneTitle: string;
+}) {
+  const n = layout.days.length;
+  const pct = (col: number) => `${((col - 1) / n) * 100}%`;
+  const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
+  return (
+    <section className="rm-list" aria-label={`Roadmap for ${milestoneTitle}`}>
+      {layout.lanes.length === 0 && <p className="rm-empty">No tickets on the timeline match.</p>}
+      {layout.lanes.map((lane) => (
+        <section key={lane.key || "~unassigned"} aria-label={lane.title}>
+          <h3 className="rm-list-lane">
+            {lane.person !== undefined && <Avatar person={lane.person} />}
+            {lane.title}
+            <small>
+              {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
+            </small>
+          </h3>
+          <ul>
+            {lane.bars.map((bar) => {
+              const meta = barMeta(bar);
+              return (
+                <li key={bar.item.ref} className="rm-list-card">
+                  <div className="rm-list-top">
+                    <a className="rm-ref" href={bar.item.webUrl}>
+                      {bar.item.ref}
+                    </a>
+                    <span className={`rm-chip st-${bar.status}`}>{STATUS_LABEL[bar.status]}</span>
+                  </div>
+                  <span className="rm-title">{bar.item.title}</span>
+                  <span className={`rm-meta${meta.late ? " is-late" : ""}`}>{meta.text}</span>
+                  <span className="rm-mini" aria-hidden="true">
+                    {bar.tail && (
+                      <span
+                        className="rm-mini-tail"
+                        style={{
+                          left: pct(bar.tail.startCol),
+                          width: `${((bar.tail.endCol - bar.tail.startCol) / n) * 100}%`,
+                        }}
+                      />
+                    )}
+                    <span
+                      className={`rm-mini-bar st-${bar.status}`}
+                      style={{
+                        left: pct(bar.startCol),
+                        width: `${((bar.endCol - bar.startCol) / n) * 100}%`,
+                      }}
+                    />
+                    {todayLeft && <span className="rm-mini-today" style={{ left: todayLeft }} />}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </section>
   );
 }

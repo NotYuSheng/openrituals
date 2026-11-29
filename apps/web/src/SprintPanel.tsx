@@ -7,7 +7,16 @@ import {
   type SyncInfo,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FilterChips, GroupByControl, localToday, Roadmap, Tray } from "./Roadmap.js";
+import { toMermaid } from "./mermaid.js";
+import {
+  CopyMermaid,
+  FilterChips,
+  GroupByControl,
+  localToday,
+  Roadmap,
+  RoadmapList,
+  Tray,
+} from "./Roadmap.js";
 import { buildRoadmap, type Filter, type GroupBy } from "./roadmapLayout.js";
 
 type Load<T> =
@@ -267,6 +276,8 @@ function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["spr
         filter={view.filter}
         layout={layout}
       />
+      <RoadmapList layout={layout} milestoneTitle={sprint.milestone.title} />
+      <CopyMermaid text={toMermaid(sprint, today)} />
       <Tray items={layout.tray} />
     </>
   );
