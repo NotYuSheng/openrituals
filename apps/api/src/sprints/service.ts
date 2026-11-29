@@ -28,6 +28,8 @@ type Key = ["milestones", string] | ["sprint", string, string];
  */
 export class SprintService {
   readonly #inflight = new Map<string, Promise<unknown>>();
+  /** Last GitLab attempt per person and key, successful or not, for refresh throttling. */
+  readonly #lastAttempt = new Map<string, { at: number; error: unknown }>();
 
   constructor(
     private readonly source: GitLabSprintSource,
@@ -98,6 +100,26 @@ export class SprintService {
     const entry = await this.cache.get<T>(session.gitlabUserId, id).catch(() => null);
     const age = entry ? now.getTime() - entry.fetchedAt.getTime() : Number.POSITIVE_INFINITY;
     const fresh = refresh ? age < this.options.minRefreshGapMs : age < this.options.freshForMs;
+    const attemptId = `${session.gitlabUserId}:${id}`;
+    const last = this.#lastAttempt.get(attemptId);
+    const recentFailure =
+      last?.error !== undefined && now.getTime() - last.at < this.options.minRefreshGapMs;
+
+    // GitLab just failed for this view: don't ask again within the refresh gap.
+    if (recentFailure) {
+      if (entry) {
+        void this.cache.markViewed(session.gitlabUserId, id, now).catch(() => undefined);
+        return {
+          data: entry.payload,
+          sync: {
+            syncedAt: entry.fetchedAt.toISOString(),
+            stale: true,
+            warning: describe(last.error),
+          },
+        };
+      }
+      throw last.error;
+    }
 
     if (entry && fresh) {
       void this.cache.markViewed(session.gitlabUserId, id, now).catch(() => undefined);
@@ -109,13 +131,18 @@ export class SprintService {
 
     try {
       const { data, fetchedAt } = await this.#fetchAndStore<T>(session, key);
+      this.#lastAttempt.set(attemptId, { at: now.getTime(), error: undefined });
       // Only people viewing data count as "viewed"; background refreshes don't, so an
       // abandoned view stops being refreshed after a day.
       void this.cache.markViewed(session.gitlabUserId, id, now).catch(() => undefined);
       return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
     } catch (err) {
+      if (!(err instanceof SessionExpiredError)) {
+        this.#lastAttempt.set(attemptId, { at: now.getTime(), error: err });
+      }
       // Serve the last good copy when GitLab is busy or down; never when the session is gone.
       if (entry && !(err instanceof SessionExpiredError) && isTransient(err)) {
+        void this.cache.markViewed(session.gitlabUserId, id, now).catch(() => undefined);
         return {
           data: entry.payload,
           sync: { syncedAt: entry.fetchedAt.toISOString(), stale: true, warning: describe(err) },

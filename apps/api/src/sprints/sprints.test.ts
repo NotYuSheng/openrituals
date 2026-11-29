@@ -91,6 +91,15 @@ function fakeGitLab() {
                       dueDate: "2026-10-31",
                       webPath: "/groups/my-team/-/milestones/0",
                     },
+                    {
+                      // Same title in the parent group.
+                      id: "gid://gitlab/Milestone/9",
+                      title: "Sprint 2",
+                      state: "active",
+                      startDate: "2026-11-01",
+                      dueDate: "2026-11-30",
+                      webPath: "/groups/parent/-/milestones/9",
+                    },
                   ]
                 : [
                     {
@@ -128,7 +137,14 @@ function fakeGitLab() {
             pageInfo: { hasNextPage: !page2, endCursor: page2 ? null : "cursor-1" },
             nodes: page2
               ? [workItem(3, { state: "CLOSED", closedAt: "2026-11-20T10:00:00Z", widgets: [] })]
-              : [workItem(1), workItem(2)],
+              : [
+                  workItem(1),
+                  workItem(2),
+                  // Belongs to the parent group's "Sprint 2" and must be filtered out of ours.
+                  workItem(50, {
+                    widgets: [{ type: "MILESTONE", milestone: { id: "gid://gitlab/Milestone/9" } }],
+                  }),
+                ],
           },
         },
       },
@@ -285,6 +301,7 @@ describe("sprint service (cache)", () => {
     });
     expect(down.data).toEqual(good.data);
 
+    t.now.t = new Date(t.now.t.getTime() + 11_000); // past the refresh gap
     t.gl.state.mode = "ratelimit";
     const limited = await t.service.sprint(s, "my-team", "Sprint 2");
     expect(limited.sync.warning).toBe("GitLab rate limit reached; retry in 30 s");
@@ -338,7 +355,7 @@ describe("review fixes (sync)", () => {
   it("pages through milestones, so older sprints are found", async () => {
     const t = setup();
     const ms = await t.source.milestones(session(), "my-team");
-    expect(ms.map((m) => m.title)).toEqual(["Sprint 2", "Sprint 1"]);
+    expect(ms.map((m) => m.title)).toEqual(["Sprint 2", "Sprint 1", "Sprint 2"]);
     await expect(t.source.sprint(session(), "my-team", "Sprint 1")).resolves.toMatchObject({
       milestone: { title: "Sprint 1", state: "closed" },
     });
@@ -377,6 +394,46 @@ describe("review fixes (sync)", () => {
   });
 });
 
+describe("review fixes (CodeRabbit)", () => {
+  it("selects a milestone by ID, and keeps only its own tickets when titles collide", async () => {
+    const t = setup();
+    const ours = await t.source.sprint(session(), "my-team", "gid://gitlab/Milestone/1");
+    expect(ours.milestone.id).toBe("gid://gitlab/Milestone/1");
+    expect(ours.items.map((i) => i.iid)).toEqual([1, 2, 3]);
+    const parents = await t.source.sprint(session(), "my-team", "gid://gitlab/Milestone/9");
+    expect(parents.milestone.startDate).toBe("2026-11-01");
+    expect(parents.items.map((i) => i.iid)).toContain(50);
+  });
+
+  it("doesn't call GitLab again within the refresh gap after a failure", async () => {
+    const t = setup();
+    const s = session();
+    t.gl.state.mode = "ratelimit";
+    await expect(t.service.sprint(s, "my-team", "Sprint 2", true)).rejects.toMatchObject({
+      status: 429,
+    });
+    const calls = t.gl.state.graphqlCalls;
+    await expect(t.service.sprint(s, "my-team", "Sprint 2", true)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(t.gl.state.graphqlCalls).toBe(calls);
+    t.now.t = new Date(t.now.t.getTime() + 11_000);
+    t.gl.state.mode = "ok";
+    await expect(t.service.sprint(s, "my-team", "Sprint 2", true)).resolves.toBeTruthy();
+  });
+
+  it("records a view even when it is served a stale copy", async () => {
+    const t = setup();
+    const s = session();
+    await t.service.sprint(s, "my-team", "Sprint 2");
+    t.now.t = new Date(t.now.t.getTime() + 6 * 60_000);
+    t.gl.state.mode = "down";
+    await t.service.sprint(s, "my-team", "Sprint 2");
+    const row = [...t.cache.rows.values()][0];
+    expect(row?.viewedAt).toEqual(t.now.t);
+  });
+});
+
 describe("sprint routes", () => {
   async function appWithSession() {
     const t = setup();
@@ -407,7 +464,7 @@ describe("sprint routes", () => {
     expect(ms.status).toBe(200);
     expect(await ms.json()).toMatchObject({
       group: "my-team",
-      milestones: [{ title: "Sprint 2" }, { title: "Sprint 1" }],
+      milestones: [{ title: "Sprint 2" }, { title: "Sprint 1" }, { title: "Sprint 2" }],
       sync: { stale: false },
     });
 
@@ -426,8 +483,10 @@ describe("sprint routes", () => {
     const limited = await get("/api/v1/milestones?group=other");
     expect(limited.status).toBe(429);
     expect(await limited.json()).toMatchObject({ error: "rate_limited" });
+    t.now.t = new Date(t.now.t.getTime() + 11_000);
     t.gl.state.mode = "down";
     expect((await get("/api/v1/milestones?group=other")).status).toBe(502);
+    t.now.t = new Date(t.now.t.getTime() + 11_000);
     t.gl.state.mode = "forbidden";
     const forbidden = await get("/api/v1/milestones?group=other");
     expect(forbidden.status).toBe(403);

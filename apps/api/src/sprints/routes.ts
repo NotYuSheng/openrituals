@@ -51,7 +51,10 @@ const sprintRoute = createRoute({
   request: {
     query: z.object({
       group: groupParam,
-      milestone: z.string().min(1).meta({ example: "Sprint 2" }),
+      milestone: z.string().min(1).meta({
+        description: "Milestone global ID (preferred) or title",
+        example: "gid://gitlab/Milestone/1",
+      }),
       refresh,
     }),
   },

@@ -610,9 +610,11 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "example": "Sprint 2"
+              "description": "Milestone global ID (preferred) or title",
+              "example": "gid://gitlab/Milestone/1"
             },
             "required": true,
+            "description": "Milestone global ID (preferred) or title",
             "name": "milestone",
             "in": "query"
           },

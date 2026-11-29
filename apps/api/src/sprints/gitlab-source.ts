@@ -33,6 +33,7 @@ const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String)
           ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
           ... on WorkItemWidgetLabels { labels { nodes { title } } }
           ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+          ... on WorkItemWidgetMilestone { milestone { id } }
         }
       }
     }
@@ -59,6 +60,7 @@ interface Widget {
   labels?: { nodes: { title: string }[] };
   timeEstimate?: number | null;
   totalTimeSpent?: number | null;
+  milestone?: { id: string } | null;
 }
 
 interface WorkItemNode {
@@ -105,12 +107,19 @@ export class GitLabSprintSource {
     return all;
   }
 
-  async sprint(session: Session, group: string, milestoneTitle: string): Promise<Sprint> {
+  /**
+   * @param milestoneRef a milestone global ID (gid://gitlab/Milestone/1) or a title. Prefer the
+   * ID: a group and its parent can both have a "Sprint 2".
+   */
+  async sprint(session: Session, group: string, milestoneRef: string): Promise<Sprint> {
     const milestones = await this.milestones(session, group);
-    const milestone = milestones.find((m) => m.title === milestoneTitle);
+    const milestone = milestoneRef.startsWith("gid://")
+      ? milestones.find((m) => m.id === milestoneRef)
+      : milestones.find((m) => m.title === milestoneRef);
     if (!milestone) {
-      throw new GitLabError(`Milestone "${milestoneTitle}" not found in "${group}"`, 404);
+      throw new GitLabError(`Milestone "${milestoneRef}" not found in "${group}"`, 404);
     }
+    const milestoneTitle = milestone.title;
 
     const items: SprintItem[] = [];
     let after: string | null = null;
@@ -133,7 +142,15 @@ export class GitLabSprintSource {
         after,
       });
       if (!data.group) throw new GroupNotFoundError(group);
-      items.push(...data.group.workItems.nodes.map((n) => this.#item(n)));
+      // The title filter can match same-titled milestones in parent groups; keep this one only.
+      items.push(
+        ...data.group.workItems.nodes
+          .filter((n) => {
+            const id = n.widgets.find((w) => w.type === "MILESTONE")?.milestone?.id;
+            return id === undefined || id === milestone.id;
+          })
+          .map((n) => this.#item(n)),
+      );
       if (!data.group.workItems.pageInfo.hasNextPage) break;
       after = data.group.workItems.pageInfo.endCursor;
     }

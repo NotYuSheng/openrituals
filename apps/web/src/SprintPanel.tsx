@@ -93,7 +93,9 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
         if (seq !== milestonesSeq.current) return;
         setMilestones({ kind: "ok", value });
         const first = value.milestones.find((m) => m.state === "active") ?? value.milestones[0];
-        setMilestone((current) => current || first?.title || "");
+        setMilestone((current) =>
+          value.milestones.some((m) => m.id === current) ? current : (first?.id ?? ""),
+        );
       })
       .catch((err: Error) => {
         if (seq === milestonesSeq.current) setMilestones({ kind: "error", message: err.message });
@@ -107,6 +109,7 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
       if (refresh) setRefreshing(true);
       else setSprint({ kind: "loading" });
       const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
+      // `milestone` holds the milestone's global ID, which is unique even across parent groups.
       fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v))
         .then((value) => {
           if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
@@ -161,7 +164,7 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
               style={{ minHeight: 40 }}
             >
               {milestones.value.milestones.map((m) => (
-                <option key={m.id} value={m.title}>
+                <option key={m.id} value={m.id}>
                   {m.title}
                   {m.state === "closed" ? " (closed)" : ""}
                 </option>
@@ -173,6 +176,11 @@ export function SprintPanel({ defaultGroup }: { defaultGroup: string | null }) {
 
       {milestones.kind === "loading" && <p>Loading milestones…</p>}
       {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
+      {milestones.kind === "ok" && milestones.value.sync.stale && (
+        <p role="status" style={{ color: "#8A3A0B" }}>
+          Milestones may be out of date. {milestones.value.sync.warning}
+        </p>
+      )}
       {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
         <p>This group has no milestones yet.</p>
       )}

@@ -112,6 +112,7 @@ describe.skipIf(!url)("Postgres", () => {
     await cache.put(3, "k1", { items: [3] }, new Date("2026-12-01T09:05:00Z"));
     expect((await cache.get<{ items: number[] }>(3, "k1"))?.payload.items).toEqual([3]);
 
+    await cache.markViewed(3, "k1", new Date("2026-12-01T08:00:00Z"));
     await cache.markViewed(2, "k1", new Date("2026-12-01T10:00:00Z"));
     const recent = await cache.recentlyViewed(
       new Date("2026-12-01T09:30:00Z"),
