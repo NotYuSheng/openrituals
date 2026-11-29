@@ -1,6 +1,15 @@
 import type { Person, Sprint } from "@openrituals/shared";
 import type { CSSProperties } from "react";
-import { type Bar, buildRoadmap, STATUS_LABEL, shortDate } from "./roadmapLayout.js";
+import {
+  type Bar,
+  buildRoadmap,
+  type Counts,
+  type Filter,
+  type GroupBy,
+  STATUS_LABEL,
+  shortDate,
+  type TrayItem,
+} from "./roadmapLayout.js";
 
 /** Today in the viewer's time zone, as YYYY-MM-DD. */
 export function localToday(now = new Date()): string {
@@ -37,8 +46,18 @@ function barMeta(bar: Bar): { text: string; late: boolean } {
   return { text: `${range}${outside}`, late: false };
 }
 
-export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; today?: string }) {
-  const r = buildRoadmap(sprint, today);
+export function Roadmap({
+  sprint,
+  today = localToday(),
+  groupBy = "person",
+  filter = "all",
+}: {
+  sprint: Sprint;
+  today?: string;
+  groupBy?: GroupBy;
+  filter?: Filter;
+}) {
+  const r = buildRoadmap(sprint, today, { groupBy, filter });
   const grid = { "--days": r.days.length } as CSSProperties;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
@@ -116,17 +135,18 @@ export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; toda
         </div>
 
         {r.lanes.length === 0 && (
-          <p className="rm-empty">No tickets with dates in this milestone yet.</p>
+          <p className="rm-empty">
+            {filter === "all"
+              ? "No tickets with dates in this milestone yet."
+              : "No tickets on the timeline match this filter."}
+          </p>
         )}
 
         {r.lanes.map((lane) => (
-          <section
-            key={lane.person?.username ?? "unassigned"}
-            aria-label={lane.person?.name ?? "Unassigned"}
-          >
+          <section key={lane.key || "unassigned"} aria-label={lane.title}>
             <h3 className="rm-lane-head" style={{ margin: 0, fontSize: 14 }}>
-              <Avatar person={lane.person} />
-              {lane.person?.name ?? "Unassigned"}
+              {lane.person !== undefined && <Avatar person={lane.person} />}
+              {lane.title}
               {lane.person && <small>@{lane.person.username}</small>}
               <small>
                 · {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
@@ -204,6 +224,100 @@ export function Roadmap({ sprint, today = localToday() }: { sprint: Sprint; toda
           </span>
         </div>
       </div>
+    </section>
+  );
+}
+
+const FILTERS: { id: Exclude<Filter, "all">; label: (n: number) => string }[] = [
+  { id: "overdue", label: (n) => `${n} overdue` },
+  { id: "need_dates", label: (n) => `${n} need dates` },
+  { id: "no_status", label: (n) => `${n} without a status label` },
+  { id: "not_started", label: (n) => `${n} past start, not started` },
+];
+
+export function FilterChips({
+  counts,
+  filter,
+  onChange,
+}: {
+  counts: Counts;
+  filter: Filter;
+  onChange: (f: Filter) => void;
+}) {
+  return (
+    <div className="rm-chips" role="group" aria-label="Filter the roadmap">
+      {FILTERS.map((f) => {
+        const on = filter === f.id;
+        return (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={on}
+            className={`rm-chip-btn${on ? " is-on" : ""}${f.id === "overdue" && counts.overdue > 0 ? " is-late" : ""}`}
+            onClick={() => onChange(on ? "all" : f.id)}
+          >
+            {f.label(counts[f.id])}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const GROUPS: { id: GroupBy; label: string }[] = [
+  { id: "person", label: "Person" },
+  { id: "project", label: "Project" },
+  { id: "status", label: "Status" },
+];
+
+export function GroupByControl({
+  value,
+  onChange,
+}: {
+  value: GroupBy;
+  onChange: (g: GroupBy) => void;
+}) {
+  return (
+    <div className="rm-segmented" role="radiogroup" aria-label="Group by">
+      {GROUPS.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          role="radio"
+          aria-checked={value === g.id}
+          className={value === g.id ? "is-on" : ""}
+          onClick={() => onChange(g.id)}
+        >
+          {g.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Tray({ items }: { items: TrayItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="rm-tray" aria-labelledby="tray-h">
+      <h3 id="tray-h">Missing planning details</h3>
+      <p className="rm-meta">
+        These tickets are on the milestone but have no start date, due date or assignee. Tickets
+        with no due date can't be placed on the timeline.
+      </p>
+      <ul>
+        {items.map(({ item, missing }) => (
+          <li key={item.ref} className="rm-tray-card">
+            <a className="rm-ref" href={item.webUrl}>
+              {item.ref}
+            </a>
+            <span className="rm-title">{item.title}</span>
+            <span className="rm-meta">
+              {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+            </span>
+            <span className="rm-meta is-late">Missing: {missing.join(", ")}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

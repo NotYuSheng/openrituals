@@ -1,6 +1,6 @@
 import type { Sprint, SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { buildRoadmap, statusOf } from "./roadmapLayout.js";
+import { buildRoadmap, isNotStarted, statusOf, trayItems } from "./roadmapLayout.js";
 
 const person = (username: string, name: string) => ({ username, name, avatarUrl: null });
 const alex = person("alex", "Alex");
@@ -155,5 +155,70 @@ describe("buildRoadmap", () => {
     const r = buildRoadmap(longSprint, "2026-11-29");
     // Long anchor (milestone + today > 120 days): the window centres on today.
     expect(r.todayCol).not.toBeNull();
+  });
+});
+
+describe("filters, grouping and the tray", () => {
+  const items = [
+    item(1, { labels: ["status::In Progress"] }), // overdue at 29 Nov, in progress
+    item(2, { labels: ["status::New"], startDate: "2026-11-20", dueDate: "2026-12-04" }), // not started
+    item(3, {
+      labels: [],
+      startDate: "2026-12-01",
+      dueDate: "2026-12-04",
+      projectPath: "my-team/app",
+      ref: "my-team/app#3",
+    }), // no status, future
+    item(4, { dueDate: null, assignees: [] }), // no due date, unassigned, no status
+    item(5, { state: "closed", labels: ["status::Done"] }),
+  ];
+  const s = sprint(items);
+  const today = "2026-11-29";
+
+  it("counts each chip", () => {
+    expect(buildRoadmap(s, today).counts).toEqual({
+      overdue: 1, // #1 (#5 is closed)
+      need_dates: 1, // #4
+      no_status: 2, // #3, #4
+      not_started: 2, // #2 and #4 (#3 starts in the future)
+    });
+  });
+
+  it("'not started' means open, past its start date, and not in progress or review", () => {
+    expect(isNotStarted(items[1] as never, today)).toBe(true);
+    expect(isNotStarted(items[0] as never, today)).toBe(false); // in progress
+    expect(isNotStarted(items[2] as never, today)).toBe(false); // starts later
+    expect(isNotStarted(items[4] as never, today)).toBe(false); // closed
+  });
+
+  it("filters bars but keeps the date range stable", () => {
+    const all = buildRoadmap(s, today);
+    const overdue = buildRoadmap(s, today, { filter: "overdue" });
+    expect(overdue.lanes.flatMap((l) => l.bars.map((b) => b.item.iid))).toEqual([1]);
+    expect(overdue.days).toEqual(all.days);
+  });
+
+  it("groups by project and by status in workflow order", () => {
+    expect(buildRoadmap(s, today, { groupBy: "project" }).lanes.map((l) => l.title)).toEqual([
+      "my-team/app",
+      "my-team/core",
+    ]);
+    expect(buildRoadmap(s, today, { groupBy: "status" }).lanes.map((l) => l.title)).toEqual([
+      "In progress",
+      "Not started",
+      "Done",
+    ]);
+  });
+
+  it("lists tickets missing a start date, due date or assignee, saying what is missing", () => {
+    const t = trayItems([
+      item(10, { startDate: null }),
+      item(11, { dueDate: null, assignees: [] }),
+      item(12),
+    ]);
+    expect(t.map((x) => [x.item.iid, x.missing])).toEqual([
+      [10, ["start date"]],
+      [11, ["due date", "assignee"]],
+    ]);
   });
 });

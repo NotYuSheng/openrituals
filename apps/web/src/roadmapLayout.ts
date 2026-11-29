@@ -37,9 +37,28 @@ export interface Bar {
   overdueDays: number;
 }
 
+export type GroupBy = "person" | "project" | "status";
+export type Filter = "all" | "overdue" | "need_dates" | "no_status" | "not_started";
+
 export interface Lane {
-  person: Person | null; // null = unassigned
+  key: string;
+  title: string;
+  /** Set when grouping by person (null = unassigned). */
+  person?: Person | null;
   bars: Bar[];
+}
+
+/** What a ticket is missing for planning: shown in the tray (#11). */
+export interface TrayItem {
+  item: SprintItem;
+  missing: ("start date" | "due date" | "assignee")[];
+}
+
+export interface Counts {
+  overdue: number;
+  need_dates: number;
+  no_status: number;
+  not_started: number;
 }
 
 export interface Roadmap {
@@ -49,6 +68,52 @@ export interface Roadmap {
   lanes: Lane[];
   /** Tickets with no due date can't be placed (shown in the tray, #11). */
   unplaced: SprintItem[];
+  /** Tickets missing a start date, due date or assignee. */
+  tray: TrayItem[];
+  counts: Counts;
+}
+
+const STATUS_LABELS = ["status::new", "status::in progress", "status::review", "status::done"];
+
+/** Open ticket with none of the status labels. */
+export const hasNoStatus = (i: SprintItem) =>
+  i.state === "open" && !i.labels.some((l) => STATUS_LABELS.includes(l.toLowerCase()));
+
+/** Open, past its start date, and neither in progress nor in review. */
+export const isNotStarted = (i: SprintItem, today: string) =>
+  i.state === "open" &&
+  Boolean(i.startDate && i.startDate < today) &&
+  statusOf(i) === "not_started";
+
+export const isOverdue = (i: SprintItem, today: string) =>
+  i.state === "open" && Boolean(i.dueDate && i.dueDate < today);
+
+export function trayItems(items: SprintItem[]): TrayItem[] {
+  return items
+    .map((item) => ({
+      item,
+      missing: [
+        ...(item.startDate ? [] : (["start date"] as const)),
+        ...(item.dueDate ? [] : (["due date"] as const)),
+        ...(item.assignees.length ? [] : (["assignee"] as const)),
+      ],
+    }))
+    .filter((t) => t.missing.length > 0);
+}
+
+function matches(filter: Filter, i: SprintItem, today: string): boolean {
+  switch (filter) {
+    case "overdue":
+      return isOverdue(i, today);
+    case "need_dates":
+      return !i.startDate || !i.dueDate;
+    case "no_status":
+      return hasNoStatus(i);
+    case "not_started":
+      return isNotStarted(i, today);
+    default:
+      return true;
+  }
 }
 
 const DAY_MS = 86_400_000;
@@ -67,8 +132,23 @@ const maxDate = (ds: string[], fallback = "0000-01-01") =>
  * 120 days. A far-off date gets clipped or drawn as an edge marker; it never moves the anchor
  * out of view.
  */
-export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
-  const placed = sprint.items.filter((i) => i.dueDate);
+export function buildRoadmap(
+  sprint: Sprint,
+  today: string,
+  options: { groupBy?: GroupBy; filter?: Filter } = {},
+): Roadmap {
+  const groupBy = options.groupBy ?? "person";
+  const filter = options.filter ?? "all";
+  const counts: Counts = {
+    overdue: sprint.items.filter((i) => isOverdue(i, today)).length,
+    need_dates: sprint.items.filter((i) => !i.startDate || !i.dueDate).length,
+    no_status: sprint.items.filter(hasNoStatus).length,
+    not_started: sprint.items.filter((i) => isNotStarted(i, today)).length,
+  };
+  const tray = trayItems(sprint.items);
+  // The date range uses every placed ticket so filtering doesn't make the chart jump.
+  const allPlaced = sprint.items.filter((i) => i.dueDate);
+  const placed = allPlaced.filter((i) => matches(filter, i, today));
   const unplaced = sprint.items.filter((i) => !i.dueDate);
 
   /** Where a bar starts: its start date, else the sprint start, else its due date. */
@@ -81,7 +161,7 @@ export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
 
   // Anchor: the milestone and today. Bars widen the range, but never so far that the
   // anchor drops out: an outlier gets clipped instead of moving the whole chart.
-  const dated = placed.flatMap((i) => [barStart(i), i.dueDate as string]);
+  const dated = allPlaced.flatMap((i) => [barStart(i), i.dueDate as string]);
   const anchorFrom = minDate([sprint.milestone.startDate ?? minDate(dated, today), today]);
   const anchorTo = maxDate([sprint.milestone.dueDate ?? maxDate(dated, today), today]);
   let from = minDate([anchorFrom, ...dated]);
@@ -153,11 +233,8 @@ export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
           : null,
       overdueDays,
     };
-    const person = item.assignees[0] ?? null;
-    const key = person?.username ?? "";
-    const lane = lanes.get(key) ?? { person, bars: [] };
+    const lane = laneFor(item, groupBy, status, lanes);
     lane.bars.push(bar);
-    lanes.set(key, lane);
   }
 
   for (const lane of lanes.values()) {
@@ -166,13 +243,46 @@ export function buildRoadmap(sprint: Sprint, today: string): Roadmap {
         a.startCol - b.startCol || a.endCol - b.endCol || a.item.ref.localeCompare(b.item.ref),
     );
   }
-  const ordered = [...lanes.values()].sort((a, b) => {
-    if (!a.person) return 1;
-    if (!b.person) return -1;
-    return a.person.name.localeCompare(b.person.name);
-  });
+  const ordered = [...lanes.values()].sort(
+    (a, b) => laneOrder(a, groupBy) - laneOrder(b, groupBy) || a.title.localeCompare(b.title),
+  );
 
-  return { days, todayCol, sprintEndCol, lanes: ordered, unplaced };
+  return { days, todayCol, sprintEndCol, lanes: ordered, unplaced, tray, counts };
+}
+
+const STATUS_ORDER: Status[] = ["in_progress", "review", "not_started", "done"];
+
+function laneFor(
+  item: SprintItem,
+  groupBy: GroupBy,
+  status: Status,
+  lanes: Map<string, Lane>,
+): Lane {
+  let key: string;
+  let lane: Omit<Lane, "bars">;
+  if (groupBy === "project") {
+    key = item.projectPath;
+    lane = { key, title: item.projectPath };
+  } else if (groupBy === "status") {
+    key = status;
+    lane = { key, title: STATUS_LABEL[status] };
+  } else {
+    const person = item.assignees[0] ?? null;
+    key = person?.username ?? "";
+    lane = { key, title: person?.name ?? "Unassigned", person };
+  }
+  const existing = lanes.get(key);
+  if (existing) return existing;
+  const created = { ...lane, bars: [] };
+  lanes.set(key, created);
+  return created;
+}
+
+/** Unassigned last; statuses in workflow order. */
+function laneOrder(lane: Lane, groupBy: GroupBy): number {
+  if (groupBy === "status") return STATUS_ORDER.indexOf(lane.key as Status);
+  if (groupBy === "person" && lane.key === "") return 1;
+  return 0;
 }
 
 /** "18 Nov" */
