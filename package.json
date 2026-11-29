@@ -13,7 +13,8 @@
     "test": "vitest run",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "check": "biome ci . && pnpm --filter \"./packages/*\" build && pnpm typecheck && pnpm test && pnpm build"
+    "check": "biome ci . && pnpm --filter \"./packages/*\" build && pnpm typecheck && pnpm test && pnpm build",
+    "openapi": "pnpm --filter @openrituals/shared build && pnpm --filter @openrituals/api exec tsx scripts/export-openapi.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
