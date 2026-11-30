@@ -389,7 +389,9 @@ describe("helpers", () => {
     expect(sealed).not.toContain("glpat-secret");
     expect(sealer.open(sealed)).toBe("glpat-secret");
     const [v, iv, tag, body] = sealed.split(".");
-    expect(sealer.open([v, iv, tag, `${body?.slice(0, -2)}AA`].join("."))).toBeNull();
+    // Change the first character for certain (overwriting with fixed text could be a no-op).
+    const first = body?.[0] === "A" ? "B" : "A";
+    expect(sealer.open([v, iv, tag, `${first}${body?.slice(1)}`].join("."))).toBeNull();
     expect(new Sealer(`${SECRET}-other`).open(sealed)).toBeNull();
     expect(() => new Sealer("short")).toThrow();
   });

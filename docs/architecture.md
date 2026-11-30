@@ -98,6 +98,11 @@ Green means none apply. Overdue tickets aren't also called unfit, and a shared t
 unfit only for the assignee who can't fit their share. Thresholds are per team
 (`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 
+The Health page (`/health`) shows this per person next to what they **reported**
+(`PUT /api/v1/health/report`, your own only, per sprint), with bars of work left against days
+left, a strip of the days they have left, a "needs attention" table with a suggested fix per
+ticket, and a plain-text summary to copy into a standup thread.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

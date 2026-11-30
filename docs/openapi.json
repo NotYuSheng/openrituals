@@ -1419,6 +1419,30 @@
               "$ref": "#/components/schemas/RagReason"
             },
             "description": "Empty when green"
+          },
+          "reported": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/RagLevel"
+              },
+              "note": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "level",
+              "note",
+              "updatedAt"
+            ],
+            "description": "What they reported for this sprint, if anything"
           }
         },
         "required": [
@@ -1436,7 +1460,8 @@
           "items",
           "openItems",
           "level",
-          "reasons"
+          "reasons",
+          "reported"
         ]
       },
       "HealthTicket": {
@@ -1477,6 +1502,10 @@
               "$ref": "#/components/schemas/RagReason"
             },
             "description": "Empty when green"
+          },
+          "fix": {
+            "type": "string",
+            "description": "A suggested fix, for the worst reason"
           }
         },
         "required": [
@@ -1487,7 +1516,44 @@
           "assignees",
           "remaining",
           "level",
-          "reasons"
+          "reasons",
+          "fix"
+        ]
+      },
+      "RagReport": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/RagLevel"
+          },
+          "note": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "level",
+          "note",
+          "updatedAt"
+        ]
+      },
+      "RagReportInput": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/RagLevel"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 280,
+            "default": ""
+          }
+        },
+        "required": [
+          "level"
         ]
       },
       "TeamSettingsResponse": {
@@ -3164,6 +3230,132 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/report": {
+      "put": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Report your own RAG for a sprint, to set against the computed one",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Milestone global ID",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "Milestone global ID",
+            "name": "milestone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RagReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagReport"
                 }
               }
             }
