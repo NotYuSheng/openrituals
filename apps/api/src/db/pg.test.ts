@@ -266,4 +266,37 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.holidays(["my-team"], own, "2026-01-01", "2030-01-01")).toEqual([]);
     expect(await store.replaceHolidays(c.id, many, 2)).toBeNull();
   });
+
+  it("names scopes by GitLab ID, merging a subgroup's once its organisation is known (#55)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const entry = (createdBy: number) => ({
+      gitlabUserId: 3,
+      kind: "leave" as const,
+      startDate: "2027-03-01",
+      endDate: "2027-03-01",
+      portion: "full" as const,
+      reachable: false,
+      note: "",
+      createdBy,
+    });
+    const range = ["2027-01-01", "2027-12-31"] as const;
+    // Data stored by path before #55 is adopted by its top-level group.
+    await store.createTimeOff("legacy:acme", entry(1));
+    const top = await store.resolveScope({ groupId: 500, topGroupId: 500, topPath: "acme" });
+    expect(top).toBe("top:500");
+    expect(await store.timeOff(top, [3], ...range)).toHaveLength(1);
+    // A subgroup member who can't see acme gets the subgroup's own scope.
+    const sub = await store.resolveScope({ groupId: 510, topGroupId: null, topPath: "acme" });
+    expect(sub).toBe("group:510");
+    await store.createTimeOff(sub, entry(2));
+    await store.setPattern(sub, 3, [1, 1, 1, 0, 0, 0, 0], 2);
+    // Someone who can see acme opens the subgroup: merged, and shared from then on.
+    expect(await store.resolveScope({ groupId: 510, topGroupId: 500, topPath: "acme" })).toBe(top);
+    expect(await store.timeOff(top, [3], ...range)).toHaveLength(2);
+    expect(await store.patterns(top, [3])).toEqual(new Map([[3, [1, 1, 1, 0, 0, 0, 0]]]));
+    expect(await store.resolveScope({ groupId: 510, topGroupId: null, topPath: "acme" })).toBe(top);
+    // A new group at the old path (another ID) starts empty: nothing is keyed by path.
+    const squat = await store.resolveScope({ groupId: 999, topGroupId: 999, topPath: "acme" });
+    expect(await store.timeOff(squat, [3], ...range)).toEqual([]);
+  });
 });
