@@ -817,7 +817,7 @@ describe("health API", () => {
     expect(body.team.level).toBe("green");
 
     // A lead tightens the load threshold: 2 days of work in 5 now counts as amber for Sam.
-    const put = await as("jordan").send("PUT", "/api/v1/team-settings?group=my-team", {
+    const put = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       rag: { amberLoad: 0.3, redLoad: 3 },
     });
     expect(put.status).toBe(200);
@@ -827,9 +827,9 @@ describe("health API", () => {
     expect(sam2.reasons[0]).toMatchObject({ rule: "overloaded" });
   });
 
-  it("flags tickets past due as of today", async () => {
+  it("counts work still open after the sprint as overload", async () => {
     const { as } = await setup();
-    // After the sprint ends, every open ticket with work left has 0 days: overloaded.
+    // After the sprint ends nobody has days left, so any open work is overload.
     const body = await (await as("sam").get(url("&today=2026-12-01"))).json();
     expect(body.team.level).toBe("red");
     expect(body.team.reasons.map((r: { rule: string }) => r.rule)).toContain("overloaded");
@@ -840,12 +840,12 @@ describe("health API", () => {
     const path = "/api/v1/team-settings?group=my-team";
     const got = await (await as("sam").get(path)).json();
     expect(got).toMatchObject({ editable: false, settings: { rag: { amberOverdueTickets: 1 } } });
-    expect((await as("sam").send("PUT", path, { rag: { amberLoad: 1.2 } })).status).toBe(403);
+    expect((await as("sam").send("PATCH", path, { rag: { amberLoad: 1.2 } })).status).toBe(403);
     expect(
-      (await as("jordan").send("PUT", path, { rag: { amberLoad: 2, redLoad: 1 } })).status,
+      (await as("jordan").send("PATCH", path, { rag: { amberLoad: 2, redLoad: 1 } })).status,
     ).toBe(400);
     const saved = await (
-      await as("jordan").send("PUT", path, { rag: { redBlocked: false } })
+      await as("jordan").send("PATCH", path, { rag: { redBlocked: false } })
     ).json();
     expect(saved.settings.rag).toMatchObject({ redBlocked: false, amberLoad: 1 });
     expect((await (await as("jordan").get(path)).json()).editable).toBe(true);

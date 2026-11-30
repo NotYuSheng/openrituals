@@ -2,8 +2,10 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   HealthResponseSchema,
   HOURS_PER_DAY,
+  readTeamSettings,
   sprintHealth,
   type TeamSettings,
+  TeamSettingsChangeSchema,
   TeamSettingsSchema,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -55,23 +57,30 @@ const getSettingsRoute = createRoute({
   responses: { 200: json(SettingsResponseSchema, "Settings"), ...errors },
 });
 
-const putSettingsRoute = createRoute({
-  method: "put",
+const patchSettingsRoute = createRoute({
+  method: "patch",
   path: "/api/v1/team-settings",
   tags: ["team"],
-  summary: "Change the team's settings (Maintainers and Owners)",
+  summary: "Change some of the team's settings; others keep their values (Maintainers and Owners)",
   request: {
     query: groupQuery,
-    body: { required: true, content: { "application/json": { schema: TeamSettingsSchema } } },
+    body: {
+      required: true,
+      content: { "application/json": { schema: TeamSettingsChangeSchema } },
+    },
   },
   responses: { 200: json(SettingsResponseSchema, "Saved"), ...errors },
 });
 
-/** Saved settings with defaults for anything missing, or plain defaults if unreadable. */
+/** Saved settings, keeping every value still valid and defaulting the rest. */
 async function settingsOf(deps: AvailabilityDeps, team: Team): Promise<TeamSettings> {
-  const raw = await stored(deps.store.getSettings(team.group.id));
-  const parsed = TeamSettingsSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : TeamSettingsSchema.parse({});
+  const { settings, dropped } = readTeamSettings(
+    await stored(deps.store.getSettings(team.group.id)),
+  );
+  if (dropped.length) {
+    console.warn(`Team settings for group ${team.group.id}: using defaults for`, dropped);
+  }
+  return settings;
 }
 
 export function registerHealthRoutes(
@@ -124,12 +133,12 @@ export function registerHealthRoutes(
     }
   });
 
-  app.openapi(putSettingsRoute, async (c) => {
+  app.openapi(patchSettingsRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
-    const settings = c.req.valid("json");
+    const change = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       if (!me.lead) {
@@ -141,6 +150,12 @@ export function registerHealthRoutes(
           403,
         );
       }
+      const current = await settingsOf(availability, team);
+      const merged = TeamSettingsSchema.safeParse({ rag: { ...current.rag, ...change.rag } });
+      if (!merged.success) {
+        return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
+      }
+      const settings = merged.data;
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       return c.json({ settings, editable: true }, 200);
     } catch (err) {

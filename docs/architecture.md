@@ -96,7 +96,7 @@ team, and per open ticket, each with its reasons:
 
 Green means none apply. Overdue tickets aren't also called unfit, and a shared ticket counts as
 unfit only for the assignee who can't fit their share. Thresholds are per team
-(`GET`/`PUT /api/v1/team-settings`, leads only), stored by GitLab group ID.
+(`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 
 ## Authentication
 

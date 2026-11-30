@@ -22,32 +22,32 @@ const RANK: Record<RagLevel, number> = { green: 0, amber: 1, red: 2 };
 export const worst = (levels: readonly RagLevel[]): RagLevel =>
   levels.reduce<RagLevel>((w, l) => (RANK[l] > RANK[w] ? l : w), "green");
 
-export const RagSettingsSchema = z
-  .object({
-    amberOverdueTickets: z.number().int().min(1).max(100).default(1).meta({
-      description: "Amber once this many open tickets are past their due date",
-    }),
-    amberLoad: z.number().min(0.1).max(10).default(1).meta({
-      description: "Amber when remaining work is more than this many times the days left",
-    }),
-    redLoad: z.number().min(0.1).max(10).default(1.5).meta({
-      description: "Red when remaining work is more than this many times the days left",
-    }),
-    redUnfit: z.boolean().default(true).meta({
-      description: "Red when an open ticket's remaining estimate can't fit before it is due",
-    }),
-    redBlocked: z.boolean().default(true).meta({ description: "Red when a ticket is blocked" }),
-    blockedLabels: z
-      .array(z.string().trim().min(1).max(100))
-      .max(20)
-      .default(["blocked", "status::blocked", "workflow::blocked"])
-      .meta({ description: "Labels that mark a ticket blocked (any case)" }),
-  })
-  .refine((s) => s.redLoad >= s.amberLoad, {
-    message: "The red load must be at least the amber load",
-    path: ["redLoad"],
-  })
-  .meta({ id: "RagSettings" });
+/** The fields, without the cross-field check, so a change can name only some of them. */
+const RagFields = z.object({
+  amberOverdueTickets: z.number().int().min(1).max(100).default(1).meta({
+    description: "Amber once this many open tickets are past their due date",
+  }),
+  amberLoad: z.number().min(0.1).max(10).default(1).meta({
+    description: "Amber when remaining work is more than this many times the days left",
+  }),
+  redLoad: z.number().min(0.1).max(10).default(1.5).meta({
+    description: "Red when remaining work is more than this many times the days left",
+  }),
+  redUnfit: z.boolean().default(true).meta({
+    description: "Red when an open ticket's remaining estimate can't fit before it is due",
+  }),
+  redBlocked: z.boolean().default(true).meta({ description: "Red when a ticket is blocked" }),
+  blockedLabels: z
+    .array(z.string().trim().min(1).max(100))
+    .max(20)
+    .default(["blocked", "status::blocked", "workflow::blocked"])
+    .meta({ description: "Labels that mark a ticket blocked (any case)" }),
+});
+
+export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
+  message: "The red load must be at least the amber load",
+  path: ["redLoad"],
+}).meta({ id: "RagSettings" });
 export type RagSettings = z.infer<typeof RagSettingsSchema>;
 
 export const DEFAULT_RAG: RagSettings = RagSettingsSchema.parse({});
@@ -56,6 +56,32 @@ export const TeamSettingsSchema = z
   .object({ rag: RagSettingsSchema.default(DEFAULT_RAG) })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
+
+/** A change to team settings: only the fields given change. */
+export const TeamSettingsChangeSchema = z
+  .object({ rag: RagFields.partial().optional() })
+  .meta({ id: "TeamSettingsChange" });
+export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
+
+/**
+ * Stored settings read leniently: each saved value that is still valid is kept, the rest get
+ * defaults, so a stricter schema later doesn't wipe a team's choices. Returns what was
+ * dropped, for logging.
+ */
+export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
+  const saved =
+    raw && typeof raw === "object" && "rag" in raw && raw.rag && typeof raw.rag === "object"
+      ? (raw.rag as Record<string, unknown>)
+      : {};
+  let rag: RagSettings = DEFAULT_RAG;
+  const dropped: string[] = [];
+  for (const [key, value] of Object.entries(saved)) {
+    const next = RagSettingsSchema.safeParse({ ...rag, [key]: value });
+    if (next.success) rag = next.data;
+    else dropped.push(`rag.${key}`);
+  }
+  return { settings: { rag }, dropped };
+}
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked"] as const;
 export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
@@ -108,6 +134,10 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const fmt = (d: number) => String(Math.round(d * 10) / 10);
+const days = (d: number) => `${fmt(d)} ${fmt(d) === "1" ? "day" : "days"}`;
+/** "Sam", "Sam and Alex", "Sam, Alex and Jordan". */
+const names_ = (n: string[]) =>
+  n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 const remainingOf = (i: SprintItem) =>
   i.state === "open" ? Math.max(0, i.timeEstimate - i.timeSpent) : 0;
 
@@ -126,18 +156,24 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
   // are already flagged as overdue, so they're not also called unfit.
   const unfitFor = new Map<string, Set<string>>(); // ref → usernames who can't fit it
   if (range && settings.redUnfit) {
-    const from = today > range.from ? today : range.from;
+    const sprintOver = today > range.to;
     for (const i of open) {
       const left = remainingOf(i);
       if (!left || isOverdue(i) || !i.assignees.length) continue;
-      const due = i.dueDate && i.dueDate < range.to ? i.dueDate : range.to;
+      // Work is due by the ticket's date, or the sprint's end while the sprint runs. Once the
+      // sprint is over, only tickets with their own (later) due date can still be judged.
+      if (sprintOver && !i.dueDate) continue;
+      const own = i.dueDate ?? range.to;
+      const due = !sprintOver && own > range.to ? range.to : own;
+      // Work in the sprint starts at its start, unless the ticket is due before then.
+      const from = today < range.from && due >= range.from ? range.from : today;
       const share = toDays(left) / i.assignees.length;
       for (const a of i.assignees) {
         const p = input.people.find((x) => x.username === a.username);
         if (!p) continue;
         const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
-        const days = from > due ? 0 : availableDays(p.pattern, off, from, due, input.holidays);
-        if (share > days) {
+        const free = from > due ? 0 : availableDays(p.pattern, off, from, due, input.holidays);
+        if (share > free) {
           const names = unfitFor.get(i.ref) ?? new Set<string>();
           names.add(a.username);
           unfitFor.set(i.ref, names);
@@ -174,7 +210,7 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
         reasons.push({
           rule: "overloaded",
           level,
-          message: `${fmt(work)} days of work left, ${plural(Number(fmt(load.daysLeft)), "day")} to do it`,
+          message: `${days(work)} of work left, ${days(load.daysLeft)} to do it`,
           refs: [],
         });
       }
@@ -209,8 +245,10 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
     return { ...p, ...judge(mine, load, p.username) };
   });
 
+  // The team's load is its members' work against their days; unassigned work and outsiders'
+  // aren't counted against days nobody in the team has.
   const team = judge(open, {
-    remaining: capacity.totals.remaining,
+    remaining: capacity.people.filter((p) => p.inGroup).reduce((t, p) => t + p.remaining, 0),
     daysLeft: capacity.totals.daysLeft,
   });
 
@@ -228,7 +266,7 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
       reasons.push({
         rule: "unfit",
         level: "red",
-        message: `${fmt(toDays(remainingOf(i)))} days of estimate left; ${who.join(" and ")} can't fit it before it's due`,
+        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before it's due`,
         refs: [i.ref],
       });
     }

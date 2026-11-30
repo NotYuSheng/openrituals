@@ -1513,6 +1513,62 @@
             "$ref": "#/components/schemas/RagSettings"
           }
         }
+      },
+      "TeamSettingsChange": {
+        "type": "object",
+        "properties": {
+          "rag": {
+            "type": "object",
+            "properties": {
+              "amberOverdueTickets": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 1,
+                "description": "Amber once this many open tickets are past their due date"
+              },
+              "amberLoad": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 10,
+                "default": 1,
+                "description": "Amber when remaining work is more than this many times the days left"
+              },
+              "redLoad": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 10,
+                "default": 1.5,
+                "description": "Red when remaining work is more than this many times the days left"
+              },
+              "redUnfit": {
+                "type": "boolean",
+                "default": true,
+                "description": "Red when an open ticket's remaining estimate can't fit before it is due"
+              },
+              "redBlocked": {
+                "type": "boolean",
+                "default": true,
+                "description": "Red when a ticket is blocked"
+              },
+              "blockedLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "default": [
+                  "blocked",
+                  "status::blocked",
+                  "workflow::blocked"
+                ],
+                "description": "Labels that mark a ticket blocked (any case)"
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {}
@@ -3288,11 +3344,11 @@
           }
         }
       },
-      "put": {
+      "patch": {
         "tags": [
           "team"
         ],
-        "summary": "Change the team's settings (Maintainers and Owners)",
+        "summary": "Change some of the team's settings; others keep their values (Maintainers and Owners)",
         "parameters": [
           {
             "schema": {
@@ -3312,7 +3368,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TeamSettings"
+                "$ref": "#/components/schemas/TeamSettingsChange"
               }
             }
           }

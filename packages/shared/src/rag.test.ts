@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TeamMember, TimeOff } from "./availability.js";
-import { DEFAULT_RAG, RagSettingsSchema, sprintHealth, worst } from "./rag.js";
+import { DEFAULT_RAG, RagSettingsSchema, readTeamSettings, sprintHealth, worst } from "./rag.js";
 import type { SprintItem } from "./sprints.js";
 
 const H = 3600;
@@ -61,7 +61,7 @@ const milestone = {
 const people = [person(2, "alex"), person(3, "sam")];
 const health = (
   items: SprintItem[],
-  opts: { timeOff?: TimeOff[]; settings?: Partial<typeof DEFAULT_RAG> } = {},
+  opts: { timeOff?: TimeOff[]; settings?: Partial<typeof DEFAULT_RAG>; today?: string } = {},
 ) =>
   sprintHealth(
     {
@@ -69,7 +69,7 @@ const health = (
       people,
       timeOff: opts.timeOff ?? [],
       holidays: new Set(),
-      today: "2026-11-23",
+      today: opts.today ?? "2026-11-23",
     },
     RagSettingsSchema.parse({ ...DEFAULT_RAG, ...opts.settings }),
   );
@@ -173,6 +173,46 @@ describe("sprintHealth", () => {
   it("judges the team on its totals and every ticket, unassigned included", () => {
     const h = health([ticket({ assignees: [], dueDate: "2026-11-19" })]);
     expect(h.team.reasons.map((r) => r.rule)).toEqual(["overdue"]);
+  });
+
+  it("doesn't count outsiders' or unassigned work against the team's days", () => {
+    const h = health([
+      ticket({ assignees: [who("contractor")], timeEstimate: 20 * D }),
+      ticket({ assignees: [], timeEstimate: 20 * D }),
+    ]);
+    expect(h.team.level).toBe("green");
+  });
+
+  it("judges fit by the ticket's own dates outside the sprint", () => {
+    // Before the sprint, a ticket due before it starts still has the days until then.
+    const early = ticket({ timeEstimate: H, dueDate: "2026-11-13" });
+    expect(health([early], { today: "2026-11-12" }).tickets).toEqual([]);
+    // After the sprint, a ticket due later uses its own date; one with no date isn't judged.
+    const later = ticket({ timeEstimate: 2 * D, dueDate: "2026-12-04" });
+    const undated = ticket({ timeEstimate: 2 * D });
+    const h = health([later, undated], { today: "2026-11-30" });
+    expect(h.tickets.filter((t) => t.reasons.some((r) => r.rule === "unfit"))).toEqual([]);
+  });
+
+  it("writes amounts and names in plain English", () => {
+    const t = ticket({
+      assignees: [who("sam"), who("alex"), who("jordan")],
+      timeEstimate: 30 * D,
+      dueDate: "2026-11-24",
+    });
+    const msg = health([t]).tickets[0]?.reasons.find((r) => r.rule === "unfit")?.message;
+    expect(msg).toBe("30 days of estimate left; sam and alex can't fit it before it's due");
+    const one = health([ticket({ timeEstimate: D })], {
+      settings: { amberLoad: 0.1, redLoad: 10 },
+    });
+    expect(sam(one)?.reasons[0]?.message).toBe("1 day of work left, 5 days to do it");
+  });
+
+  it("reads stored settings value by value, defaulting only what's invalid", () => {
+    const r = readTeamSettings({ rag: { amberLoad: 1.2, redLoad: "lots", blockedLabels: ["x"] } });
+    expect(r.settings.rag).toMatchObject({ amberLoad: 1.2, redLoad: 1.5, blockedLabels: ["x"] });
+    expect(r.dropped).toEqual(["rag.redLoad"]);
+    expect(readTeamSettings(null).settings.rag).toEqual(DEFAULT_RAG);
   });
 
   it("refuses a red load below the amber load", () => {
