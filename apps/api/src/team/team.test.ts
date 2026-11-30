@@ -32,13 +32,26 @@ const member = (username: Who, over: Record<string, unknown> = {}) => ({
 
 function fakeGitLab() {
   // myTeamId: a new group can take my-team's path after it is renamed to my-team-renamed.
-  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false, myTeamId: 5 };
+  // parentHidden: members of my-team/other can't see my-team (a private parent group).
+  const state = {
+    calls: 0,
+    down: false,
+    jordanLevel: 40,
+    hugeGroup: false,
+    myTeamId: 5,
+    parentHidden: false,
+  };
   const impl: typeof fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     if (state.down) return new Response("maintenance", { status: 503 });
     if (url.pathname === "/api/v4/groups/my-team")
       return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
+    // my-team/other's full path is "My-Team/other": its top-level group is looked up by that.
+    if (url.pathname === "/api/v4/groups/My-Team") {
+      if (state.parentHidden) return new Response("forbidden", { status: 403 });
+      return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
+    }
     if (url.pathname === "/api/v4/groups/my-team-renamed")
       return Response.json({ id: 5, full_path: "my-team-renamed", name: "My Team" });
     if (url.pathname === "/api/v4/groups/99/members/all")
@@ -450,6 +463,29 @@ const ics = (...events: [string, string][]) =>
 const FEED = "https://holidays.example.com/public.ics";
 
 describe("availability across group renames (#55)", () => {
+  it("keeps a subgroup's data apart until its organisation is known, then merges it", async () => {
+    const { as, gl, clock } = await setup();
+    gl.state.parentHidden = true;
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team%2Fother", exam(2));
+    const other = "/api/v1/availability?group=my-team%2Fother&from=2026-11-16&to=2026-11-29";
+    expect((await (await as("alex").get(other)).json()).timeOff).toHaveLength(1);
+    // Not yet known to be part of my-team, so my-team doesn't see it.
+    expect((await (await as("alex").get(`/api/v1/availability?${RANGE}`)).json()).timeOff).toEqual(
+      [],
+    );
+    // Someone who can see my-team opens the subgroup: it joins the organisation's calendar.
+    gl.state.parentHidden = false;
+    clock.t += 120_000;
+    expect((await (await as("jordan").get(other)).json()).timeOff).toHaveLength(1);
+    expect(
+      (await (await as("alex").get(`/api/v1/availability?${RANGE}`)).json()).timeOff,
+    ).toHaveLength(1);
+    // From now on, people who can't see my-team share it too.
+    gl.state.parentHidden = true;
+    clock.t += 120_000;
+    expect((await (await as("alex").get(other)).json()).timeOff).toHaveLength(1);
+  });
+
   it("follows the renamed group, and gives a new group at the old path nothing", async () => {
     const { as, gl, clock } = await setup();
     const res = await as("sam").send(

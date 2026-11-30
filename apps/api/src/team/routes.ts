@@ -259,7 +259,13 @@ async function readCalendar(
 
 /** Where the team's availability is stored, following any rename of its top-level group. */
 const scopeOf = (deps: AvailabilityDeps, team: Team) =>
-  stored(deps.store.resolveScope(team.scope, team.topGroupId));
+  stored(
+    deps.store.resolveScope({
+      groupId: team.group.id,
+      topGroupId: team.topGroupId,
+      topPath: team.scope,
+    }),
+  );
 
 /** A storage (database) failure, kept apart from GitLab failures so it maps to 503. */
 class StorageError extends Error {}
@@ -355,8 +361,8 @@ export function registerAvailabilityRoutes(
     const { days } = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
-      const scope = await scopeOf(deps, team);
       assertCanEdit(me, team, gitlabUserId);
+      const scope = await scopeOf(deps, team);
       await stored(deps.store.setPattern(scope, gitlabUserId, days, me.gitlabUserId));
       return c.json({ gitlabUserId, days }, 200);
     } catch (err) {
@@ -372,8 +378,8 @@ export function registerAvailabilityRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
-      const scope = await scopeOf(deps, team);
       assertCanEdit(me, team, input.gitlabUserId);
+      const scope = await scopeOf(deps, team);
       const created = await stored(
         deps.store.createTimeOff(scope, { ...input, createdBy: me.gitlabUserId }),
       );

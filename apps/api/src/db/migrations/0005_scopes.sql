@@ -1,14 +1,14 @@
--- Ties each availability scope (#55) to its top-level GitLab group ID, once someone who can
--- see that group opens it. The scope then follows the group through a rename, and a new
--- group created at the old path starts empty instead of inheriting the data.
+-- Availability scopes by GitLab ID (#55). Scopes were the top-level group's path, so a renamed
+-- group lost its data and a new group at the old path got it. Now a scope is "top:<id>" (the
+-- top-level group's) or, while nobody who can see the top-level group has opened a subgroup,
+-- "group:<id>". This table records which top-level group each group seen belongs to.
 
-create table scopes (
-  scope     text primary key,
-  -- Null until the top-level group's ID is seen.
-  group_id  bigint unique
+create table scope_groups (
+  group_id      bigint primary key,
+  top_group_id  bigint      not null,
+  seen_at       timestamptz not null default now()
 );
 
--- Scopes already in use, unclaimed until their group is next opened.
-insert into scopes (scope)
-  select scope from working_patterns union select scope from time_off
-  on conflict do nothing;
+-- Data keyed by path is adopted by its top-level group the first time it is opened.
+update working_patterns set scope = 'legacy:' || scope;
+update time_off set scope = 'legacy:' || scope;

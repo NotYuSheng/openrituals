@@ -9,11 +9,8 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
-  /**
-   * The scope to store a team's availability under, given its top-level group's lowercase path
-   * and GitLab ID (null when the viewer can't see it). Follows renames; see resolveScope.
-   */
-  resolveScope(path: string, topGroupId: number | null): Promise<string>;
+  /** The scope to store a team's availability under; see ScopeTeam. */
+  resolveScope(team: ScopeTeam): Promise<string>;
   /** Saved patterns for these people; anyone missing uses the default. */
   patterns(scope: string, userIds: number[]): Promise<Map<number, WorkingPattern>>;
   setPattern(scope: string, userId: number, days: WorkingPattern, by: number): Promise<void>;
@@ -52,53 +49,26 @@ export interface AvailabilityStore {
   deleteCalendar(id: string): Promise<boolean>;
 }
 
-/** Scope bookkeeping that resolveScope needs; run in one transaction. */
-export interface ScopeOps {
-  find(by: { scope: string } | { groupId: number }): Promise<ScopeRow | null>;
-  /** Records the scope; sets its group ID only if it has none yet. */
-  claim(scope: string, groupId: number | null): Promise<void>;
-  /** Moves a scope and all its data to a new name that isn't in use. */
-  rename(from: string, to: string): Promise<void>;
-  /** Moves a scope's data into another; where both have a pattern, the newer one wins. */
-  merge(from: string, into: string): Promise<void>;
-}
-
-export interface ScopeRow {
-  scope: string;
-  groupId: number | null;
-}
-
 /**
- * Keeps a scope with its top-level group (#55). Scopes are named by path, so data needs no
- * rewriting day to day, but each is tied to the group's ID once someone who can see the group
- * opens it:
- * - a new group at a path whose data belongs to another ID gets an empty scope; the old data
- *   is parked under "#<id>" (paths can't contain "#") until its group is seen again;
- * - a group seen under a new path takes its scope along, merging anything written at the new
- *   path in the meantime by people who couldn't see the group.
+ * What decides a team's scope (#55). Scopes are named by GitLab IDs only, never paths, so a
+ * rename changes nothing and a group created at an old path can't reach the old data:
+ * - "top:<id>", the top-level group's: shared by every team in the organisation;
+ * - "group:<id>", one group's own, used only while nobody who can see its top-level group
+ *   (a member of only a subgroup of a private group can't) has opened it. Once someone has,
+ *   the group is recorded as part of that organisation and its data merged in.
  */
-export async function resolveScope(
-  ops: ScopeOps,
-  path: string,
-  groupId: number | null,
-): Promise<string> {
-  if (groupId === null) {
-    await ops.claim(path, null);
-    return path;
-  }
-  const atPath = await ops.find({ scope: path });
-  if (atPath?.groupId != null && atPath.groupId !== groupId) {
-    await ops.rename(path, `#${atPath.groupId}`);
-  }
-  const mine = await ops.find({ groupId });
-  if (mine && mine.scope !== path) {
-    if (await ops.find({ scope: path })) await ops.merge(path, mine.scope);
-    await ops.rename(mine.scope, path);
-    return path;
-  }
-  await ops.claim(path, groupId);
-  return path;
+export interface ScopeTeam {
+  groupId: number;
+  /** Null when the viewer can't see the top-level group. */
+  topGroupId: number | null;
+  /** The top-level group's lowercase path, to adopt data stored by path before #55. */
+  topPath: string;
 }
+
+export const topScope = (id: number) => `top:${id}`;
+export const groupScope = (id: number) => `group:${id}`;
+/** Data stored before #55 was keyed by top-level path; migration 0005 prefixed it. */
+export const legacyScope = (path: string) => `legacy:${path}`;
 
 export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
@@ -168,56 +138,31 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
 
-  async resolveScope(path: string, groupId: number | null) {
-    // Nearly always already settled: answer without a transaction or lock.
-    const [row] = await this.sql<{ group_id: string | null }[]>`
-      select group_id from scopes where scope = ${path}`;
-    if (row && (groupId === null || Number(row.group_id) === groupId)) return path;
-    return this.sql.begin(async (tx) => {
-      // One resolution at a time: they read and move several rows.
+  async resolveScope({ groupId, topGroupId, topPath }: ScopeTeam) {
+    if (topGroupId === null) {
+      const [row] = await this.sql<{ top_group_id: string }[]>`
+        select top_group_id from scope_groups where group_id = ${groupId}`;
+      return row ? topScope(Number(row.top_group_id)) : groupScope(groupId);
+    }
+    const top = topScope(topGroupId);
+    const ids = [...new Set([groupId, topGroupId])];
+    // Nearly always already recorded: answer without a transaction.
+    const known = await this.sql<{ group_id: string }[]>`
+      select group_id from scope_groups
+      where group_id = any(${ids}::bigint[]) and top_group_id = ${topGroupId}`;
+    if (known.length === ids.length) return top;
+    await this.sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext('openrituals:scopes'))`;
+      for (const id of ids) {
+        await tx`insert into scope_groups (group_id, top_group_id) values (${id}, ${topGroupId})
+          on conflict (group_id) do update set top_group_id = excluded.top_group_id`;
+      }
       const q = tx as unknown as Sql;
-      const toRow = (r: { scope: string; group_id: string | null } | undefined) =>
-        r ? { scope: r.scope, groupId: r.group_id === null ? null : Number(r.group_id) } : null;
-      return resolveScope(
-        {
-          async find(by) {
-            const [r] =
-              "scope" in by
-                ? await q<{ scope: string; group_id: string | null }[]>`
-                    select scope, group_id from scopes where scope = ${by.scope}`
-                : await q<{ scope: string; group_id: string | null }[]>`
-                    select scope, group_id from scopes where group_id = ${by.groupId}`;
-            return toRow(r);
-          },
-          async claim(scope, id) {
-            await q`insert into scopes (scope, group_id) values (${scope}, ${id})
-              on conflict (scope) do update
-              set group_id = coalesce(scopes.group_id, excluded.group_id)`;
-          },
-          async rename(from, to) {
-            await q`update scopes set scope = ${to} where scope = ${from}`;
-            await q`update working_patterns set scope = ${to} where scope = ${from}`;
-            await q`update time_off set scope = ${to} where scope = ${from}`;
-          },
-          async merge(from, into) {
-            await q`
-              insert into working_patterns (scope, gitlab_user_id, days, updated_by, updated_at)
-              select ${into}, gitlab_user_id, days, updated_by, updated_at
-              from working_patterns where scope = ${from}
-              on conflict (scope, gitlab_user_id) do update
-              set days = excluded.days, updated_by = excluded.updated_by,
-                updated_at = excluded.updated_at
-              where excluded.updated_at > working_patterns.updated_at`;
-            await q`delete from working_patterns where scope = ${from}`;
-            await q`update time_off set scope = ${into} where scope = ${from}`;
-            await q`delete from scopes where scope = ${from}`;
-          },
-        },
-        path,
-        groupId,
-      );
+      for (const from of [...ids.map(groupScope), legacyScope(topPath)]) {
+        await mergeScope(q, from, top);
+      }
     });
+    return top;
   }
 
   async patterns(scope: string, userIds: number[]) {
@@ -364,6 +309,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 }
 
+/** Moves one scope's data into another; where both have a pattern, the newer one wins. */
+async function mergeScope(q: Sql, from: string, into: string) {
+  await q`
+    insert into working_patterns (scope, gitlab_user_id, days, updated_by, updated_at)
+    select ${into}, gitlab_user_id, days, updated_by, updated_at
+    from working_patterns where scope = ${from}
+    on conflict (scope, gitlab_user_id) do update
+    set days = excluded.days, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+    where excluded.updated_at > working_patterns.updated_at`;
+  await q`delete from working_patterns where scope = ${from}`;
+  await q`update time_off set scope = ${into} where scope = ${from}`;
+}
+
 // Sql and TransactionSql share the tagged-template call; that is all this needs.
 async function insertHolidays(
   tx: (strings: TemplateStringsArray, ...values: never[]) => PromiseLike<unknown>,
@@ -385,54 +343,34 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
-  readonly #scopes = new Map<string, number | null>();
+  /** Group ID → top-level group ID, once seen together. */
+  readonly #scopeGroups = new Map<number, number>();
 
-  async resolveScope(path: string, groupId: number | null) {
-    const scopes = this.#scopes;
-    const patterns = this.#patterns;
-    const timeOff = this.#timeOff;
-    // Patterns are keyed "scope:userId"; the user ID never contains a colon.
-    const movePatterns = (from: string, to: string, overwrite: boolean) => {
-      for (const [key, days] of [...patterns]) {
-        const cut = key.lastIndexOf(":");
-        if (key.slice(0, cut) !== from) continue;
-        const target = `${to}:${key.slice(cut + 1)}`;
-        if (overwrite || !patterns.has(target)) patterns.set(target, days);
-        patterns.delete(key);
-      }
-    };
-    const moveTimeOff = (from: string, to: string) => {
-      for (const t of timeOff.values()) if (t.scope === from) t.scope = to;
-    };
-    return resolveScope(
-      {
-        async find(by) {
-          for (const [scope, id] of scopes) {
-            if ("scope" in by ? scope === by.scope : id === by.groupId)
-              return { scope, groupId: id };
-          }
-          return null;
-        },
-        async claim(scope, id) {
-          scopes.set(scope, scopes.get(scope) ?? id);
-        },
-        async rename(from, to) {
-          scopes.set(to, scopes.get(from) ?? null);
-          scopes.delete(from);
-          movePatterns(from, to, true);
-          moveTimeOff(from, to);
-        },
-        async merge(from, into) {
-          // No timestamps here: what was written at the new path is the more recent.
-          movePatterns(from, into, true);
-          moveTimeOff(from, into);
-          scopes.delete(from);
-        },
-      },
-      path,
-      groupId,
-    );
+  async resolveScope({ groupId, topGroupId, topPath }: ScopeTeam) {
+    if (topGroupId === null) {
+      const top = this.#scopeGroups.get(groupId);
+      return top === undefined ? groupScope(groupId) : topScope(top);
+    }
+    const top = topScope(topGroupId);
+    for (const id of new Set([groupId, topGroupId])) {
+      this.#scopeGroups.set(id, topGroupId);
+      this.#merge(groupScope(id), top);
+    }
+    this.#merge(legacyScope(topPath), top);
+    return top;
   }
+
+  #merge(from: string, into: string) {
+    // Patterns are keyed "scope:userId"; with no timestamps here, the merged-in one wins.
+    for (const [key, days] of [...this.#patterns]) {
+      const cut = key.lastIndexOf(":");
+      if (key.slice(0, cut) !== from) continue;
+      this.#patterns.set(`${into}:${key.slice(cut + 1)}`, days);
+      this.#patterns.delete(key);
+    }
+    for (const t of this.#timeOff.values()) if (t.scope === from) t.scope = into;
+  }
+
   readonly #calendars = new Map<
     string,
     Omit<StoredCalendar, "holidays" | "firstDate" | "lastDate"> & { days: HolidayRecord[] }
