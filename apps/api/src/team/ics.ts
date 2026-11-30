@@ -91,6 +91,8 @@ function toWhen(value: string, zone: string | null): When | null {
   const [, y = "", mo = "", d = "", hh, mi, ss, z] = m;
   if (!checkDate(y, mo, d)) return null;
   if (hh === undefined) return { date: `${y}-${mo}-${d}`, time: null };
+  // 00–23 hours, 00–59 minutes, 00–60 seconds (a leap second); Date.UTC would roll over.
+  if (Number(hh) > 23 || Number(mi) > 59 || Number(ss) > 60) return null;
   if (z && zone) {
     const at = new Date(Date.UTC(+y, +mo - 1, +d, +hh, Number(mi), Number(ss)));
     const parts = Object.fromEntries(
@@ -126,11 +128,22 @@ function calendarZone(lines: string[]): string | null {
   }
 }
 
-/** Whole days in a DURATION such as P1D or P2W; null for anything else. */
-function durationDays(value: string): number | null {
-  const m = /^P(?:(\d+)W|(\d+)D(?:T.*)?)$/.exec(value.trim());
-  if (!m) return null;
-  return m[1] ? Number(m[1]) * 7 : Number(m[2]);
+/** Seconds in a DURATION such as P2D, P1DT12H, PT24H or P1W; null if invalid or negative. */
+function durationSeconds(value: string): number | null {
+  const m = /^P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$/.exec(value.trim());
+  if (!m || value.trim() === "P" || /T$/.test(value.trim())) return null;
+  const [, w, d, h, mi, s] = m.map((x) => Number(x ?? 0));
+  return (w ?? 0) * 604_800 + (d ?? 0) * 86_400 + (h ?? 0) * 3_600 + (mi ?? 0) * 60 + (s ?? 0);
+}
+
+/** `start` moved on by `seconds`, as a local date and time. */
+function after(start: When, seconds: number): When {
+  const t = start.time ?? "000000";
+  const ms =
+    Date.parse(`${start.date}T${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}Z`) +
+    seconds * 1000;
+  const iso = new Date(ms).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 19).replaceAll(":", "") };
 }
 
 export function parseIcs(text: string): ParsedCalendar {
@@ -179,26 +192,28 @@ export function parseIcs(text: string): ParsedCalendar {
       return;
     }
     const from = begin.date;
-    // An event ending at midnight ends on the day before; otherwise it covers the end date.
-    // So DTEND is exclusive for all-day events and for timed events that end at 00:00.
-    let to = from;
     const end = get("DTEND");
     const duration = get("DURATION");
+    let finish: When | null = null;
     if (end) {
-      const e = toWhen(end.value, zone);
-      if (!e) {
-        skipped.invalid++;
-        return;
-      }
-      to = e.time === null || (e.time === "000000" && e.date > from) ? addDays(e.date, -1) : e.date;
+      finish = toWhen(end.value, zone);
     } else if (duration) {
-      const n = durationDays(duration.value);
-      if (n === null) {
-        skipped.invalid++;
-        return;
-      }
-      to = addDays(from, Math.max(0, n - 1));
+      const seconds = durationSeconds(duration.value);
+      // Bounded before any date arithmetic, so a huge duration can't produce an invalid date.
+      if (seconds !== null && seconds <= MAX_EVENT_DAYS * 86_400) finish = after(begin, seconds);
+    } else {
+      finish = begin.time === null ? after(begin, 86_400) : begin;
     }
+    if (!finish) {
+      skipped.invalid++;
+      return;
+    }
+    // The end is exclusive: an event ending at midnight (or an all-day DTEND) ends the day
+    // before; one ending later in a day covers that day.
+    let to =
+      finish.time === null || (finish.time === "000000" && finish.date > from)
+        ? addDays(finish.date, -1)
+        : finish.date;
     if (to < from) to = from;
     if (daysBetween(from, to) >= MAX_EVENT_DAYS) {
       skipped.invalid++;

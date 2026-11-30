@@ -69,6 +69,10 @@ export function TeamPage({ group }: { group: string }) {
     setData({ kind: "idle" });
   }, [group]);
   useEffect(load, [load]);
+  // Children finishing a save after the weeks changed must reload the weeks shown now.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const reloadCurrent = useCallback(() => latestLoad.current(), []);
 
   const me =
     data.kind === "ok"
@@ -139,7 +143,7 @@ export function TeamPage({ group }: { group: string }) {
             onPattern={(row) => setEditing({ kind: "pattern", person: row.person })}
           />
           <Legend />
-          <HolidayCalendars group={group} lead={data.value.me.lead} onChange={load} />
+          <HolidayCalendars group={group} lead={data.value.me.lead} onChange={reloadCurrent} />
         </>
       )}
 

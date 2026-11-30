@@ -71,6 +71,44 @@ describe("parseIcs", () => {
     expect(r.holidays.map((h) => h.date)).toEqual(["2026-12-25", "2026-12-28", "2026-12-29"]);
   });
 
+  it("reads durations with times, and skips huge ones without losing the rest", () => {
+    const ev = (start: string, duration: string, name: string) => [
+      "BEGIN:VEVENT",
+      `DTSTART:${start}`,
+      `DURATION:${duration}`,
+      `SUMMARY:${name}`,
+      "END:VEVENT",
+    ];
+    const r = parseIcs(
+      cal(
+        ...ev("20261201T000000", "PT24H", "One day"),
+        ...ev("20261203T000000", "P1DT12H", "Day and a half"),
+        ...ev("20261207T000000", "P999999999D", "Forever"),
+        ...ev("20261209T000000", "PT", "Nothing"),
+      ),
+    );
+    expect(r.holidays.map((h) => `${h.date} ${h.name}`)).toEqual([
+      "2026-12-01 One day",
+      "2026-12-03 Day and a half",
+      "2026-12-04 Day and a half",
+    ]);
+    expect(r.skipped.invalid).toBe(2);
+  });
+
+  it("rejects impossible times instead of rolling them over", () => {
+    const r = parseIcs(
+      cal(
+        "X-WR-TIMEZONE:UTC",
+        "BEGIN:VEVENT",
+        "DTSTART:20261225T240000Z",
+        "SUMMARY:Bad",
+        "END:VEVENT",
+      ),
+    );
+    expect(r.holidays).toEqual([]);
+    expect(r.skipped.invalid).toBe(1);
+  });
+
   it("moves UTC times into the calendar's own zone", () => {
     const event = [
       "BEGIN:VEVENT",
@@ -203,6 +241,10 @@ describe("fetchIcs", () => {
       await expect(fetchIcs(url), url).rejects.toThrow(FetchIcsError);
       await expect(fetchIcs(url), url).rejects.toThrow(/private network/);
     }
+  });
+
+  it("reports a URL that can't be turned into a request as a calendar error", async () => {
+    await expect(fetchIcs("https://%ZZ@example.com/a.ics")).rejects.toThrow(FetchIcsError);
   });
 
   it("only fetches https", async () => {

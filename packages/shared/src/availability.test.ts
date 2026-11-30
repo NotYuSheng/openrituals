@@ -135,6 +135,11 @@ describe("HolidayImportSchema", () => {
     ).toBe(false);
   });
 
+  it("limits pasted files by UTF-8 bytes, as fetched feeds are", () => {
+    const ics = "é".repeat(1_000_001); // 1,000,001 characters, 2,000,002 bytes
+    expect(HolidayImportSchema.safeParse({ name: "x", ics }).success).toBe(false);
+  });
+
   it("only fetches https", () => {
     const r = HolidayImportSchema.safeParse({ name: "x", url: "http://example.com/h.ics" });
     expect(r.success).toBe(false);

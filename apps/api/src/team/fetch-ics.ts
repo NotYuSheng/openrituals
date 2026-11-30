@@ -145,40 +145,50 @@ function get(
       reject(new FetchIcsError("The calendar address took too long to answer"));
       return;
     }
-    const req = request(
-      url,
-      {
-        method: "GET",
-        lookup: guardedLookup(allowPrivate),
-        headers: { accept: "text/calendar, text/plain;q=0.5", "user-agent": "OpenRituals" },
-        timeout: IDLE_MS,
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        if (status >= 300 && status < 400 && res.headers.location) {
-          res.resume();
-          return resolve({ redirect: res.headers.location, body: "" });
-        }
-        if (status !== 200) {
-          res.resume();
-          return reject(new FetchIcsError(`The calendar address returned HTTP ${status}`));
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > MAX_ICS_BYTES) {
-            req.destroy(
-              new FetchIcsError(`The calendar is larger than ${MAX_ICS_BYTES / 1_000_000} MB`),
-            );
+    let req: ReturnType<typeof request>;
+    try {
+      req = request(
+        url,
+        {
+          method: "GET",
+          lookup: guardedLookup(allowPrivate),
+          headers: { accept: "text/calendar, text/plain;q=0.5", "user-agent": "OpenRituals" },
+          timeout: IDLE_MS,
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          // Abandoned responses are destroyed, not drained: a server could keep streaming.
+          if (status >= 300 && status < 400 && res.headers.location) {
+            resolve({ redirect: res.headers.location, body: "" });
+            req.destroy();
             return;
           }
-          chunks.push(chunk);
-        });
-        res.on("end", () => resolve({ body: Buffer.concat(chunks).toString("utf8") }));
-        res.on("error", (err) => reject(asFetchError(err)));
-      },
-    );
+          if (status !== 200) {
+            reject(new FetchIcsError(`The calendar address returned HTTP ${status}`));
+            req.destroy();
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let size = 0;
+          res.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > MAX_ICS_BYTES) {
+              req.destroy(
+                new FetchIcsError(`The calendar is larger than ${MAX_ICS_BYTES / 1_000_000} MB`),
+              );
+              return;
+            }
+            chunks.push(chunk);
+          });
+          res.on("end", () => resolve({ body: Buffer.concat(chunks).toString("utf8") }));
+          res.on("error", (err) => reject(asFetchError(err)));
+        },
+      );
+    } catch (err) {
+      // Building the request can throw synchronously, e.g. on bad percent-encoding.
+      reject(asFetchError(err as Error));
+      return;
+    }
     const onAbort = () =>
       req.destroy(new FetchIcsError("The calendar address took too long to answer"));
     deadline.addEventListener("abort", onAbort, { once: true });

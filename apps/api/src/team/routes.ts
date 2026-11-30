@@ -420,7 +420,9 @@ export function registerAvailabilityRoutes(
     if (!session || !deps) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
     try {
-      const { team, me } = await deps.directory.team(session, group);
+      let { team, me } = await deps.directory.team(session, group);
+      // Leads see feed addresses, which can hold secrets: confirm the role with GitLab first.
+      if (me.lead) ({ team, me } = await deps.directory.team(session, group, { fresh: true }));
       const { paths, own } = await teamHolidays(deps, team);
       const calendars = await stored(deps.store.calendars(paths, own));
       return c.json(

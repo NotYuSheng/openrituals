@@ -161,6 +161,10 @@ export const HolidayImportSchema = z
     ics: z
       .string()
       .max(MAX_ICS_BYTES)
+      // The same limit as fetched feeds: UTF-8 bytes, not characters.
+      .refine((s) => new TextEncoder().encode(s).length <= MAX_ICS_BYTES, {
+        message: `The file is larger than ${MAX_ICS_BYTES / 1_000_000} MB`,
+      })
       .optional()
       .meta({ description: "The contents of an .ics file; give this or `url`" }),
   })

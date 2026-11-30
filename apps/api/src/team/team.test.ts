@@ -480,7 +480,7 @@ describe("holiday calendars", () => {
   });
 
   it("only lets leads import, refresh or remove calendars", async () => {
-    const { as, feeds } = await setup();
+    const { as, feeds, gl } = await setup();
     feeds.set(FEED, ics(["2026-11-18", "Founders' Day"]));
     const path = "/api/v1/availability/holiday-calendars?group=my-team";
     expect((await as("sam").send("POST", path, { name: "x", url: FEED })).status).toBe(403);
@@ -492,6 +492,11 @@ describe("holiday calendars", () => {
     expect(listed.calendars[0]).toMatchObject({ editable: false, source: "url", url: null });
     const forLead = await (await as("jordan").get(path)).json();
     expect(forLead.calendars[0]).toMatchObject({ editable: true, url: FEED });
+    // Demoted a moment ago, still cached as a lead: the address is checked against GitLab.
+    gl.state.jordanLevel = 30;
+    const demoted = await (await as("jordan").get(path)).json();
+    expect(demoted.calendars[0]).toMatchObject({ editable: false, url: null });
+    gl.state.jordanLevel = 40;
     const one = `/api/v1/availability/holiday-calendars/${id}`;
     expect((await as("sam").send("POST", `${one}/refresh?group=my-team`)).status).toBe(403);
     expect((await as("sam").send("DELETE", `${one}?group=my-team`)).status).toBe(403);

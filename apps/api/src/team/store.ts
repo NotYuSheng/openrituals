@@ -188,8 +188,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.map((r) => ({ date: r.date, name: r.name, calendarId: r.calendar_id }));
   }
 
-  #calendarQuery(where: ReturnType<Sql>) {
-    return this.sql<CalendarRow[]>`
+  #calendarQuery(where: ReturnType<Sql>, sql: Sql = this.sql) {
+    return sql<CalendarRow[]>`
       select c.id, c.group_id, c.group_path, c.name, c.url, c.imported_by, c.imported_at,
         count(distinct h.date)::int as holidays, min(h.date)::text as first_date,
         max(h.date)::text as last_date
@@ -223,16 +223,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
     c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
     holidays: HolidayRecord[],
   ) {
-    const id = await this.sql.begin(async (tx) => {
+    // Read back inside the transaction, so a delete right after commit can't empty the reply.
+    const created = await this.sql.begin(async (tx) => {
       const [row] = await tx<{ id: string }[]>`
         insert into holiday_calendars (group_id, group_path, name, url, imported_by)
         values (${c.groupId}, ${c.groupPath}, ${c.name}, ${c.url}, ${c.importedBy})
         returning id`;
       const calendarId = (row as { id: string }).id;
       await insertHolidays(tx, calendarId, holidays);
-      return calendarId;
+      const sql = tx as unknown as Sql;
+      const [summary] = await this.#calendarQuery(sql`c.id = ${calendarId}::uuid`, sql);
+      return summary as CalendarRow;
     });
-    return (await this.getCalendar(id)) as StoredCalendar;
+    return fromCalendarRow(created);
   }
 
   async replaceHolidays(id: string, holidays: HolidayRecord[], importedBy: number) {
