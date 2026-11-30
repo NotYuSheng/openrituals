@@ -820,7 +820,7 @@ describe("health API", () => {
     const res = await as("sam").get(url("&today=2026-11-23"));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.settings).toMatchObject({ amberLoad: 1, redLoad: 1.5 });
+    expect(body.settings.rag).toMatchObject({ amberLoad: 1, redLoad: 1.5 });
     const sam = body.people.find((p: { username: string }) => p.username === "sam");
     expect(sam).toMatchObject({ level: "green", reasons: [], daysLeft: 5 });
     expect(body.team.level).toBe("green");

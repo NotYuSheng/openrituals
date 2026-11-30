@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TeamMember, TimeOff } from "./availability.js";
 import { DEFAULT_RAG, RagSettingsSchema, readTeamSettings, sprintHealth, worst } from "./rag.js";
 import type { SprintItem } from "./sprints.js";
+import { DEFAULT_STATUS_LABELS, type StatusLabels } from "./status.js";
 
 const H = 3600;
 const D = 8 * H; // a day of estimate
@@ -61,7 +62,12 @@ const milestone = {
 const people = [person(2, "alex"), person(3, "sam")];
 const health = (
   items: SprintItem[],
-  opts: { timeOff?: TimeOff[]; settings?: Partial<typeof DEFAULT_RAG>; today?: string } = {},
+  opts: {
+    timeOff?: TimeOff[];
+    settings?: Partial<typeof DEFAULT_RAG>;
+    statusLabels?: Partial<StatusLabels>;
+    today?: string;
+  } = {},
 ) =>
   sprintHealth(
     {
@@ -71,7 +77,10 @@ const health = (
       holidays: new Set(),
       today: opts.today ?? "2026-11-23",
     },
-    RagSettingsSchema.parse({ ...DEFAULT_RAG, ...opts.settings }),
+    {
+      rag: RagSettingsSchema.parse({ ...DEFAULT_RAG, ...opts.settings }),
+      statusLabels: { ...DEFAULT_STATUS_LABELS, ...opts.statusLabels },
+    },
   );
 const sam = (h: ReturnType<typeof health>) => h.people.find((p) => p.username === "sam");
 
@@ -164,7 +173,7 @@ describe("sprintHealth", () => {
     });
     expect(sam(lenient)).toMatchObject({ level: "green", reasons: [] });
     const custom = health([ticket({ labels: ["on-hold"] })], {
-      settings: { blockedLabels: ["on-hold"] },
+      statusLabels: { blocked: ["on-hold"] },
     });
     expect(sam(custom)?.level).toBe("red");
   });
@@ -217,10 +226,33 @@ describe("sprintHealth", () => {
   });
 
   it("reads stored settings value by value, defaulting only what's invalid", () => {
-    const r = readTeamSettings({ rag: { amberLoad: 1.2, redLoad: "lots", blockedLabels: ["x"] } });
-    expect(r.settings.rag).toMatchObject({ amberLoad: 1.2, redLoad: 1.5, blockedLabels: ["x"] });
+    const r = readTeamSettings({ rag: { amberLoad: 1.2, redLoad: "lots" } });
+    expect(r.settings.rag).toMatchObject({ amberLoad: 1.2, redLoad: 1.5 });
     expect(r.dropped).toEqual(["rag.redLoad"]);
     expect(readTeamSettings(null).settings.rag).toEqual(DEFAULT_RAG);
+    // Blocked labels saved as a RAG setting before #23 move to the status labels.
+    const old = readTeamSettings({ rag: { blockedLabels: ["on-hold"], amberLoad: 1.2 } });
+    expect(old.settings.statusLabels.blocked).toEqual(["on-hold"]);
+    expect(old.settings.rag).not.toHaveProperty("blockedLabels");
+    expect(old.dropped).toEqual([]);
+  });
+
+  it("flags a ticket labelled with two statuses at once", () => {
+    const t = ticket({ labels: ["status::in progress", "Status::Review"] });
+    const h = health([t]);
+    expect(h.tickets[0]).toMatchObject({
+      level: "amber",
+      reasons: [
+        {
+          rule: "status_conflict",
+          level: "amber",
+          message: "Labelled In progress and Review at once",
+        },
+      ],
+      fix: "Keep one status label on it",
+    });
+    // A closed ticket is done, whatever its labels.
+    expect(health([ticket({ state: "closed", labels: t.labels })]).tickets).toEqual([]);
   });
 
   it("refuses a red load below the amber load", () => {

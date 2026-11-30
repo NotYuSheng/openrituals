@@ -8,6 +8,14 @@ import {
   toDays,
 } from "./capacity.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
+import {
+  DEFAULT_STATUS_LABELS,
+  labelledStatuses,
+  STATUS_NAMES,
+  type StatusLabels,
+  StatusLabelsSchema,
+  ticketStatus,
+} from "./status.js";
 
 /**
  * Computed RAG (#20): what the tickets say about a sprint, so a reported green can't hide due
@@ -36,12 +44,9 @@ const RagFields = z.object({
   redUnfit: z.boolean().default(true).meta({
     description: "Red when an open ticket's remaining estimate can't fit before it is due",
   }),
-  redBlocked: z.boolean().default(true).meta({ description: "Red when a ticket is blocked" }),
-  blockedLabels: z
-    .array(z.string().trim().min(1).max(100))
-    .max(20)
-    .default(["blocked", "status::blocked", "workflow::blocked"])
-    .meta({ description: "Labels that mark a ticket blocked (any case)" }),
+  redBlocked: z.boolean().default(true).meta({
+    description: "Red when a ticket has a blocked label (see statusLabels.blocked)",
+  }),
 });
 
 export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
@@ -53,13 +58,21 @@ export type RagSettings = z.infer<typeof RagSettingsSchema>;
 export const DEFAULT_RAG: RagSettings = RagSettingsSchema.parse({});
 
 export const TeamSettingsSchema = z
-  .object({ rag: RagSettingsSchema.default(DEFAULT_RAG) })
+  .object({
+    rag: RagSettingsSchema.default(DEFAULT_RAG),
+    statusLabels: StatusLabelsSchema.default(DEFAULT_STATUS_LABELS),
+  })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
 
+export const DEFAULT_TEAM_SETTINGS: TeamSettings = TeamSettingsSchema.parse({});
+
 /** A change to team settings: only the fields given change. */
 export const TeamSettingsChangeSchema = z
-  .object({ rag: RagFields.partial().optional() })
+  .object({
+    rag: RagFields.partial().optional(),
+    statusLabels: StatusLabelsSchema.partial().optional(),
+  })
   .meta({ id: "TeamSettingsChange" });
 export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
 
@@ -69,21 +82,34 @@ export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
  * dropped, for logging.
  */
 export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
-  const saved =
-    raw && typeof raw === "object" && "rag" in raw && raw.rag && typeof raw.rag === "object"
-      ? (raw.rag as Record<string, unknown>)
-      : {};
-  let rag: RagSettings = DEFAULT_RAG;
+  const section = (name: string): Record<string, unknown> => {
+    const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>)[name] : undefined;
+    return v && typeof v === "object" ? { ...(v as Record<string, unknown>) } : {};
+  };
   const dropped: string[] = [];
-  for (const [key, value] of Object.entries(saved)) {
+  const savedRag = section("rag");
+  const savedLabels = section("statusLabels");
+  // Before #23, blocked labels were a RAG setting.
+  if ("blockedLabels" in savedRag) {
+    if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;
+    delete savedRag.blockedLabels;
+  }
+  let rag: RagSettings = DEFAULT_RAG;
+  for (const [key, value] of Object.entries(savedRag)) {
     const next = RagSettingsSchema.safeParse({ ...rag, [key]: value });
     if (next.success) rag = next.data;
     else dropped.push(`rag.${key}`);
   }
-  return { settings: { rag }, dropped };
+  let statusLabels: StatusLabels = DEFAULT_STATUS_LABELS;
+  for (const [key, value] of Object.entries(savedLabels)) {
+    const next = StatusLabelsSchema.safeParse({ ...statusLabels, [key]: value });
+    if (next.success) statusLabels = next.data;
+    else dropped.push(`statusLabels.${key}`);
+  }
+  return { settings: { rag, statusLabels }, dropped };
 }
 
-export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked"] as const;
+export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;
 export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
 export type RagRule = z.infer<typeof RagRuleSchema>;
 
@@ -132,7 +158,7 @@ export const HealthPersonSchema = ComputedPersonSchema.extend({
 export type HealthPerson = z.infer<typeof HealthPersonSchema>;
 
 /** Which reason a ticket's fix answers: blocked first (nothing else helps until then). */
-const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "overloaded"];
+const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "status_conflict", "overloaded"];
 const fixFor = (reasons: readonly RagReason[]): RagRule =>
   FIX_ORDER.find((rule) => reasons.some((r) => r.rule === rule)) ?? "overdue";
 
@@ -142,6 +168,7 @@ export const FIX: Record<RagRule, string> = {
   unfit: "Split it, share it, or move it to the next sprint",
   overdue: "Agree a new due date, or finish and close it",
   overloaded: "Move work to someone with days left, or out of the sprint",
+  status_conflict: "Keep one status label on it",
 };
 
 export const HealthTicketSchema = z
@@ -160,7 +187,7 @@ export type HealthTicket = z.infer<typeof HealthTicketSchema>;
 
 export const HealthResponseSchema = CapacityResponseSchema.omit({ people: true })
   .extend({
-    settings: RagSettingsSchema,
+    settings: TeamSettingsSchema,
     team: z.object(RagResultShape),
     people: z.array(HealthPersonSchema),
     tickets: z.array(HealthTicketSchema).meta({
@@ -180,13 +207,17 @@ const remainingOf = (i: SprintItem) =>
   i.state === "open" ? Math.max(0, i.timeEstimate - i.timeSpent) : 0;
 
 /** The capacity numbers plus computed RAG for each person, the team and each ticket. */
-export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAULT_RAG) {
+export function sprintHealth(
+  input: CapacityInput,
+  teamSettings: TeamSettings = DEFAULT_TEAM_SETTINGS,
+) {
+  const settings = teamSettings.rag;
   const capacity = sprintCapacity(input);
   const { range } = capacity;
   const today = input.today;
   const open = input.sprint.items.filter((i) => i.state === "open");
-  const blockedSet = new Set(settings.blockedLabels.map((l) => l.toLowerCase()));
-  const isBlocked = (i: SprintItem) => i.labels.some((l) => blockedSet.has(l.toLowerCase()));
+  const isBlocked = (i: SprintItem) =>
+    labelledStatuses(i, teamSettings.statusLabels).includes("blocked");
   const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today;
 
   // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
@@ -310,6 +341,16 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
     }
     if (settings.redBlocked && isBlocked(i)) {
       reasons.push({ rule: "blocked", level: "red", message: "Labelled blocked", refs: [i.ref] });
+    }
+    // On GitLab Free nothing stops two status labels; say which ones clash.
+    const { conflict } = ticketStatus(i, teamSettings.statusLabels);
+    if (conflict.length) {
+      reasons.push({
+        rule: "status_conflict",
+        level: "amber",
+        message: `Labelled ${names_(conflict.map((s) => STATUS_NAMES[s]))} at once`,
+        refs: [i.ref],
+      });
     }
     if (!reasons.length) continue;
     tickets.push({

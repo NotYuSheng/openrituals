@@ -1,15 +1,19 @@
-import type { Person, Sprint, SprintItem } from "@openrituals/shared";
+import {
+  DEFAULT_STATUS_LABELS,
+  labelledStatuses,
+  type Person,
+  type Sprint,
+  type SprintItem,
+  type StatusLabels,
+  type TicketStatus,
+  ticketStatus,
+} from "@openrituals/shared";
 
-/** Status as the roadmap draws it. Until status mapping is configurable (#23), labels decide. */
-export type Status = "done" | "review" | "in_progress" | "not_started";
+/** Status as the roadmap draws it: from labels, as the team maps them (#23). */
+export type Status = TicketStatus;
 
-export function statusOf(item: SprintItem): Status {
-  if (item.state === "closed") return "done";
-  const labels = item.labels.map((l) => l.toLowerCase());
-  if (labels.includes("status::done")) return "done"; // done but not closed yet
-  if (labels.includes("status::review")) return "review";
-  if (labels.includes("status::in progress")) return "in_progress";
-  return "not_started";
+export function statusOf(item: SprintItem, map: StatusLabels = DEFAULT_STATUS_LABELS): Status {
+  return ticketStatus(item, map).status;
 }
 
 export interface Day {
@@ -74,15 +78,19 @@ export interface Roadmap {
   counts: Counts;
 }
 
-/** Open ticket with no `status::` label at all. */
-export const hasNoStatus = (i: SprintItem) =>
-  i.state === "open" && !i.labels.some((l) => l.toLowerCase().startsWith("status::"));
+/** Open ticket with no status label (as the team maps them) at all. */
+export const hasNoStatus = (i: SprintItem, map: StatusLabels = DEFAULT_STATUS_LABELS) =>
+  i.state === "open" && labelledStatuses(i, map).length === 0;
 
-/** Open, due to have started (start date today or earlier), and not in progress, review or done. */
-export const isNotStarted = (i: SprintItem, today: string) =>
+/** Open, due to have started (start date today or earlier), and with no status yet. */
+export const isNotStarted = (
+  i: SprintItem,
+  today: string,
+  map: StatusLabels = DEFAULT_STATUS_LABELS,
+) =>
   i.state === "open" &&
   Boolean(i.startDate && i.startDate <= today) &&
-  statusOf(i) === "not_started";
+  statusOf(i, map) === "not_started";
 
 /** Open and missing a start or due date. */
 const needsDates = (i: SprintItem) => i.state === "open" && (!i.startDate || !i.dueDate);
@@ -105,16 +113,16 @@ export function trayItems(items: SprintItem[]): TrayItem[] {
     .filter((t) => t.missing.length > 0);
 }
 
-function matches(filter: Filter, i: SprintItem, today: string): boolean {
+function matches(filter: Filter, i: SprintItem, today: string, map: StatusLabels): boolean {
   switch (filter) {
     case "overdue":
       return isOverdue(i, today);
     case "need_dates":
       return needsDates(i);
     case "no_status":
-      return hasNoStatus(i);
+      return hasNoStatus(i, map);
     case "not_started":
-      return isNotStarted(i, today);
+      return isNotStarted(i, today, map);
     default:
       return true;
   }
@@ -139,8 +147,9 @@ const maxDate = (ds: string[], fallback = "0000-01-01") =>
 export function buildRoadmap(
   sprint: Sprint,
   today: string,
-  options: { groupBy?: GroupBy; filter?: Filter } = {},
+  options: { groupBy?: GroupBy; filter?: Filter; statusLabels?: StatusLabels } = {},
 ): Roadmap {
+  const map = options.statusLabels ?? DEFAULT_STATUS_LABELS;
   const groupBy = options.groupBy ?? "person";
   const filter = options.filter ?? "all";
   // The date range uses every placed ticket so filtering doesn't make the chart jump.
@@ -150,11 +159,11 @@ export function buildRoadmap(
   const counts: Counts = {
     overdue: allPlaced.filter((i) => isOverdue(i, today)).length,
     need_dates: sprint.items.filter(needsDates).length,
-    no_status: allPlaced.filter(hasNoStatus).length,
-    not_started: allPlaced.filter((i) => isNotStarted(i, today)).length,
+    no_status: allPlaced.filter((i) => hasNoStatus(i, map)).length,
+    not_started: allPlaced.filter((i) => isNotStarted(i, today, map)).length,
   };
   const tray = trayItems(sprint.items);
-  const placed = allPlaced.filter((i) => matches(filter, i, today));
+  const placed = allPlaced.filter((i) => matches(filter, i, today, map));
   const unplacedCount = sprint.items.filter((i) => !i.dueDate && i.state === "open").length;
 
   /** Where a bar starts: its start date, else the sprint start, else its due date. */
@@ -219,7 +228,7 @@ export function buildRoadmap(
     const startEstimated = !item.startDate;
     const rawStart = col(barStart(item));
     const rawEnd = col(due) + 1;
-    const status = statusOf(item);
+    const status = statusOf(item, map);
     const overdueDays = status !== "done" && due < today ? daysBetween(due, today) : 0;
     const offRange = rawEnd <= 1 ? "before" : rawStart > n ? "after" : null;
     // Today past the range: the tail runs to the right edge.
@@ -256,7 +265,7 @@ export function buildRoadmap(
   return { days, todayCol, sprintEndCol, lanes: ordered, unplacedCount, tray, counts };
 }
 
-const STATUS_ORDER: Status[] = ["in_progress", "review", "not_started", "done"];
+const STATUS_ORDER: Status[] = ["blocked", "in_progress", "review", "not_started", "done"];
 
 function laneFor(
   item: SprintItem,
@@ -303,5 +312,6 @@ export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
   review: "In review",
   in_progress: "In progress",
+  blocked: "Blocked",
   not_started: "Not started",
 };

@@ -1196,7 +1196,7 @@
             "$ref": "#/components/schemas/SyncInfo"
           },
           "settings": {
-            "$ref": "#/components/schemas/RagSettings"
+            "$ref": "#/components/schemas/TeamSettings"
           },
           "team": {
             "type": "object",
@@ -1247,6 +1247,17 @@
           "tickets"
         ]
       },
+      "TeamSettings": {
+        "type": "object",
+        "properties": {
+          "rag": {
+            "$ref": "#/components/schemas/RagSettings"
+          },
+          "statusLabels": {
+            "$ref": "#/components/schemas/StatusLabels"
+          }
+        }
+      },
       "RagSettings": {
         "type": "object",
         "properties": {
@@ -1279,9 +1290,21 @@
           "redBlocked": {
             "type": "boolean",
             "default": true,
-            "description": "Red when a ticket is blocked"
-          },
-          "blockedLabels": {
+            "description": "Red when a ticket has a blocked label (see statusLabels.blocked)"
+          }
+        },
+        "default": {
+          "amberOverdueTickets": 1,
+          "amberLoad": 1,
+          "redLoad": 1.5,
+          "redUnfit": true,
+          "redBlocked": true
+        }
+      },
+      "StatusLabels": {
+        "type": "object",
+        "properties": {
+          "in_progress": {
             "type": "array",
             "items": {
               "type": "string",
@@ -1290,12 +1313,79 @@
             },
             "maxItems": 20,
             "default": [
-              "blocked",
-              "status::blocked",
-              "workflow::blocked"
+              "status::in progress",
+              "workflow::in progress",
+              "doing"
             ],
-            "description": "Labels that mark a ticket blocked (any case)"
+            "description": "Labels meaning in progress (any case)"
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [
+              "status::review",
+              "workflow::review",
+              "review"
+            ],
+            "description": "Labels meaning in review"
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [
+              "status::blocked",
+              "workflow::blocked",
+              "blocked"
+            ],
+            "description": "Labels meaning blocked"
+          },
+          "done": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [
+              "status::done",
+              "workflow::done",
+              "done"
+            ],
+            "description": "Labels meaning done but not yet closed"
           }
+        },
+        "default": {
+          "in_progress": [
+            "status::in progress",
+            "workflow::in progress",
+            "doing"
+          ],
+          "review": [
+            "status::review",
+            "workflow::review",
+            "review"
+          ],
+          "blocked": [
+            "status::blocked",
+            "workflow::blocked",
+            "blocked"
+          ],
+          "done": [
+            "status::done",
+            "workflow::done",
+            "done"
+          ]
         }
       },
       "RagLevel": {
@@ -1340,7 +1430,8 @@
           "overdue",
           "overloaded",
           "unfit",
-          "blocked"
+          "blocked",
+          "status_conflict"
         ]
       },
       "HealthPerson": {
@@ -1572,14 +1663,6 @@
           "editable"
         ]
       },
-      "TeamSettings": {
-        "type": "object",
-        "properties": {
-          "rag": {
-            "$ref": "#/components/schemas/RagSettings"
-          }
-        }
-      },
       "TeamSettingsChange": {
         "type": "object",
         "properties": {
@@ -1615,9 +1698,14 @@
               "redBlocked": {
                 "type": "boolean",
                 "default": true,
-                "description": "Red when a ticket is blocked"
-              },
-              "blockedLabels": {
+                "description": "Red when a ticket has a blocked label (see statusLabels.blocked)"
+              }
+            }
+          },
+          "statusLabels": {
+            "type": "object",
+            "properties": {
+              "in_progress": {
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -1626,11 +1714,56 @@
                 },
                 "maxItems": 20,
                 "default": [
-                  "blocked",
-                  "status::blocked",
-                  "workflow::blocked"
+                  "status::in progress",
+                  "workflow::in progress",
+                  "doing"
                 ],
-                "description": "Labels that mark a ticket blocked (any case)"
+                "description": "Labels meaning in progress (any case)"
+              },
+              "review": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "default": [
+                  "status::review",
+                  "workflow::review",
+                  "review"
+                ],
+                "description": "Labels meaning in review"
+              },
+              "blocked": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "default": [
+                  "status::blocked",
+                  "workflow::blocked",
+                  "blocked"
+                ],
+                "description": "Labels meaning blocked"
+              },
+              "done": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "default": [
+                  "status::done",
+                  "workflow::done",
+                  "done"
+                ],
+                "description": "Labels meaning done but not yet closed"
               }
             }
           }

@@ -7,7 +7,11 @@ export async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Pro
 }
 
 /** Send JSON (or nothing) with a write method; returns the parsed body, or null for 204. */
-export async function send(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown) {
+export async function send(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  url: string,
+  body?: unknown,
+) {
   const res = await fetch(url, {
     method,
     credentials: "same-origin",

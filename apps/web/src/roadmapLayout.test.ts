@@ -181,7 +181,8 @@ describe("filters, grouping and the tray", () => {
     expect(buildRoadmap(s, today).counts).toEqual({
       overdue: 1, // #1 (#5 is closed)
       need_dates: 1, // #4 (open, no due date: listed in the tray)
-      no_status: 1, // #3 (#4 has no status but can't be on the timeline)
+      // #2 ("status::New" isn't a status the team maps) and #3; #4 can't be on the timeline.
+      no_status: 2,
       not_started: 1, // #2 (#3 starts in the future, #4 isn't on the timeline)
     });
   });
@@ -191,6 +192,24 @@ describe("filters, grouping and the tray", () => {
     expect(isNotStarted(items[0] as never, today)).toBe(false); // in progress
     expect(isNotStarted(items[2] as never, today)).toBe(false); // starts later
     expect(isNotStarted(items[4] as never, today)).toBe(false); // closed
+  });
+
+  it("uses the team's status labels, including blocked", () => {
+    const map = {
+      in_progress: ["wip"],
+      review: ["review"],
+      blocked: ["on-hold"],
+      done: ["done"],
+    };
+    const r = buildRoadmap(
+      sprint([item(1, { labels: ["WIP"] }), item(2, { labels: ["on-hold"] })]),
+      "2026-11-15",
+      { groupBy: "status", statusLabels: map },
+    );
+    expect(r.lanes.map((l) => [l.title, l.bars.map((b) => b.item.iid)])).toEqual([
+      ["Blocked", [2]],
+      ["In progress", [1]],
+    ]);
   });
 
   it("filters bars but keeps the date range stable", () => {
