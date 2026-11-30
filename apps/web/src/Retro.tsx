@@ -126,7 +126,8 @@ function StartRetro({
   const id = useId();
   const fresh = milestones.filter((m) => !retros.some((r) => r.milestone.id === m.id));
   const [pick, setPick] = useState("");
-  const chosen = pick || fresh[0]?.id || "";
+  // A milestone that got its retro drops out of the list; don't keep sending it.
+  const chosen = fresh.some((m) => m.id === pick) ? pick : (fresh[0]?.id ?? "");
   if (!fresh.length) return null;
   return (
     <span className="cal-person">
@@ -183,8 +184,10 @@ function Board({ group, id }: { group: string; id: string }) {
       const n = ++seq.current;
       const v = RetroStateSchema.parse(await send(method, `${base}${path}?group=${g}`, body));
       if (n === seq.current) setS(v);
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -253,17 +256,18 @@ function Board({ group, id }: { group: string; id: string }) {
         <Columns s={s} act={act} busy={busy} />
       )}
       {(s.retro.phase === "actions" || s.retro.phase === "done") && (
-        <Actions s={s} group={group} act={act} />
+        <Actions s={s} group={group} act={act} busy={busy} />
       )}
     </div>
   );
 }
 
+/** A change; true when it went through (callers keep typed text otherwise). */
 type Act = (
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
-) => Promise<void>;
+) => Promise<boolean>;
 
 function LastActions({ s }: { s: RetroState }) {
   return (
@@ -369,7 +373,7 @@ function NewCard({
   onAdd,
 }: {
   column: RetroColumn;
-  onAdd: (text: string) => Promise<void>;
+  onAdd: (text: string) => Promise<boolean>;
 }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -379,8 +383,7 @@ function NewCard({
       onSubmit={async (e) => {
         e.preventDefault();
         if (!text.trim()) return;
-        await onAdd(text.trim());
-        setText("");
+        if (await onAdd(text.trim())) setText("");
       }}
     >
       <label htmlFor={id} className="sr-only">
@@ -405,10 +408,10 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
     <li className="retro-card is-mine">
       {editing ? (
         <form
+          className="retro-new"
           onSubmit={async (e) => {
             e.preventDefault();
-            await act("PATCH", `/cards/${card.id}`, { text });
-            setEditing(false);
+            if (await act("PATCH", `/cards/${card.id}`, { text })) setEditing(false);
           }}
         >
           <label className="sr-only" htmlFor={`edit-${card.id}`}>
@@ -550,7 +553,17 @@ function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard
   );
 }
 
-function Actions({ s, group, act }: { s: RetroState; group: string; act: Act }) {
+function Actions({
+  s,
+  group,
+  act,
+  busy,
+}: {
+  s: RetroState;
+  group: string;
+  act: Act;
+  busy: boolean;
+}) {
   const id = useId();
   const [text, setText] = useState("");
   const [project, setProject] = useState(`${group}/`);
@@ -576,7 +589,7 @@ function Actions({ s, group, act }: { s: RetroState; group: string; act: Act }) 
                 <span className="hc-actions">
                   <button
                     type="button"
-                    disabled={!s.canWrite}
+                    disabled={busy || !s.canWrite}
                     onClick={() =>
                       act("POST", `/actions/${a.id}/approve`, { project: project.trim() })
                     }
@@ -613,8 +626,7 @@ function Actions({ s, group, act }: { s: RetroState; group: string; act: Act }) 
           onSubmit={async (e) => {
             e.preventDefault();
             if (!text.trim()) return;
-            await act("POST", "/actions", { text: text.trim() });
-            setText("");
+            if (await act("POST", "/actions", { text: text.trim() })) setText("");
           }}
         >
           <label htmlFor={`${id}-new`}>Propose an action</label>

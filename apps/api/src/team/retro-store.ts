@@ -6,6 +6,7 @@ export interface RetroRow {
   groupId: number;
   milestoneId: string;
   milestoneTitle: string;
+  milestoneDue: string | null;
   phase: RetroPhase;
   timerEndsAt: string | null;
   version: number;
@@ -32,17 +33,21 @@ export interface ActionRow {
   text: string;
   owner: string | null;
   cardId: string | null;
-  status: "proposed" | "approved";
+  status: "proposed" | "approving" | "approved";
   issue: { ref: string; url: string; projectId: number; iid: number } | null;
 }
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
 export interface RetroStore {
   /** The team's retro for a milestone, made if there isn't one yet. */
-  open(groupId: number, milestone: { id: string; title: string }, by: number): Promise<RetroRow>;
+  open(
+    groupId: number,
+    milestone: { id: string; title: string; dueDate: string | null },
+    by: number,
+  ): Promise<RetroRow>;
   get(id: string): Promise<RetroRow | null>;
   list(groupId: number): Promise<RetroRow[]>;
-  /** The team's retro before this one. */
+  /** The team's retro for the sprint before this one (by milestone due date). */
   previous(groupId: number, before: RetroRow): Promise<RetroRow | null>;
   update(
     id: string,
@@ -59,14 +64,30 @@ export interface RetroStore {
   ): Promise<boolean>;
   deleteCard(retroId: string, cardId: string): Promise<boolean>;
   votes(retroId: string): Promise<VoteRow[]>;
-  /** Sets someone's votes on a card (0 removes them). */
-  setVotes(cardId: string, userId: number, votes: number): Promise<void>;
+  /**
+   * Sets someone's votes on a card (0 removes them), unless that would take their total in
+   * the retro past `max`: checked and written together, so parallel votes can't exceed it.
+   */
+  vote(
+    retroId: string,
+    cardId: string,
+    userId: number,
+    votes: number,
+    max: number,
+  ): Promise<boolean>;
+  /** Moves votes from one card to another (when grouping), at most `cap` per person per card. */
+  moveVotes(retroId: string, from: string, to: string, cap: number): Promise<void>;
   actions(retroId: string): Promise<ActionRow[]>;
   addAction(
     retroId: string,
     a: Omit<ActionRow, "id" | "status" | "issue">,
     by: number,
   ): Promise<ActionRow>;
+  /** Claims a proposed action for approval; false if someone else got there first. */
+  claimAction(retroId: string, actionId: string): Promise<boolean>;
+  /** Hands a claimed action back (its issue couldn't be made). */
+  releaseAction(retroId: string, actionId: string): Promise<void>;
+  /** Records the issue for a claimed action. */
   approveAction(
     retroId: string,
     actionId: string,
@@ -82,6 +103,7 @@ interface RetroDbRow {
   group_id: string;
   milestone_id: string;
   milestone_title: string;
+  milestone_due: string | null;
   phase: RetroPhase;
   timer_ends_at: Date | null;
   version: number;
@@ -93,22 +115,29 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
   groupId: Number(r.group_id),
   milestoneId: r.milestone_id,
   milestoneTitle: r.milestone_title,
+  milestoneDue: r.milestone_due,
   phase: r.phase,
   timerEndsAt: r.timer_ends_at?.toISOString() ?? null,
   version: r.version,
   createdAt: r.created_at.toISOString(),
 });
 
-const RETRO = `id, group_id, milestone_id, milestone_title, phase, timer_ends_at, version, created_at`;
+const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
+  phase, timer_ends_at, version, created_at`;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
 
-  async open(groupId: number, milestone: { id: string; title: string }, by: number) {
+  async open(
+    groupId: number,
+    milestone: { id: string; title: string; dueDate: string | null },
+    by: number,
+  ) {
     const [row] = await this.sql<RetroDbRow[]>`
-      insert into retros (group_id, milestone_id, milestone_title, created_by)
-      values (${groupId}, ${milestone.id}, ${milestone.title}, ${by})
-      on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title
+      insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by)
+      values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by})
+      on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
+        milestone_due = excluded.milestone_due
       returning ${this.sql.unsafe(RETRO)}`;
     return fromRetro(row as RetroDbRow);
   }
@@ -128,10 +157,16 @@ export class PgRetroStore implements RetroStore {
   }
 
   async previous(groupId: number, before: RetroRow) {
-    const [row] = await this.sql<RetroDbRow[]>`
-      select ${this.sql.unsafe(RETRO)} from retros
-      where group_id = ${groupId} and created_at < ${before.createdAt}::timestamptz
-      order by created_at desc limit 1`;
+    // Sprint order where both have due dates; creation order otherwise.
+    const [row] = before.milestoneDue
+      ? await this.sql<RetroDbRow[]>`
+          select ${this.sql.unsafe(RETRO)} from retros
+          where group_id = ${groupId} and milestone_due < ${before.milestoneDue}::date
+          order by milestone_due desc limit 1`
+      : await this.sql<RetroDbRow[]>`
+          select ${this.sql.unsafe(RETRO)} from retros
+          where group_id = ${groupId} and created_at < ${before.createdAt}::timestamptz
+          order by created_at desc limit 1`;
     return row ? fromRetro(row) : null;
   }
 
@@ -211,15 +246,37 @@ export class PgRetroStore implements RetroStore {
     return rows.map((r) => ({ cardId: r.card_id, userId: Number(r.user_id), votes: r.votes }));
   }
 
-  async setVotes(cardId: string, userId: number, votes: number) {
-    if (votes <= 0) {
-      await this
-        .sql`delete from retro_votes where card_id = ${cardId}::uuid and user_id = ${userId}`;
-      return;
-    }
-    await this.sql`
-      insert into retro_votes (card_id, user_id, votes) values (${cardId}::uuid, ${userId}, ${votes})
-      on conflict (card_id, user_id) do update set votes = excluded.votes`;
+  async vote(retroId: string, cardId: string, userId: number, votes: number, max: number) {
+    return this.sql.begin(async (tx) => {
+      // One vote change per person and retro at a time.
+      await tx`select pg_advisory_xact_lock(hashtext(${`retro-vote:${retroId}:${userId}`}))`;
+      const [row] = await tx<{ total: string | null }[]>`
+        select sum(v.votes) as total from retro_votes v join retro_cards c on c.id = v.card_id
+        where c.retro_id = ${retroId}::uuid and v.user_id = ${userId}
+          and v.card_id <> ${cardId}::uuid`;
+      if (Number(row?.total ?? 0) + votes > max) return false;
+      if (votes <= 0) {
+        await tx`delete from retro_votes where card_id = ${cardId}::uuid and user_id = ${userId}`;
+      } else {
+        await tx`
+          insert into retro_votes (card_id, user_id, votes)
+          values (${cardId}::uuid, ${userId}, ${votes})
+          on conflict (card_id, user_id) do update set votes = excluded.votes`;
+      }
+      return true;
+    });
+  }
+
+  async moveVotes(_retroId: string, from: string, to: string, cap: number) {
+    await this.sql.begin(async (tx) => {
+      await tx`
+        insert into retro_votes (card_id, user_id, votes)
+        select ${to}::uuid, user_id, least(votes, ${cap}) from retro_votes
+        where card_id = ${from}::uuid
+        on conflict (card_id, user_id) do update
+        set votes = least(retro_votes.votes + excluded.votes, ${cap})`;
+      await tx`delete from retro_votes where card_id = ${from}::uuid`;
+    });
   }
 
   async actions(retroId: string) {
@@ -229,7 +286,7 @@ export class PgRetroStore implements RetroStore {
         text: string;
         owner: string | null;
         card_id: string | null;
-        status: "proposed" | "approved";
+        status: "proposed" | "approving" | "approved";
         issue_ref: string | null;
         issue_url: string | null;
         issue_project_id: string | null;
@@ -263,12 +320,27 @@ export class PgRetroStore implements RetroStore {
     return { ...a, id: (row as { id: string }).id, status: "proposed" as const, issue: null };
   }
 
+  async claimAction(retroId: string, actionId: string) {
+    if (!UUID.test(actionId)) return false;
+    const res = await this.sql`
+      update retro_actions set status = 'approving'
+      where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'proposed'`;
+    return res.count > 0;
+  }
+
+  async releaseAction(retroId: string, actionId: string) {
+    if (!UUID.test(actionId)) return;
+    await this.sql`
+      update retro_actions set status = 'proposed'
+      where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'approving'`;
+  }
+
   async approveAction(retroId: string, actionId: string, issue: NonNullable<ActionRow["issue"]>) {
     if (!UUID.test(actionId)) return false;
     const res = await this.sql`
       update retro_actions set status = 'approved', issue_ref = ${issue.ref},
         issue_url = ${issue.url}, issue_project_id = ${issue.projectId}, issue_iid = ${issue.iid}
-      where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'proposed'`;
+      where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'approving'`;
     return res.count > 0;
   }
 
@@ -289,7 +361,7 @@ export class MemoryRetroStore implements RetroStore {
   readonly #actions = new Map<string, ActionRow & { retroId: string }>();
   #clock = 0;
 
-  async open(groupId: number, milestone: { id: string; title: string }) {
+  async open(groupId: number, milestone: { id: string; title: string; dueDate: string | null }) {
     const found = [...this.#retros.values()].find(
       (r) => r.groupId === groupId && r.milestoneId === milestone.id,
     );
@@ -299,6 +371,7 @@ export class MemoryRetroStore implements RetroStore {
       groupId,
       milestoneId: milestone.id,
       milestoneTitle: milestone.title,
+      milestoneDue: milestone.dueDate,
       phase: "last_actions",
       timerEndsAt: null,
       version: 1,
@@ -319,7 +392,16 @@ export class MemoryRetroStore implements RetroStore {
       .map((r) => ({ ...r }));
   }
   async previous(groupId: number, before: RetroRow) {
-    return (await this.list(groupId)).find((r) => r.createdAt < before.createdAt) ?? null;
+    const all = await this.list(groupId);
+    const due = before.milestoneDue;
+    if (due) {
+      return (
+        all
+          .filter((r) => r.milestoneDue && r.milestoneDue < due)
+          .sort((a, b) => (b.milestoneDue ?? "").localeCompare(a.milestoneDue ?? ""))[0] ?? null
+      );
+    }
+    return all.find((r) => r.createdAt < before.createdAt) ?? null;
   }
   async update(id: string, change: { phase?: RetroPhase; timerEndsAt?: string | null }) {
     const r = this.#retros.get(id);
@@ -366,10 +448,34 @@ export class MemoryRetroStore implements RetroStore {
   async votes(retroId: string) {
     return [...this.#votes.values()].filter((v) => this.#cards.get(v.cardId)?.retroId === retroId);
   }
-  async setVotes(cardId: string, userId: number, votes: number) {
+  // No awaits inside: each runs to completion, so check and write can't interleave.
+  async vote(retroId: string, cardId: string, userId: number, votes: number, max: number) {
+    const others = [...this.#votes.values()]
+      .filter(
+        (v) =>
+          v.userId === userId &&
+          v.cardId !== cardId &&
+          this.#cards.get(v.cardId)?.retroId === retroId,
+      )
+      .reduce((t, v) => t + v.votes, 0);
+    if (others + votes > max) return false;
     const key = `${cardId}:${userId}`;
     if (votes <= 0) this.#votes.delete(key);
     else this.#votes.set(key, { cardId, userId, votes });
+    return true;
+  }
+  async moveVotes(_retroId: string, from: string, to: string, cap: number) {
+    for (const [key, v] of [...this.#votes]) {
+      if (v.cardId !== from) continue;
+      const target = `${to}:${v.userId}`;
+      const now = this.#votes.get(target)?.votes ?? 0;
+      this.#votes.set(target, {
+        cardId: to,
+        userId: v.userId,
+        votes: Math.min(cap, now + v.votes),
+      });
+      this.#votes.delete(key);
+    }
   }
   async actions(retroId: string) {
     return [...this.#actions.values()]
@@ -381,9 +487,19 @@ export class MemoryRetroStore implements RetroStore {
     this.#actions.set(action.id, { ...action, retroId });
     return { ...action };
   }
-  async approveAction(retroId: string, actionId: string, issue: NonNullable<ActionRow["issue"]>) {
+  async claimAction(retroId: string, actionId: string) {
     const a = this.#actions.get(actionId);
     if (!a || a.retroId !== retroId || a.status !== "proposed") return false;
+    a.status = "approving";
+    return true;
+  }
+  async releaseAction(retroId: string, actionId: string) {
+    const a = this.#actions.get(actionId);
+    if (a && a.retroId === retroId && a.status === "approving") a.status = "proposed";
+  }
+  async approveAction(retroId: string, actionId: string, issue: NonNullable<ActionRow["issue"]>) {
+    const a = this.#actions.get(actionId);
+    if (!a || a.retroId !== retroId || a.status !== "approving") return false;
     Object.assign(a, { status: "approved", issue });
     return true;
   }

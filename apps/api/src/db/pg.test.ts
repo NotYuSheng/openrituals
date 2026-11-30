@@ -391,10 +391,9 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores retros, anonymous cards, votes and actions", async () => {
     const store = new PgRetroStore(sql);
-    const r = await store.open(5, { id: "gid://gitlab/Milestone/1", title: "Sprint 2" }, 4);
-    expect((await store.open(5, { id: "gid://gitlab/Milestone/1", title: "Sprint 2" }, 4)).id).toBe(
-      r.id,
-    );
+    const m1 = { id: "gid://gitlab/Milestone/1", title: "Sprint 2", dueDate: "2026-11-27" };
+    const r = await store.open(5, m1, 4);
+    expect((await store.open(5, m1, 4)).id).toBe(r.id);
     const moved = await store.update(r.id, {
       phase: "write",
       timerEndsAt: "2026-11-23T09:05:00.000Z",
@@ -415,12 +414,19 @@ describe.skipIf(!url)("Postgres", () => {
       fact: true,
     });
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
-    await store.setVotes(a.id, 3, 2);
-    await store.setVotes(a.id, 3, 1);
-    await store.setVotes(b.id, 2, 3);
-    await store.setVotes(b.id, 2, 0);
-    expect(await store.votes(r.id)).toEqual([{ cardId: a.id, userId: 3, votes: 1 }]);
+    expect(await store.vote(r.id, a.id, 3, 2, 3)).toBe(true);
+    expect(await store.vote(r.id, b.id, 3, 2, 3)).toBe(false); // 2 + 2 > 3
+    expect(await store.vote(r.id, a.id, 3, 1, 3)).toBe(true);
+    expect(await store.vote(r.id, b.id, 2, 3, 3)).toBe(true);
+    // Grouping moves Alex's 3 onto A, capped at 3 per person per card.
+    await store.moveVotes(r.id, b.id, a.id, 3);
+    expect((await store.votes(r.id)).sort((x, y) => x.userId - y.userId)).toEqual([
+      { cardId: a.id, userId: 2, votes: 3 },
+      { cardId: a.id, userId: 3, votes: 1 },
+    ]);
     const act = await store.addAction(r.id, { text: "Time-box", owner: "alex", cardId: a.id }, 4);
+    expect(await store.claimAction(r.id, act.id)).toBe(true);
+    expect(await store.claimAction(r.id, act.id)).toBe(false); // already claimed
     expect(
       await store.approveAction(r.id, act.id, {
         ref: "my-team/core#41",
@@ -436,8 +442,13 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.deleteAction(r.id, act.id)).toBe(false); // approved ones stay
     expect(await store.deleteCard(r.id, a.id)).toBe(true);
     expect((await store.cards(r.id))[0]?.groupedUnder).toBeNull();
-    const next = await store.open(5, { id: "gid://gitlab/Milestone/2", title: "Sprint 3" }, 4);
+    const next = await store.open(
+      5,
+      { id: "gid://gitlab/Milestone/2", title: "Sprint 3", dueDate: "2026-12-11" },
+      4,
+    );
     expect((await store.previous(5, next))?.id).toBe(r.id);
+    expect(await store.previous(5, r)).toBeNull();
   });
 
   it("carries retro changes between listeners with LISTEN/NOTIFY", async () => {

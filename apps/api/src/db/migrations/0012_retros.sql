@@ -6,6 +6,8 @@ create table retros (
   group_id         bigint      not null,
   milestone_id     text        not null,
   milestone_title  text        not null,
+  -- The milestone's due date, so "the previous retro" follows sprint order, not creation.
+  milestone_due    date,
   phase            text        not null default 'last_actions'
                    check (phase in ('last_actions', 'write', 'vote', 'actions', 'done')),
   timer_ends_at    timestamptz,
@@ -41,7 +43,9 @@ create table retro_actions (
   text        text        not null check (length(text) between 1 and 250),
   owner       text,
   card_id     uuid        references retro_cards (id) on delete set null,
-  status      text        not null default 'proposed' check (status in ('proposed', 'approved')),
+  -- approving: claimed while its GitLab issue is being created, so it's made only once.
+  status      text        not null default 'proposed'
+              check (status in ('proposed', 'approving', 'approved')),
   issue_ref   text,
   issue_url   text,
   issue_project_id bigint,

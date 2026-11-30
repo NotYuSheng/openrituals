@@ -1565,6 +1565,8 @@ describe("retro API", () => {
       ...milestones[0],
       id: "gid://gitlab/Milestone/2",
       title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
     } as never);
     clock.t += 30_000; // past the refresh throttle, so the new milestone is seen
     gl.state.issueState = "closed";
@@ -1581,6 +1583,8 @@ describe("retro API", () => {
   it("offers facts from the sprint's data, keeps teams apart, and sets a timer", async () => {
     const { as } = await setup();
     const { retro } = await open(as);
+    // Facts are offered while writing.
+    await phase(as, retro.id, "write");
     const view = await get(as, "sam", retro.id);
     expect(view.facts[0]).toBe("0 of 3 tickets finished");
     await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?${G}`, {
@@ -1622,5 +1626,87 @@ describe("retro API", () => {
     const next = await read("\n\n");
     expect(next).toMatch(/^event: changed\ndata: [2-9]/);
     await reader.cancel();
+  });
+
+  it("moves votes with a grouped card, and never stacks groups two deep", async () => {
+    const { as } = await setup();
+    const { retro } = await open(as);
+    const id = retro.id;
+    await phase(as, id, "write");
+    for (const text of ["A", "B", "C"]) {
+      await as("sam").send("POST", `/api/v1/retros/${id}/cards?${G}`, { column: "change", text });
+    }
+    await phase(as, id, "vote");
+    const [a, b, c] = (await get(as, "sam", id)).cards.map((x) => x.id) as [string, string, string];
+    await as("sam").send("PUT", `/api/v1/retros/${id}/cards/${b}/votes?${G}`, { votes: 2 });
+    const group = (card: string, under: string | null) =>
+      as("jordan").send("PATCH", `/api/v1/retros/${id}/cards/${card}?${G}`, {
+        groupedUnder: under,
+      });
+    expect((await group(b, a)).status).toBe(200);
+    // Sam's 2 votes went with B to A; nothing is stuck.
+    const s = await get(as, "sam", id);
+    expect(s.cards.find((x) => x.id === a)?.myVotes).toBe(2);
+    expect(s.votesLeft).toBe(1);
+    // A has B under it, so A can't go under C.
+    expect((await group(a, c)).status).toBe(400);
+  });
+
+  it("counts votes and creates issues once, even when requests race", async () => {
+    const { as, gl } = await setup();
+    const { retro } = await open(as);
+    const id = retro.id;
+    await phase(as, id, "write");
+    for (const text of ["A", "B"]) {
+      await as("sam").send("POST", `/api/v1/retros/${id}/cards?${G}`, { column: "keep", text });
+    }
+    await phase(as, id, "vote");
+    const [a, b] = (await get(as, "sam", id)).cards.map((x) => x.id) as [string, string];
+    const results = await Promise.all(
+      [a, b].map((card) =>
+        as("sam").send("PUT", `/api/v1/retros/${id}/cards/${card}/votes?${G}`, { votes: 3 }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect((await get(as, "sam", id)).votesLeft).toBe(0);
+
+    await phase(as, id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${id}/actions?${G}`, { text: "Pair more" });
+    const actionId = (await get(as, "jordan", id)).actions[0]?.id as string;
+    const approve = () =>
+      as("jordan").send("POST", `/api/v1/retros/${id}/actions/${actionId}/approve?${G}`, {
+        project: "my-team/core",
+      });
+    const twice = await Promise.all([approve(), approve()]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 404]);
+    expect(gl.state.issues).toHaveLength(1);
+  });
+
+  it("finds the last retro by sprint order, not by when it was opened", async () => {
+    const { as, milestones, clock } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    // Sprint 3's retro opens first, then the skipped Sprint 2's.
+    const later = await open(as, "gid://gitlab/Milestone/2");
+    await phase(as, later.retro.id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${later.retro.id}/actions?${G}`, {
+      text: "From Sprint 3",
+    });
+    const actionId = (await get(as, "jordan", later.retro.id)).actions[0]?.id as string;
+    await as("jordan").send(
+      "POST",
+      `/api/v1/retros/${later.retro.id}/actions/${actionId}/approve?${G}`,
+      {
+        project: "my-team/core",
+      },
+    );
+    const earlier = await open(as);
+    expect((await get(as, "sam", earlier.retro.id)).lastActions).toEqual([]);
   });
 });

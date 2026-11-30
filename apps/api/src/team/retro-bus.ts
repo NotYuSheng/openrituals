@@ -36,18 +36,24 @@ export class PgRetroBus implements RetroBus {
   }
 
   async subscribe(retroId: string, onChange: (version: number) => void) {
-    // One LISTEN per process, fanned out locally.
-    this.#listening ??= this.sql.listen(CHANNEL, (payload) => {
-      try {
-        const { retroId: id, version } = JSON.parse(payload) as {
-          retroId: string;
-          version: number;
-        };
-        void this.#local.publish(id, version);
-      } catch {
-        // Not ours; ignore.
-      }
-    });
+    // One LISTEN per process, fanned out locally. A failed LISTEN is forgotten, so the next
+    // subscriber tries again instead of every stream failing until a restart.
+    this.#listening ??= this.sql
+      .listen(CHANNEL, (payload) => {
+        try {
+          const { retroId: id, version } = JSON.parse(payload) as {
+            retroId: string;
+            version: number;
+          };
+          void this.#local.publish(id, version);
+        } catch {
+          // Not ours; ignore.
+        }
+      })
+      .catch((err: unknown) => {
+        this.#listening = null;
+        throw err;
+      });
     await this.#listening;
     return this.#local.subscribe(retroId, onChange);
   }

@@ -52,7 +52,7 @@ export const RetroActionSchema = z
     text: z.string(),
     owner: z.string().nullable().meta({ description: "Username" }),
     cardId: z.string().nullable(),
-    status: z.enum(["proposed", "approved"]),
+    status: z.enum(["proposed", "approving", "approved"]),
     issue: z
       .object({
         ref: z.string(),

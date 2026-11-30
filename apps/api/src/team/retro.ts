@@ -238,27 +238,40 @@ export function registerRetroRoutes(
     return r;
   }
 
-  /** Approved actions' issues, with their state read from GitLab now. */
+  /** Approved actions' issues, with their state read from GitLab now (in parallel). */
   async function withIssueState(session: Session, actions: ActionRow[]): Promise<RetroAction[]> {
-    const out: RetroAction[] = [];
-    for (const a of actions.slice(0, 30)) {
-      let state: "open" | "closed" | null = null;
-      if (a.issue && deps.gitlab) {
-        try {
-          const res = await deps.gitlab.fetch(
-            session,
-            `/api/v4/projects/${a.issue.projectId}/issues/${a.issue.iid}`,
-          );
-          if (res.ok)
-            state =
-              ((await res.json()) as { state: string }).state === "closed" ? "closed" : "open";
-        } catch {
-          // State unknown; the action still shows.
+    return Promise.all(
+      actions.slice(0, 30).map(async (a) => {
+        let state: "open" | "closed" | null = null;
+        if (a.issue && deps.gitlab) {
+          try {
+            const res = await deps.gitlab.fetch(
+              session,
+              `/api/v4/projects/${a.issue.projectId}/issues/${a.issue.iid}`,
+            );
+            if (res.ok) {
+              const json = (await res.json()) as { state: string };
+              state = json.state === "closed" ? "closed" : "open";
+            }
+          } catch {
+            // State unknown; the action still shows.
+          }
         }
-      }
-      out.push(present(a, state));
-    }
-    return out;
+        return present(a, state);
+      }),
+    );
+  }
+
+  /** A short-lived memo per retro, shared by everyone viewing it. */
+  const memo = new Map<string, { at: number; value: Promise<unknown> }>();
+  function remember<T>(key: string, make: () => Promise<T>): Promise<T> {
+    const now = clock().getTime();
+    const hit = memo.get(key);
+    if (hit && now - hit.at < 60_000) return hit.value as Promise<T>;
+    if (memo.size > 500) memo.clear();
+    const value = make();
+    memo.set(key, { at: now, value });
+    return value;
   }
 
   const present = (a: ActionRow, state: "open" | "closed" | null = null): RetroAction => ({
@@ -300,28 +313,36 @@ export function registerRetroRoutes(
       };
     });
     const used = votes.filter((v) => v.userId === me.gitlabUserId).reduce((t, v) => t + v.votes, 0);
-    const lastActions = previous
-      ? await withIssueState(
-          session,
-          (await stored(d.retros.actions(previous.id))).filter((a) => a.status === "approved"),
-        )
-      : [];
-    let facts: string[] = [];
-    try {
-      const today = clock().toISOString().slice(0, 10);
-      const { input } = await loadSprintInput(d.availability, d.sprints, session, {
-        group: team.group.path,
-        milestone: r.milestoneId,
-        today,
-      });
-      const { settings } = readTeamSettings(
-        await stored(d.availability.store.getSettings(team.group.id)),
-      );
-      const h = sprintHealth(input, settings);
-      facts = sprintFacts({ ...h, hoursPerDay: 8 });
-    } catch {
-      // Facts are a help, not a must.
-    }
+    // Read only in the phase that shows them, and kept a minute: every change makes every
+    // viewer read the state again, and these cost GitLab calls.
+    const lastActions =
+      previous && r.phase === "last_actions"
+        ? await remember(`last:${r.id}`, async () =>
+            withIssueState(
+              session,
+              (await stored(d.retros.actions(previous.id))).filter((a) => a.status === "approved"),
+            ),
+          )
+        : [];
+    const facts =
+      r.phase === "write"
+        ? await remember(`facts:${r.id}`, async () => {
+            try {
+              const today = clock().toISOString().slice(0, 10);
+              const { input } = await loadSprintInput(d.availability, d.sprints, session, {
+                group: team.group.path,
+                milestone: r.milestoneId,
+                today,
+              });
+              const { settings } = readTeamSettings(
+                await stored(d.availability.store.getSettings(team.group.id)),
+              );
+              return sprintFacts({ ...sprintHealth(input, settings), hoursPerDay: 8 });
+            } catch {
+              return []; // Facts are a help, not a must.
+            }
+          })
+        : [];
     return {
       retro: {
         id: r.id,
@@ -423,7 +444,11 @@ export function registerRetroRoutes(
       if (!m)
         throw new Refusal(404, "not_found", `No milestone ${milestone} in ${team.group.path}`);
       const r = await stored(
-        d.retros.open(team.group.id, { id: m.id, title: m.title }, me.gitlabUserId),
+        d.retros.open(
+          team.group.id,
+          { id: m.id, title: m.title, dueDate: m.dueDate },
+          me.gitlabUserId,
+        ),
       );
       return c.json(await state(d, session, team, me, r), 200);
     } catch (err) {
@@ -524,13 +549,17 @@ export function registerRetroRoutes(
           }
           if (body.groupedUnder !== null) {
             const head = cards.find((x) => x.id === body.groupedUnder);
-            // One level only: group under a card that isn't itself grouped, and not itself.
+            // One level only: under a card that isn't itself grouped, and never a card that
+            // has others under it (they'd drop out of sight).
             if (!head || head.id === card.id || head.groupedUnder) {
               throw new Refusal(
                 400,
                 "invalid_request",
                 "Group cards under a card that isn't grouped",
               );
+            }
+            if (cards.some((x) => x.groupedUnder === card.id)) {
+              throw new Refusal(400, "invalid_request", "Ungroup the cards under this one first");
             }
           }
         }
@@ -540,6 +569,10 @@ export function registerRetroRoutes(
             ...(body.groupedUnder !== undefined && { groupedUnder: body.groupedUnder }),
           }),
         );
+        // Votes go with the card to the group's head, so nobody's votes are stuck.
+        if (body.groupedUnder) {
+          await stored(d.retros.moveVotes(r.id, cardId, body.groupedUnder, VOTES_EACH));
+        }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {
@@ -584,13 +617,9 @@ export function registerRetroRoutes(
         if (card.groupedUnder) {
           throw new Refusal(400, "invalid_request", "Vote on the card this one is grouped with");
         }
-        const others = (await stored(d.retros.votes(r.id)))
-          .filter((v) => v.userId === me.gitlabUserId && v.cardId !== cardId)
-          .reduce((t, v) => t + v.votes, 0);
-        if (others + votes > VOTES_EACH) {
+        if (!(await stored(d.retros.vote(r.id, cardId, me.gitlabUserId, votes, VOTES_EACH)))) {
           throw new Refusal(400, "no_votes_left", `You have ${VOTES_EACH} votes in all`);
         }
-        await stored(d.retros.setVotes(cardId, me.gitlabUserId, votes));
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {
@@ -647,37 +676,46 @@ export function registerRetroRoutes(
           throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
         }
         const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
-        if (!a || a.status !== "proposed")
+        // Claimed before GitLab is asked, so a double click or a second lead can't make two.
+        if (!a || !(await stored(d.retros.claimAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
-        const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
-        const res = await deps.gitlab.fetch(
-          session,
-          `/api/v4/projects/${encodeURIComponent(project)}/issues`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              title: a.text,
-              description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
-              ...(owner && { assignee_ids: [owner.gitlabUserId] }),
+        }
+        const gitlab = deps.gitlab;
+        try {
+          const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
+          const res = await gitlab.fetch(
+            session,
+            `/api/v4/projects/${encodeURIComponent(project)}/issues`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                title: a.text,
+                description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
+                ...(owner && { assignee_ids: [owner.gitlabUserId] }),
+              }),
+            },
+          );
+          if (!res.ok) throw new Refusal(400, "gitlab_refused", `GitLab answered ${res.status}`);
+          const issue = (await res.json()) as {
+            iid: number;
+            project_id: number;
+            web_url: string;
+            references?: { full?: string };
+          };
+          await stored(
+            d.retros.approveAction(r.id, actionId, {
+              ref: issue.references?.full ?? `${project}#${issue.iid}`,
+              url: issue.web_url,
+              projectId: issue.project_id,
+              iid: issue.iid,
             }),
-          },
-        );
-        if (!res.ok) throw new Refusal(400, "gitlab_refused", `GitLab answered ${res.status}`);
-        const issue = (await res.json()) as {
-          iid: number;
-          project_id: number;
-          web_url: string;
-          references?: { full?: string };
-        };
-        await stored(
-          d.retros.approveAction(r.id, actionId, {
-            ref: issue.references?.full ?? `${project}#${issue.iid}`,
-            url: issue.web_url,
-            projectId: issue.project_id,
-            iid: issue.iid,
-          }),
-        );
+          );
+        } catch (err) {
+          // No issue recorded: hand the action back so it can be tried again.
+          await d.retros.releaseAction(r.id, actionId).catch(() => undefined);
+          throw err;
+        }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {
