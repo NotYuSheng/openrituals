@@ -1825,4 +1825,34 @@ describe("sprint session API", () => {
       added: 2,
     });
   });
+
+  it("keeps both leads' decisions when they decide at the same time", async () => {
+    const { as } = await setup();
+    await Promise.all([
+      patch(as, "jordan", { decisions: { "my-team/core#1": "close" } }),
+      patch(as, "jordan", { decisions: { "my-team/core#3": "backlog" } }),
+    ]);
+    const s = await (await as("sam").get(S)).json();
+    expect(s.decisions).toEqual({ "my-team/core#1": "close", "my-team/core#3": "backlog" });
+  });
+
+  it("freezes what was planned when decisions are carried out, and keeps the decisions", async () => {
+    const { as, store } = await setup();
+    await patch(as, "jordan", { decisions: { "my-team/core#1": "close" } });
+    await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"));
+    const saved = await store.getSession(5, "gid://gitlab/Milestone/1");
+    expect(saved?.plannedRefs).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);
+    expect((await (await as("sam").get(S)).json()).decisions).toEqual({
+      "my-team/core#1": "close",
+    });
+  });
+
+  it("stops the timer when the agenda changes without saying which item runs", async () => {
+    const { as } = await setup();
+    await patch(as, "jordan", { current: 4 });
+    const s = await (
+      await patch(as, "jordan", { agenda: [{ id: "a", title: "Only item", minutes: 5 }] })
+    ).json();
+    expect(s).toMatchObject({ current: -1, itemStartedAt: null });
+  });
 });

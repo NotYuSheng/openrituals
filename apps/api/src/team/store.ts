@@ -22,11 +22,15 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  */
 export interface AvailabilityStore {
   getSession(groupId: number, milestoneId: string): Promise<StoredSession | null>;
-  /** Creates or changes a team's session for a milestone; fields left out are kept. */
+  /**
+   * Creates or changes a team's session for a milestone; fields left out are kept, and
+   * decision changes (null clears one) are merged with the saved decisions under the lock,
+   * so two leads deciding at once don't undo each other.
+   */
   saveSession(
     groupId: number,
     milestoneId: string,
-    change: Partial<StoredSession>,
+    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
     by: number,
   ): Promise<StoredSession>;
   getPlan(groupId: number, milestoneId: string): Promise<StoredPlan | null>;
@@ -145,6 +149,20 @@ export interface StoredSession {
   decisions: Record<string, Decision>;
   nextMilestone: string | null;
   exportedAt: string | null;
+  plannedRefs: string[] | null;
+}
+
+/** Saved decisions with changes applied (null clears one). */
+function mergeDecisions(
+  saved: Record<string, Decision>,
+  changes: Record<string, Decision | null> | undefined,
+): Record<string, Decision> {
+  const out = { ...saved };
+  for (const [ref, d] of Object.entries(changes ?? {})) {
+    if (d === null) delete out[ref];
+    else out[ref] = d;
+  }
+  return out;
 }
 
 const NEW_SESSION: StoredSession = {
@@ -155,6 +173,7 @@ const NEW_SESSION: StoredSession = {
   decisions: {},
   nextMilestone: null,
   exportedAt: null,
+  plannedRefs: null,
 };
 
 interface SessionRow {
@@ -165,6 +184,7 @@ interface SessionRow {
   decisions: Record<string, Decision>;
   next_milestone: string | null;
   exported_at: Date | null;
+  planned_refs: string[] | null;
 }
 
 const fromSessionRow = (r: SessionRow): StoredSession => ({
@@ -175,10 +195,11 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   decisions: r.decisions,
   nextMilestone: r.next_milestone,
   exportedAt: r.exported_at?.toISOString() ?? null,
+  plannedRefs: r.planned_refs,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at`;
+  exported_at, planned_refs`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -342,7 +363,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async saveSession(
     groupId: number,
     milestoneId: string,
-    change: Partial<StoredSession>,
+    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
     by: number,
   ) {
     // Read, merge and write in one transaction, so two leads' changes don't undo each other.
@@ -351,17 +372,25 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const next = { ...(row ? fromSessionRow(row) : NEW_SESSION), ...change };
+      const { decisionChanges, ...rest } = change;
+      const base = row ? fromSessionRow(row) : NEW_SESSION;
+      const next = {
+        ...base,
+        ...rest,
+        decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
+      };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
-          notes, decisions, next_milestone, exported_at, updated_by)
+          notes, decisions, next_milestone, exported_at, planned_refs, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
-          ${next.nextMilestone}, ${next.exportedAt}::timestamptz, ${by})
+          ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
+          ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
           next_milestone = excluded.next_milestone, exported_at = excluded.exported_at,
+          planned_refs = excluded.planned_refs,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);
@@ -726,9 +755,19 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const s = this.#sessions.get(`${groupId}\n${milestoneId}`);
     return s ? structuredClone(s) : null;
   }
-  async saveSession(groupId: number, milestoneId: string, change: Partial<StoredSession>) {
+  async saveSession(
+    groupId: number,
+    milestoneId: string,
+    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
+  ) {
     const key = `${groupId}\n${milestoneId}`;
-    const next = { ...(this.#sessions.get(key) ?? NEW_SESSION), ...structuredClone(change) };
+    const { decisionChanges, ...rest } = structuredClone(change);
+    const base = this.#sessions.get(key) ?? NEW_SESSION;
+    const next = {
+      ...base,
+      ...rest,
+      decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
+    };
     this.#sessions.set(key, next);
     return structuredClone(next);
   }

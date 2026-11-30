@@ -9,6 +9,9 @@ create table sprint_sessions (
   notes            text        not null default '' check (length(notes) <= 10000),
   decisions        jsonb       not null default '{}',
   next_milestone   text,
+  -- The milestone's tickets when decisions were first carried out, so moving tickets out
+  -- doesn't shrink "planned" after the fact (when there was no written plan).
+  planned_refs     jsonb,
   exported_at      timestamptz,
   updated_by       bigint      not null,
   updated_at       timestamptz not null default now(),

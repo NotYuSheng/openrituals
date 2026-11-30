@@ -32,7 +32,9 @@ export function SessionSection({ group }: { group: string }) {
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [milestone, setMilestone] = useState("");
   const [s, setS] = useState<SessionState | null>(null);
+  // Milestones failing to load replaces the view; a session failing to load doesn't.
   const [error, setError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [present, setPresent] = useState(false);
@@ -55,13 +57,19 @@ export function SessionSection({ group }: { group: string }) {
     const n = ++seq.current;
     fetchParsed(`/api/v1/sessions?${q}`, (v) => SessionStateSchema.parse(v))
       .then((v) => n === seq.current && setS(v))
-      .catch((err: Error) => n === seq.current && setError(err.message));
+      .catch((err: Error) => n === seq.current && setSessionError(err.message));
   }, [milestone, q]);
   useEffect(() => {
     setS(null);
-    setError(null);
+    setSessionError(null);
     setStatus("");
     reload();
+  }, [reload]);
+
+  // Every screen follows the session: a present screen moves when the lead moves on.
+  useEffect(() => {
+    const t = setInterval(reload, 15_000);
+    return () => clearInterval(t);
   }, [reload]);
 
   useEffect(() => {
@@ -72,14 +80,14 @@ export function SessionSection({ group }: { group: string }) {
   /** A change through the API; returns whether it went through. */
   const change = async (body: unknown) => {
     setBusy(true);
-    setError(null);
+    setSessionError(null);
     try {
       const n = ++seq.current;
       const v = SessionStateSchema.parse(await send("PATCH", `/api/v1/sessions?${q}`, body));
       if (n === seq.current) setS(v);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      setSessionError((err as Error).message);
       return false;
     } finally {
       setBusy(false);
@@ -109,7 +117,9 @@ export function SessionSection({ group }: { group: string }) {
     setBusy(true);
     setStatus("");
     try {
-      setS(SessionStateSchema.parse(await send("POST", `/api/v1/sessions/export?${q}`)));
+      const n = ++seq.current;
+      const v = SessionStateSchema.parse(await send("POST", `/api/v1/sessions/export?${q}`));
+      if (n === seq.current) setS(v);
       setStatus("Summary written to the milestone's description.");
     } catch (err) {
       setStatus((err as Error).message);
@@ -118,7 +128,7 @@ export function SessionSection({ group }: { group: string }) {
     }
   };
 
-  if (error && !s) return <p role="alert">{error}</p>;
+  if (error) return <p role="alert">{error}</p>;
   if (!milestones) return <p>Loading milestones…</p>;
   if (!milestones.length) return <p>This group has no milestones yet.</p>;
 
@@ -150,8 +160,8 @@ export function SessionSection({ group }: { group: string }) {
           {present ? "Leave present mode" : "Present"}
         </button>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {!s && <p>Loading the session…</p>}
+      {sessionError && <p role="alert">{sessionError}</p>}
+      {!s && !sessionError && <p>Loading the session…</p>}
       {s && (
         <>
           <div className="session-now" aria-live="polite">
@@ -222,9 +232,10 @@ function Agenda({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<AgendaItem[]>(s.agenda);
-  useEffect(() => setDraft(s.agenda), [s.agenda]);
+
   const total = s.agenda.reduce((t, a) => t + a.minutes, 0);
-  const canRun = s.lead && !present;
+  // Leads can run the agenda while presenting; editing it waits until they stop.
+  const canRun = s.lead;
   return (
     <section className="plan-step" aria-labelledby="agenda-h">
       <h4 id="agenda-h">Agenda · {total} min</h4>
@@ -327,8 +338,15 @@ function Agenda({
                 Cancel
               </button>
             </>
-          ) : (
-            <button type="button" onClick={() => setEditing(true)}>
+          ) : present ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                // Start from the agenda as saved now; later saves elsewhere don't reset it.
+                setDraft(s.agenda);
+                setEditing(true);
+              }}
+            >
               Edit agenda
             </button>
           )}

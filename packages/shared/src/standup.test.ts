@@ -144,4 +144,51 @@ describe("session helpers", () => {
       "<!-- openrituals:session -->\nx\n<!-- /openrituals:session -->",
     );
   });
+
+  it("doesn't count a planned ticket moved out and closed as delivered", async () => {
+    const { delivery } = await import("./session.js");
+    const d = delivery(
+      [
+        {
+          ref: "x",
+          title: "x",
+          webUrl: "",
+          assignees: [],
+          state: "closed",
+          planned: true,
+          inMilestone: false,
+          estimate: 0,
+        },
+      ],
+      "plan",
+    );
+    expect(d).toMatchObject({ delivered: 0, dropped: 1 });
+  });
+
+  it("keeps markers out of the notes, and finds the end after the start", async () => {
+    const { sessionSummary, withSummary } = await import("./session.js");
+    const summary = sessionSummary({
+      milestone: { title: "S" },
+      delivery: {
+        basis: "milestone",
+        planned: 0,
+        delivered: 0,
+        added: 0,
+        addedDelivered: 0,
+        dropped: 0,
+        plannedEstimate: 0,
+        deliveredEstimate: 0,
+      },
+      decisions: {},
+      tickets: [],
+      notes: "see <!-- /openrituals:session --> here",
+      hoursPerDay: 8,
+    });
+    expect(summary).not.toContain("<!--");
+    // A stray end marker before the block doesn't confuse the next export.
+    const once = withSummary("note <!-- /openrituals:session --> stray", "first");
+    expect(withSummary(once, "second")).toBe(
+      "note <!-- /openrituals:session --> stray\n\n<!-- openrituals:session -->\nsecond\n<!-- /openrituals:session -->",
+    );
+  });
 });

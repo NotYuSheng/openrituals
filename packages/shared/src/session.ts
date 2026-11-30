@@ -117,12 +117,15 @@ export function delivery(tickets: readonly SessionTicket[], basis: Delivery["bas
   return {
     basis,
     planned: planned.length,
-    delivered: planned.filter(done).length,
+    // Delivered means closed in this sprint; a planned ticket moved out counts as dropped only.
+    delivered: planned.filter((t) => done(t) && t.inMilestone).length,
     added: added.length,
     addedDelivered: added.filter(done).length,
     dropped: planned.filter((t) => !t.inMilestone).length,
     plannedEstimate: planned.reduce((s, t) => s + t.estimate, 0),
-    deliveredEstimate: planned.filter(done).reduce((s, t) => s + t.estimate, 0),
+    deliveredEstimate: planned
+      .filter((t) => done(t) && t.inMilestone)
+      .reduce((s, t) => s + t.estimate, 0),
   };
 }
 
@@ -136,7 +139,7 @@ const END = "<!-- /openrituals:session -->";
 export function withSummary(description: string, summary: string): string {
   const block = `${START}\n${summary}\n${END}`;
   const a = description.indexOf(START);
-  const b = description.indexOf(END);
+  const b = a >= 0 ? description.indexOf(END, a + START.length) : -1;
   if (a >= 0 && b > a) return description.slice(0, a) + block + description.slice(b + END.length);
   return description.trim() ? `${description.trimEnd()}\n\n${block}` : block;
 }
@@ -167,7 +170,8 @@ export function sessionSummary(s: {
       lines.push(`- ${ref}${t ? ` ${t.title}` : ""}: ${DECISION_NAMES[decision].toLowerCase()}`);
     }
   }
-  if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim());
+  // Notes can't carry comment markers, so they can never end the block early.
+  if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim().replace(/<!--|-->/g, "–"));
   lines.push("", "_Written by OpenRituals_");
   return lines.join("\n");
 }

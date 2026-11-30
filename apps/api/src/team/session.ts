@@ -116,29 +116,45 @@ export function registerSessionRoutes(
     return m;
   }
 
-  /** Everything the session shows, read fresh from GitLab: it's a review of what happened. */
-  async function load(d: Ready, session: Session, team: Team, me: Member, m: Milestone) {
-    const { data: sprint } = await d.sprints.sprintFresh(session, team.group.path, m.id);
+  /**
+   * Everything the session shows. Views use the cached sprint (screens refresh it often);
+   * carrying out decisions and exporting read GitLab fresh.
+   */
+  async function load(
+    d: Ready,
+    session: Session,
+    team: Team,
+    me: Member,
+    m: Milestone,
+    fresh = false,
+  ) {
+    const { data: sprint } = fresh
+      ? await d.sprints.sprintFresh(session, team.group.path, m.id)
+      : await d.sprints.sprint(session, team.group.path, m.id);
+    const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
     const plan = await stored(d.availability.store.getPlan(team.group.id, m.id));
     const basis = plan?.status === "committed" ? ("plan" as const) : ("milestone" as const);
-    const plannedRefs = new Set(plan?.status === "committed" ? plan.items.map((i) => i.ref) : []);
+    // Planned: the written plan; else the milestone's tickets as they were when decisions
+    // were first carried out (so moving tickets out doesn't shrink it); else as they are now.
+    const plannedRefs =
+      basis === "plan"
+        ? new Set(plan?.items.map((i) => i.ref))
+        : saved?.plannedRefs
+          ? new Set(saved.plannedRefs)
+          : null;
     const tickets: SessionTicket[] = sprint.items.map((i) =>
-      toTicket(i, basis === "milestone" || plannedRefs.has(i.ref), true),
+      toTicket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
     );
     // Planned tickets taken out of the milestone are looked up, so "dropped" is honest.
-    const missing = [...plannedRefs].filter((ref) => !tickets.some((t) => t.ref === ref));
+    const missing = [...(plannedRefs ?? [])].filter((ref) => !tickets.some((t) => t.ref === ref));
     if (missing.length) {
       for (const i of await d.sprints.workItemsByRef(session, missing)) {
         tickets.push(toTicket(i, true, false));
       }
     }
-    const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
     const unfinished = tickets.filter((t) => t.inMilestone && t.state === "open").map((t) => t.ref);
-    const open = new Set(unfinished);
-    const decisions: Record<string, Decision> = {};
-    for (const [ref, decision] of Object.entries(saved?.decisions ?? {})) {
-      if (open.has(ref)) decisions[ref] = decision;
-    }
+    // Every decision is kept, including ones already carried out, for the summary.
+    const decisions: Record<string, Decision> = { ...(saved?.decisions ?? {}) };
     const state: SessionState = {
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
@@ -209,10 +225,12 @@ export function registerSessionRoutes(
       const { d, team, me, m } = ctx;
       const now = await load(d, session, team, me, m);
       const agenda = body.agenda ?? now.agenda;
+      // A new agenda without a running item stops the timer: the old index may be gone.
+      const current = body.current ?? (body.agenda ? -1 : undefined);
       if (new Set(agenda.map((a) => a.id)).size !== agenda.length) {
         throw new Refusal(400, "invalid_request", "Agenda items need different IDs");
       }
-      if (body.current !== undefined && body.current >= agenda.length) {
+      if (current !== undefined && current >= agenda.length) {
         throw new Refusal(400, "invalid_request", "There's no such agenda item");
       }
       if (body.nextMilestone) {
@@ -225,8 +243,7 @@ export function registerSessionRoutes(
         }
         await findMilestone(d, session, group, body.nextMilestone);
       }
-      const decisions = { ...now.decisions };
-      for (const [ref, decision] of Object.entries(body.decisions ?? {})) {
+      for (const ref of Object.keys(body.decisions ?? {})) {
         if (!now.unfinished.includes(ref)) {
           throw new Refusal(
             400,
@@ -234,21 +251,20 @@ export function registerSessionRoutes(
             `${ref} isn't an unfinished ticket in ${m.title}`,
           );
         }
-        if (decision === null) delete decisions[ref];
-        else decisions[ref] = decision;
       }
       await stored(
         d.availability.store.saveSession(
           team.group.id,
           m.id,
           {
-            agenda,
-            decisions,
+            // Only what changed: decisions as changes, merged with the saved ones under a lock.
+            ...(body.agenda && { agenda: body.agenda }),
+            ...(body.decisions && { decisionChanges: body.decisions }),
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),
-            ...(body.current !== undefined && {
-              current: body.current,
-              itemStartedAt: body.current >= 0 ? clock().toISOString() : null,
+            ...(current !== undefined && {
+              current,
+              itemStartedAt: current >= 0 ? clock().toISOString() : null,
             }),
           },
           me.gitlabUserId,
@@ -269,11 +285,27 @@ export function registerSessionRoutes(
       const ctx = await asLead(session, group, milestone, true);
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
-      const now = await load(d, session, team, me, m);
-      const { data: sprint } = await d.sprints.sprintFresh(session, team.group.path, m.id);
+      const now = await load(d, session, team, me, m, true);
+      const { data: sprint } = await d.sprints.sprint(session, team.group.path, m.id);
       const ids = new Map(sprint.items.map((i) => [i.ref, i.workItemId]));
+      // Freeze "planned" before tickets move out, when there's no written plan to go by.
+      if (now.delivery.basis === "milestone") {
+        const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+        if (!saved?.plannedRefs) {
+          await stored(
+            d.availability.store.saveSession(
+              team.group.id,
+              m.id,
+              { plannedRefs: now.tickets.filter((t) => t.planned).map((t) => t.ref) },
+              me.gitlabUserId,
+            ),
+          );
+        }
+      }
       const results: { ref: string; ok: boolean; error: string | null }[] = [];
+      const open = new Set(now.unfinished);
       for (const [ref, decision] of Object.entries(now.decisions)) {
+        if (!open.has(ref)) continue; // already carried out, or done anyway
         const id = ids.get(ref);
         if (!id) {
           results.push({ ref, ok: false, error: "No GitLab work item ID; refresh and retry" });
@@ -312,7 +344,7 @@ export function registerSessionRoutes(
       const ctx = await asLead(session, group, milestone, true);
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
-      const now = await load(d, session, team, me, m);
+      const now = await load(d, session, team, me, m, true);
       const summary = sessionSummary({ ...now, hoursPerDay: HOURS_PER_DAY });
       await d.sprints.setMilestoneDescription(session, m, (current) =>
         withSummary(current, summary),
@@ -321,7 +353,7 @@ export function registerSessionRoutes(
         d.availability.store.saveSession(
           team.group.id,
           m.id,
-          { agenda: now.agenda, exportedAt: clock().toISOString() },
+          { exportedAt: clock().toISOString() },
           me.gitlabUserId,
         ),
       );
