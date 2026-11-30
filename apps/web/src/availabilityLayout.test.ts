@@ -45,6 +45,7 @@ const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse =>
     off("b", 2, { startDate: "2026-11-17", endDate: "2026-11-18" }),
     off("c", 3, { kind: "study", startDate: "2026-11-20", endDate: "2026-11-20" }),
   ],
+  holidays: [],
   ...over,
 });
 
@@ -71,6 +72,26 @@ describe("buildGrid", () => {
     expect(alex?.cells[0]?.code).toBe("");
     // Sam works half of Friday and takes the day off: a whole-day entry, nothing left.
     expect(sam?.cells[4]).toMatchObject({ code: "S", available: 0 });
+  });
+
+  it("shows holidays on every row and takes them out of capacity", () => {
+    const g = buildGrid(
+      data({
+        holidays: [
+          { date: "2026-11-19", name: "Founders' Day", calendarId: "c1" },
+          { date: "2026-11-18", name: "Makers' Day", calendarId: "c1" },
+        ],
+      }),
+      "2026-11-18",
+    );
+    expect(g.days[3]?.holiday).toBe("Founders' Day");
+    const [alex, sam] = g.rows;
+    expect(alex?.cells[3]).toMatchObject({ code: "H", available: 0, holidays: ["Founders' Day"] });
+    expect(sam?.cells[3]?.label).toBe("Sam, Thursday 19 November: Public holiday (Founders' Day)");
+    // Alex's leave on Wednesday falls on a holiday: "+" says there's an entry as well.
+    expect(alex?.cells[2]?.code).toBe("H+");
+    // Alex: 5 usual, Tue (exam + leave) off, Wed and Thu holidays → 2. Sam: 4.5 − 2 − Fri ½ → 2.
+    expect(g.rows.map((r) => r.available)).toEqual([2, 2]);
   });
 
   it("totals availability and who can edit each row", () => {
@@ -126,6 +147,19 @@ describe("previewImpact", () => {
     expect(impactText(weekend as NonNullable<typeof weekend>, range)).toMatch(
       /^Takes no working days off/,
     );
+  });
+
+  it("doesn't count a holiday as a day taken off", () => {
+    const alex = person(2, "Alex");
+    const impact = previewImpact(
+      alex,
+      [],
+      { startDate: "2026-11-18", endDate: "2026-11-20", portion: "full" },
+      range,
+      new Set(["2026-11-19"]),
+    );
+    // Wed and Fri are taken; Thu is a holiday anyway. The week has 4 days, not 5.
+    expect(impact).toEqual({ takes: 2, before: 4, after: 2 });
   });
 
   it("returns nothing for an incomplete or reversed range", () => {

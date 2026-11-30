@@ -4,6 +4,8 @@ import {
   availableDays,
   dayAvailability,
   eachDay,
+  type Holiday,
+  type HolidayDates,
   type Portion,
   type TeamMember,
   TIME_OFF_LABELS,
@@ -21,6 +23,9 @@ export const KIND_CODE: Record<TimeOffKind, string> = {
   training: "T",
   other: "O",
 };
+
+/** Code for a public holiday cell. */
+export const HOLIDAY_CODE = "H";
 
 const PORTION_LABEL: Record<Portion, string> = {
   full: "all day",
@@ -40,6 +45,8 @@ export interface Cell {
   code: string;
   /** Kind of the first entry, for styling; null when there's no time off. */
   kind: TimeOffKind | null;
+  /** Names of public holidays that day; empty on ordinary days. */
+  holidays: string[];
   /** Spelled out for screen readers and tooltips. */
   label: string;
 }
@@ -61,6 +68,8 @@ export interface Day {
   isToday: boolean;
   /** Saturday or Sunday; shaded in the header only. */
   isWeekend: boolean;
+  /** Public holiday names that day, joined; null on ordinary days. */
+  holiday: string | null;
 }
 
 export interface Grid {
@@ -75,7 +84,13 @@ export function startOfWeek(iso: string): string {
 
 const fmtDays = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
-function describeCell(person: TeamMember, date: string, usual: number, entries: TimeOff[]) {
+function describeCell(
+  person: TeamMember,
+  date: string,
+  usual: number,
+  entries: TimeOff[],
+  holidays: string[],
+) {
   const when = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -86,13 +101,26 @@ function describeCell(person: TeamMember, date: string, usual: number, entries: 
     (t) =>
       `${TIME_OFF_LABELS[t.kind]}, ${PORTION_LABEL[t.portion]}${t.reachable ? ", reachable" : ""}${t.note ? ` (${t.note})` : ""}`,
   );
+  if (holidays.length) parts.unshift(`Public holiday (${holidays.join(", ")})`);
   const base = usual === 0 ? "not a working day" : usual === 0.5 ? "half working day" : "working";
   return `${person.name}, ${when}: ${parts.length ? parts.join("; ") : base}`;
+}
+
+/** Holiday names by date. */
+export function holidayNames(holidays: readonly Holiday[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const h of holidays) {
+    const names = out.get(h.date) ?? [];
+    if (!names.includes(h.name)) names.push(h.name);
+    out.set(h.date, names);
+  }
+  return out;
 }
 
 /** The people × days grid for an availability response. */
 export function buildGrid(data: AvailabilityResponse, today: string): Grid {
   const dates = eachDay(data.from, data.to);
+  const named = holidayNames(data.holidays);
   const days = dates.map((date) => {
     const wd = weekdayIndex(date);
     return {
@@ -101,6 +129,7 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
       dayOfMonth: Number(date.slice(8)),
       isToday: date === today,
       isWeekend: wd >= 5,
+      holiday: named.get(date)?.join(", ") ?? null,
     };
   });
   const rows = data.people.map((person) => {
@@ -109,12 +138,16 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
     let usual = 0;
     const cells = dates.map((date) => {
       const entries = mine.filter((t) => t.startDate <= date && t.endDate >= date);
-      const d = dayAvailability(date, person.pattern, entries);
+      const holidays = named.get(date) ?? [];
+      const d = dayAvailability(date, person.pattern, entries, named);
       available += d.available;
       usual += d.usual;
       const first = entries[0];
       let code = d.usual === 0 ? "–" : "";
-      if (first) {
+      if (d.holiday) {
+        // The holiday wins: time off on it takes nothing, but "+" says there's an entry too.
+        code = HOLIDAY_CODE + (first ? "+" : "");
+      } else if (first) {
         code = KIND_CODE[first.kind] + (d.off < 1 ? "½" : "") + (entries.length > 1 ? "+" : "");
       }
       return {
@@ -124,7 +157,8 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
         entries,
         code,
         kind: first?.kind ?? null,
-        label: describeCell(person, date, d.usual, entries),
+        holidays,
+        label: describeCell(person, date, d.usual, entries, holidays),
       };
     });
     return {
@@ -162,15 +196,18 @@ export function previewImpact(
   others: readonly TimeOff[],
   draft: Draft,
   range: { from: string; to: string },
+  holidays: HolidayDates = new Set<string>(),
 ): Impact | null {
   if (!draft.startDate || !draft.endDate || draft.endDate < draft.startDate) return null;
   const withDraft = [...others, draft];
-  const own = (list: readonly Draft[]) =>
-    availableDays(person.pattern, list, draft.startDate, draft.endDate);
+  const days = (list: readonly Draft[], from: string, to: string) =>
+    availableDays(person.pattern, list, from, to, holidays);
   return {
-    takes: own(others) - own(withDraft),
-    before: availableDays(person.pattern, others, range.from, range.to),
-    after: availableDays(person.pattern, withDraft, range.from, range.to),
+    takes:
+      days(others, draft.startDate, draft.endDate) -
+      days(withDraft, draft.startDate, draft.endDate),
+    before: days(others, range.from, range.to),
+    after: days(withDraft, range.from, range.to),
   };
 }
 
@@ -184,7 +221,7 @@ export function impactText(impact: Impact, range: { from: string; to: string }):
     });
   const takes =
     impact.takes === 0
-      ? "Takes no working days off (already off, or not working then)."
+      ? "Takes no working days off (already off, a holiday, or not working then)."
       : `Takes ${impact.takes === 1 ? "1 working day" : `${impact.takes} working days`} off.`;
   return `${takes} ${short(range.from)} – ${short(range.to)}: ${impact.before} → ${fmtDays(impact.after)} available.`;
 }

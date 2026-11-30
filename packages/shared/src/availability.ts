@@ -103,6 +103,81 @@ export const TeamMemberSchema = z
   .meta({ id: "TeamMember" });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 
+// ---------- Public holidays (#18) ----------
+
+/** Largest .ics file accepted, in bytes (pasted or fetched). */
+export const MAX_ICS_BYTES = 2_000_000;
+
+/** Most holidays one calendar can hold. */
+export const MAX_HOLIDAYS_PER_CALENDAR = 5_000;
+
+export const HolidaySchema = z
+  .object({
+    date: isoDate,
+    name: z.string(),
+    calendarId: z.string(),
+  })
+  .meta({ id: "Holiday" });
+export type Holiday = z.infer<typeof HolidaySchema>;
+
+export const HolidayCalendarSchema = z
+  .object({
+    id: z.string(),
+    name: z.string().meta({ example: "Public holidays" }),
+    group: z.string().meta({
+      description: "Group the calendar belongs to; it applies to that group and every group below",
+      example: "my-team",
+    }),
+    url: z.string().nullable().meta({ description: "Where it was imported from; null for a file" }),
+    holidays: z.number().int().meta({ description: "How many holidays it holds" }),
+    firstDate: isoDate.nullable(),
+    lastDate: isoDate.nullable(),
+    importedBy: z.number().int().meta({ description: "GitLab user ID" }),
+    importedAt: z.iso.datetime({ offset: true }),
+    editable: z.boolean().meta({
+      description: "True when you may refresh or remove it (a lead of the group it belongs to)",
+    }),
+  })
+  .meta({ id: "HolidayCalendar" });
+export type HolidayCalendar = z.infer<typeof HolidayCalendarSchema>;
+
+export const HolidayCalendarsResponseSchema = z
+  .object({ calendars: z.array(HolidayCalendarSchema) })
+  .meta({ id: "HolidayCalendars" });
+
+export const HolidayImportSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).meta({ example: "Public holidays" }),
+    url: z
+      .url({ protocol: /^https$/ })
+      .max(2000)
+      .optional()
+      .meta({ description: "An https:// .ics feed; give this or `ics`" }),
+    ics: z
+      .string()
+      .max(MAX_ICS_BYTES)
+      .optional()
+      .meta({ description: "The contents of an .ics file; give this or `url`" }),
+  })
+  .refine((b) => (b.url === undefined) !== (b.ics === undefined), {
+    message: "Give either a url or the contents of an .ics file, not both",
+  })
+  .meta({ id: "HolidayImport" });
+export type HolidayImport = z.infer<typeof HolidayImportSchema>;
+
+export const HolidayImportResultSchema = z
+  .object({
+    calendar: HolidayCalendarSchema,
+    skipped: z.object({
+      recurring: z.number().int().meta({
+        description: "Repeating events (RRULE), which aren't expanded; list each date instead",
+      }),
+      invalid: z.number().int().meta({ description: "Events without a usable date" }),
+    }),
+  })
+  .meta({ id: "HolidayImportResult" });
+export type HolidayImportResult = z.infer<typeof HolidayImportResultSchema>;
+
 export const AvailabilityResponseSchema = z
   .object({
     group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
@@ -111,6 +186,9 @@ export const AvailabilityResponseSchema = z
     me: z.object({ gitlabUserId: z.number().int(), lead: z.boolean() }),
     people: z.array(TeamMemberSchema),
     timeOff: z.array(TimeOffSchema).meta({ description: "Entries overlapping from–to" }),
+    holidays: z.array(HolidaySchema).meta({
+      description: "Public holidays from–to, from this group's and its parent groups' calendars",
+    }),
   })
   .meta({ id: "AvailabilityResponse" });
 export type AvailabilityResponse = z.infer<typeof AvailabilityResponseSchema>;
@@ -146,23 +224,33 @@ type TimeOffLike = Pick<TimeOff, "startDate" | "endDate" | "portion">;
 export interface DayAvailability {
   /** What the working pattern gives that day. */
   usual: number;
-  /** Time off taken that day (0, 0.5 or 1), whatever the pattern. */
+  /** A public holiday: nobody works, whatever their time off. */
+  holiday: boolean;
+  /** Time off or holiday that day (0, 0.5 or 1), whatever the pattern. */
   off: number;
   /** usual − off, never below 0. */
   available: number;
 }
 
+/** Dates of public holidays; anything with `has(date)`. */
+export type HolidayDates = { has(date: string): boolean };
+
+const NO_HOLIDAYS: HolidayDates = new Set<string>();
+
 /**
  * One person's availability on one date. Overlapping entries don't double count: a morning
- * and an afternoon make a whole day, two whole days are still one.
+ * and an afternoon make a whole day, two whole days are still one, and leave on a holiday
+ * takes nothing extra.
  */
 export function dayAvailability(
   date: string,
   pattern: WorkingPattern,
   timeOff: readonly TimeOffLike[],
+  holidays: HolidayDates = NO_HOLIDAYS,
 ): DayAvailability {
-  let am = false;
-  let pm = false;
+  const holiday = holidays.has(date);
+  let am = holiday;
+  let pm = holiday;
   for (const t of timeOff) {
     if (date < t.startDate || date > t.endDate) continue;
     if (t.portion !== "pm") am = true;
@@ -170,7 +258,7 @@ export function dayAvailability(
   }
   const usual = pattern[weekdayIndex(date)] ?? 0;
   const off = (am ? 0.5 : 0) + (pm ? 0.5 : 0);
-  return { usual, off, available: Math.max(0, usual - off) };
+  return { usual, holiday, off, available: Math.max(0, usual - off) };
 }
 
 /** Days a person can work from `from` to `to` inclusive. */
@@ -179,8 +267,11 @@ export function availableDays(
   timeOff: readonly TimeOffLike[],
   from: string,
   to: string,
+  holidays: HolidayDates = NO_HOLIDAYS,
 ): number {
   let total = 0;
-  for (const d of eachDay(from, to)) total += dayAvailability(d, pattern, timeOff).available;
+  for (const d of eachDay(from, to)) {
+    total += dayAvailability(d, pattern, timeOff, holidays).available;
+  }
   return total;
 }

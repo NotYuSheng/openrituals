@@ -209,4 +209,45 @@ describe.skipIf(!url)("Postgres", () => {
       store.createTimeOff("my-team", { ...base, startDate: "2026-12-02", endDate: "2026-12-01" }),
     ).rejects.toThrow();
   });
+
+  it("stores holiday calendars per group, and replaces or removes them whole", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const c = await store.createCalendar(
+      { groupPath: "my-team", name: "Public holidays", url: null, importedBy: 4 },
+      [
+        { date: "2026-12-25", name: "Winter Day" },
+        { date: "2027-01-01", name: "New Year's Day" },
+      ],
+    );
+    expect(c).toMatchObject({
+      group: "my-team",
+      holidays: 2,
+      firstDate: "2026-12-25",
+      lastDate: "2027-01-01",
+      importedBy: 4,
+    });
+    await store.createCalendar(
+      { groupPath: "elsewhere", name: "Other", url: "https://example.com/a.ics", importedBy: 66 },
+      [{ date: "2026-12-24", name: "Elsewhere Day" }],
+    );
+    expect(await store.holidays(["my-team", "my-team/core"], "2026-12-01", "2026-12-31")).toEqual([
+      { date: "2026-12-25", name: "Winter Day", calendarId: c.id },
+    ]);
+    expect(await store.calendars(["my-team"])).toHaveLength(1);
+    expect(await store.calendars([])).toEqual([]);
+
+    // A thousand-plus holidays go in chunks.
+    const many = Array.from({ length: 1500 }, (_, i) => ({
+      date: new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString().slice(0, 10),
+      name: "Day",
+    }));
+    const replaced = await store.replaceHolidays(c.id, many, 2);
+    expect(replaced).toMatchObject({ holidays: 1500, importedBy: 2, firstDate: "2026-01-01" });
+    expect(await store.replaceHolidays("not-a-uuid", [], 2)).toBeNull();
+
+    expect(await store.deleteCalendar(c.id)).toBe(true);
+    expect(await store.getCalendar(c.id)).toBeNull();
+    expect(await store.holidays(["my-team"], "2026-01-01", "2030-01-01")).toEqual([]);
+    expect(await store.replaceHolidays(c.id, many, 2)).toBeNull();
+  });
 });

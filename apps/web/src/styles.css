@@ -521,7 +521,9 @@ a {
 .av-range button,
 .av-actions button,
 .av-switch button,
-.av-controls > button {
+.av-controls > button,
+.hc-head > button,
+.hc-actions button {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid #d5dae1;
@@ -575,6 +577,8 @@ button:disabled {
 }
 
 .av-scroll {
+  /* Contains absolutely positioned screen-reader text, which would otherwise widen the page. */
+  position: relative;
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1057,4 +1061,82 @@ td.av-total {
   body {
     padding-bottom: 72px;
   }
+}
+
+/* Public holidays: darker than every time-off colour, so it reads apart without its code. */
+.k-holiday {
+  background: #9fc3ea;
+  color: #0d2c54;
+}
+
+.av-day.is-holiday {
+  background: #dbe8f7;
+  color: #0d2c54;
+}
+
+.hc {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.hc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hc-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.hc-empty,
+.hc-help {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.hc-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.hc-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.hc-meta {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hc-actions button.av-danger {
+  margin-left: 0;
+}
+
+.hc-status {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.hc-status:empty {
+  display: none;
 }

@@ -55,6 +55,15 @@ change anyone's in their group. A group created under another top-level namespac
 separate calendar, so a person who creates a group and adds you to it can't change what your
 real teams see. Membership is re-read from GitLab before every write.
 
+Public holidays belong to a **group** and apply to it and every group below it, so an
+organisation imports its holidays once at the top. Only leads of that group can import,
+refresh or remove its calendars; a team sees its parents' calendars but changes them from
+the parent. Holidays come from an `.ics` file or an https address. The API fetches addresses
+itself, so it refuses private network addresses (checked as it connects, after DNS), limits
+size, time and redirects, and doesn't expand repeating events (`RRULE`): holiday feeds list
+each year's dates, and a partial expansion would give wrong days. Self-hosters with an
+internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

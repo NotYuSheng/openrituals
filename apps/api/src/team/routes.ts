@@ -5,6 +5,9 @@ import {
   DEFAULT_PATTERN,
   daysBetween,
   ErrorSchema,
+  HolidayCalendarsResponseSchema,
+  HolidayImportResultSchema,
+  HolidayImportSchema,
   MAX_RANGE_DAYS,
   TimeOffInputSchema,
   TimeOffSchema,
@@ -13,11 +16,15 @@ import {
 import type { AuthVariables } from "../auth/routes.js";
 import { gitlabFailure, json, unauthenticated } from "../http.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
-import type { AvailabilityStore } from "./store.js";
+import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
+import { IcsError, parseIcs } from "./ics.js";
+import type { AvailabilityStore, StoredCalendar } from "./store.js";
 
 export interface AvailabilityDeps {
   directory: TeamDirectory;
   store: AvailabilityStore;
+  /** Fetches a holiday feed; defaults to fetchIcs, which refuses private addresses. */
+  fetchIcs?: (url: string) => Promise<string>;
 }
 
 const groupParam = z.string().min(1).meta({ description: "Group full path", example: "my-team" });
@@ -100,7 +107,58 @@ const deleteRouteDef = createRoute({
   responses: { 204: { description: "Removed" }, ...errors },
 });
 
-type Fail = { status: 400 | 401 | 403 | 404 | 429 | 502 | 503; body: ApiError };
+const calendarErrors = {
+  ...errors,
+  422: json(ErrorSchema, "The calendar couldn't be fetched or read"),
+};
+
+const calendarsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/availability/holiday-calendars",
+  tags: ["team"],
+  summary: "Holiday calendars that apply to the group: its own and its parent groups'",
+  request: { query: groupQuery },
+  responses: {
+    200: json(HolidayCalendarsResponseSchema, "Calendars"),
+    ...errors,
+  },
+});
+
+const importRoute = createRoute({
+  method: "post",
+  path: "/api/v1/availability/holiday-calendars",
+  tags: ["team"],
+  summary: "Import public holidays from an .ics address or file into the group (leads only)",
+  request: {
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: HolidayImportSchema } } },
+  },
+  responses: { 201: json(HolidayImportResultSchema, "Imported"), ...calendarErrors },
+});
+
+const calendarId = z.object({ id: z.string().min(1).meta({ description: "Calendar ID" }) });
+
+const refreshRoute = createRoute({
+  method: "post",
+  path: "/api/v1/availability/holiday-calendars/{id}/refresh",
+  tags: ["team"],
+  summary: "Fetch a calendar's address again and replace its holidays (leads only)",
+  request: { params: calendarId, query: groupQuery },
+  responses: { 200: json(HolidayImportResultSchema, "Refreshed"), ...calendarErrors },
+});
+
+const deleteCalendarRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/availability/holiday-calendars/{id}",
+  tags: ["team"],
+  summary: "Remove a holiday calendar and its holidays (leads only)",
+  request: { params: calendarId, query: groupQuery },
+  responses: { 204: { description: "Removed" }, ...errors },
+});
+
+type Fail = { status: 400 | 401 | 403 | 404 | 422 | 429 | 502 | 503; body: ApiError };
+/** What routes without a calendar to read can fail with (they never produce a 422). */
+type PlainFail = { status: Exclude<Fail["status"], 422>; body: ApiError };
 
 class HttpError extends Error {
   constructor(readonly fail: Fail) {
@@ -137,6 +195,53 @@ async function findEntry(deps: AvailabilityDeps, team: Team, id: string) {
   return entry;
 }
 
+/** The group's path and its parents', lowercase: holidays in any of them apply. */
+function groupPaths(team: Team): string[] {
+  const parts = team.group.path.toLowerCase().split("/");
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+const isOwnGroup = (team: Team, c: StoredCalendar) => c.group === team.group.path.toLowerCase();
+
+function assertLead(me: Member, team: Team) {
+  if (!me.lead) {
+    throw deny(
+      403,
+      "forbidden",
+      `Only Maintainers and Owners of ${team.group.path} can change its holiday calendars`,
+    );
+  }
+}
+
+/** A calendar belonging to this very group; 404 otherwise (parents' are changed from there). */
+async function findCalendar(deps: AvailabilityDeps, team: Team, id: string) {
+  const c = await stored(deps.store.getCalendar(id));
+  if (!c || !isOwnGroup(team, c)) {
+    throw deny(404, "not_found", `That calendar doesn't belong to ${team.group.path}`);
+  }
+  return c;
+}
+
+/** Fetches (when given a URL) and parses a calendar, mapping failures to 422. */
+async function readCalendar(
+  deps: AvailabilityDeps,
+  source: { url?: string | undefined; ics?: string | undefined },
+) {
+  try {
+    const text = source.url ? await (deps.fetchIcs ?? fetchIcs)(source.url) : (source.ics ?? "");
+    const parsed = parseIcs(text);
+    if (!parsed.holidays.length) {
+      throw new IcsError("No dated events found in that calendar");
+    }
+    return parsed;
+  } catch (err) {
+    if (err instanceof IcsError || err instanceof FetchIcsError) {
+      throw deny(422, "invalid_calendar", err.message);
+    }
+    throw err;
+  }
+}
+
 /** A storage (database) failure, kept apart from GitLab failures so it maps to 503. */
 class StorageError extends Error {}
 
@@ -148,6 +253,11 @@ async function stored<T>(p: Promise<T>): Promise<T> {
     console.error("Availability storage failed", err);
     throw new StorageError(String(err));
   }
+}
+
+function plainFail(err: unknown): PlainFail {
+  const f = toFail(err);
+  return f.status === 422 ? { status: 400, body: f.body } : { status: f.status, body: f.body };
 }
 
 function toFail(err: unknown): Fail {
@@ -183,10 +293,11 @@ export function registerAvailabilityRoutes(
     try {
       const { team, me } = await deps.directory.team(session, group);
       const ids = team.members.map((m) => m.gitlabUserId);
-      const [patterns, timeOff] = await stored(
+      const [patterns, timeOff, holidays] = await stored(
         Promise.all([
           deps.store.patterns(team.scope, ids),
           deps.store.timeOff(team.scope, ids, from, to),
+          deps.store.holidays(groupPaths(team), from, to),
         ]),
       );
       return c.json(
@@ -205,11 +316,12 @@ export function registerAvailabilityRoutes(
             patternSet: patterns.has(m.gitlabUserId),
           })),
           timeOff,
+          holidays,
         },
         200,
       );
     } catch (err) {
-      const f = toFail(err);
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
@@ -226,7 +338,7 @@ export function registerAvailabilityRoutes(
       await stored(deps.store.setPattern(team.scope, gitlabUserId, days, me.gitlabUserId));
       return c.json({ gitlabUserId, days }, 200);
     } catch (err) {
-      const f = toFail(err);
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
@@ -244,7 +356,7 @@ export function registerAvailabilityRoutes(
       );
       return c.json(created, 201);
     } catch (err) {
-      const f = toFail(err);
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
@@ -265,7 +377,7 @@ export function registerAvailabilityRoutes(
       if (!updated) throw noEntry();
       return c.json(updated, 200);
     } catch (err) {
-      const f = toFail(err);
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
@@ -282,7 +394,98 @@ export function registerAvailabilityRoutes(
       await stored(deps.store.deleteTimeOff(team.scope, id));
       return c.body(null, 204);
     } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(calendarsRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await deps.directory.team(session, group);
+      const calendars = await stored(deps.store.calendars(groupPaths(team)));
+      return c.json(
+        {
+          calendars: calendars.map((cal) => ({
+            ...cal,
+            editable: me.lead && isOwnGroup(team, cal),
+          })),
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(importRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      assertLead(me, team);
+      const parsed = await readCalendar(deps, body);
+      const calendar = await stored(
+        deps.store.createCalendar(
+          {
+            groupPath: team.group.path.toLowerCase(),
+            name: body.name,
+            url: body.url ?? null,
+            importedBy: me.gitlabUserId,
+          },
+          parsed.holidays,
+        ),
+      );
+      return c.json({ calendar: { ...calendar, editable: true }, skipped: parsed.skipped }, 201);
+    } catch (err) {
       const f = toFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(refreshRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      assertLead(me, team);
+      const existing = await findCalendar(deps, team, id);
+      if (!existing.url) {
+        throw deny(400, "invalid_request", "That calendar was uploaded as a file; upload it again");
+      }
+      const parsed = await readCalendar(deps, { url: existing.url });
+      const calendar = await stored(
+        deps.store.replaceHolidays(id, parsed.holidays, me.gitlabUserId),
+      );
+      if (!calendar)
+        throw deny(404, "not_found", `That calendar doesn't belong to ${team.group.path}`);
+      return c.json({ calendar: { ...calendar, editable: true }, skipped: parsed.skipped }, 200);
+    } catch (err) {
+      const f = toFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteCalendarRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      assertLead(me, team);
+      await findCalendar(deps, team, id);
+      await stored(deps.store.deleteCalendar(id));
+      return c.body(null, 204);
+    } catch (err) {
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
