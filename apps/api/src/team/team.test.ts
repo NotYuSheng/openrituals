@@ -4,6 +4,9 @@ import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { GitLabClient } from "../gitlab/client.js";
 import { GitLabOAuth } from "../gitlab/oauth.js";
+import { MemoryGitLabCache } from "../sprints/cache.js";
+import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
+import { SprintService } from "../sprints/service.js";
 import { TeamDirectory } from "./directory.js";
 import { FetchIcsError } from "./fetch-ics.js";
 import { MemoryAvailabilityStore } from "./store.js";
@@ -131,9 +134,50 @@ async function setup() {
     if (body === undefined) throw new FetchIcsError("The calendar address returned HTTP 404");
     return body;
   };
+  // Sprint 2, Mon 16 – Fri 27 Nov 2026: Sam has 2 days estimated, a ticket shared with Jordan,
+  // and someone outside the group has one.
+  const H = 3600;
+  const ticket = (iid: number, assignees: string[], timeEstimate: number, timeSpent = 0) => ({
+    ref: `my-team/core#${iid}`,
+    iid,
+    projectPath: "my-team/core",
+    title: `Ticket ${iid}`,
+    type: "Issue",
+    state: "open" as const,
+    webUrl: "",
+    assignees: assignees.map((username) => ({ username, name: username, avatarUrl: null })),
+    labels: [],
+    startDate: null,
+    dueDate: null,
+    timeEstimate,
+    timeSpent,
+    closedAt: null,
+  });
+  const source = {
+    milestones: async () => [],
+    sprint: async (_s: Session, group: string) => ({
+      group,
+      milestone: {
+        id: "gid://gitlab/Milestone/1",
+        title: "Sprint 2",
+        state: "active" as const,
+        startDate: "2026-11-16",
+        dueDate: "2026-11-27",
+        webUrl: null,
+      },
+      items: [
+        ticket(1, ["sam"], 16 * H, 4 * H),
+        ticket(2, ["sam", "jordan"], 8 * H),
+        ticket(3, ["contractor"], 8 * H),
+      ],
+      truncated: false,
+    }),
+  } as unknown as GitLabSprintSource;
+  const sprints = new SprintService(source, new MemoryGitLabCache(), sessions);
   const app = createApp({
     version: "1",
     gitlabUrl: GITLAB,
+    sprints,
     availability: { directory, store, fetchIcs },
     auth: {
       oauth,
@@ -706,5 +750,53 @@ describe("holiday calendars", () => {
       )
     ).json();
     expect(view.holidays).toHaveLength(1);
+  });
+});
+
+describe("capacity API", () => {
+  const url = (extra = "") =>
+    `/api/v1/capacity?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1${extra}`;
+
+  it("puts available days against estimated and spent work, per person", async () => {
+    const { as } = await setup();
+    await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(3),
+      startDate: "2026-11-18",
+      endDate: "2026-11-20",
+    });
+    await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+      name: "Public holidays",
+      ics: ics(["2026-11-26", "Founders' Day"]),
+    });
+    const res = await as("alex").get(url("&today=2026-11-23"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      range: { from: "2026-11-16", to: "2026-11-27" },
+      today: "2026-11-23",
+      hoursPerDay: 8,
+      truncated: false,
+    });
+    const by = Object.fromEntries(body.people.map((p: { username: string }) => [p.username, p]));
+    // Sam: 10 days, less 3 days' exams and the holiday; 4 left from Monday 23rd.
+    expect(by.sam).toMatchObject({
+      inGroup: true,
+      usualDays: 10,
+      availableDays: 6,
+      daysLeft: 4,
+      estimate: 20 * 3600,
+      spent: 4 * 3600,
+      remaining: 16 * 3600,
+      items: 2,
+    });
+    expect(by.jordan).toMatchObject({ availableDays: 9, estimate: 4 * 3600 });
+    expect(by.contractor).toMatchObject({ inGroup: false, availableDays: null });
+    expect(body.totals).toMatchObject({ availableDays: 24, estimate: 32 * 3600, items: 3 });
+  });
+
+  it("needs a group member, signed in", async () => {
+    const { as, app } = await setup();
+    expect((await app.request(url())).status).toBe(401);
+    expect((await as("outsider").get(url())).status).toBe(403);
   });
 });

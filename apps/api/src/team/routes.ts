@@ -28,10 +28,13 @@ export interface AvailabilityDeps {
   fetchIcs?: (url: string) => Promise<string>;
 }
 
-const groupParam = z.string().min(1).meta({ description: "Group full path", example: "my-team" });
+export const groupParam = z
+  .string()
+  .min(1)
+  .meta({ description: "Group full path", example: "my-team" });
 const groupQuery = z.object({ group: groupParam });
 
-const errors = {
+export const errors = {
   400: json(ErrorSchema, "The request is invalid"),
   401: json(ErrorSchema, "Not signed in, or the GitLab session has expired"),
   403: json(ErrorSchema, "Not a member of the group, or only a lead may do this"),
@@ -213,7 +216,7 @@ function present(c: StoredCalendar, editable: boolean): HolidayCalendar {
 }
 
 /** Calendars and holidays that apply to the team, after catching up with any rename. */
-async function teamHolidays(deps: AvailabilityDeps, team: Team) {
+export async function teamHolidays(deps: AvailabilityDeps, team: Team) {
   await stored(deps.store.relinkCalendars(ownGroup(team)));
   return { paths: groupPaths(team), own: ownGroup(team) };
 }
@@ -258,7 +261,7 @@ async function readCalendar(
 }
 
 /** Where the team's availability is stored, following any rename of its top-level group. */
-const scopeOf = (deps: AvailabilityDeps, team: Team) =>
+export const scopeOf = (deps: AvailabilityDeps, team: Team) =>
   stored(
     deps.store.resolveScope({
       groupId: team.group.id,
@@ -271,7 +274,7 @@ const scopeOf = (deps: AvailabilityDeps, team: Team) =>
 class StorageError extends Error {}
 
 /** Runs a store call, marking any failure as a storage failure. */
-async function stored<T>(p: Promise<T>): Promise<T> {
+export async function stored<T>(p: Promise<T>): Promise<T> {
   try {
     return await p;
   } catch (err) {
@@ -280,7 +283,7 @@ async function stored<T>(p: Promise<T>): Promise<T> {
   }
 }
 
-function plainFail(err: unknown): PlainFail {
+export function plainFail(err: unknown): PlainFail {
   const f = toFail(err);
   return f.status === 422 ? { status: 400, body: f.body } : { status: f.status, body: f.body };
 }

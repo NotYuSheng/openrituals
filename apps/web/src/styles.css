@@ -1140,3 +1140,75 @@ td.av-total {
 .hc-status:empty {
   display: none;
 }
+
+/* Capacity (#19) */
+.cap {
+  margin-top: 24px;
+}
+
+.cap h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.cap-scroll {
+  position: relative;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.cap-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cap-table th,
+.cap-table td {
+  padding: 10px 12px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.cap-table th[scope="row"],
+.cap-table thead th:first-child {
+  text-align: left;
+}
+
+.cap-table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cap-table tfoot th,
+.cap-table tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+
+.cap-tag {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--line-soft);
+  color: var(--muted);
+}
+
+.cap-over {
+  color: var(--late-ink);
+  font-weight: 700;
+}
+
+.cap-note {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--muted);
+}

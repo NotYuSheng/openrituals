@@ -69,6 +69,19 @@ size, time and redirects, and doesn't expand repeating events (`RRULE`): holiday
 each year's dates, and a partial expansion would give wrong days. Self-hosters with an
 internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`.
 
+## Capacity
+
+`GET /api/v1/capacity` puts each person's available days in a sprint against their work:
+
+- **Available days**: the working pattern between the milestone's start and due dates, less
+  time off and public holidays. **Days left** counts from today (the caller's date, `today=`)
+  or the start, whichever is later.
+- **Work** comes from GitLab time tracking on the sprint's tickets: estimate, time spent, and
+  remaining (estimate not yet spent, on open tickets only). A ticket with several assignees
+  counts an equal share for each, since GitLab doesn't record who estimated what. Values are
+  seconds; the response gives `hoursPerDay` (8, GitLab's default day) to turn them into days.
+- Assignees who aren't group members are listed with their work but no days.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API
