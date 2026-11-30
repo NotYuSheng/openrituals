@@ -26,6 +26,7 @@ import {
   type Row,
   startOfWeek,
 } from "./availabilityLayout.js";
+import { CalendarView } from "./Calendar.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { localToday } from "./Roadmap.js";
 import { Field, useModal } from "./ui.js";
@@ -50,6 +51,19 @@ export function TeamPage({ group }: { group: string }) {
   const to = addDays(from, WEEKS * 7 - 1);
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
+  // Weeks of availability, or the month calendar (#22); kept in ?view= so links carry it.
+  const [view, setView] = useState<"availability" | "calendar">(() =>
+    new URLSearchParams(window.location.search).get("view") === "calendar"
+      ? "calendar"
+      : "availability",
+  );
+  const chooseView = (v: "availability" | "calendar") => {
+    setView(v);
+    const q = new URLSearchParams(window.location.search);
+    if (v === "calendar") q.set("view", "calendar");
+    else q.delete("view");
+    window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
+  };
   const seq = useRef(0);
 
   const load = useCallback(() => {
@@ -82,11 +96,30 @@ export function TeamPage({ group }: { group: string }) {
   return (
     <section aria-labelledby="team-h" style={{ marginTop: 32 }}>
       <h2 id="team-h" style={{ fontSize: 20 }}>
-        Availability
+        Team
       </h2>
       {!group && <p>Choose a GitLab group above.</p>}
-
       {group && (
+        <div className="rm-segmented" role="radiogroup" aria-label="View">
+          {(["availability", "calendar"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              className={view === v ? "is-on" : ""}
+              onClick={() => chooseView(v)}
+            >
+              {v === "availability" ? "Availability" : "Calendar"}
+            </button>
+          ))}
+        </div>
+      )}
+      {group && view === "calendar" && (
+        <CalendarView group={group} people={data.kind === "ok" ? data.value.people : []} />
+      )}
+
+      {group && view === "availability" && (
         <div className="av-controls">
           <div className="av-range" role="group" aria-label="Weeks shown">
             <button
@@ -125,9 +158,9 @@ export function TeamPage({ group }: { group: string }) {
         </div>
       )}
 
-      {data.kind === "loading" && <p>Loading availability…</p>}
-      {data.kind === "error" && <p role="alert">{data.message}</p>}
-      {data.kind === "ok" && (
+      {view === "availability" && data.kind === "loading" && <p>Loading availability…</p>}
+      {view === "availability" && data.kind === "error" && <p role="alert">{data.message}</p>}
+      {view === "availability" && data.kind === "ok" && (
         <>
           <AvailabilityGrid
             data={data.value}

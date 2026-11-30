@@ -19,6 +19,7 @@ import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
+import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
@@ -39,6 +40,8 @@ export interface AppDeps {
   /** Group the web app opens by default. */
   defaultGroup?: string | null;
   fetch?: typeof fetch;
+  /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
+  now?: () => Date;
 }
 
 const json = <T>(schema: T, description: string) => ({
@@ -158,6 +161,15 @@ export function createApp(deps: AppDeps) {
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
+  registerCalendarRoutes(
+    app,
+    {
+      ...teamDeps,
+      sessions: deps.auth?.sessions ?? null,
+      publicUrl: deps.auth?.publicUrl ?? null,
+    },
+    deps.now,
+  );
 
   if (auth) app.route("/", authRoutes(auth));
 

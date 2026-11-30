@@ -1,0 +1,56 @@
+import type { CalendarEvent } from "@openrituals/shared";
+import { describe, expect, it } from "vitest";
+import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
+
+const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
+  id: "x",
+  kind: "due",
+  start: "2026-12-04",
+  end: "2026-12-04",
+  title: "Due: Ticket",
+  person: null,
+  ref: null,
+  url: null,
+  ...over,
+});
+
+describe("calendar layout", () => {
+  it("covers whole weeks, Monday to Sunday", () => {
+    expect(monthRange("2026-12")).toEqual({ from: "2026-11-30", to: "2027-01-03" });
+    expect(monthRange("2027-02")).toEqual({ from: "2027-02-01", to: "2027-02-28" });
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+  });
+
+  it("places sprints on their first and last day, and time off on every day", () => {
+    const weeks = monthGrid(
+      "2026-12",
+      [
+        ev({ id: "s", kind: "sprint", start: "2026-11-30", end: "2026-12-11", title: "Sprint 3" }),
+        ev({
+          id: "t",
+          kind: "time_off",
+          start: "2026-12-02",
+          end: "2026-12-03",
+          title: "Alex: Exam",
+        }),
+        ev({ id: "d" }),
+      ],
+      "2026-12-02",
+    );
+    expect(weeks).toHaveLength(5);
+    const day = (date: string) => weeks.flat().find((d) => d.date === date);
+    expect(day("2026-11-30")?.entries.map((e) => e.label)).toEqual(["Sprint 3 starts"]);
+    expect(day("2026-11-30")?.inMonth).toBe(false);
+    expect(day("2026-12-03")?.entries.map((e) => e.label)).toEqual(["Alex: Exam"]);
+    expect(day("2026-12-04")?.entries.map((e) => e.kind)).toEqual(["due"]);
+    expect(day("2026-12-11")?.entries.map((e) => e.label)).toEqual(["Sprint 3 ends"]);
+    expect(day("2026-12-02")?.isToday).toBe(true);
+  });
+
+  it("names the kind only where the label doesn't already", () => {
+    expect(withKind("due", "Due: Ticket")).toBe("Due: Ticket");
+    expect(withKind("holiday", "Founders' Day")).toBe("Holiday: Founders' Day");
+    expect(withKind("time_off", "Alex: Exam")).toBe("Time off: Alex: Exam");
+  });
+});
