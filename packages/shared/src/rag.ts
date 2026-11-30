@@ -131,6 +131,11 @@ export const HealthPersonSchema = ComputedPersonSchema.extend({
 }).meta({ id: "HealthPerson" });
 export type HealthPerson = z.infer<typeof HealthPersonSchema>;
 
+/** Which reason a ticket's fix answers: blocked first (nothing else helps until then). */
+const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "overloaded"];
+const fixFor = (reasons: readonly RagReason[]): RagRule =>
+  FIX_ORDER.find((rule) => reasons.some((r) => r.rule === rule)) ?? "overdue";
+
 /** What to do about a ticket, from its worst reason. */
 export const FIX: Record<RagRule, string> = {
   blocked: "Unblock it, or swap in work that's ready",
@@ -316,8 +321,7 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
       remaining: remainingOf(i),
       level: worst(reasons.map((r) => r.level)),
       reasons,
-      // The fix answers the first red reason, or the only (amber) one.
-      fix: FIX[(reasons.find((r) => r.level === "red") ?? reasons[0])?.rule ?? "overdue"],
+      fix: FIX[fixFor(reasons)],
     });
   }
   tickets.sort(

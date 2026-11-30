@@ -147,6 +147,9 @@ describe("sprintHealth", () => {
     ]);
     expect(h.team.level).toBe("red");
     expect(h.tickets[0]?.fix).toBe("Unblock it, or swap in work that's ready");
+    // Blocked and too big: unblocking comes first.
+    const both = ticket({ labels: ["blocked"], timeEstimate: 30 * D });
+    expect(health([both]).tickets[0]?.fix).toBe("Unblock it, or swap in work that's ready");
   });
 
   it("follows the team's thresholds", () => {

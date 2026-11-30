@@ -29,16 +29,23 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
   const [milestones, setMilestones] = useState<Load<Milestone[]>>({ kind: "idle" });
   const [milestone, setMilestone] = useState("");
   const [health, setHealth] = useState<Load<HealthResponse>>({ kind: "idle" });
-  const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
+  // Keyed by the health it belongs to, so a strip is never drawn from another sprint's days.
+  const [availability, setAvailability] = useState<{
+    key: string;
+    data: AvailabilityResponse | null;
+  } | null>(null);
   const [reporting, setReporting] = useState<HealthPerson | null>(null);
   const seq = useRef(0);
 
   useEffect(() => {
     if (!group) return;
     let live = true;
+    // Anything still loading belongs to the previous group.
+    seq.current++;
     setMilestones({ kind: "loading" });
     setMilestone("");
     setHealth({ kind: "idle" });
+    setAvailability(null);
     fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
       MilestonesResponseSchema.parse(v),
     )
@@ -58,6 +65,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
     if (!group || !milestone) return;
     const n = ++seq.current;
     const today = localToday();
+    const key = `${group}\n${milestone}`;
     setHealth((h) =>
       h.kind === "ok" && h.value.milestone.id === milestone ? h : { kind: "loading" },
     );
@@ -73,9 +81,9 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
             `/api/v1/availability?${new URLSearchParams({ group, from, to: value.range.to })}`,
             (v) => AvailabilityResponseSchema.parse(v),
           ).catch(() => null);
-          if (n === seq.current) setAvailability(a);
+          if (n === seq.current) setAvailability({ key, data: a });
         } else if (n === seq.current) {
-          setAvailability(null);
+          setAvailability({ key, data: null });
         }
       })
       .catch(
@@ -121,7 +129,11 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
           <TeamBanner health={health.value} />
           <People
             health={health.value}
-            availability={availability}
+            availability={
+              availability?.key === `${group}\n${health.value.milestone.id}`
+                ? availability.data
+                : null
+            }
             myId={myId}
             onReport={setReporting}
           />

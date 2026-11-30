@@ -161,8 +161,10 @@ async function setup() {
     dueDate: "2026-11-27",
     webUrl: null,
   };
+  // Milestones GitLab has; a test can add one after the list was cached.
+  const milestones = [sprint2];
   const source = {
-    milestones: async () => [sprint2],
+    milestones: async () => [...milestones],
     sprint: async (_s: Session, group: string) => ({
       group,
       milestone: sprint2,
@@ -174,7 +176,13 @@ async function setup() {
       truncated: false,
     }),
   } as unknown as GitLabSprintSource;
-  const sprints = new SprintService(source, new MemoryGitLabCache(), sessions);
+  const sprints = new SprintService(
+    source,
+    new MemoryGitLabCache(),
+    sessions,
+    undefined,
+    () => new Date(clock.t),
+  );
   const app = createApp({
     version: "1",
     gitlabUrl: GITLAB,
@@ -201,7 +209,7 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app, feeds };
+  return { gl, store, clock, as, app, feeds, milestones };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -848,6 +856,23 @@ describe("health API", () => {
     );
     expect(by.sam).toMatchObject({ level: "green", note: "On track" });
     expect(by.jordan).toBeNull();
+  });
+
+  it("accepts a report for a milestone created after the list was cached", async () => {
+    const { as, clock, milestones } = await setup();
+    await as("sam").get("/api/v1/milestones?group=my-team");
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/3",
+      title: "Sprint 3",
+    } as never);
+    clock.t += 30_000;
+    const res = await as("sam").send(
+      "PUT",
+      "/api/v1/health/report?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F3",
+      { level: "green" },
+    );
+    expect(res.status).toBe(200);
   });
 
   it("counts work still open after the sprint as overload", async () => {

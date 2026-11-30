@@ -154,8 +154,10 @@ export function registerHealthRoutes(
     try {
       const { team, me } = await availability.directory.team(session, group);
       // Only milestones the team can see, by global ID, so reports can't pile up under junk.
-      const { data: milestones } = await sprints.milestones(session, group);
-      if (!milestones.some((m) => m.id === milestone)) {
+      const known = async (refresh: boolean) =>
+        (await sprints.milestones(session, group, refresh)).data.some((m) => m.id === milestone);
+      // The cached list may predate a new milestone: look again before refusing.
+      if (!(await known(false)) && !(await known(true))) {
         return c.json(
           { error: "not_found", message: `No milestone ${milestone} in ${team.group.path}` },
           404,
