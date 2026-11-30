@@ -212,6 +212,9 @@ function StandupForm({
         ),
       );
       setStatus(postedMessage(posted));
+      // Sharing is per post: an update shouldn't post to the chat or the tickets again.
+      setToChat(false);
+      setToTickets(false);
       onPosted();
     } catch (err) {
       setStatus((err as Error).message);

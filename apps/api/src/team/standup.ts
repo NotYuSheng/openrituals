@@ -149,7 +149,7 @@ export function registerStandupRoutes(
     availability: AvailabilityDeps,
     session: Session,
     groupId: number,
-    who: string,
+    who: { name: string; lead: boolean },
     saved: Standup,
     ask: { chat: boolean; comment: boolean },
   ) {
@@ -160,11 +160,19 @@ export function registerStandupRoutes(
         const url = await stored(availability.store.chatWebhook(groupId));
         if (!url) throw new Error("This team has no chat webhook set up");
         await (availability.postWebhook ?? postWebhook)(url, {
-          text: standupDigest(saved, who, when),
+          text: standupDigest(saved, who.name, when),
         });
         chat = { ok: true, error: null };
       } catch (err) {
-        chat = { ok: false, error: (err as Error).message };
+        // The detail can name the webhook's host, which only leads may see.
+        const detail = (err as Error).message;
+        console.warn(`Chat post for group ${groupId} failed:`, detail);
+        chat = {
+          ok: false,
+          error: who.lead
+            ? detail
+            : "The chat post failed; ask a lead to check the team's chat webhook",
+        };
       }
     }
     const comments: { ref: string; ok: boolean; error: string | null }[] = [];
@@ -382,7 +390,14 @@ export function registerStandupRoutes(
           }),
         );
       }
-      const shared = await share(availability, session, team.group.id, me.name, saved, input.share);
+      const shared = await share(
+        availability,
+        session,
+        team.group.id,
+        { name: me.name, lead: me.lead },
+        saved,
+        input.share,
+      );
       return c.json({ ...saved, shared }, 200);
     } catch (err) {
       const f = plainFail(err);

@@ -138,18 +138,42 @@ export const TeamIntegrationsChangeSchema = z
 
 const RAG_WORD = { green: "Green", amber: "Amber", red: "Red" } as const;
 
+/**
+ * Chat text as Slack reads it: &, < and > escaped (so <!channel> or <url|label> can't be
+ * smuggled in), and @channel-style mentions defused for chats that read those (Mattermost).
+ */
+export function chatSafe(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/@(channel|here|all|everyone)\b/gi, "@\u200b$1");
+}
+
+/**
+ * Text for a GitLab comment: a line starting with "/" would run as a quick action (/close,
+ * /assign…) as the poster, so its slash is escaped; later lines are indented under the item.
+ */
+export function commentSafe(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line, i) => `${i ? "  " : ""}${line.replace(/^(\s*)\//, "$1\\/")}`)
+    .join("\n");
+}
+
 /** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
   who: string,
   when: string,
 ): string {
-  if (s.notWorking) return `*${who}* · ${when}: not working today`;
-  const lines = [`*${who}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
-  if (s.tickets.length) lines.push(`Tickets: ${s.tickets.join(", ")}`);
-  if (s.done) lines.push(`Done: ${s.done}`);
-  if (s.next) lines.push(`Next: ${s.next}`);
-  if (s.blockers) lines.push(`Blockers: ${s.blockers}`);
+  const name = chatSafe(who);
+  if (s.notWorking) return `*${name}* · ${when}: not working today`;
+  const lines = [`*${name}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
+  if (s.tickets.length) lines.push(`Tickets: ${chatSafe(s.tickets.join(", "))}`);
+  if (s.done) lines.push(`Done: ${chatSafe(s.done)}`);
+  if (s.next) lines.push(`Next: ${chatSafe(s.next)}`);
+  if (s.blockers) lines.push(`Blockers: ${chatSafe(s.blockers)}`);
   return lines.join("\n");
 }
 
@@ -159,9 +183,9 @@ export function standupComment(
   when: string,
 ): string {
   const lines = [`**Standup update**, ${when}`, ""];
-  if (s.done) lines.push(`- **Done:** ${s.done}`);
-  if (s.next) lines.push(`- **Next:** ${s.next}`);
-  if (s.blockers) lines.push(`- **Blockers:** ${s.blockers}`);
+  if (s.done) lines.push(`- **Done:** ${commentSafe(s.done)}`);
+  if (s.next) lines.push(`- **Next:** ${commentSafe(s.next)}`);
+  if (s.blockers) lines.push(`- **Blockers:** ${commentSafe(s.blockers)}`);
   if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
   lines.push("", "_Posted from OpenRituals_");
   return lines.join("\n");

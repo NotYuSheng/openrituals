@@ -1164,10 +1164,18 @@ describe("sharing standups", () => {
       },
     );
     expect(failed.status).toBe(200);
+    // Members get a plain message: the detail can name the webhook's host.
     expect((await failed.json()).shared.chat).toEqual({
       ok: false,
-      error: "The chat webhook answered HTTP 404",
+      error: "The chat post failed; ask a lead to check the team's chat webhook",
     });
+    const lead = await (
+      await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        rag: "green",
+        share: { chat: true },
+      })
+    ).json();
+    expect(lead.shared.chat.error).toBe("The chat webhook answered HTTP 404");
     expect(chat).toHaveLength(0);
   });
 

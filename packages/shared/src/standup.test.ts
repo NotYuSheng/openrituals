@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { TimeOff } from "./availability.js";
-import { StandupInputSchema, standupComment, standupDigest, standupMarks } from "./standup.js";
+import {
+  chatSafe,
+  commentSafe,
+  StandupInputSchema,
+  standupComment,
+  standupDigest,
+  standupMarks,
+} from "./standup.js";
 
 const leave: TimeOff = {
   id: "t",
@@ -78,5 +85,20 @@ describe("standup messages", () => {
     const c = standupComment(s, "Mon 23 Nov");
     expect(c).toContain("- **Next:** Tests");
     expect(c).not.toContain("Blockers");
+  });
+
+  it("defuses chat mentions and links people type", () => {
+    expect(chatSafe("<!channel> help & <https://evil.example|fix>")).toBe(
+      "&lt;!channel&gt; help &amp; &lt;https://evil.example|fix&gt;",
+    );
+    expect(chatSafe("@channel and @Here")).toBe("@\u200bchannel and @\u200bHere");
+  });
+
+  it("keeps GitLab from running a line as a quick action", () => {
+    expect(commentSafe("Reviewed parser\n/close once CI is green\n  /assign @sam")).toBe(
+      "Reviewed parser\n  \\/close once CI is green\n    \\/assign @sam",
+    );
+    const c = standupComment({ done: "/close", next: "", blockers: "", rag: null }, "Mon 23 Nov");
+    expect(c.split("\n").some((line) => line.trimStart().startsWith("/"))).toBe(false);
   });
 });
