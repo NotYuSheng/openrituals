@@ -90,7 +90,11 @@ describe("sprintHealth", () => {
     expect(sam(h)?.reasons).toEqual([
       { rule: "overdue", level: "amber", message: "1 ticket past its due date", refs: [late.ref] },
     ]);
-    expect(h.tickets[0]).toMatchObject({ ref: late.ref, level: "amber" });
+    expect(h.tickets[0]).toMatchObject({
+      ref: late.ref,
+      level: "amber",
+      fix: "Agree a new due date, or finish and close it",
+    });
   });
 
   it("goes amber when estimates exceed the days left, red past the red load", () => {
@@ -142,6 +146,10 @@ describe("sprintHealth", () => {
       { rule: "blocked", level: "red", message: "1 ticket blocked", refs: [t.ref] },
     ]);
     expect(h.team.level).toBe("red");
+    expect(h.tickets[0]?.fix).toBe("Unblock it, or swap in work that's ready");
+    // Blocked and too big: unblocking comes first.
+    const both = ticket({ labels: ["blocked"], timeEstimate: 30 * D });
+    expect(health([both]).tickets[0]?.fix).toBe("Unblock it, or swap in work that's ready");
   });
 
   it("follows the team's thresholds", () => {

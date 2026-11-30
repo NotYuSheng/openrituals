@@ -308,4 +308,14 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.getSettings(5)).toEqual({ rag: { amberLoad: 1.4 } });
     expect(await store.getSettings(6)).toBeNull();
   });
+
+  it("stores reported RAG per team, sprint and person", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const m = "gid://gitlab/Milestone/1";
+    await store.setReport(5, m, 3, { level: "amber", note: "Waiting on review" });
+    const r = await store.setReport(5, m, 3, { level: "green", note: "" });
+    expect(r.level).toBe("green");
+    expect(await store.reports(5, m)).toEqual(new Map([[3, r]]));
+    expect((await store.reports(5, "gid://gitlab/Milestone/2")).size).toBe(0);
+  });
 });

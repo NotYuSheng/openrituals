@@ -2,6 +2,8 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   HealthResponseSchema,
   HOURS_PER_DAY,
+  RagReportedSchema,
+  RagReportSchema,
   readTeamSettings,
   sprintHealth,
   type TeamSettings,
@@ -39,6 +41,24 @@ const healthRoute = createRoute({
     }),
   },
   responses: { 200: json(HealthResponseSchema, "Health"), ...errors },
+});
+
+const reportRoute = createRoute({
+  method: "put",
+  path: "/api/v1/health/report",
+  tags: ["team"],
+  summary: "Report your own RAG for a sprint, to set against the computed one",
+  request: {
+    query: z.object({
+      group: groupParam,
+      milestone: z.string().min(1).meta({
+        description: "Milestone global ID",
+        example: "gid://gitlab/Milestone/1",
+      }),
+    }),
+    body: { required: true, content: { "application/json": { schema: RagReportSchema } } },
+  },
+  responses: { 200: json(RagReportedSchema, "Saved"), ...errors },
 });
 
 const SettingsResponseSchema = z
@@ -100,6 +120,8 @@ export function registerHealthRoutes(
         today,
       });
       const settings = await settingsOf(availability, team);
+      const reports = await stored(availability.store.reports(team.group.id, sprint.milestone.id));
+      const health = sprintHealth(input, settings.rag);
       return c.json(
         {
           group,
@@ -107,12 +129,44 @@ export function registerHealthRoutes(
           today,
           hoursPerDay: HOURS_PER_DAY,
           settings: settings.rag,
-          ...sprintHealth(input, settings.rag),
+          ...health,
+          people: health.people.map((p) => ({
+            ...p,
+            reported: (p.gitlabUserId !== null && reports.get(p.gitlabUserId)) || null,
+          })),
           truncated: sprint.truncated,
           sync,
         },
         200,
       );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(reportRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const { group, milestone } = c.req.valid("query");
+    const report = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      // Only milestones the team can see, by global ID, so reports can't pile up under junk.
+      const known = async (refresh: boolean) =>
+        (await sprints.milestones(session, group, refresh)).data.some((m) => m.id === milestone);
+      // The cached list may predate a new milestone: look again before refusing.
+      if (!(await known(false)) && !(await known(true))) {
+        return c.json(
+          { error: "not_found", message: `No milestone ${milestone} in ${team.group.path}` },
+          404,
+        );
+      }
+      const saved = await stored(
+        availability.store.setReport(team.group.id, milestone, me.gitlabUserId, report),
+      );
+      return c.json(saved, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

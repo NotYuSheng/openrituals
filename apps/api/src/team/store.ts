@@ -1,4 +1,11 @@
-import type { Holiday, HolidayCalendar, TimeOff, WorkingPattern } from "@openrituals/shared";
+import type {
+  Holiday,
+  HolidayCalendar,
+  RagLevel,
+  RagReported,
+  TimeOff,
+  WorkingPattern,
+} from "@openrituals/shared";
 import type { Sql } from "postgres";
 
 /** Time off as validated input (defaults applied), plus who added it. */
@@ -9,6 +16,14 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** Reported RAG for a team's sprint, by GitLab user ID. */
+  reports(groupId: number, milestoneId: string): Promise<Map<number, RagReported>>;
+  setReport(
+    groupId: number,
+    milestoneId: string,
+    userId: number,
+    r: { level: RagLevel; note: string },
+  ): Promise<RagReported>;
   /** A group's saved settings as stored (JSON), or null when it has none. */
   getSettings(groupId: number): Promise<unknown | null>;
   setSettings(groupId: number, settings: unknown, by: number): Promise<void>;
@@ -140,6 +155,35 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async reports(groupId: number, milestoneId: string) {
+    const rows = await this.sql<
+      { gitlab_user_id: string; level: RagLevel; note: string; updated_at: Date }[]
+    >`
+      select gitlab_user_id, level, note, updated_at from rag_reports
+      where group_id = ${groupId} and milestone_id = ${milestoneId}`;
+    return new Map(
+      rows.map((r) => [
+        Number(r.gitlab_user_id),
+        { level: r.level, note: r.note, updatedAt: r.updated_at.toISOString() },
+      ]),
+    );
+  }
+
+  async setReport(
+    groupId: number,
+    milestoneId: string,
+    userId: number,
+    r: { level: RagLevel; note: string },
+  ) {
+    const [row] = await this.sql<{ updated_at: Date }[]>`
+      insert into rag_reports (group_id, milestone_id, gitlab_user_id, level, note)
+      values (${groupId}, ${milestoneId}, ${userId}, ${r.level}, ${r.note})
+      on conflict (group_id, milestone_id, gitlab_user_id) do update
+      set level = excluded.level, note = excluded.note, updated_at = now()
+      returning updated_at`;
+    return { ...r, updatedAt: (row as { updated_at: Date }).updated_at.toISOString() };
+  }
 
   async getSettings(groupId: number) {
     const [row] = await this.sql<{ settings: unknown }[]>`
@@ -360,6 +404,26 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #reports = new Map<string, RagReported>();
+  async reports(groupId: number, milestoneId: string) {
+    const out = new Map<number, RagReported>();
+    const prefix = `${groupId}\n${milestoneId}\n`;
+    for (const [key, r] of this.#reports) {
+      if (key.startsWith(prefix)) out.set(Number(key.slice(prefix.length)), { ...r });
+    }
+    return out;
+  }
+  async setReport(
+    groupId: number,
+    milestoneId: string,
+    userId: number,
+    r: { level: RagLevel; note: string },
+  ) {
+    const saved = { ...r, updatedAt: new Date().toISOString() };
+    this.#reports.set(`${groupId}\n${milestoneId}\n${userId}`, saved);
+    return { ...saved };
+  }
+
   readonly #settings = new Map<number, unknown>();
   async getSettings(groupId: number) {
     const s = this.#settings.get(groupId);

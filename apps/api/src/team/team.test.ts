@@ -153,18 +153,21 @@ async function setup() {
     timeSpent,
     closedAt: null,
   });
+  const sprint2 = {
+    id: "gid://gitlab/Milestone/1",
+    title: "Sprint 2",
+    state: "active" as const,
+    startDate: "2026-11-16",
+    dueDate: "2026-11-27",
+    webUrl: null,
+  };
+  // Milestones GitLab has; a test can add one after the list was cached.
+  const milestones = [sprint2];
   const source = {
-    milestones: async () => [],
+    milestones: async () => [...milestones],
     sprint: async (_s: Session, group: string) => ({
       group,
-      milestone: {
-        id: "gid://gitlab/Milestone/1",
-        title: "Sprint 2",
-        state: "active" as const,
-        startDate: "2026-11-16",
-        dueDate: "2026-11-27",
-        webUrl: null,
-      },
+      milestone: sprint2,
       items: [
         ticket(1, ["sam"], 16 * H, 4 * H),
         ticket(2, ["sam", "jordan"], 8 * H),
@@ -173,7 +176,13 @@ async function setup() {
       truncated: false,
     }),
   } as unknown as GitLabSprintSource;
-  const sprints = new SprintService(source, new MemoryGitLabCache(), sessions);
+  const sprints = new SprintService(
+    source,
+    new MemoryGitLabCache(),
+    sessions,
+    undefined,
+    () => new Date(clock.t),
+  );
   const app = createApp({
     version: "1",
     gitlabUrl: GITLAB,
@@ -200,7 +209,7 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app, feeds };
+  return { gl, store, clock, as, app, feeds, milestones };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -825,6 +834,45 @@ describe("health API", () => {
     const sam2 = after.people.find((p: { username: string }) => p.username === "sam");
     expect(sam2.level).toBe("amber");
     expect(sam2.reasons[0]).toMatchObject({ rule: "overloaded" });
+  });
+
+  it("sets each person's reported RAG against the computed one", async () => {
+    const { as } = await setup();
+    const report = (
+      who: "sam" | "jordan",
+      body: unknown,
+      milestone = "gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+    ) => as(who).send("PUT", `/api/v1/health/report?group=my-team&milestone=${milestone}`, body);
+    const saved = await report("sam", { level: "green", note: "On track" });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ level: "green", note: "On track" });
+    expect((await report("sam", { level: "purple" })).status).toBe(400);
+    expect(
+      (await report("sam", { level: "red" }, "gid%3A%2F%2Fgitlab%2FMilestone%2F999")).status,
+    ).toBe(404);
+    const body = await (await as("jordan").get(url("&today=2026-11-23"))).json();
+    const by = Object.fromEntries(
+      body.people.map((p: { username: string; reported: unknown }) => [p.username, p.reported]),
+    );
+    expect(by.sam).toMatchObject({ level: "green", note: "On track" });
+    expect(by.jordan).toBeNull();
+  });
+
+  it("accepts a report for a milestone created after the list was cached", async () => {
+    const { as, clock, milestones } = await setup();
+    await as("sam").get("/api/v1/milestones?group=my-team");
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/3",
+      title: "Sprint 3",
+    } as never);
+    clock.t += 30_000;
+    const res = await as("sam").send(
+      "PUT",
+      "/api/v1/health/report?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F3",
+      { level: "green" },
+    );
+    expect(res.status).toBe(200);
   });
 
   it("counts work still open after the sprint as overload", async () => {

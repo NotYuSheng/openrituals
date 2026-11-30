@@ -102,10 +102,47 @@ const RagResultShape = {
   reasons: z.array(RagReasonSchema).meta({ description: "Empty when green" }),
 };
 
-export const HealthPersonSchema = CapacityPersonSchema.extend(RagResultShape).meta({
-  id: "HealthPerson",
-});
+/** What someone says about their own sprint, e.g. at standup (#21). */
+export const RagReportSchema = z
+  .object({
+    level: RagLevelSchema,
+    note: z.string().trim().max(280).default(""),
+  })
+  .meta({ id: "RagReportInput" });
+export type RagReportInput = z.input<typeof RagReportSchema>;
+
+export const RagReportedSchema = z
+  .object({
+    level: RagLevelSchema,
+    note: z.string(),
+    updatedAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "RagReport" });
+export type RagReported = z.infer<typeof RagReportedSchema>;
+
+/** A person's capacity and computed RAG, as the engine gives it. */
+export const ComputedPersonSchema = CapacityPersonSchema.extend(RagResultShape);
+export type ComputedPerson = z.infer<typeof ComputedPersonSchema>;
+
+export const HealthPersonSchema = ComputedPersonSchema.extend({
+  reported: RagReportedSchema.nullable().meta({
+    description: "What they reported for this sprint, if anything",
+  }),
+}).meta({ id: "HealthPerson" });
 export type HealthPerson = z.infer<typeof HealthPersonSchema>;
+
+/** Which reason a ticket's fix answers: blocked first (nothing else helps until then). */
+const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "overloaded"];
+const fixFor = (reasons: readonly RagReason[]): RagRule =>
+  FIX_ORDER.find((rule) => reasons.some((r) => r.rule === rule)) ?? "overdue";
+
+/** What to do about a ticket, from its worst reason. */
+export const FIX: Record<RagRule, string> = {
+  blocked: "Unblock it, or swap in work that's ready",
+  unfit: "Split it, share it, or move it to the next sprint",
+  overdue: "Agree a new due date, or finish and close it",
+  overloaded: "Move work to someone with days left, or out of the sprint",
+};
 
 export const HealthTicketSchema = z
   .object({
@@ -116,6 +153,7 @@ export const HealthTicketSchema = z
     assignees: z.array(PersonSchema),
     remaining: z.number().int().meta({ description: "Estimate not yet spent, in seconds" }),
     ...RagResultShape,
+    fix: z.string().meta({ description: "A suggested fix, for the worst reason" }),
   })
   .meta({ id: "HealthTicket" });
 export type HealthTicket = z.infer<typeof HealthTicketSchema>;
@@ -239,7 +277,7 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
     return { level: worst(reasons.map((r) => r.level)), reasons };
   }
 
-  const people: HealthPerson[] = capacity.people.map((p) => {
+  const people: ComputedPerson[] = capacity.people.map((p) => {
     const mine = open.filter((i) => i.assignees.some((a) => a.username === p.username));
     const load = p.inGroup ? { remaining: p.remaining, daysLeft: p.daysLeft } : null;
     return { ...p, ...judge(mine, load, p.username) };
@@ -283,6 +321,7 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
       remaining: remainingOf(i),
       level: worst(reasons.map((r) => r.level)),
       reasons,
+      fix: FIX[fixFor(reasons)],
     });
   }
   tickets.sort(

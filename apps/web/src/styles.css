@@ -1212,3 +1212,256 @@ td.av-total {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* Health (#21). RAG colours differ in lightness, and every chip carries its word. */
+.rag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rag-green {
+  background: #d3eedb;
+  color: #14532d;
+}
+
+.rag-amber {
+  background: #fde7b0;
+  color: #6b4205;
+}
+
+.rag-red {
+  background: #b42318;
+  color: #ffffff;
+}
+
+.hl-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  border-radius: 12px;
+}
+
+.rag-edge-green {
+  border-left-color: #2f9e58;
+}
+
+.rag-edge-amber {
+  border-left-color: #d48a00;
+}
+
+.rag-edge-red {
+  border-left-color: #b42318;
+}
+
+.hl-banner-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hl-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.hl-copy button,
+.hl-report {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d5dae1;
+  border-radius: 8px;
+  background: var(--surface);
+  color: #3b4350;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hl-copy button.av-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.hl-muted {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.hl-h {
+  margin: 20px 0 8px;
+  font-size: 16px;
+}
+
+.hl-reasons {
+  margin: 4px 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.hl-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.hl-person {
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.hl-person-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.hl-levels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hl-report {
+  margin-left: auto;
+}
+
+.hl-note {
+  margin: 6px 0;
+  font-size: 14px;
+  font-style: italic;
+}
+
+.hl-bars {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.hl-bar-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.hl-bar-label {
+  color: var(--muted);
+}
+
+.hl-track {
+  height: 10px;
+  background: var(--line-soft);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.hl-fill {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+}
+
+.hl-fill-left {
+  background: #8fa9e6;
+}
+
+.hl-fill-work {
+  background: #2557d6;
+}
+
+/* Over capacity: darker and striped, so it reads apart without colour. */
+.hl-fill-over {
+  background: repeating-linear-gradient(135deg, #8a3a0b 0 6px, #b85a1e 6px 12px);
+}
+
+.hl-bar-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hl-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 8px;
+}
+
+.hl-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  background: repeating-linear-gradient(135deg, #f1f3f6 0 3px, #fff 3px 6px);
+  border: 1px solid var(--line);
+}
+
+.hl-day.is-full {
+  background: #2557d6;
+  border-color: #2557d6;
+  color: #fff;
+}
+
+.hl-day.is-half {
+  background: linear-gradient(135deg, #2557d6 50%, #fff 50%);
+  border-color: #2557d6;
+  color: #16191d;
+  font-weight: 700;
+  /* The letter crosses both halves; an outline keeps it readable on the blue. */
+  text-shadow:
+    0 0 2px #fff,
+    0 0 2px #fff,
+    0 0 3px #fff;
+}
+
+.hl-day.is-holiday {
+  background: #9fc3ea;
+  border-color: #9fc3ea;
+  color: #0d2c54;
+}
+
+.hl-table td,
+.hl-table th {
+  white-space: normal;
+  text-align: left;
+  vertical-align: top;
+}
+
+.hl-ticket-title {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+@media (max-width: 639px) {
+  .hl-copy {
+    align-items: flex-start;
+  }
+  .hl-report {
+    margin-left: 0;
+  }
+}
