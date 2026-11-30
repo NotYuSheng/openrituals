@@ -1,0 +1,177 @@
+import { z } from "zod";
+import { PersonSchema } from "./sprints.js";
+
+/**
+ * Sprint session (#28): review, retro, refinement and planning run together from one timed
+ * agenda, with planned vs delivered from GitLab, a decision for each unfinished ticket, notes,
+ * a present mode, and the summary exported to the milestone's description.
+ */
+
+export const AgendaItemSchema = z
+  .object({
+    id: z.string().min(1).max(40),
+    title: z.string().trim().min(1).max(100),
+    minutes: z.number().int().min(1).max(240),
+  })
+  .meta({ id: "AgendaItem" });
+export type AgendaItem = z.infer<typeof AgendaItemSchema>;
+
+export const DEFAULT_AGENDA: AgendaItem[] = [
+  { id: "review", title: "Review: planned vs delivered", minutes: 20 },
+  { id: "decide", title: "Decide on unfinished tickets", minutes: 10 },
+  { id: "retro", title: "Retro", minutes: 30 },
+  { id: "refine", title: "Refinement", minutes: 20 },
+  { id: "plan", title: "Planning", minutes: 30 },
+];
+
+export const DECISIONS = ["close", "move", "backlog"] as const;
+export const DecisionSchema = z.enum(DECISIONS).meta({
+  id: "TicketDecision",
+  description: "close it; move it to the next milestone; or send it back to the backlog",
+});
+export type Decision = z.infer<typeof DecisionSchema>;
+
+export const DECISION_NAMES: Record<Decision, string> = {
+  close: "Close",
+  move: "Move to next sprint",
+  backlog: "Back to backlog",
+};
+
+export const SessionTicketSchema = z
+  .object({
+    ref: z.string(),
+    title: z.string(),
+    webUrl: z.string(),
+    assignees: z.array(PersonSchema),
+    state: z.enum(["open", "closed"]),
+    planned: z.boolean().meta({ description: "In the committed plan (or the milestone, if none)" }),
+    inMilestone: z.boolean(),
+    estimate: z.number().int().meta({ description: "Seconds" }),
+  })
+  .meta({ id: "SessionTicket" });
+export type SessionTicket = z.infer<typeof SessionTicketSchema>;
+
+export const DeliverySchema = z
+  .object({
+    basis: z.enum(["plan", "milestone"]).meta({
+      description: "Planned means the committed plan, or the milestone's tickets when there's none",
+    }),
+    planned: z.number().int(),
+    delivered: z.number().int().meta({ description: "Planned tickets now closed" }),
+    added: z.number().int().meta({ description: "In the milestone but not planned" }),
+    addedDelivered: z.number().int(),
+    dropped: z.number().int().meta({ description: "Planned, no longer in the milestone" }),
+    plannedEstimate: z.number().int().meta({ description: "Seconds" }),
+    deliveredEstimate: z.number().int().meta({ description: "Seconds" }),
+  })
+  .meta({ id: "Delivery" });
+export type Delivery = z.infer<typeof DeliverySchema>;
+
+export const SessionStateSchema = z
+  .object({
+    group: z.string(),
+    milestone: z.object({ id: z.string(), title: z.string(), webUrl: z.string().nullable() }),
+    agenda: z.array(AgendaItemSchema),
+    current: z.number().int().meta({ description: "Index of the agenda item running; -1 before" }),
+    itemStartedAt: z.iso.datetime({ offset: true }).nullable(),
+    notes: z.string(),
+    nextMilestone: z.string().nullable().meta({ description: "Where 'move' sends tickets" }),
+    decisions: z.record(z.string(), DecisionSchema).meta({ description: "By ticket reference" }),
+    delivery: DeliverySchema,
+    tickets: z.array(SessionTicketSchema),
+    unfinished: z
+      .array(z.string())
+      .meta({ description: "Open tickets in the milestone, to decide on" }),
+    exportedAt: z.iso.datetime({ offset: true }).nullable(),
+    lead: z.boolean(),
+    canWrite: z.boolean(),
+  })
+  .meta({ id: "SessionState" });
+export type SessionState = z.infer<typeof SessionStateSchema>;
+
+export const SessionChangeSchema = z
+  .object({
+    agenda: z.array(AgendaItemSchema).max(20).optional(),
+    notes: z.string().max(10_000).optional(),
+    decisions: z.record(z.string(), DecisionSchema.nullable()).optional().meta({
+      description: "Set or (null) clear decisions by ticket reference",
+    }),
+    nextMilestone: z.string().min(1).nullable().optional(),
+    current: z.number().int().min(-1).max(19).optional().meta({
+      description: "Start this agenda item now (its timer starts); -1 stops",
+    }),
+  })
+  .meta({ id: "SessionChange" });
+
+export const ApplyResultSchema = z
+  .object({
+    results: z.array(z.object({ ref: z.string(), ok: z.boolean(), error: z.string().nullable() })),
+  })
+  .meta({ id: "ApplyResult" });
+
+/** Planned vs delivered, and what's left to decide. */
+export function delivery(tickets: readonly SessionTicket[], basis: Delivery["basis"]): Delivery {
+  const planned = tickets.filter((t) => t.planned);
+  const added = tickets.filter((t) => !t.planned && t.inMilestone);
+  const done = (t: SessionTicket) => t.state === "closed";
+  return {
+    basis,
+    planned: planned.length,
+    // Delivered means closed in this sprint; a planned ticket moved out counts as dropped only.
+    delivered: planned.filter((t) => done(t) && t.inMilestone).length,
+    added: added.length,
+    addedDelivered: added.filter(done).length,
+    dropped: planned.filter((t) => !t.inMilestone).length,
+    plannedEstimate: planned.reduce((s, t) => s + t.estimate, 0),
+    deliveredEstimate: planned
+      .filter((t) => done(t) && t.inMilestone)
+      .reduce((s, t) => s + t.estimate, 0),
+  };
+}
+
+const START = "<!-- openrituals:session -->";
+const END = "<!-- /openrituals:session -->";
+
+/**
+ * A milestone description with the session summary in it: replacing an earlier export
+ * between OpenRituals' markers, or appended, so whatever else the description says stays.
+ */
+export function withSummary(description: string, summary: string): string {
+  const block = `${START}\n${summary}\n${END}`;
+  const a = description.indexOf(START);
+  const b = a >= 0 ? description.indexOf(END, a + START.length) : -1;
+  if (a >= 0 && b > a) return description.slice(0, a) + block + description.slice(b + END.length);
+  return description.trim() ? `${description.trimEnd()}\n\n${block}` : block;
+}
+
+/** The session as Markdown, for the milestone's description. */
+export function sessionSummary(s: {
+  milestone: { title: string };
+  delivery: Delivery;
+  decisions: Readonly<Record<string, Decision>>;
+  tickets: readonly SessionTicket[];
+  notes: string;
+  hoursPerDay: number;
+}): string {
+  const d = s.delivery;
+  const days = (sec: number) => Math.round((sec / (s.hoursPerDay * 3600)) * 10) / 10;
+  const lines = [
+    `## ${s.milestone.title}: sprint session`,
+    "",
+    `- Delivered **${d.delivered} of ${d.planned}** planned tickets (${days(d.deliveredEstimate)} of ${days(d.plannedEstimate)} days estimated)`,
+  ];
+  if (d.added) lines.push(`- Added during the sprint: ${d.added} (${d.addedDelivered} delivered)`);
+  if (d.dropped) lines.push(`- Dropped from the sprint: ${d.dropped}`);
+  const decided = Object.entries(s.decisions);
+  if (decided.length) {
+    lines.push("", "### Decisions", "");
+    for (const [ref, decision] of decided) {
+      const t = s.tickets.find((x) => x.ref === ref);
+      lines.push(`- ${ref}${t ? ` ${t.title}` : ""}: ${DECISION_NAMES[decision].toLowerCase()}`);
+    }
+  }
+  // Notes can't carry comment markers, so they can never end the block early.
+  if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim().replace(/<!--|-->/g, "–"));
+  lines.push("", "_Written by OpenRituals_");
+  return lines.join("\n");
+}

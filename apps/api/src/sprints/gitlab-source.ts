@@ -273,9 +273,11 @@ export class GitLabSprintSource {
       milestoneId?: string | null;
       assigneeIds?: string[];
       dates?: { startDate: string | null; dueDate: string | null };
+      close?: boolean;
     },
   ): Promise<void> {
     const input: Record<string, unknown> = { id: workItemId };
+    if (change.close) input.stateEvent = "CLOSE";
     if (change.milestoneId !== undefined)
       input.milestoneWidget = { milestoneId: change.milestoneId };
     if (change.assigneeIds) input.assigneesWidget = { assigneeIds: change.assigneeIds };
@@ -288,6 +290,37 @@ export class GitLabSprintSource {
     );
     const errors = data.workItemUpdate?.errors ?? ["GitLab didn't update it"];
     if (errors.length) throw new GitLabError(errors.join("; "), 422);
+  }
+
+  /**
+   * Sets a milestone's description (REST: GraphQL can't). Its group or project comes from its
+   * web path, its numeric ID from its global ID.
+   */
+  async setMilestoneDescription(
+    session: Session,
+    milestone: Pick<Milestone, "id" | "webUrl">,
+    update: (current: string) => string,
+  ): Promise<void> {
+    const id = /\/(\d+)$/.exec(milestone.id)?.[1];
+    const path = milestone.webUrl ? new URL(milestone.webUrl).pathname : "";
+    const group = /^\/groups\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+    const project = /^\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+    const owner = group
+      ? `groups/${encodeURIComponent(group)}`
+      : project
+        ? `projects/${encodeURIComponent(project)}`
+        : null;
+    if (!id || !owner) throw new GitLabError("Can't tell where that milestone lives", 422);
+    const url = `/api/v4/${owner}/milestones/${id}`;
+    const current = await this.client.fetch(session, url);
+    if (!current.ok) throw new GitLabError(`GitLab answered ${current.status}`, current.status);
+    const { description } = (await current.json()) as { description: string | null };
+    const res = await this.client.fetch(session, url, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ description: update(description ?? "") }),
+    });
+    if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
   }
 
   #milestone(m: MilestoneNode): Milestone {

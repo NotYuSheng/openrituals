@@ -102,3 +102,93 @@ describe("standup messages", () => {
     expect(c.split("\n").some((line) => line.trimStart().startsWith("/"))).toBe(false);
   });
 });
+
+describe("session helpers", () => {
+  it("counts planned vs delivered, and writes a summary into a description once", async () => {
+    const { delivery, sessionSummary, withSummary } = await import("./session.js");
+    const t = (ref: string, over: Record<string, unknown>) => ({
+      ref,
+      title: ref,
+      webUrl: "",
+      assignees: [],
+      state: "open" as const,
+      planned: true,
+      inMilestone: true,
+      estimate: 8 * 3600,
+      ...over,
+    });
+    const tickets = [
+      t("a", { state: "closed" }),
+      t("b", {}),
+      t("c", { planned: false, state: "closed" }),
+      t("d", { inMilestone: false }),
+    ];
+    const d = delivery(tickets, "plan");
+    expect(d).toMatchObject({ planned: 3, delivered: 1, added: 1, addedDelivered: 1, dropped: 1 });
+    const summary = sessionSummary({
+      milestone: { title: "Sprint 2" },
+      delivery: d,
+      decisions: { b: "move" },
+      tickets,
+      notes: "Ship it",
+      hoursPerDay: 8,
+    });
+    expect(summary).toContain("Delivered **1 of 3** planned tickets (1 of 3 days estimated)");
+    expect(summary).toContain("- b b: move to next sprint");
+    const once = withSummary("By hand", summary);
+    const twice = withSummary(once, "Newer");
+    expect(twice.startsWith("By hand")).toBe(true);
+    expect(twice).toContain("Newer");
+    expect(twice).not.toContain("Ship it");
+    expect(withSummary("", "x")).toBe(
+      "<!-- openrituals:session -->\nx\n<!-- /openrituals:session -->",
+    );
+  });
+
+  it("doesn't count a planned ticket moved out and closed as delivered", async () => {
+    const { delivery } = await import("./session.js");
+    const d = delivery(
+      [
+        {
+          ref: "x",
+          title: "x",
+          webUrl: "",
+          assignees: [],
+          state: "closed",
+          planned: true,
+          inMilestone: false,
+          estimate: 0,
+        },
+      ],
+      "plan",
+    );
+    expect(d).toMatchObject({ delivered: 0, dropped: 1 });
+  });
+
+  it("keeps markers out of the notes, and finds the end after the start", async () => {
+    const { sessionSummary, withSummary } = await import("./session.js");
+    const summary = sessionSummary({
+      milestone: { title: "S" },
+      delivery: {
+        basis: "milestone",
+        planned: 0,
+        delivered: 0,
+        added: 0,
+        addedDelivered: 0,
+        dropped: 0,
+        plannedEstimate: 0,
+        deliveredEstimate: 0,
+      },
+      decisions: {},
+      tickets: [],
+      notes: "see <!-- /openrituals:session --> here",
+      hoursPerDay: 8,
+    });
+    expect(summary).not.toContain("<!--");
+    // A stray end marker before the block doesn't confuse the next export.
+    const once = withSummary("note <!-- /openrituals:session --> stray", "first");
+    expect(withSummary(once, "second")).toBe(
+      "note <!-- /openrituals:session --> stray\n\n<!-- openrituals:session -->\nsecond\n<!-- /openrituals:session -->",
+    );
+  });
+});

@@ -169,6 +169,17 @@ normal API and permissions. Between API instances the news travels by Postgres
 LISTEN/NOTIFY (in memory without a database). The stream sends `X-Accel-Buffering: no` so
 proxies pass events straight through, and a `ping` every 25 seconds.
 
+## Sprint session
+
+Rituals → Sprint session runs review, retro, refinement and planning from one timed agenda
+(leads edit it and start each item; its timer shows the overrun). Planned vs delivered comes
+from GitLab, read fresh: "planned" is the plan written in Plan (#26), or the milestone's
+tickets when there was none; tickets added during the sprint and taken out of it are counted
+apart. Each unfinished ticket gets a decision (close, move to the next milestone, back to the
+backlog), carried out in GitLab per ticket. Notes, a present mode for a shared screen, and an
+export that writes the summary into the milestone's description between OpenRituals'
+markers, so the rest of the description is kept and a later export replaces the earlier one.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

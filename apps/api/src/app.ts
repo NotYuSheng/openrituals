@@ -27,6 +27,7 @@ import { registerRetroRoutes } from "./team/retro.js";
 import type { RetroBus } from "./team/retro-bus.js";
 import type { RetroStore } from "./team/retro-store.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
+import { registerSessionRoutes } from "./team/session.js";
 import { registerStandupRoutes } from "./team/standup.js";
 
 export interface AppDeps {
@@ -169,6 +170,7 @@ export function createApp(deps: AppDeps) {
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
   registerPlanningRoutes(app, teamDeps, deps.now);
+  registerSessionRoutes(app, teamDeps, deps.now);
   registerRetroRoutes(
     app,
     {

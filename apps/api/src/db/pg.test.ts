@@ -461,4 +461,15 @@ describe.skipIf(!url)("Postgres", () => {
     off();
     expect(got).toEqual([7]);
   });
+
+  it("stores a session per team and milestone, merging changes", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const m = "gid://gitlab/Milestone/1";
+    expect(await store.getSession(5, m)).toBeNull();
+    const first = await store.saveSession(5, m, { notes: "Hello" }, 4);
+    expect(first).toMatchObject({ notes: "Hello", current: -1, decisions: {} });
+    expect(first.agenda.length).toBeGreaterThan(0);
+    const second = await store.saveSession(5, m, { decisions: { "my-team/core#1": "close" } }, 4);
+    expect(second).toMatchObject({ notes: "Hello", decisions: { "my-team/core#1": "close" } });
+  });
 });

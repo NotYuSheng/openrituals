@@ -2130,3 +2130,99 @@ td.av-total {
     grid-template-columns: 1fr;
   }
 }
+
+/* Sprint session (#28) */
+.session-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 16px;
+  margin: 12px 0;
+}
+
+.session-item {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.session-agenda {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.session-agenda li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.session-agenda li.is-now {
+  font-weight: 700;
+}
+
+.session-agenda li.is-past span:first-child {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.session-agenda button,
+.session-agenda input,
+.session .hc-actions button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #d5dae1;
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+}
+
+.session .hc-actions button.av-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.session-agenda input[type="number"] {
+  width: 80px;
+}
+
+.session-big {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.session textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  font: inherit;
+}
+
+.session-notes {
+  white-space: pre-wrap;
+}
+
+/* Present mode: bigger, fewer controls, for a shared screen. */
+.session.is-present {
+  font-size: 20px;
+}
+
+.session.is-present .session-item {
+  font-size: 32px;
+}
+
+.session.is-present .retro-timer {
+  font-size: 40px;
+}
+
+.session.is-present .session-big {
+  font-size: 28px;
+}
+
+.session.is-present .session-agenda li {
+  font-size: 20px;
+}
