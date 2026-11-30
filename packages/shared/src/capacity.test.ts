@@ -130,6 +130,21 @@ describe("sprintCapacity", () => {
     expect(toDays(by.sam?.remaining ?? 0)).toBe(1.875);
   });
 
+  it("totals the tickets themselves, not rounded shares", () => {
+    const r = sprintCapacity({
+      sprint: {
+        milestone,
+        items: [item(1, { assignees: [who("sam"), who("alex"), who("jordan")], timeEstimate: 10 })],
+      },
+      people,
+      timeOff: [],
+      holidays: new Set(),
+      today: "2026-11-16",
+    });
+    expect(r.people[1]?.estimate).toBe(3);
+    expect(r.totals.estimate).toBe(10);
+  });
+
   it("gives no day counts when the milestone has no dates", () => {
     const r = sprintCapacity({
       sprint: { milestone: { ...milestone, startDate: null }, items: [] },

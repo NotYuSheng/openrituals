@@ -20,11 +20,11 @@ const seconds = (description: string) => z.number().int().meta({ description });
 const days = (description: string) => z.number().nullable().meta({ description });
 
 const WorkSchema = z.object({
-  estimate: seconds("Time estimates, in seconds, of tickets assigned (shared equally)"),
-  spent: seconds("Time spent, in seconds, on those tickets (shared equally)"),
+  estimate: seconds("Time estimates, in seconds (a person's share of shared tickets)"),
+  spent: seconds("Time spent, in seconds (a person's share of shared tickets)"),
   remaining: seconds("Estimate not yet spent on open tickets, in seconds"),
-  items: z.number().int().meta({ description: "Tickets assigned" }),
-  openItems: z.number().int(),
+  items: z.number().int().meta({ description: "Tickets (each counted once in totals)" }),
+  openItems: z.number().int().meta({ description: "Open tickets" }),
 });
 export type Work = z.infer<typeof WorkSchema>;
 
@@ -50,9 +50,9 @@ export const CapacityResponseSchema = z
     people: z.array(CapacityPersonSchema).meta({
       description: "Group members, then assignees from outside the group",
     }),
-    unassigned: WorkSchema,
+    unassigned: WorkSchema.meta({ description: "Tickets with no assignee" }),
     totals: z.object({
-      usualDays: z.number().nullable(),
+      usualDays: z.number().nullable().meta({ description: "Group members only" }),
       availableDays: z.number().nullable(),
       daysLeft: z.number().nullable(),
       ...WorkSchema.shape,
@@ -146,8 +146,9 @@ export function sprintCapacity(input: CapacityInput) {
 
   const sum = (pick: (p: CapacityPerson) => number | null) =>
     range ? members.reduce((t, p) => t + (pick(p) ?? 0), 0) : null;
-  const all = [...people.map((p): Work => p), unassigned];
-  const totalWork = (k: keyof Work) => all.reduce((t, w) => t + w[k], 0);
+  // From the tickets themselves, so rounding of shares can't make totals drift.
+  const items = input.sprint.items;
+  const total = (f: (i: SprintItem) => number) => items.reduce((t, i) => t + f(i), 0);
   return {
     range,
     people,
@@ -156,12 +157,12 @@ export function sprintCapacity(input: CapacityInput) {
       usualDays: sum((p) => p.usualDays),
       availableDays: sum((p) => p.availableDays),
       daysLeft: sum((p) => p.daysLeft),
-      estimate: totalWork("estimate"),
-      spent: totalWork("spent"),
-      remaining: totalWork("remaining"),
+      estimate: total((i) => i.timeEstimate),
+      spent: total((i) => i.timeSpent),
+      remaining: total((i) => (i.state === "open" ? Math.max(0, i.timeEstimate - i.timeSpent) : 0)),
       // Tickets, not shares: a ticket with two assignees is one ticket.
-      items: input.sprint.items.length,
-      openItems: input.sprint.items.filter((i) => i.state === "open").length,
+      items: items.length,
+      openItems: items.filter((i) => i.state === "open").length,
     },
   };
 }

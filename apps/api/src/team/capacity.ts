@@ -56,33 +56,26 @@ export function registerCapacityRoutes(
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
     const { group, milestone, today = clock().toISOString().slice(0, 10) } = c.req.valid("query");
     try {
-      const [{ data: sprint, sync }, { team }] = await Promise.all([
-        sprints.sprint(session, group, milestone),
-        availability.directory.team(session, group),
-      ]);
+      // Membership first: a refused request mustn't fetch (and keep refreshing) the sprint.
+      const { team } = await availability.directory.team(session, group);
+      const { data: sprint, sync } = await sprints.sprint(session, group, milestone);
       const { startDate: from, dueDate: to } = sprint.milestone;
-      const dated = from && to && to >= from;
-      if (dated && daysBetween(from, to) >= MAX_RANGE_DAYS) {
-        return c.json(
-          {
-            error: "invalid_request",
-            message: `Capacity covers sprints of up to ${MAX_RANGE_DAYS} days`,
-          },
-          400,
-        );
-      }
+      // Milestones longer than a sprint (a release, a year) still get their work totals; only
+      // the day counts are left out, as for a milestone without dates.
+      const dated = Boolean(from && to && to >= from && daysBetween(from, to) < MAX_RANGE_DAYS);
       const scope = await scopeOf(availability, team);
       const ids = team.members.map((m) => m.gitlabUserId);
       const { paths, own } = await teamHolidays(availability, team);
-      const [patterns, timeOff, holidays] = dated
-        ? await stored(
-            Promise.all([
-              availability.store.patterns(scope, ids),
-              availability.store.timeOff(scope, ids, from, to),
-              availability.store.holidays(paths, own, from, to),
-            ]),
-          )
-        : [new Map(), [], []];
+      const [patterns, timeOff, holidays] =
+        dated && from && to
+          ? await stored(
+              Promise.all([
+                availability.store.patterns(scope, ids),
+                availability.store.timeOff(scope, ids, from, to),
+                availability.store.holidays(paths, own, from, to),
+              ]),
+            )
+          : [new Map(), [], []];
       const people: TeamMember[] = team.members.map((m) => ({
         gitlabUserId: m.gitlabUserId,
         username: m.username,
@@ -93,7 +86,9 @@ export function registerCapacityRoutes(
         patternSet: patterns.has(m.gitlabUserId),
       }));
       const result = sprintCapacity({
-        sprint,
+        sprint: dated
+          ? sprint
+          : { ...sprint, milestone: { ...sprint.milestone, startDate: null, dueDate: null } },
         people,
         timeOff,
         holidays: new Set(holidays.map((h) => h.date)),

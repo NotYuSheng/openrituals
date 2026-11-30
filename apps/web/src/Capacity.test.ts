@@ -15,6 +15,13 @@ describe("loadNote", () => {
     });
   });
 
+  it("calls a gap that rounds to zero on track", () => {
+    expect(loadNote({ remaining: 32 * H + 600, daysLeft: 4 })).toEqual({
+      text: "on track",
+      over: false,
+    });
+  });
+
   it("says nothing without dates, or with nothing left on either side", () => {
     expect(loadNote({ remaining: 8 * H, daysLeft: null })).toBeNull();
     expect(loadNote({ remaining: 0, daysLeft: 0 })).toBeNull();

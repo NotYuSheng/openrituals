@@ -22,7 +22,9 @@ export function loadNote(p: Pick<CapacityPerson, "remaining" | "daysLeft">): {
   if (p.daysLeft === null) return null;
   const remaining = toDays(p.remaining);
   if (remaining === 0 && p.daysLeft === 0) return null;
-  const gap = remaining - p.daysLeft;
+  // Rounded as shown, so a sliver over never reads "0 days over".
+  const gap = Math.round((remaining - p.daysLeft) * 10) / 10;
+  if (gap === 0) return { text: "on track", over: false };
   const days = (n: number) => `${fmt(n)} day${fmt(n) === "1" ? "" : "s"}`;
   if (gap > 0) return { text: `${days(gap)} over`, over: true };
   return { text: `${days(-gap)} spare`, over: false };
@@ -62,7 +64,7 @@ export function CapacitySection({
       <h3 id="cap-h">Capacity</h3>
       {!data.range && (
         <p className="cap-note">
-          Give the milestone a start and due date in GitLab to count available days.
+          Available days need a milestone with a start and due date, at most 186 days apart.
         </p>
       )}
       <div className="cap-scroll">
