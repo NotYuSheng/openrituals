@@ -4464,7 +4464,17 @@
             }
           },
           "410": {
-            "description": "The owner has no sign-in left, or is no longer in the group",
+            "description": "The owner has no sign-in left or left the group, or the group is gone: unsubscribe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached; try again later",
             "content": {
               "application/json": {
                 "schema": {

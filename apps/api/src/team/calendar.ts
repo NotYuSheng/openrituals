@@ -9,6 +9,7 @@ import {
   daysBetween,
   ErrorSchema,
   MAX_CALENDAR_DAYS,
+  type Milestone,
   type Sprint,
 } from "@openrituals/shared";
 import { randomToken, sha256 } from "../auth/crypto.js";
@@ -37,8 +38,9 @@ export interface CalendarDeps {
   publicUrl: string | null;
 }
 
-/** Milestones read per request at most: the ones nearest the range. */
+/** Milestones read per request at most (a feed's half year holds more): the nearest ones. */
 const MAX_SPRINTS = 8;
+const MAX_FEED_SPRINTS = 24;
 /** What a feed covers: a month back, half a year ahead. */
 const FEED_BACK_DAYS = 31;
 const FEED_AHEAD_DAYS = 183;
@@ -122,27 +124,55 @@ const feedRoute = createRoute({
   responses: {
     200: { description: "The feed", content: { "text/calendar": { schema: z.string() } } },
     404: json(ErrorSchema, "No such feed (or revoked)"),
-    410: json(ErrorSchema, "The owner has no sign-in left, or is no longer in the group"),
+    410: json(
+      ErrorSchema,
+      "The owner has no sign-in left or left the group, or the group is gone: unsubscribe",
+    ),
+    429: json(ErrorSchema, "GitLab rate limit reached; try again later"),
     502: json(ErrorSchema, "GitLab could not be reached"),
     503: json(ErrorSchema, "The database is unavailable"),
   },
 });
+
+/**
+ * Milestones whose dates touch from–to, the `max` nearest `focus` (a milestone running over it
+ * counts as nearest). Undated milestones have no place on a calendar.
+ */
+export function nearestSprints<M extends Pick<Milestone, "startDate" | "dueDate">>(
+  milestones: readonly M[],
+  q: { from: string; to: string; focus: string; maxSprints: number },
+): M[] {
+  const distance = (start: string, end: string) =>
+    q.focus < start ? daysBetween(q.focus, start) : q.focus > end ? daysBetween(end, q.focus) : 0;
+  return milestones
+    .flatMap((m) =>
+      m.startDate && m.dueDate && m.startDate <= q.to && m.dueDate >= q.from
+        ? [{ m, d: distance(m.startDate, m.dueDate) }]
+        : [],
+    )
+    .sort((a, b) => a.d - b.d)
+    .slice(0, q.maxSprints)
+    .map((x) => x.m);
+}
 
 /** Events for the team in from–to, read as `session`. */
 async function loadEvents(
   deps: { availability: AvailabilityDeps; sprints: SprintService },
   session: Session,
   team: Team,
-  q: { from: string; to: string; username: string | null },
+  q: {
+    from: string;
+    to: string;
+    username: string | null;
+    /** Sprints nearest this date are kept when there are too many. */
+    focus: string;
+    maxSprints: number;
+  },
 ) {
   const { availability, sprints } = deps;
   const group = team.group.path;
   const { data: milestones } = await sprints.milestones(session, group);
-  // Milestones whose dates touch the range, nearest first; undated ones have no place here.
-  const near = milestones
-    .filter((m) => m.startDate && m.dueDate && m.startDate <= q.to && m.dueDate >= q.from)
-    .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))
-    .slice(0, MAX_SPRINTS);
+  const near = nearestSprints(milestones, q);
   const sprintList: Sprint[] = [];
   for (const m of near) sprintList.push((await sprints.sprint(session, group, m.id)).data);
   const scope = await scopeOf(availability, team);
@@ -198,6 +228,8 @@ export function registerCalendarRoutes(
         from,
         to,
         username: person ?? null,
+        focus: from,
+        maxSprints: MAX_SPRINTS,
       });
       return c.json({ group, from, to, events }, 200);
     } catch (err) {
@@ -224,7 +256,13 @@ export function registerCalendarRoutes(
   app.openapi(createFeedRoute, async (c) => {
     const session = c.get("session");
     const { availability, publicUrl } = deps;
-    if (!session || !availability || !publicUrl) return c.json(unauthenticated, 401);
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    if (!publicUrl) {
+      return c.json(
+        { error: "feeds_unavailable", message: "Calendar feeds need PUBLIC_URL to be set" },
+        503,
+      );
+    }
     const { group } = c.req.valid("query");
     const { kind } = c.req.valid("json");
     try {
@@ -289,6 +327,8 @@ export function registerCalendarRoutes(
         from: addDays(today, -FEED_BACK_DAYS),
         to: addDays(today, FEED_AHEAD_DAYS),
         username: feed.kind === "me" ? me.username : null,
+        focus: today,
+        maxSprints: MAX_FEED_SPRINTS,
       });
       const name =
         feed.kind === "me" ? `${me.name} · ${team.group.name}` : `${team.group.name} (team)`;
@@ -302,6 +342,11 @@ export function registerCalendarRoutes(
       if (f.body.error === "not_a_member")
         return gone("The feed's owner is no longer in the group");
       if (f.status === 401) return gone("The feed's owner needs to sign in to OpenRituals again");
+      // Permanent: the group is gone or out of reach. Tell calendar apps to stop asking.
+      if (f.status === 403 || f.status === 404) {
+        return gone("The feed's group no longer exists, or its owner can't see it");
+      }
+      if (f.status === 429) return c.json(f.body, 429);
       return c.json(f.body, f.status === 503 ? 503 : 502);
     }
   });

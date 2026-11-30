@@ -2,7 +2,7 @@ import { addDays, type CalendarEvent } from "@openrituals/shared";
 
 /** Escapes TEXT values (RFC 5545 §3.3.11). */
 const text = (v: string) =>
-  v.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
 /** Folds a content line at 75 octets, never splitting a UTF-8 character. */
 function fold(line: string): string {
@@ -54,7 +54,8 @@ export function toIcs(events: readonly CalendarEvent[], name: string, now: Date)
       `CATEGORIES:${e.kind.toUpperCase()}`,
       "TRANSP:TRANSPARENT",
     );
-    if (e.url) lines.push(`URL:${text(e.url)}`);
+    // URL is a URI value, not TEXT: escaping would break links with commas.
+    if (e.url) lines.push(`URL:${e.url}`);
     if (e.ref) lines.push(`DESCRIPTION:${text(e.ref)}`);
     lines.push("END:VEVENT");
   }

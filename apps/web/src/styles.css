@@ -1569,16 +1569,18 @@ td.av-total {
   color: inherit;
 }
 
+/* Lightness, darkest to lightest: due, sprint, holiday, time off, start. */
 .cal-sprint,
 .cal-swatch.cal-sprint {
-  background: #e3e6eb;
-  color: #2d333b;
+  background: #8d96a3;
+  color: #0f1216;
   font-weight: 700;
 }
 
 .cal-start {
-  background: var(--accent-soft);
+  background: #f4f7fe;
   color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px #9db6f2;
 }
 
 .cal-due {

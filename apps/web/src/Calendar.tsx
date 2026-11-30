@@ -33,6 +33,8 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
+    // Never show another group's, person's or month's events while this loads.
+    setData(null);
     const q = new URLSearchParams({ group, from, to, ...(person && { person }) });
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
@@ -183,6 +185,13 @@ function Feeds({ group }: { group: string }) {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const q = `group=${encodeURIComponent(group)}`;
+
+  // A new feed's address belongs to the group it was made in.
+  useEffect(() => {
+    setCreated(null);
+    setStatus("");
+    setFeeds(null);
+  }, [group]);
 
   const load = useCallback(() => {
     fetchParsed(`/api/v1/calendar/feeds?${q}`, (v) => (v as { feeds: CalendarFeed[] }).feeds)
