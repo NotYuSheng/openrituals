@@ -205,3 +205,74 @@ const asFetchError = (err: Error) =>
   err instanceof FetchIcsError
     ? err
     : new FetchIcsError(`Could not fetch the calendar: ${err.message}`);
+
+export class WebhookError extends Error {}
+
+/**
+ * Posts JSON to a chat's incoming webhook, with the same guard as calendar fetches: https
+ * only, no private addresses (unless allowed), a time limit, and no redirects followed (a
+ * webhook that redirects is misconfigured, and following it would bypass the check).
+ */
+export function postWebhook(
+  url: string,
+  body: unknown,
+  options: FetchIcsOptions = {},
+): Promise<void> {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return Promise.reject(new WebhookError("The webhook address isn't a valid URL"));
+  }
+  if (target.protocol !== "https:") {
+    return Promise.reject(new WebhookError("Only https:// webhook addresses can be used"));
+  }
+  const host = target.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && !options.allowPrivate && isPrivateAddress(host)) {
+    return Promise.reject(new WebhookError(`${target.hostname} is a private network address`));
+  }
+  const payload = Buffer.from(JSON.stringify(body));
+  return new Promise((resolve, reject) => {
+    let req: ReturnType<typeof request>;
+    try {
+      req = request(
+        target,
+        {
+          method: "POST",
+          lookup: guardedLookup(options.allowPrivate ?? false),
+          headers: {
+            "content-type": "application/json",
+            "content-length": payload.length,
+            "user-agent": "OpenRituals",
+          },
+          timeout: IDLE_MS,
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          res.resume();
+          if (status >= 200 && status < 300) resolve();
+          else reject(new WebhookError(`The chat webhook answered HTTP ${status}`));
+        },
+      );
+    } catch (err) {
+      reject(new WebhookError(`Could not post to the chat: ${(err as Error).message}`));
+      return;
+    }
+    const timer = setTimeout(
+      () => req.destroy(new WebhookError("The chat webhook took too long to answer")),
+      TOTAL_MS,
+    );
+    req.on("close", () => clearTimeout(timer));
+    req.on("timeout", () =>
+      req.destroy(new WebhookError("The chat webhook took too long to answer")),
+    );
+    req.on("error", (err) =>
+      reject(
+        err instanceof WebhookError
+          ? err
+          : new WebhookError(`Could not post to the chat: ${err.message}`),
+      ),
+    );
+    req.end(payload);
+  });
+}

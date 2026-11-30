@@ -44,10 +44,16 @@ function fakeGitLab() {
     myTeamId: 5,
     parentHidden: false,
     removeJordan: false,
+    // Comments posted on tickets, as path → bodies.
+    notes: [] as { path: string; body: string }[],
   };
-  const impl: typeof fetch = async (input) => {
+  const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
+    if (init?.method === "POST" && /\/issues\/\d+\/notes$/.test(url.pathname)) {
+      state.notes.push({ path: url.pathname, body: JSON.parse(String(init.body)).body });
+      return Response.json({ id: 1 }, { status: 201 });
+    }
     if (state.down) return new Response("maintenance", { status: 503 });
     if (url.pathname === "/api/v4/groups/my-team")
       return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
@@ -108,7 +114,8 @@ const session = (who: Who): Session => ({
   accessToken: `token-${who}`,
   refreshToken: null,
   accessExpiresAt: null,
-  scopes: "read_api",
+  // Jordan's sign-in can write (the api scope); everyone else's can only read.
+  scopes: who === "jordan" ? "read_api api" : "read_api",
   expiresAt: new Date("2099-01-01T00:00:00Z"),
   lastSeenAt: new Date(),
 });
@@ -132,6 +139,12 @@ async function setup() {
   const store = new MemoryAvailabilityStore();
   const clock = { t: 1_000_000 };
   const directory = new TeamDirectory(client, () => clock.t);
+  // Chat messages the fake webhook received.
+  const chat: { url: string; body: { text: string } }[] = [];
+  const postWebhook = async (url: string, body: unknown) => {
+    if (url.includes("broken")) throw new Error("The chat webhook answered HTTP 404");
+    chat.push({ url, body: body as { text: string } });
+  };
   // Holiday feeds the fake fetcher can serve, by URL.
   const feeds = new Map<string, string>();
   const fetchIcs = async (url: string) => {
@@ -192,8 +205,9 @@ async function setup() {
     version: "1",
     gitlabUrl: GITLAB,
     now: () => new Date("2026-11-23T09:00:00Z"),
+    gitlab: client,
     sprints,
-    availability: { directory, store, fetchIcs },
+    availability: { directory, store, fetchIcs, postWebhook },
     auth: {
       oauth,
       sessions,
@@ -215,7 +229,7 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app, feeds, milestones };
+  return { gl, store, clock, as, app, feeds, milestones, chat };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -1091,5 +1105,104 @@ describe("standup API", () => {
     expect((await tz("Mars/Olympus", "2026-11-23")).status).toBe(400);
     expect((await post(as, "sam", { done: "no answer" })).status).toBe(400);
     expect((await post(as, "outsider", { rag: "green" })).status).toBe(403);
+  });
+});
+
+describe("sharing standups", () => {
+  const integrations = "/api/v1/team-integrations?group=my-team";
+  const HOOK = "https://chat.example.com/hooks/T000/B000/secret";
+
+  it("keeps the chat webhook to leads, and posts a standup there when asked", async () => {
+    const { as, chat } = await setup();
+    expect((await as("sam").send("PATCH", integrations, { chatWebhookUrl: HOOK })).status).toBe(
+      403,
+    );
+    expect(
+      (await as("jordan").send("PATCH", integrations, { chatWebhookUrl: "http://x.example/h" }))
+        .status,
+    ).toBe(400);
+    expect((await as("jordan").send("PATCH", integrations, { chatWebhookUrl: HOOK })).status).toBe(
+      200,
+    );
+    expect(await (await as("sam").get(integrations)).json()).toMatchObject({
+      chat: { configured: true, url: null },
+      comments: { available: false },
+      editable: false,
+    });
+    expect((await (await as("jordan").get(integrations)).json()).chat.url).toBe(HOOK);
+
+    const res = await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      tickets: ["my-team/core#1"],
+      done: "Parser",
+      rag: "amber",
+      share: { chat: true },
+    });
+    const body = await res.json();
+    expect(body.shared).toEqual({ chat: { ok: true, error: null }, comments: [] });
+    expect(chat).toHaveLength(1);
+    expect(chat[0]?.url).toBe(HOOK);
+    expect(chat[0]?.body.text).toBe(
+      "*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: my-team/core#1\nDone: Parser",
+    );
+  });
+
+  it("posts nowhere unless asked, and reports a chat that fails without losing the standup", async () => {
+    const { as, chat } = await setup();
+    await as("jordan").send("PATCH", integrations, { chatWebhookUrl: "https://broken.example/h" });
+    const quiet = await (
+      await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        rag: "green",
+      })
+    ).json();
+    expect(quiet.shared).toEqual({ chat: null, comments: [] });
+    const failed = await as("sam").send(
+      "PUT",
+      "/api/v1/standups/mine?group=my-team&date=2026-11-23",
+      {
+        rag: "green",
+        share: { chat: true },
+      },
+    );
+    expect(failed.status).toBe(200);
+    // Members get a plain message: the detail can name the webhook's host.
+    expect((await failed.json()).shared.chat).toEqual({
+      ok: false,
+      error: "The chat post failed; ask a lead to check the team's chat webhook",
+    });
+    const lead = await (
+      await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        rag: "green",
+        share: { chat: true },
+      })
+    ).json();
+    expect(lead.shared.chat.error).toBe("The chat webhook answered HTTP 404");
+    expect(chat).toHaveLength(0);
+  });
+
+  it("comments on the picked tickets only with a sign-in that can write", async () => {
+    const { as, gl } = await setup();
+    const post = (who: Who) =>
+      as(who).send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        tickets: ["my-team/core#1", "not a ref"],
+        done: "Reviewed",
+        rag: "green",
+        share: { comment: true },
+      });
+    const sam = await (await post("sam")).json();
+    expect(sam.shared.comments[0]).toMatchObject({ ref: "my-team/core#1", ok: false });
+    expect(sam.shared.comments[0].error).toContain("api scope");
+    expect(gl.state.notes).toHaveLength(0);
+
+    const jordan = await (await post("jordan")).json();
+    expect(jordan.shared.comments).toEqual([
+      { ref: "my-team/core#1", ok: true, error: null },
+      { ref: "not a ref", ok: false, error: "Not a ticket reference" },
+    ]);
+    expect(gl.state.notes).toEqual([
+      {
+        path: "/api/v4/projects/my-team%2Fcore/issues/1/notes",
+        body: expect.stringContaining("- **Done:** Reviewed"),
+      },
+    ]);
   });
 });

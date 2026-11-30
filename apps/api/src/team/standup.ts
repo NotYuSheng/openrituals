@@ -3,15 +3,24 @@ import {
   addDays,
   DEFAULT_PATTERN,
   RECORD_DAYS,
+  type Standup,
   StandupFeedSchema,
   StandupInputSchema,
+  StandupPostedSchema,
   StandupSchema,
+  standupComment,
+  standupDigest,
   standupMarks,
+  TeamIntegrationsChangeSchema,
+  TeamIntegrationsSchema,
   weekdayIndex,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
+import type { GitLabClient } from "../gitlab/client.js";
 import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
+import { postWebhook } from "./fetch-ics.js";
 import {
   type AvailabilityDeps,
   errors,
@@ -51,8 +60,51 @@ const postRoute = createRoute({
     }),
     body: { required: true, content: { "application/json": { schema: StandupInputSchema } } },
   },
-  responses: { 200: json(StandupSchema, "Saved"), ...errors },
+  responses: { 200: json(StandupPostedSchema, "Saved, with what sharing did"), ...errors },
 });
+
+const groupQuery = z.object({ group: groupParam });
+
+const integrationsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/team-integrations",
+  tags: ["rituals"],
+  summary: "Where standups can be shared: the team's chat, and comments on tickets",
+  request: { query: groupQuery },
+  responses: { 200: json(TeamIntegrationsSchema, "Integrations"), ...errors },
+});
+
+const setIntegrationsRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/team-integrations",
+  tags: ["rituals"],
+  summary: "Set or remove the team's chat webhook (Maintainers and Owners)",
+  request: {
+    query: groupQuery,
+    body: {
+      required: true,
+      content: { "application/json": { schema: TeamIntegrationsChangeSchema } },
+    },
+  },
+  responses: { 200: json(TeamIntegrationsSchema, "Saved"), ...errors },
+});
+
+/** Whether the person's GitLab sign-in can write (comment), not only read. */
+const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+
+/** A ticket reference such as my-team/core#5, split into project path and IID. */
+const REF = /^([\w.-]+(?:\/[\w.-]+)+)#(\d+)$/;
+
+/** At most this many ticket comments per standup. */
+const MAX_COMMENTS = 10;
+
+const longDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
 
 /**
  * The last RECORD_DAYS days up to today that someone in the team works (by their patterns),
@@ -85,9 +137,146 @@ const datesOnEarth = (now: Date) => [
 
 export function registerStandupRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: { availability: AvailabilityDeps | null; sprints: SprintService | null },
+  deps: {
+    availability: AvailabilityDeps | null;
+    sprints: SprintService | null;
+    gitlab: GitLabClient | null;
+  },
   clock: () => Date = () => new Date(),
 ) {
+  /** Posts a saved standup where asked; failures are reported, never thrown. */
+  async function share(
+    availability: AvailabilityDeps,
+    session: Session,
+    groupId: number,
+    who: { name: string; lead: boolean },
+    saved: Standup,
+    ask: { chat: boolean; comment: boolean },
+  ) {
+    const when = longDate(saved.date);
+    let chat: { ok: boolean; error: string | null } | null = null;
+    if (ask.chat) {
+      try {
+        const url = await stored(availability.store.chatWebhook(groupId));
+        if (!url) throw new Error("This team has no chat webhook set up");
+        await (availability.postWebhook ?? postWebhook)(url, {
+          text: standupDigest(saved, who.name, when),
+        });
+        chat = { ok: true, error: null };
+      } catch (err) {
+        // The detail can name the webhook's host, which only leads may see.
+        const detail = (err as Error).message;
+        console.warn(`Chat post for group ${groupId} failed:`, detail);
+        chat = {
+          ok: false,
+          error: who.lead
+            ? detail
+            : "The chat post failed; ask a lead to check the team's chat webhook",
+        };
+      }
+    }
+    const comments: { ref: string; ok: boolean; error: string | null }[] = [];
+    if (ask.comment && !saved.notWorking) {
+      for (const ref of saved.tickets.slice(0, MAX_COMMENTS)) {
+        const m = REF.exec(ref);
+        if (!m) {
+          comments.push({ ref, ok: false, error: "Not a ticket reference" });
+          continue;
+        }
+        if (!deps.gitlab) {
+          comments.push({ ref, ok: false, error: "GitLab isn't connected here" });
+          continue;
+        }
+        if (!canWrite(session)) {
+          comments.push({
+            ref,
+            ok: false,
+            error: "Your GitLab sign-in can only read; OpenRituals needs the api scope to comment",
+          });
+          continue;
+        }
+        try {
+          const res = await deps.gitlab.fetch(
+            session,
+            `/api/v4/projects/${encodeURIComponent(m[1] ?? "")}/issues/${m[2]}/notes`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ body: standupComment(saved, when) }),
+            },
+          );
+          comments.push(
+            res.ok
+              ? { ref, ok: true, error: null }
+              : { ref, ok: false, error: `GitLab answered ${res.status}` },
+          );
+        } catch (err) {
+          comments.push({ ref, ok: false, error: (err as Error).message });
+        }
+      }
+    }
+    return { chat, comments };
+  }
+
+  app.openapi(integrationsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      let { team, me } = await availability.directory.team(session, group);
+      // The address is a secret: confirm a lead's role with GitLab before showing it.
+      if (me.lead)
+        ({ team, me } = await availability.directory.team(session, group, { fresh: true }));
+      const url = await stored(availability.store.chatWebhook(team.group.id));
+      return c.json(
+        {
+          chat: { configured: Boolean(url), url: me.lead ? url : null },
+          comments: { available: canWrite(session) },
+          editable: me.lead,
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(setIntegrationsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const { chatWebhookUrl } = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      if (!me.lead) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: `Only Maintainers and Owners of ${team.group.path} can change where it posts`,
+          },
+          403,
+        );
+      }
+      await stored(
+        availability.store.setChatWebhook(team.group.id, chatWebhookUrl, me.gitlabUserId),
+      );
+      return c.json(
+        {
+          chat: { configured: Boolean(chatWebhookUrl), url: chatWebhookUrl },
+          comments: { available: canWrite(session) },
+          editable: true,
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(feedRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -201,7 +390,15 @@ export function registerStandupRoutes(
           }),
         );
       }
-      return c.json(saved, 200);
+      const shared = await share(
+        availability,
+        session,
+        team.group.id,
+        { name: me.name, lead: me.lead },
+        saved,
+        input.share,
+      );
+      return c.json({ ...saved, shared }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

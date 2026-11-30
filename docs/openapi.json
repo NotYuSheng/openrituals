@@ -1747,6 +1747,67 @@
         },
         "additionalProperties": false
       },
+      "TeamIntegrations": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "object",
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The webhook address, for leads only: anyone with it can post to the chat"
+              }
+            },
+            "required": [
+              "configured",
+              "url"
+            ]
+          },
+          "comments": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "Your sign-in can write to GitLab (OpenRituals was given the api scope)"
+              }
+            },
+            "required": [
+              "available"
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "comments",
+          "editable"
+        ]
+      },
+      "TeamIntegrationsChange": {
+        "type": "object",
+        "properties": {
+          "chatWebhookUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "format": "uri",
+            "description": "A Slack-compatible incoming webhook (https), or null to remove it"
+          }
+        },
+        "required": [
+          "chatWebhookUrl"
+        ]
+      },
       "StandupFeed": {
         "type": "object",
         "properties": {
@@ -1923,6 +1984,128 @@
           "updatedAt"
         ]
       },
+      "StandupPosted": {
+        "type": "object",
+        "properties": {
+          "gitlabUserId": {
+            "type": "integer"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "done": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "string"
+          },
+          "rag": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RagLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "notWorking": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shared": {
+            "type": "object",
+            "properties": {
+              "chat": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ok",
+                  "error"
+                ],
+                "description": "Null when not asked for"
+              },
+              "comments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error",
+                    "ref"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "chat",
+              "comments"
+            ]
+          }
+        },
+        "required": [
+          "gitlabUserId",
+          "date",
+          "milestone",
+          "tickets",
+          "done",
+          "next",
+          "blockers",
+          "rag",
+          "notWorking",
+          "updatedAt",
+          "shared"
+        ]
+      },
       "StandupInput": {
         "type": "object",
         "properties": {
@@ -1982,6 +2165,26 @@
             "type": "boolean",
             "default": false,
             "description": "Not working today"
+          },
+          "share": {
+            "type": "object",
+            "properties": {
+              "chat": {
+                "type": "boolean",
+                "default": false,
+                "description": "Post it to the team's chat"
+              },
+              "comment": {
+                "type": "boolean",
+                "default": false,
+                "description": "Add it as a comment on the picked tickets (needs the api scope)"
+              }
+            },
+            "default": {
+              "chat": false,
+              "comment": false
+            },
+            "description": "Opt-in, per post"
           }
         }
       },
@@ -4194,6 +4397,222 @@
         }
       }
     },
+    "/api/v1/team-integrations": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Where standups can be shared: the team's chat, and comments on tickets",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Integrations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamIntegrations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Set or remove the team's chat webhook (Maintainers and Owners)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamIntegrationsChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamIntegrations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/standups": {
       "get": {
         "tags": [
@@ -4365,11 +4784,11 @@
         },
         "responses": {
           "200": {
-            "description": "Saved",
+            "description": "Saved, with what sharing did",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Standup"
+                  "$ref": "#/components/schemas/StandupPosted"
                 }
               }
             }

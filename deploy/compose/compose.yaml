@@ -34,6 +34,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       DEFAULT_GROUP: ${DEFAULT_GROUP:-}
       HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
+      CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
     depends_on:
       postgres: { condition: service_healthy }
 

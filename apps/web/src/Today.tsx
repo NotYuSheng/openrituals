@@ -10,7 +10,10 @@ import {
   type Standup,
   type StandupFeed,
   StandupFeedSchema,
-  StandupSchema,
+  type StandupPosted,
+  StandupPostedSchema,
+  type TeamIntegrations,
+  TeamIntegrationsSchema,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
@@ -23,6 +26,7 @@ interface Context {
   items: SprintItem[];
   suggestion: HealthPerson | null;
   off: string | null;
+  integrations: TeamIntegrations | null;
 }
 
 /** Today (#24): post your standup, and see the team's. */
@@ -59,7 +63,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         ).catch(() => null);
         const milestone = currentSprint(milestones?.milestones ?? [], today);
         const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
-        const [sprint, health, availability] = await Promise.all([
+        const [sprint, health, availability, integrations] = await Promise.all([
           q
             ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
                 () => null,
@@ -74,6 +78,9 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
             (v) => AvailabilityResponseSchema.parse(v),
           ).catch(() => null),
+          fetchParsed(`/api/v1/team-integrations?group=${g}`, (v) =>
+            TeamIntegrationsSchema.parse(v),
+          ).catch(() => null),
         ]);
         if (n !== seq.current) return;
         setContext({
@@ -81,12 +88,19 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
           suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
           off: availability ? offReason(availability, myId, today) : null,
+          integrations,
         });
       } catch (err) {
         // The form still works without its context; say what went wrong.
         if (n === seq.current) {
           setError((err as Error).message);
-          setContext({ milestone: null, items: [], suggestion: null, off: null });
+          setContext({
+            milestone: null,
+            items: [],
+            suggestion: null,
+            off: null,
+            integrations: null,
+          });
         }
       }
     })();
@@ -113,6 +127,22 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       )}
       {group && (!context || !feed) && !error && <p>Loading today…</p>}
       {feed && <TeamFeed feed={feed} />}
+      {context?.integrations?.editable && (
+        <ChatSetting
+          group={group}
+          current={context.integrations.chat.url}
+          onSaved={(url) =>
+            setContext((c) =>
+              c?.integrations
+                ? {
+                    ...c,
+                    integrations: { ...c.integrations, chat: { configured: Boolean(url), url } },
+                  }
+                : c,
+            )
+          }
+        />
+      )}
     </section>
   );
 }
@@ -139,6 +169,10 @@ function StandupForm({
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? suggested);
   const [showAll, setShowAll] = useState(false);
+  const [toChat, setToChat] = useState(false);
+  const [toTickets, setToTickets] = useState(false);
+  const chatReady = context.integrations?.chat.configured ?? false;
+  const commentsReady = context.integrations?.comments.available ?? false;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -154,7 +188,7 @@ function StandupForm({
     setBusy(true);
     setStatus("");
     try {
-      StandupSchema.parse(
+      const posted = StandupPostedSchema.parse(
         await send(
           "PUT",
           `/api/v1/standups/mine?${new URLSearchParams({
@@ -170,10 +204,17 @@ function StandupForm({
             blockers,
             rag: notWorking ? null : rag,
             notWorking,
+            share: {
+              chat: toChat && chatReady,
+              comment: toTickets && commentsReady && !notWorking,
+            },
           },
         ),
       );
-      setStatus("Posted.");
+      setStatus(postedMessage(posted));
+      // Sharing is per post: an update shouldn't post to the chat or the tickets again.
+      setToChat(false);
+      setToTickets(false);
       onPosted();
     } catch (err) {
       setStatus((err as Error).message);
@@ -280,6 +321,33 @@ function StandupForm({
           </fieldset>
         </>
       )}
+      <fieldset className="su-share">
+        <legend>Also share it (optional)</legend>
+        <label className="av-check">
+          <input
+            type="checkbox"
+            checked={toChat && chatReady}
+            disabled={!chatReady}
+            onChange={(e) => setToChat(e.target.checked)}
+          />
+          Post to the team's chat
+          {!chatReady && (
+            <span className="hl-muted"> (a lead can add the chat's webhook below)</span>
+          )}
+        </label>
+        <label className="av-check">
+          <input
+            type="checkbox"
+            checked={toTickets && commentsReady}
+            disabled={!commentsReady || notWorking}
+            onChange={(e) => setToTickets(e.target.checked)}
+          />
+          Comment on the picked tickets in GitLab
+          {!commentsReady && (
+            <span className="hl-muted"> (needs OpenRituals to have write access to GitLab)</span>
+          )}
+        </label>
+      </fieldset>
       <div className="su-post">
         <button type="submit" className="av-primary" disabled={busy || (!notWorking && !rag)}>
           {existing ? "Update standup" : "Post standup"}
@@ -289,6 +357,86 @@ function StandupForm({
         </span>
       </div>
     </form>
+  );
+}
+
+/** "Posted." plus where it was shared, and anything that failed. */
+export function postedMessage(p: StandupPosted): string {
+  const parts = ["Posted."];
+  if (p.shared.chat) {
+    parts.push(
+      p.shared.chat.ok ? "Sent to the chat." : `The chat post failed: ${p.shared.chat.error}`,
+    );
+  }
+  const ok = p.shared.comments.filter((c) => c.ok).map((c) => c.ref);
+  const bad = p.shared.comments.filter((c) => !c.ok);
+  if (ok.length) parts.push(`Commented on ${ok.join(", ")}.`);
+  for (const c of bad) parts.push(`No comment on ${c.ref}: ${c.error}.`);
+  return parts.join(" ");
+}
+
+/** For leads: the chat's incoming webhook (a secret: anyone with it can post). */
+function ChatSetting({
+  group,
+  current,
+  onSaved,
+}: {
+  group: string;
+  current: string | null;
+  onSaved: (url: string | null) => void;
+}) {
+  const id = useId();
+  const [url, setUrl] = useState(current ?? "");
+  const [status, setStatus] = useState("");
+  const save = async (value: string | null) => {
+    setStatus("");
+    try {
+      await send("PATCH", `/api/v1/team-integrations?group=${encodeURIComponent(group)}`, {
+        chatWebhookUrl: value,
+      });
+      setStatus(value ? "Saved. Standups can now be posted to the chat." : "Removed.");
+      if (!value) setUrl("");
+      onSaved(value);
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+  return (
+    <section aria-labelledby={`${id}-h`} className="hc">
+      <h3 id={`${id}-h`}>Team chat</h3>
+      <p className="hc-empty">
+        An incoming webhook address (Slack, Mattermost, Rocket.Chat and others that take Slack's
+        format). Only Maintainers and Owners see it.
+      </p>
+      <form
+        className="cal-created-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(url.trim() || null);
+        }}
+      >
+        <label htmlFor={`${id}-url`} className="sr-only">
+          Chat webhook address
+        </label>
+        <input
+          id={`${id}-url`}
+          type="url"
+          inputMode="url"
+          placeholder="https://chat.example.com/hooks/…"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <button type="submit">Save</button>
+        {current && (
+          <button type="button" onClick={() => save(null)}>
+            Remove
+          </button>
+        )}
+      </form>
+      <p className="hc-status" aria-live="polite">
+        {status}
+      </p>
+    </section>
   );
 }
 

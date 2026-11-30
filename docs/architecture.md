@@ -129,7 +129,14 @@ blockers; and "will your due dates hold?", with the rules engine's answer sugges
 person, team and day (`PUT /api/v1/standups/mine`), and its answer becomes your reported RAG
 for the sprint in Health. "Not working today" is a valid post; days someone doesn't work
 (time off, holidays, their pattern) are marked off, never missed. `GET /api/v1/standups`
-gives the team's updates and a posted / missed / off record for the last five weekdays.
+gives the team's updates and a posted / missed / off record for the team's last five working
+days.
+
+Each post can also, if the person ticks it, go to the team's chat (a Slack-compatible
+incoming webhook that only leads can see or set, posted through the same private-address
+guard as calendar fetches) and become a comment on the picked tickets. Comments need the
+`api` scope (`GITLAB_SCOPES`); without it the option is off. These are the person's own,
+explicit actions from the browser; writes by agent tokens will go through drafts (#31).
 
 ## Authentication
 

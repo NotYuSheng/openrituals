@@ -25,6 +25,8 @@ const ConfigSchema = z
     COOKIE_SECURE: z.enum(["true", "false"]).optional(),
     /** Let leads import holiday calendars from private network addresses (internal servers). */
     HOLIDAY_FETCH_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
+    /** Let teams post standups to chat webhooks on private network addresses (self-hosted chat). */
+    CHAT_WEBHOOK_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
   })
   .transform((env) => {
     const trim = (u: string | undefined) => u?.replace(/\/+$/, "");
@@ -53,6 +55,7 @@ const ConfigSchema = z
         intervalMs: env.SYNC_INTERVAL_MINUTES * 60_000,
       },
       holidayFetchAllowPrivate: env.HOLIDAY_FETCH_ALLOW_PRIVATE === "true",
+      chatWebhookAllowPrivate: env.CHAT_WEBHOOK_ALLOW_PRIVATE === "true",
       cookieSecure: env.COOKIE_SECURE
         ? env.COOKIE_SECURE === "true"
         : publicUrl.startsWith("https://"),

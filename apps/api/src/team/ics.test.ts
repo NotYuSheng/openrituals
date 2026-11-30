@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { FetchIcsError, fetchIcs, isPrivateAddress } from "./fetch-ics.js";
+import {
+  FetchIcsError,
+  fetchIcs,
+  isPrivateAddress,
+  postWebhook,
+  WebhookError,
+} from "./fetch-ics.js";
 import { IcsError, parseIcs } from "./ics.js";
 
 const cal = (...lines: string[]) =>
@@ -256,5 +262,14 @@ describe("fetchIcs", () => {
 
   it("only fetches https", async () => {
     await expect(fetchIcs("http://example.com/a.ics")).rejects.toThrow(/Only https/);
+  });
+});
+
+describe("postWebhook", () => {
+  it("refuses plain http and private addresses before connecting", async () => {
+    await expect(postWebhook("http://chat.example.com/h", {})).rejects.toThrow(/Only https/);
+    await expect(postWebhook("https://127.0.0.1/h", {})).rejects.toThrow(WebhookError);
+    await expect(postWebhook("https://[::ffff:7f00:1]/h", {})).rejects.toThrow(/private/);
+    await expect(postWebhook("https://localhost/h", {})).rejects.toThrow(/private/);
   });
 });
