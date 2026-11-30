@@ -16,6 +16,16 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** A person's calendar feeds in a group, newest first. */
+  feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
+  createFeed(
+    f: Omit<StoredFeed, "id" | "createdAt" | "lastUsedAt">,
+    tokenHash: string,
+  ): Promise<StoredFeed>;
+  /** Removes one of the person's feeds; false when it isn't theirs or doesn't exist. */
+  deleteFeed(userId: number, id: string): Promise<boolean>;
+  /** The feed for a token hash, marking it used. */
+  useFeed(tokenHash: string): Promise<StoredFeed | null>;
   /** Reported RAG for a team's sprint, by GitLab user ID. */
   reports(groupId: number, milestoneId: string): Promise<Map<number, RagReported>>;
   setReport(
@@ -91,6 +101,36 @@ export const legacyScope = (path: string) => `legacy:${path}`;
 export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
 export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+export interface StoredFeed {
+  id: string;
+  gitlabUserId: number;
+  groupId: number;
+  groupPath: string;
+  kind: "me" | "team";
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+interface FeedRow {
+  id: string;
+  gitlab_user_id: string;
+  group_id: string;
+  group_path: string;
+  kind: "me" | "team";
+  created_at: Date;
+  last_used_at: Date | null;
+}
+
+const fromFeedRow = (r: FeedRow): StoredFeed => ({
+  id: r.id,
+  gitlabUserId: Number(r.gitlab_user_id),
+  groupId: Number(r.group_id),
+  groupPath: r.group_path,
+  kind: r.kind,
+  createdAt: r.created_at.toISOString(),
+  lastUsedAt: r.last_used_at?.toISOString() ?? null,
+});
+
 /** A group by GitLab ID and lowercase full path. */
 export type OwnGroup = { id: number; path: string };
 
@@ -155,6 +195,36 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async feeds(userId: number, groupId: number) {
+    const rows = await this.sql<FeedRow[]>`
+      select id, gitlab_user_id, group_id, group_path, kind, created_at, last_used_at
+      from calendar_feeds where gitlab_user_id = ${userId} and group_id = ${groupId}
+      order by created_at desc`;
+    return rows.map(fromFeedRow);
+  }
+
+  async createFeed(f: Omit<StoredFeed, "id" | "createdAt" | "lastUsedAt">, tokenHash: string) {
+    const [row] = await this.sql<FeedRow[]>`
+      insert into calendar_feeds (token_hash, gitlab_user_id, group_id, group_path, kind)
+      values (${tokenHash}, ${f.gitlabUserId}, ${f.groupId}, ${f.groupPath}, ${f.kind})
+      returning id, gitlab_user_id, group_id, group_path, kind, created_at, last_used_at`;
+    return fromFeedRow(row as FeedRow);
+  }
+
+  async deleteFeed(userId: number, id: string) {
+    if (!UUID.test(id)) return false;
+    const res = await this.sql`
+      delete from calendar_feeds where id = ${id}::uuid and gitlab_user_id = ${userId}`;
+    return res.count > 0;
+  }
+
+  async useFeed(tokenHash: string) {
+    const [row] = await this.sql<FeedRow[]>`
+      update calendar_feeds set last_used_at = now() where token_hash = ${tokenHash}
+      returning id, gitlab_user_id, group_id, group_path, kind, created_at, last_used_at`;
+    return row ? fromFeedRow(row) : null;
+  }
 
   async reports(groupId: number, milestoneId: string) {
     const rows = await this.sql<
@@ -404,6 +474,37 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #feeds = new Map<string, StoredFeed & { tokenHash: string }>();
+  async feeds(userId: number, groupId: number) {
+    return [...this.#feeds.values()]
+      .filter((f) => f.gitlabUserId === userId && f.groupId === groupId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(({ tokenHash: _, ...f }) => ({ ...f }));
+  }
+  async createFeed(f: Omit<StoredFeed, "id" | "createdAt" | "lastUsedAt">, tokenHash: string) {
+    const feed = {
+      ...f,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    this.#feeds.set(feed.id, { ...feed, tokenHash });
+    return { ...feed };
+  }
+  async deleteFeed(userId: number, id: string) {
+    const f = this.#feeds.get(id);
+    return Boolean(f && f.gitlabUserId === userId && this.#feeds.delete(id));
+  }
+  async useFeed(tokenHash: string) {
+    for (const f of this.#feeds.values()) {
+      if (f.tokenHash !== tokenHash) continue;
+      f.lastUsedAt = new Date().toISOString();
+      const { tokenHash: _, ...out } = f;
+      return { ...out };
+    }
+    return null;
+  }
+
   readonly #reports = new Map<string, RagReported>();
   async reports(groupId: number, milestoneId: string) {
     const out = new Map<number, RagReported>();

@@ -318,4 +318,20 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.reports(5, m)).toEqual(new Map([[3, r]]));
     expect((await store.reports(5, "gid://gitlab/Milestone/2")).size).toBe(0);
   });
+
+  it("stores calendar feeds by token hash, per person", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const f = await store.createFeed(
+      { gitlabUserId: 3, groupId: 5, groupPath: "my-team", kind: "me" },
+      "hash-1",
+    );
+    expect(f).toMatchObject({ kind: "me", lastUsedAt: null });
+    expect((await store.useFeed("hash-1"))?.lastUsedAt).not.toBeNull();
+    expect(await store.useFeed("hash-2")).toBeNull();
+    expect(await store.feeds(3, 5)).toHaveLength(1);
+    expect(await store.feeds(4, 5)).toEqual([]);
+    expect(await store.deleteFeed(4, f.id)).toBe(false);
+    expect(await store.deleteFeed(3, f.id)).toBe(true);
+    expect(await store.useFeed("hash-1")).toBeNull();
+  });
 });

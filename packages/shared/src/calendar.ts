@@ -1,0 +1,186 @@
+import { z } from "zod";
+import { type Holiday, type TeamMember, TIME_OFF_LABELS, type TimeOff } from "./availability.js";
+import type { Sprint } from "./sprints.js";
+
+/**
+ * Calendar (#22): sprint dates, ticket starts and due dates, time off and holidays as one
+ * list of events, for the month grid and for .ics feeds. Feeds leave out time-off notes,
+ * since a feed address is easily shared.
+ */
+
+export const CALENDAR_KINDS = ["sprint", "start", "due", "time_off", "holiday"] as const;
+export const CalendarKindSchema = z.enum(CALENDAR_KINDS).meta({ id: "CalendarEventKind" });
+export type CalendarKind = z.infer<typeof CalendarKindSchema>;
+
+/** Longest range one calendar request covers, in days. */
+export const MAX_CALENDAR_DAYS = 62;
+
+export const CalendarEventSchema = z
+  .object({
+    id: z.string().meta({ description: "Stable across requests, e.g. due:my-team/core#5" }),
+    kind: CalendarKindSchema,
+    start: z.iso.date(),
+    end: z.iso.date().meta({ description: "Inclusive" }),
+    title: z.string(),
+    person: z
+      .object({ username: z.string(), name: z.string() })
+      .nullable()
+      .meta({ description: "Whose time off or ticket; null for sprints and holidays" }),
+    ref: z.string().nullable().meta({ description: "Ticket reference, for starts and dues" }),
+    url: z.string().nullable(),
+  })
+  .meta({ id: "CalendarEvent" });
+export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
+
+export const CalendarResponseSchema = z
+  .object({
+    group: z.string(),
+    from: z.iso.date(),
+    to: z.iso.date(),
+    events: z.array(CalendarEventSchema).meta({ description: "By start date" }),
+  })
+  .meta({ id: "CalendarResponse" });
+export type CalendarResponse = z.infer<typeof CalendarResponseSchema>;
+
+export const CalendarFeedKindSchema = z
+  .enum(["me", "team"])
+  .meta({ id: "CalendarFeedKind", description: "Your own events, or the whole team's" });
+
+export const CalendarFeedSchema = z
+  .object({
+    id: z.string(),
+    kind: CalendarFeedKindSchema,
+    group: z.string(),
+    createdAt: z.iso.datetime({ offset: true }),
+    lastUsedAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .meta({ id: "CalendarFeed" });
+export type CalendarFeed = z.infer<typeof CalendarFeedSchema>;
+
+export const CreatedCalendarFeedSchema = CalendarFeedSchema.extend({
+  url: z.string().meta({
+    description:
+      "The private address to subscribe to. Shown once; anyone with it can read the feed",
+  }),
+}).meta({ id: "CreatedCalendarFeed" });
+
+const PORTION: Record<TimeOff["portion"], string> = {
+  full: "",
+  am: " (morning)",
+  pm: " (afternoon)",
+};
+
+export interface CalendarInput {
+  sprints: readonly Pick<Sprint, "milestone" | "items">[];
+  people: readonly Pick<TeamMember, "gitlabUserId" | "username" | "name">[];
+  timeOff: readonly TimeOff[];
+  holidays: readonly Holiday[];
+  from: string;
+  to: string;
+  /** Only this person's tickets and time off (sprints and holidays still show). */
+  username?: string | null;
+}
+
+const overlaps = (start: string, end: string, from: string, to: string) =>
+  start <= to && end >= from;
+
+/** Every event touching from–to, by start date. Open tickets only: done work has no dates left. */
+export function buildCalendar(input: CalendarInput): CalendarEvent[] {
+  const { from, to } = input;
+  const events: CalendarEvent[] = [];
+  const mine = (username: string) => !input.username || username === input.username;
+
+  for (const s of input.sprints) {
+    const m = s.milestone;
+    if (m.startDate && m.dueDate && overlaps(m.startDate, m.dueDate, from, to)) {
+      events.push({
+        id: `sprint:${m.id}`,
+        kind: "sprint",
+        start: m.startDate,
+        end: m.dueDate,
+        title: m.title,
+        person: null,
+        ref: null,
+        url: m.webUrl,
+      });
+    }
+    for (const i of s.items) {
+      if (i.state !== "open") continue;
+      const who = i.assignees.filter((a) => mine(a.username));
+      if (input.username && !who.length) continue;
+      const person =
+        who.length === 1 && who[0] ? { username: who[0].username, name: who[0].name } : null;
+      const names = i.assignees.map((a) => a.name).join(", ");
+      const suffix = names ? ` (${names})` : "";
+      if (i.startDate && i.startDate >= from && i.startDate <= to) {
+        events.push({
+          id: `start:${i.ref}`,
+          kind: "start",
+          start: i.startDate,
+          end: i.startDate,
+          title: `Starts: ${i.title}${suffix}`,
+          person,
+          ref: i.ref,
+          url: i.webUrl,
+        });
+      }
+      if (i.dueDate && i.dueDate >= from && i.dueDate <= to) {
+        events.push({
+          id: `due:${i.ref}`,
+          kind: "due",
+          start: i.dueDate,
+          end: i.dueDate,
+          title: `Due: ${i.title}${suffix}`,
+          person,
+          ref: i.ref,
+          url: i.webUrl,
+        });
+      }
+    }
+  }
+
+  const byId = new Map(input.people.map((p) => [p.gitlabUserId, p]));
+  for (const t of input.timeOff) {
+    const p = byId.get(t.gitlabUserId);
+    if (!p || !mine(p.username) || !overlaps(t.startDate, t.endDate, from, to)) continue;
+    events.push({
+      id: `time_off:${t.id}`,
+      kind: "time_off",
+      start: t.startDate,
+      end: t.endDate,
+      // No note: it can be personal, and feeds travel.
+      title: `${p.name}: ${TIME_OFF_LABELS[t.kind]}${PORTION[t.portion]}`,
+      person: { username: p.username, name: p.name },
+      ref: null,
+      url: null,
+    });
+  }
+
+  const holidayDays = new Map<string, Set<string>>();
+  for (const h of input.holidays) {
+    if (h.date < from || h.date > to) continue;
+    const names = holidayDays.get(h.date) ?? new Set<string>();
+    names.add(h.name);
+    holidayDays.set(h.date, names);
+  }
+  for (const [date, names] of holidayDays) {
+    events.push({
+      id: `holiday:${date}`,
+      kind: "holiday",
+      start: date,
+      end: date,
+      title: [...names].join(", "),
+      person: null,
+      ref: null,
+      url: null,
+    });
+  }
+
+  const order = (k: CalendarKind) => CALENDAR_KINDS.indexOf(k);
+  return events.sort(
+    (a, b) =>
+      a.start.localeCompare(b.start) ||
+      order(a.kind) - order(b.kind) ||
+      a.title.localeCompare(b.title),
+  );
+}

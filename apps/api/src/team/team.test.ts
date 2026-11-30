@@ -43,6 +43,7 @@ function fakeGitLab() {
     hugeGroup: false,
     myTeamId: 5,
     parentHidden: false,
+    removeJordan: false,
   };
   const impl: typeof fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -55,6 +56,9 @@ function fakeGitLab() {
       if (state.parentHidden) return new Response("forbidden", { status: 403 });
       return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
     }
+    // Calendar feeds look the group up by ID, so a rename doesn't break them.
+    if (url.pathname === "/api/v4/groups/5")
+      return Response.json({ id: 5, full_path: "my-team", name: "My Team" });
     if (url.pathname === "/api/v4/groups/my-team-renamed")
       return Response.json({ id: 5, full_path: "my-team-renamed", name: "My Team" });
     if (url.pathname === "/api/v4/groups/99/members/all")
@@ -75,6 +79,7 @@ function fakeGitLab() {
         return Response.json([member("sam")], { headers: { "x-next-page": String(page + 1) } });
       }
       // Two pages, a bot, a blocked user, and Jordan listed twice (inherited + direct).
+      if (state.removeJordan) return Response.json([member("sam"), member("alex")]);
       if (url.searchParams.get("page") === "2") {
         return Response.json([member("jordan", { access_level: 30 })]);
       }
@@ -169,7 +174,7 @@ async function setup() {
       group,
       milestone: sprint2,
       items: [
-        ticket(1, ["sam"], 16 * H, 4 * H),
+        { ...ticket(1, ["sam"], 16 * H, 4 * H), startDate: "2026-11-17", dueDate: "2026-11-27" },
         ticket(2, ["sam", "jordan"], 8 * H),
         ticket(3, ["contractor"], 8 * H),
       ],
@@ -186,6 +191,7 @@ async function setup() {
   const app = createApp({
     version: "1",
     gitlabUrl: GITLAB,
+    now: () => new Date("2026-11-23T09:00:00Z"),
     sprints,
     availability: { directory, store, fetchIcs },
     auth: {
@@ -916,5 +922,78 @@ describe("health API", () => {
     );
     expect((await (await as("jordan").get(path)).json()).editable).toBe(true);
     expect((await as("outsider").get(path)).status).toBe(403);
+  });
+});
+
+describe("calendar API", () => {
+  it("lists sprint dates, ticket dates, time off and holidays for a range", async () => {
+    const { as } = await setup();
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(2),
+      note: "private",
+    });
+    const res = await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.events.map((e: { kind: string; start: string }) => `${e.start} ${e.kind}`)).toEqual(
+      ["2026-11-16 sprint", "2026-11-17 start", "2026-11-18 time_off", "2026-11-27 due"],
+    );
+    expect(JSON.stringify(body)).not.toContain("private");
+    const mine = await (
+      await as("sam").get(
+        "/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30&person=alex",
+      )
+    ).json();
+    expect(mine.events.map((e: { kind: string }) => e.kind)).toEqual(["sprint", "time_off"]);
+    expect(
+      (await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-01&to=2027-01-31")).status,
+    ).toBe(400);
+  });
+
+  it("serves a private .ics feed by token, without a sign-in cookie, until revoked", async () => {
+    const { as, app } = await setup();
+    const created = await as("sam").send("POST", "/api/v1/calendar/feeds?group=my-team", {
+      kind: "me",
+    });
+    expect(created.status).toBe(201);
+    const feed = await created.json();
+    expect(feed.url).toMatch(/^http:\/\/x\/api\/v1\/calendar\/feed\/[A-Za-z0-9_-]+\.ics$/);
+    const path = new URL(feed.url).pathname;
+
+    const res = await app.request(path); // no cookie
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/calendar");
+    const ics = await res.text();
+    expect(ics).toContain("BEGIN:VCALENDAR");
+    expect(ics).toContain("SUMMARY:Due: Ticket 1 (sam)");
+    expect(ics).toContain("X-WR-CALNAME:OpenRituals: Sam · My Team");
+
+    // Listed (without the address), marked used, and revocable.
+    const list = await (await as("sam").get("/api/v1/calendar/feeds?group=my-team")).json();
+    expect(list.feeds).toHaveLength(1);
+    expect(list.feeds[0].lastUsedAt).not.toBeNull();
+    expect(JSON.stringify(list)).not.toContain(path.split("/").pop());
+    expect(
+      (await as("jordan").send("DELETE", `/api/v1/calendar/feeds/${feed.id}?group=my-team`)).status,
+    ).toBe(404);
+    expect(
+      (await as("sam").send("DELETE", `/api/v1/calendar/feeds/${feed.id}?group=my-team`)).status,
+    ).toBe(204);
+    expect((await app.request(path)).status).toBe(404);
+    expect(
+      (await app.request("/api/v1/calendar/feed/not-a-real-token-at-all-0000.ics")).status,
+    ).toBe(404);
+  });
+
+  it("stops a feed when its owner leaves the group", async () => {
+    const { as, app, gl } = await setup();
+    const feed = await (
+      await as("jordan").send("POST", "/api/v1/calendar/feeds?group=my-team", { kind: "team" })
+    ).json();
+    const path = new URL(feed.url).pathname;
+    const ics = await (await app.request(path)).text();
+    expect(ics).toContain("X-WR-CALNAME:OpenRituals: My Team (team)");
+    gl.state.removeJordan = true;
+    expect((await app.request(path)).status).toBe(410);
   });
 });

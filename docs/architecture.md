@@ -110,6 +110,18 @@ The Health page (`/health`) shows this per person next to what they **reported**
 left, a strip of the days they have left, a "needs attention" table with a suggested fix per
 ticket, and a plain-text summary to copy into a standup thread.
 
+## Calendar
+
+`GET /api/v1/calendar` lists sprint dates, open tickets' starts and due dates, time off and
+holidays for up to 62 days; the Team page shows it as a month (a list on phones).
+
+Calendar apps subscribe to private `.ics` feeds (`POST /api/v1/calendar/feeds`: your own
+events, or the team's). The address carries a random token, shown once; only its hash is
+stored, and the owner can revoke it. Calendar apps send no cookie, so a feed reads GitLab as
+its owner through their most recent sign-in, re-checks membership by group ID (renames keep
+working), and stops (410) when they leave the group or have no sign-in left. Feeds cover a
+month back and six months ahead, and never include time-off notes.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API
