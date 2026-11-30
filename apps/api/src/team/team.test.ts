@@ -5,6 +5,7 @@ import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { GitLabClient } from "../gitlab/client.js";
 import { GitLabOAuth } from "../gitlab/oauth.js";
 import { TeamDirectory } from "./directory.js";
+import { FetchIcsError } from "./fetch-ics.js";
 import { MemoryAvailabilityStore } from "./store.js";
 
 const GITLAB = "http://gitlab.internal:8929";
@@ -30,13 +31,18 @@ const member = (username: Who, over: Record<string, unknown> = {}) => ({
 });
 
 function fakeGitLab() {
-  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false };
+  // myTeamId: a new group can take my-team's path after it is renamed to my-team-renamed.
+  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false, myTeamId: 5 };
   const impl: typeof fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     if (state.down) return new Response("maintenance", { status: 503 });
     if (url.pathname === "/api/v4/groups/my-team")
-      return Response.json({ id: 5, full_path: "my-team", name: "My Team" });
+      return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
+    if (url.pathname === "/api/v4/groups/my-team-renamed")
+      return Response.json({ id: 5, full_path: "my-team-renamed", name: "My Team" });
+    if (url.pathname === "/api/v4/groups/99/members/all")
+      return Response.json([member("mallory"), member("sam"), member("jordan")]);
     // Someone else's top-level group, with Sam added as a member and Mallory as Owner.
     if (url.pathname === "/api/v4/groups/mallory-grp")
       return Response.json({ id: 66, full_path: "mallory-grp", name: "Mallory" });
@@ -105,10 +111,17 @@ async function setup() {
   const store = new MemoryAvailabilityStore();
   const clock = { t: 1_000_000 };
   const directory = new TeamDirectory(client, () => clock.t);
+  // Holiday feeds the fake fetcher can serve, by URL.
+  const feeds = new Map<string, string>();
+  const fetchIcs = async (url: string) => {
+    const body = feeds.get(url);
+    if (body === undefined) throw new FetchIcsError("The calendar address returned HTTP 404");
+    return body;
+  };
   const app = createApp({
     version: "1",
     gitlabUrl: GITLAB,
-    availability: { directory, store },
+    availability: { directory, store, fetchIcs },
     auth: {
       oauth,
       sessions,
@@ -130,7 +143,7 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app };
+  return { gl, store, clock, as, app, feeds };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -418,5 +431,209 @@ describe("availability API", () => {
     const res = await as("sam").get(`/api/v1/availability?${RANGE}`);
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe("database_unavailable");
+  });
+});
+
+const ics = (...events: [string, string][]) =>
+  [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    ...events.flatMap(([date, name]) => [
+      "BEGIN:VEVENT",
+      `DTSTART;VALUE=DATE:${date.replaceAll("-", "")}`,
+      `SUMMARY:${name}`,
+      "END:VEVENT",
+    ]),
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+const FEED = "https://holidays.example.com/public.ics";
+
+describe("holiday calendars", () => {
+  it("lets a lead import from a file, and takes holidays off everyone's days", async () => {
+    const { as } = await setup();
+    const res = await as("jordan").send(
+      "POST",
+      "/api/v1/availability/holiday-calendars?group=my-team",
+      {
+        name: "Public holidays",
+        ics: ics(["2026-11-18", "Founders' Day"], ["2027-01-01", "New Year's Day"]),
+      },
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.calendar).toMatchObject({
+      name: "Public holidays",
+      group: "my-team",
+      url: null,
+      holidays: 2,
+      firstDate: "2026-11-18",
+      lastDate: "2027-01-01",
+      editable: true,
+    });
+    expect(body.skipped).toEqual({ recurring: 0, invalid: 0 });
+
+    const view = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(view.holidays).toEqual([
+      { date: "2026-11-18", name: "Founders' Day", calendarId: body.calendar.id },
+    ]);
+  });
+
+  it("only lets leads import, refresh or remove calendars", async () => {
+    const { as, feeds, gl } = await setup();
+    feeds.set(FEED, ics(["2026-11-18", "Founders' Day"]));
+    const path = "/api/v1/availability/holiday-calendars?group=my-team";
+    expect((await as("sam").send("POST", path, { name: "x", url: FEED })).status).toBe(403);
+    const created = await (await as("jordan").send("POST", path, { name: "x", url: FEED })).json();
+    const id = created.calendar.id;
+    const listed = await (await as("sam").get(path)).json();
+    expect(listed.calendars).toHaveLength(1);
+    // Feed addresses can hold a secret: only people who can change the calendar see them.
+    expect(listed.calendars[0]).toMatchObject({ editable: false, source: "url", url: null });
+    const forLead = await (await as("jordan").get(path)).json();
+    expect(forLead.calendars[0]).toMatchObject({ editable: true, url: FEED });
+    // Demoted a moment ago, still cached as a lead: the address is checked against GitLab.
+    gl.state.jordanLevel = 30;
+    const demoted = await (await as("jordan").get(path)).json();
+    expect(demoted.calendars[0]).toMatchObject({ editable: false, url: null });
+    gl.state.jordanLevel = 40;
+    const one = `/api/v1/availability/holiday-calendars/${id}`;
+    expect((await as("sam").send("POST", `${one}/refresh?group=my-team`)).status).toBe(403);
+    expect((await as("sam").send("DELETE", `${one}?group=my-team`)).status).toBe(403);
+    expect((await as("outsider").get(path)).status).toBe(403);
+  });
+
+  it("refreshes a calendar from its address, replacing its holidays", async () => {
+    const { as, feeds } = await setup();
+    feeds.set(FEED, ics(["2026-11-18", "Founders' Day"]));
+    const path = "/api/v1/availability/holiday-calendars?group=my-team";
+    const { calendar } = await (
+      await as("jordan").send("POST", path, { name: "x", url: FEED })
+    ).json();
+    feeds.set(FEED, ics(["2026-11-19", "Moved Day"], ["2026-11-20", "Extra Day"]));
+    const res = await as("jordan").send(
+      "POST",
+      `/api/v1/availability/holiday-calendars/${calendar.id}/refresh?group=my-team`,
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).calendar.holidays).toBe(2);
+    const view = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(view.holidays.map((h: { date: string }) => h.date)).toEqual([
+      "2026-11-19",
+      "2026-11-20",
+    ]);
+  });
+
+  it("applies a parent group's calendar to teams below it, but only the parent can change it", async () => {
+    const { as } = await setup();
+    const { calendar } = await (
+      await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+        name: "Organisation holidays",
+        ics: ics(["2026-11-18", "Founders' Day"]),
+      })
+    ).json();
+    // my-team/other sits below my-team: its availability shows the holiday.
+    const view = await (
+      await as("alex").get(
+        "/api/v1/availability?group=my-team%2Fother&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(view.holidays).toHaveLength(1);
+    const list = await (
+      await as("jordan").get("/api/v1/availability/holiday-calendars?group=my-team%2Fother")
+    ).json();
+    expect(list.calendars[0]).toMatchObject({ group: "my-team", editable: false });
+    // Jordan leads my-team/other too, but the calendar is changed from my-team.
+    const del = await as("jordan").send(
+      "DELETE",
+      `/api/v1/availability/holiday-calendars/${calendar.id}?group=my-team%2Fother`,
+    );
+    expect(del.status).toBe(404);
+  });
+
+  it("doesn't let another organisation's calendar reach this one", async () => {
+    const { as } = await setup();
+    await as("mallory").send("POST", "/api/v1/availability/holiday-calendars?group=mallory-grp", {
+      name: "Fake holidays",
+      ics: ics(["2026-11-17", "Everyone off"]),
+    });
+    const view = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(view.holidays).toEqual([]);
+  });
+
+  it("removes a calendar and its holidays", async () => {
+    const { as } = await setup();
+    const { calendar } = await (
+      await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+        name: "x",
+        ics: ics(["2026-11-18", "Founders' Day"]),
+      })
+    ).json();
+    const one = `/api/v1/availability/holiday-calendars/${calendar.id}?group=my-team`;
+    expect((await as("jordan").send("DELETE", one)).status).toBe(204);
+    expect((await as("jordan").send("DELETE", one)).status).toBe(404);
+    const view = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(view.holidays).toEqual([]);
+  });
+
+  it("explains files and addresses it can't use", async () => {
+    const { as } = await setup();
+    const path = "/api/v1/availability/holiday-calendars?group=my-team";
+    const notIcs = await as("jordan").send("POST", path, { name: "x", ics: "hello" });
+    expect(notIcs.status).toBe(422);
+    expect((await notIcs.json()).error).toBe("invalid_calendar");
+    const empty = await as("jordan").send("POST", path, { name: "x", ics: ics() });
+    expect(empty.status).toBe(422);
+    const missing = await as("jordan").send("POST", path, { name: "x", url: FEED });
+    expect(missing.status).toBe(422);
+    expect((await missing.json()).message).toContain("404");
+    const http = await as("jordan").send("POST", path, {
+      name: "x",
+      url: "http://example.com/a.ics",
+    });
+    expect(http.status).toBe(400);
+  });
+
+  it("can't refresh an uploaded file", async () => {
+    const { as } = await setup();
+    const { calendar } = await (
+      await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+        name: "x",
+        ics: ics(["2026-11-18", "Founders' Day"]),
+      })
+    ).json();
+    const res = await as("jordan").send(
+      "POST",
+      `/api/v1/availability/holiday-calendars/${calendar.id}/refresh?group=my-team`,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("follows a group rename, and gives a new group at the old path nothing", async () => {
+    const { as, gl, clock } = await setup();
+    await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+      name: "Public holidays",
+      ics: ics(["2026-11-18", "Founders' Day"]),
+    });
+    // my-team (ID 5) is renamed, and someone creates a new my-team (ID 99) with Mallory as Owner.
+    gl.state.myTeamId = 99;
+    clock.t += 120_000;
+    const squat = await (await as("mallory").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(squat.holidays).toEqual([]);
+    const squatList = await (
+      await as("mallory").get("/api/v1/availability/holiday-calendars?group=my-team")
+    ).json();
+    expect(squatList.calendars).toEqual([]);
+    // Opening the renamed group finds its calendar again, still editable by its lead.
+    const renamed = await (
+      await as("jordan").get("/api/v1/availability/holiday-calendars?group=my-team-renamed")
+    ).json();
+    expect(renamed.calendars[0]).toMatchObject({ group: "my-team-renamed", editable: true });
+    const view = await (
+      await as("sam").get(
+        "/api/v1/availability?group=my-team-renamed&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(view.holidays).toHaveLength(1);
   });
 });

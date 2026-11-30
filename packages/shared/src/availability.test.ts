@@ -4,6 +4,7 @@ import {
   DEFAULT_PATTERN,
   dayAvailability,
   eachDay,
+  HolidayImportSchema,
   TimeOffInputSchema,
   weekdayIndex,
 } from "./availability.js";
@@ -67,7 +68,7 @@ describe("availability", () => {
       off("2026-11-16", "2026-11-18"),
       off("2026-11-17", "2026-11-17"),
     ]);
-    expect(d).toEqual({ usual: 1, off: 1, available: 0 });
+    expect(d).toEqual({ usual: 1, holiday: false, off: 1, available: 0 });
     // Morning plus afternoon is a whole day.
     expect(
       dayAvailability("2026-11-17", DEFAULT_PATTERN, [
@@ -84,15 +85,67 @@ describe("availability", () => {
     ).toBe(0);
     expect(dayAvailability("2026-11-21", [...pattern], [off("2026-11-21", "2026-11-21")])).toEqual({
       usual: 0,
+      holiday: false,
       off: 1,
       available: 0,
     });
+  });
+
+  it("takes holidays off everyone, without counting leave on a holiday twice", () => {
+    const holidays = new Set(["2026-11-18"]);
+    expect(dayAvailability("2026-11-18", DEFAULT_PATTERN, [], holidays)).toEqual({
+      usual: 1,
+      holiday: true,
+      off: 1,
+      available: 0,
+    });
+    // Mon–Fri with Wednesday a holiday and leave Tue–Thu: 2 days available, not 1.
+    expect(
+      availableDays(
+        DEFAULT_PATTERN,
+        [off("2026-11-17", "2026-11-19")],
+        "2026-11-16",
+        "2026-11-22",
+        holidays,
+      ),
+    ).toBe(2);
+    // A holiday on a weekend changes nothing.
+    expect(
+      availableDays(DEFAULT_PATTERN, [], "2026-11-16", "2026-11-22", new Set(["2026-11-21"])),
+    ).toBe(5);
   });
 
   it("ignores time off outside the range", () => {
     expect(
       availableDays(DEFAULT_PATTERN, [off("2026-11-01", "2026-11-13")], "2026-11-16", "2026-11-22"),
     ).toBe(5);
+  });
+});
+
+describe("HolidayImportSchema", () => {
+  it("takes a url or file contents, not both or neither", () => {
+    const name = "Public holidays";
+    expect(HolidayImportSchema.safeParse({ name, url: "https://example.com/h.ics" }).success).toBe(
+      true,
+    );
+    expect(HolidayImportSchema.safeParse({ name, ics: "BEGIN:VCALENDAR" }).success).toBe(true);
+    expect(HolidayImportSchema.safeParse({ name }).success).toBe(false);
+    expect(
+      HolidayImportSchema.safeParse({ name, ics: "x", url: "https://example.com/h.ics" }).success,
+    ).toBe(false);
+  });
+
+  it("limits pasted files by UTF-8 bytes, as fetched feeds are", () => {
+    const ics = "é".repeat(1_000_001); // 1,000,001 characters, 2,000,002 bytes
+    expect(HolidayImportSchema.safeParse({ name: "x", ics }).success).toBe(false);
+  });
+
+  it("only fetches https", () => {
+    const r = HolidayImportSchema.safeParse({ name: "x", url: "http://example.com/h.ics" });
+    expect(r.success).toBe(false);
+    expect(HolidayImportSchema.safeParse({ name: "x", url: "file:///etc/passwd" }).success).toBe(
+      false,
+    );
   });
 });
 

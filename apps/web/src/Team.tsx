@@ -3,6 +3,7 @@ import {
   AvailabilityResponseSchema,
   addDays,
   daysBetween,
+  type Holiday,
   MAX_RANGE_DAYS,
   type Portion,
   type TeamMember,
@@ -17,6 +18,7 @@ import { fetchParsed, send } from "./api.js";
 import {
   buildGrid,
   type Cell,
+  HOLIDAY_CODE,
   impactText,
   KIND_CODE,
   patternSummary,
@@ -24,7 +26,9 @@ import {
   type Row,
   startOfWeek,
 } from "./availabilityLayout.js";
+import { HolidayCalendars } from "./HolidayCalendars.js";
 import { localToday } from "./Roadmap.js";
+import { Field, useModal } from "./ui.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -65,6 +69,10 @@ export function TeamPage({ group }: { group: string }) {
     setData({ kind: "idle" });
   }, [group]);
   useEffect(load, [load]);
+  // Children finishing a save after the weeks changed must reload the weeks shown now.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const reloadCurrent = useCallback(() => latestLoad.current(), []);
 
   const me =
     data.kind === "ok"
@@ -135,6 +143,7 @@ export function TeamPage({ group }: { group: string }) {
             onPattern={(row) => setEditing({ kind: "pattern", person: row.person })}
           />
           <Legend />
+          <HolidayCalendars group={group} lead={data.value.me.lead} onChange={reloadCurrent} />
         </>
       )}
 
@@ -203,13 +212,20 @@ function AvailabilityGrid({
               <th
                 key={d.date}
                 scope="col"
-                className={["av-day", d.isWeekend && "is-weekend", d.isToday && "is-today"]
+                className={[
+                  "av-day",
+                  d.isWeekend && "is-weekend",
+                  d.isToday && "is-today",
+                  d.holiday && "is-holiday",
+                ]
                   .filter(Boolean)
                   .join(" ")}
                 {...(d.isToday && { "aria-current": "date" as const })}
+                {...(d.holiday && { title: d.holiday })}
               >
                 <span>{d.weekday.slice(0, 2)}</span>
                 <span>{d.dayOfMonth}</span>
+                {d.holiday && <span className="sr-only">, public holiday: {d.holiday}</span>}
               </th>
             ))}
             <th scope="col" className="av-total">
@@ -239,8 +255,8 @@ function AvailabilityGrid({
                   key={cell.date}
                   className={[
                     "av-cell",
-                    cell.kind && `k-${cell.kind}`,
-                    cell.usual === 0 && !cell.kind && "is-off",
+                    cell.holidays.length ? "k-holiday" : cell.kind && `k-${cell.kind}`,
+                    cell.usual === 0 && !cell.kind && !cell.holidays.length && "is-off",
                     cell.code.includes("½") && "is-half",
                     cell.date === today && "is-today",
                   ]
@@ -285,6 +301,9 @@ function Legend() {
         </li>
       ))}
       <li>
+        <span className="av-swatch k-holiday">{HOLIDAY_CODE}</span>Public holiday
+      </li>
+      <li>
         <span className="av-swatch is-half k-leave">L½</span>Half day
       </li>
       <li>
@@ -298,23 +317,6 @@ function Legend() {
       </li>
     </ul>
   );
-}
-
-/** Opens a native modal dialog (focus trap, Escape to close) for its lifetime. */
-function useModal(onClose: () => void, busy: boolean) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    const cancel = (e: Event) => {
-      e.preventDefault();
-      // Escape mid-save would hide the result, including an error.
-      if (!busy) onClose();
-    };
-    d?.addEventListener("cancel", cancel);
-    return () => d?.removeEventListener("cancel", cancel);
-  }, [onClose, busy]);
-  return ref;
 }
 
 function TimeOffDialog({
@@ -369,14 +371,18 @@ function TimeOffDialog({
     Boolean(startDate && endDate && endDate >= startDate) &&
     (startDate < data.from || endDate > data.to) &&
     daysBetween(startDate, endDate) < MAX_RANGE_DAYS;
-  const [extra, setExtra] = useState<{ key: string; timeOff: TimeOff[] } | null>(null);
+  const [extra, setExtra] = useState<{
+    key: string;
+    timeOff: TimeOff[];
+    holidays: Holiday[];
+  } | null>(null);
   const extraKey = `${startDate}:${endDate}`;
   useEffect(() => {
     if (!outside) return;
     let live = true;
     const q = new URLSearchParams({ group, from: startDate, to: endDate });
     fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
-      .then((v) => live && setExtra({ key: extraKey, timeOff: v.timeOff }))
+      .then((v) => live && setExtra({ key: extraKey, timeOff: v.timeOff, holidays: v.holidays }))
       .catch(() => live && setExtra(null));
     return () => {
       live = false;
@@ -389,7 +395,15 @@ function TimeOffDialog({
   );
   const checking = outside && extra?.key !== extraKey;
   const range = { from: data.from, to: data.to };
-  const impact = previewImpact(person, others, { startDate, endDate, portion }, range);
+  const holidayDates = new Set(data.holidays.map((h) => h.date));
+  if (outside && extra?.key === extraKey) for (const h of extra.holidays) holidayDates.add(h.date);
+  const impact = previewImpact(
+    person,
+    others,
+    { startDate, endDate, portion },
+    range,
+    holidayDates,
+  );
   const sameDay = data.timeOff.filter(
     (t) =>
       t.gitlabUserId === initialPerson.gitlabUserId && t.startDate <= date && t.endDate >= date,
@@ -583,17 +597,6 @@ function TimeOffDialog({
         </div>
       </form>
     </dialog>
-  );
-}
-
-/** A label tied to its control by id, so a select's options never leak into its name. */
-function Field({ label, children }: { label: ReactNode; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className="av-field">
-      <label htmlFor={id}>{label}</label>
-      {children(id)}
-    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import type { TimeOff, WorkingPattern } from "@openrituals/shared";
+import type { Holiday, HolidayCalendar, TimeOff, WorkingPattern } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
 /** Time off as validated input (defaults applied), plus who added it. */
@@ -23,7 +23,35 @@ export interface AvailabilityStore {
     t: Omit<TimeOffRecord, "createdBy">,
   ): Promise<TimeOff | null>;
   deleteTimeOff(scope: string, id: string): Promise<boolean>;
+
+  /**
+   * Holidays from–to (inclusive) in calendars of these groups (lowercase paths). `own` is the
+   * group being viewed: a calendar at its path owned by another group ID is left out (it
+   * belonged to a group that was renamed away, and this is a new group at the old path).
+   */
+  holidays(groupPaths: string[], own: OwnGroup, from: string, to: string): Promise<Holiday[]>;
+  calendars(groupPaths: string[], own: OwnGroup): Promise<StoredCalendar[]>;
+  /** Points a group's calendars at its current path, after a rename. */
+  relinkCalendars(own: OwnGroup): Promise<void>;
+  getCalendar(id: string): Promise<StoredCalendar | null>;
+  createCalendar(
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
+    holidays: HolidayRecord[],
+  ): Promise<StoredCalendar>;
+  /** Swaps in a fresh import; null when the calendar no longer exists. */
+  replaceHolidays(
+    id: string,
+    holidays: HolidayRecord[],
+    importedBy: number,
+  ): Promise<StoredCalendar | null>;
+  deleteCalendar(id: string): Promise<boolean>;
 }
+
+export type HolidayRecord = { date: string; name: string };
+/** A calendar as stored, with its address; routes decide who may see it and edit. */
+export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+/** A group by GitLab ID and lowercase full path. */
+export type OwnGroup = { id: number; path: string };
 
 interface TimeOffRow {
   id: string;
@@ -57,6 +85,32 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Dates come back as text so no time zone conversion can shift them by a day.
 const COLUMNS = `id, gitlab_user_id, kind, start_date::text as start_date,
   end_date::text as end_date, portion, reachable, note, created_by, updated_at`;
+
+interface CalendarRow {
+  id: string;
+  group_id: string;
+  group_path: string;
+  name: string;
+  url: string | null;
+  imported_by: string;
+  imported_at: Date;
+  holidays: number;
+  first_date: string | null;
+  last_date: string | null;
+}
+
+const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
+  id: r.id,
+  name: r.name,
+  group: r.group_path,
+  groupId: Number(r.group_id),
+  url: r.url,
+  holidays: Number(r.holidays),
+  firstDate: r.first_date,
+  lastDate: r.last_date,
+  importedBy: Number(r.imported_by),
+  importedAt: r.imported_at.toISOString(),
+});
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
@@ -121,12 +175,166 @@ export class PgAvailabilityStore implements AvailabilityStore {
     const res = await this.sql`delete from time_off where scope = ${scope} and id = ${id}::uuid`;
     return res.count > 0;
   }
+
+  async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
+    if (!groupPaths.length) return [];
+    const rows = await this.sql<{ date: string; name: string; calendar_id: string }[]>`
+      select h.date::text as date, h.name, h.calendar_id from holidays h
+      join holiday_calendars c on c.id = h.calendar_id
+      where c.group_path = any(${groupPaths}::text[])
+        and not (c.group_path = ${own.path} and c.group_id <> ${own.id})
+        and h.date between ${from}::date and ${to}::date
+      order by h.date, h.name`;
+    return rows.map((r) => ({ date: r.date, name: r.name, calendarId: r.calendar_id }));
+  }
+
+  #calendarQuery(where: ReturnType<Sql>, sql: Sql = this.sql) {
+    return sql<CalendarRow[]>`
+      select c.id, c.group_id, c.group_path, c.name, c.url, c.imported_by, c.imported_at,
+        count(distinct h.date)::int as holidays, min(h.date)::text as first_date,
+        max(h.date)::text as last_date
+      from holiday_calendars c left join holidays h on h.calendar_id = c.id
+      where ${where}
+      group by c.id order by c.group_path, c.name, c.imported_at`;
+  }
+
+  async calendars(groupPaths: string[], own: OwnGroup) {
+    if (!groupPaths.length) return [];
+    const rows = await this.#calendarQuery(
+      this.sql`c.group_path = any(${groupPaths}::text[])
+        and not (c.group_path = ${own.path} and c.group_id <> ${own.id})`,
+    );
+    return rows.map(fromCalendarRow);
+  }
+
+  async relinkCalendars(own: OwnGroup) {
+    await this.sql`
+      update holiday_calendars set group_path = ${own.path}
+      where group_id = ${own.id} and group_path <> ${own.path}`;
+  }
+
+  async getCalendar(id: string) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.#calendarQuery(this.sql`c.id = ${id}::uuid`);
+    return row ? fromCalendarRow(row) : null;
+  }
+
+  async createCalendar(
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
+    holidays: HolidayRecord[],
+  ) {
+    // Read back inside the transaction, so a delete right after commit can't empty the reply.
+    const created = await this.sql.begin(async (tx) => {
+      const [row] = await tx<{ id: string }[]>`
+        insert into holiday_calendars (group_id, group_path, name, url, imported_by)
+        values (${c.groupId}, ${c.groupPath}, ${c.name}, ${c.url}, ${c.importedBy})
+        returning id`;
+      const calendarId = (row as { id: string }).id;
+      await insertHolidays(tx, calendarId, holidays);
+      const sql = tx as unknown as Sql;
+      const [summary] = await this.#calendarQuery(sql`c.id = ${calendarId}::uuid`, sql);
+      return summary as CalendarRow;
+    });
+    return fromCalendarRow(created);
+  }
+
+  async replaceHolidays(id: string, holidays: HolidayRecord[], importedBy: number) {
+    if (!UUID.test(id)) return null;
+    const found = await this.sql.begin(async (tx) => {
+      const res = await tx`
+        update holiday_calendars set imported_by = ${importedBy}, imported_at = now()
+        where id = ${id}::uuid`;
+      if (!res.count) return false;
+      await tx`delete from holidays where calendar_id = ${id}::uuid`;
+      await insertHolidays(tx, id, holidays);
+      return true;
+    });
+    return found ? this.getCalendar(id) : null;
+  }
+
+  async deleteCalendar(id: string) {
+    if (!UUID.test(id)) return false;
+    const res = await this.sql`delete from holiday_calendars where id = ${id}::uuid`;
+    return res.count > 0;
+  }
+}
+
+// Sql and TransactionSql share the tagged-template call; that is all this needs.
+async function insertHolidays(
+  tx: (strings: TemplateStringsArray, ...values: never[]) => PromiseLike<unknown>,
+  calendarId: string,
+  holidays: HolidayRecord[],
+) {
+  const sql = tx as unknown as Sql;
+  // In chunks, to stay well under Postgres's limit on parameters per statement.
+  for (let i = 0; i < holidays.length; i += 1000) {
+    const rows = holidays
+      .slice(i, i + 1000)
+      .map((h) => ({ calendar_id: calendarId, date: h.date, name: h.name }));
+    await sql`insert into holidays ${sql(rows, "calendar_id", "date", "name")}
+      on conflict do nothing`;
+  }
 }
 
 /** In-memory store for tests and for running without a database. */
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #calendars = new Map<
+    string,
+    Omit<StoredCalendar, "holidays" | "firstDate" | "lastDate"> & { days: HolidayRecord[] }
+  >();
+
+  #visible(groupPaths: string[], own: OwnGroup) {
+    return [...this.#calendars.values()].filter(
+      (c) => groupPaths.includes(c.group) && !(c.group === own.path && c.groupId !== own.id),
+    );
+  }
+  async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
+    const out: Holiday[] = [];
+    for (const c of this.#visible(groupPaths, own)) {
+      for (const h of c.days) {
+        if (h.date >= from && h.date <= to) out.push({ ...h, calendarId: c.id });
+      }
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  }
+  async calendars(groupPaths: string[], own: OwnGroup) {
+    return this.#visible(groupPaths, own).map(summarise);
+  }
+  async relinkCalendars(own: OwnGroup) {
+    for (const c of this.#calendars.values()) if (c.groupId === own.id) c.group = own.path;
+  }
+  async getCalendar(id: string) {
+    const c = this.#calendars.get(id);
+    return c ? summarise(c) : null;
+  }
+  async createCalendar(
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
+    holidays: HolidayRecord[],
+  ) {
+    const id = crypto.randomUUID();
+    this.#calendars.set(id, {
+      id,
+      name: c.name,
+      group: c.groupPath,
+      groupId: c.groupId,
+      url: c.url,
+      importedBy: c.importedBy,
+      importedAt: new Date().toISOString(),
+      days: [...holidays],
+    });
+    return summarise(this.#calendars.get(id) as never);
+  }
+  async replaceHolidays(id: string, holidays: HolidayRecord[], importedBy: number) {
+    const c = this.#calendars.get(id);
+    if (!c) return null;
+    Object.assign(c, { days: [...holidays], importedBy, importedAt: new Date().toISOString() });
+    return summarise(c);
+  }
+  async deleteCalendar(id: string) {
+    return this.#calendars.delete(id);
+  }
 
   async patterns(scope: string, userIds: number[]) {
     const out = new Map<number, WorkingPattern>();
@@ -169,6 +377,19 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const t = this.#timeOff.get(id);
     return Boolean(t && t.scope === scope && this.#timeOff.delete(id));
   }
+}
+
+function summarise(
+  c: Omit<StoredCalendar, "holidays" | "firstDate" | "lastDate"> & { days: HolidayRecord[] },
+): StoredCalendar {
+  const { days, ...rest } = c;
+  const dates = [...new Set(days.map((d) => d.date))].sort();
+  return {
+    ...rest,
+    holidays: dates.length,
+    firstDate: dates[0] ?? null,
+    lastDate: dates[dates.length - 1] ?? null,
+  };
 }
 
 const strip = ({ scope: _, ...t }: TimeOff & { scope: string }): TimeOff => ({ ...t });

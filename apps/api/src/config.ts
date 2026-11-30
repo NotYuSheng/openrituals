@@ -23,6 +23,8 @@ const ConfigSchema = z
     /** Minutes between background refreshes of recently viewed sprints (0 = off). */
     SYNC_INTERVAL_MINUTES: z.coerce.number().min(0).default(10),
     COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+    /** Let leads import holiday calendars from private network addresses (internal servers). */
+    HOLIDAY_FETCH_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
   })
   .transform((env) => {
     const trim = (u: string | undefined) => u?.replace(/\/+$/, "");
@@ -50,6 +52,7 @@ const ConfigSchema = z
         freshForMs: env.SYNC_FRESH_MINUTES * 60_000,
         intervalMs: env.SYNC_INTERVAL_MINUTES * 60_000,
       },
+      holidayFetchAllowPrivate: env.HOLIDAY_FETCH_ALLOW_PRIVATE === "true",
       cookieSecure: env.COOKIE_SECURE
         ? env.COOKIE_SECURE === "true"
         : publicUrl.startsWith("https://"),

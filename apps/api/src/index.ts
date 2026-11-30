@@ -12,6 +12,7 @@ import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/ca
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 import { TeamDirectory } from "./team/directory.js";
+import { fetchIcs } from "./team/fetch-ics.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import { MemoryAvailabilityStore, PgAvailabilityStore } from "./team/store.js";
 
@@ -107,6 +108,7 @@ if (auth && sessions && config.gitlab.publicUrl) {
   availability = {
     directory: new TeamDirectory(client),
     store: sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore(),
+    fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),
   };
 }
 
