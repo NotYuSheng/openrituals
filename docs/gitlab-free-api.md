@@ -83,6 +83,11 @@ Checked on CE 19.6 with a Maintainer's token:
   assignees and both dates together; `null` / `[]` clears them. Assignee IDs are user global
   IDs (`gid://gitlab/User/<id>`), so the numeric IDs from group members are enough.
 - Writes need the `api` scope; `read_api` tokens get an error from the mutation.
+- `workItemUpdate(input: { id, stateEvent: CLOSE })` closes a ticket (`REOPEN` reopens it).
+- A milestone's description is set with REST `PUT /groups/:group/milestones/:id`, where `:id`
+  is the number in its global ID (`gid://gitlab/Milestone/1` → `1`) and `:group` comes from
+  its `webPath` (`/groups/my-team/-/milestones/1`). Project milestones use
+  `/projects/:project/milestones/:id` the same way.
 
 ## Edition and version (#4)
 

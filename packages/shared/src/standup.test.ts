@@ -102,3 +102,46 @@ describe("standup messages", () => {
     expect(c.split("\n").some((line) => line.trimStart().startsWith("/"))).toBe(false);
   });
 });
+
+describe("session helpers", () => {
+  it("counts planned vs delivered, and writes a summary into a description once", async () => {
+    const { delivery, sessionSummary, withSummary } = await import("./session.js");
+    const t = (ref: string, over: Record<string, unknown>) => ({
+      ref,
+      title: ref,
+      webUrl: "",
+      assignees: [],
+      state: "open" as const,
+      planned: true,
+      inMilestone: true,
+      estimate: 8 * 3600,
+      ...over,
+    });
+    const tickets = [
+      t("a", { state: "closed" }),
+      t("b", {}),
+      t("c", { planned: false, state: "closed" }),
+      t("d", { inMilestone: false }),
+    ];
+    const d = delivery(tickets, "plan");
+    expect(d).toMatchObject({ planned: 3, delivered: 1, added: 1, addedDelivered: 1, dropped: 1 });
+    const summary = sessionSummary({
+      milestone: { title: "Sprint 2" },
+      delivery: d,
+      decisions: { b: "move" },
+      tickets,
+      notes: "Ship it",
+      hoursPerDay: 8,
+    });
+    expect(summary).toContain("Delivered **1 of 3** planned tickets (1 of 3 days estimated)");
+    expect(summary).toContain("- b b: move to next sprint");
+    const once = withSummary("By hand", summary);
+    const twice = withSummary(once, "Newer");
+    expect(twice.startsWith("By hand")).toBe(true);
+    expect(twice).toContain("Newer");
+    expect(twice).not.toContain("Ship it");
+    expect(withSummary("", "x")).toBe(
+      "<!-- openrituals:session -->\nx\n<!-- /openrituals:session -->",
+    );
+  });
+});

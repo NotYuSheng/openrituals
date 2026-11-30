@@ -1,12 +1,15 @@
-import type {
-  Holiday,
-  HolidayCalendar,
-  PlanItemInput,
-  RagLevel,
-  RagReported,
-  Standup,
-  TimeOff,
-  WorkingPattern,
+import {
+  type AgendaItem,
+  DEFAULT_AGENDA,
+  type Decision,
+  type Holiday,
+  type HolidayCalendar,
+  type PlanItemInput,
+  type RagLevel,
+  type RagReported,
+  type Standup,
+  type TimeOff,
+  type WorkingPattern,
 } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
@@ -18,6 +21,14 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  getSession(groupId: number, milestoneId: string): Promise<StoredSession | null>;
+  /** Creates or changes a team's session for a milestone; fields left out are kept. */
+  saveSession(
+    groupId: number,
+    milestoneId: string,
+    change: Partial<StoredSession>,
+    by: number,
+  ): Promise<StoredSession>;
   getPlan(groupId: number, milestoneId: string): Promise<StoredPlan | null>;
   /** Saves a draft plan (a saved plan goes back to draft until written again). */
   savePlan(
@@ -126,6 +137,49 @@ export const legacyScope = (path: string) => `legacy:${path}`;
 export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
 export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+export interface StoredSession {
+  agenda: AgendaItem[];
+  current: number;
+  itemStartedAt: string | null;
+  notes: string;
+  decisions: Record<string, Decision>;
+  nextMilestone: string | null;
+  exportedAt: string | null;
+}
+
+const NEW_SESSION: StoredSession = {
+  agenda: DEFAULT_AGENDA,
+  current: -1,
+  itemStartedAt: null,
+  notes: "",
+  decisions: {},
+  nextMilestone: null,
+  exportedAt: null,
+};
+
+interface SessionRow {
+  agenda: AgendaItem[];
+  current_item: number;
+  item_started_at: Date | null;
+  notes: string;
+  decisions: Record<string, Decision>;
+  next_milestone: string | null;
+  exported_at: Date | null;
+}
+
+const fromSessionRow = (r: SessionRow): StoredSession => ({
+  agenda: r.agenda,
+  current: r.current_item,
+  itemStartedAt: r.item_started_at?.toISOString() ?? null,
+  notes: r.notes,
+  decisions: r.decisions,
+  nextMilestone: r.next_milestone,
+  exportedAt: r.exported_at?.toISOString() ?? null,
+});
+
+const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
+  exported_at`;
+
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
   version: string;
@@ -277,6 +331,42 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async getSession(groupId: number, milestoneId: string) {
+    const [row] = await this.sql<SessionRow[]>`
+      select ${this.sql.unsafe(SESSION_COLUMNS)} from sprint_sessions
+      where group_id = ${groupId} and milestone_id = ${milestoneId}`;
+    return row ? fromSessionRow(row) : null;
+  }
+
+  async saveSession(
+    groupId: number,
+    milestoneId: string,
+    change: Partial<StoredSession>,
+    by: number,
+  ) {
+    // Read, merge and write in one transaction, so two leads' changes don't undo each other.
+    return this.sql.begin(async (tx) => {
+      const q = tx as unknown as Sql;
+      const [row] = await q<SessionRow[]>`
+        select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
+        where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
+      const next = { ...(row ? fromSessionRow(row) : NEW_SESSION), ...change };
+      const [saved] = await q<SessionRow[]>`
+        insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
+          notes, decisions, next_milestone, exported_at, updated_by)
+        values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
+          ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
+          ${next.nextMilestone}, ${next.exportedAt}::timestamptz, ${by})
+        on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
+          current_item = excluded.current_item, item_started_at = excluded.item_started_at,
+          notes = excluded.notes, decisions = excluded.decisions,
+          next_milestone = excluded.next_milestone, exported_at = excluded.exported_at,
+          updated_by = excluded.updated_by, updated_at = now()
+        returning ${q.unsafe(SESSION_COLUMNS)}`;
+      return fromSessionRow(saved as SessionRow);
+    });
+  }
 
   async getPlan(groupId: number, milestoneId: string) {
     const [row] = await this.sql<PlanRow[]>`
@@ -631,6 +721,18 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #sessions = new Map<string, StoredSession>();
+  async getSession(groupId: number, milestoneId: string) {
+    const s = this.#sessions.get(`${groupId}\n${milestoneId}`);
+    return s ? structuredClone(s) : null;
+  }
+  async saveSession(groupId: number, milestoneId: string, change: Partial<StoredSession>) {
+    const key = `${groupId}\n${milestoneId}`;
+    const next = { ...(this.#sessions.get(key) ?? NEW_SESSION), ...structuredClone(change) };
+    this.#sessions.set(key, next);
+    return structuredClone(next);
+  }
+
   readonly #plans = new Map<string, StoredPlan>();
   #planVersion = 0;
   async getPlan(groupId: number, milestoneId: string) {

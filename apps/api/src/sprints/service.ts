@@ -80,6 +80,11 @@ export class SprintService {
     return this.source.updateWorkItem(...args);
   }
 
+  /** Writes a milestone's description (needs the api scope). */
+  setMilestoneDescription(...args: Parameters<GitLabSprintSource["setMilestoneDescription"]>) {
+    return this.source.setMilestoneDescription(...args);
+  }
+
   /** Drop the person's cache. Nothing is lost: the next view re-fetches from GitLab. */
   dropCache(session: Session): Promise<number> {
     return this.cache.drop(session.gitlabUserId);

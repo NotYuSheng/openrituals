@@ -207,7 +207,11 @@ async function setup() {
   const writes: { id: string; change: unknown }[] = [];
   const backlog = [ticket(7, [], 9 * 8 * H)];
   // planning.backlogCut hides the backlog (as if past its cap); onWrite runs during a write.
-  const planning = { backlogCut: false, onWrite: async () => {} };
+  const planning = {
+    backlogCut: false,
+    onWrite: async () => {},
+    description: "Sprint notes by hand",
+  };
   const source = {
     milestones: async () => [...milestones],
     backlog: async () => ({
@@ -216,6 +220,9 @@ async function setup() {
     }),
     workItemsByRef: async (_s: Session, refs: string[]) =>
       backlog.filter((b) => refs.includes(b.ref)).map((b) => ({ ...b })),
+    setMilestoneDescription: async (_s: Session, _m: unknown, update: (d: string) => string) => {
+      planning.description = update(planning.description);
+    },
     updateWorkItem: async (_s: Session, id: string, change: unknown) => {
       if (id.endsWith("/2")) throw new Error("GitLab refused it");
       await planning.onWrite();
@@ -1708,5 +1715,114 @@ describe("retro API", () => {
     );
     const earlier = await open(as);
     expect((await get(as, "sam", earlier.retro.id)).lastActions).toEqual([]);
+  });
+});
+
+describe("sprint session API", () => {
+  const S = "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+  type Api = Awaited<ReturnType<typeof setup>>["as"];
+  const patch = (as: Api, who: Who, body: unknown) => as(who).send("PATCH", S, body);
+
+  it("shows the default agenda and planned vs delivered, and only leads change it", async () => {
+    const { as } = await setup();
+    const s = await (await as("sam").get(S)).json();
+    expect(s.agenda.map((a: { id: string }) => a.id)).toEqual([
+      "review",
+      "decide",
+      "retro",
+      "refine",
+      "plan",
+    ]);
+    expect(s.delivery).toMatchObject({ basis: "milestone", planned: 3, delivered: 0, added: 0 });
+    expect(s.unfinished).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);
+    expect(s).toMatchObject({ lead: false, current: -1, notes: "" });
+    expect((await patch(as, "sam", { notes: "x" })).status).toBe(403);
+  });
+
+  it("runs the agenda, takes notes and decides; then carries the decisions out in GitLab", async () => {
+    const { as, writes } = await setup();
+    const s = await (
+      await patch(as, "jordan", {
+        current: 0,
+        notes: "Good sprint for the parser",
+        decisions: {
+          "my-team/core#1": "close",
+          "my-team/core#2": "backlog",
+          "my-team/core#3": "move",
+        },
+      })
+    ).json();
+    expect(s).toMatchObject({
+      current: 0,
+      itemStartedAt: "2026-11-23T09:00:00.000Z",
+      notes: "Good sprint for the parser",
+    });
+    expect(Object.keys(s.decisions)).toHaveLength(3);
+    // Only unfinished tickets, a real next milestone, and not this one.
+    expect((await patch(as, "jordan", { decisions: { "other/x#1": "close" } })).status).toBe(400);
+    expect((await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/1" })).status).toBe(
+      400,
+    );
+    expect((await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/99" })).status).toBe(
+      404,
+    );
+    expect((await patch(as, "jordan", { current: 9 })).status).toBe(400);
+
+    expect((await as("sam").send("POST", S.replace("/sessions?", "/sessions/apply?"))).status).toBe(
+      403,
+    );
+    const applied = await (
+      await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"))
+    ).json();
+    expect(applied.results).toEqual([
+      { ref: "my-team/core#1", ok: true, error: null },
+      { ref: "my-team/core#2", ok: false, error: "GitLab refused it" },
+      { ref: "my-team/core#3", ok: false, error: "Pick the milestone to move tickets to" },
+    ]);
+    expect(writes).toEqual([{ id: "gid://gitlab/WorkItem/1", change: { close: true } }]);
+  });
+
+  it("exports the summary into the milestone, keeping the rest of its description", async () => {
+    const { as, planning } = await setup();
+    await patch(as, "jordan", { notes: "First note", decisions: { "my-team/core#1": "close" } });
+    const exported = await as("jordan").send("POST", S.replace("/sessions?", "/sessions/export?"));
+    expect(exported.status).toBe(200);
+    expect((await exported.json()).exportedAt).toBe("2026-11-23T09:00:00.000Z");
+    expect(planning.description).toContain("Sprint notes by hand");
+    expect(planning.description).toContain("Delivered **0 of 3** planned tickets");
+    expect(planning.description).toContain("- my-team/core#1 Ticket 1: close");
+    // Exporting again replaces the earlier export instead of adding another.
+    await patch(as, "jordan", { notes: "Second note" });
+    await as("jordan").send("POST", S.replace("/sessions?", "/sessions/export?"));
+    expect(planning.description.match(/openrituals:session -->/g)).toHaveLength(2); // one block
+    expect(planning.description).toContain("Second note");
+    expect(planning.description).not.toContain("First note");
+  });
+
+  it("measures delivery against the committed plan when there is one", async () => {
+    const { as, store } = await setup();
+    const m = "gid://gitlab/Milestone/1";
+    const saved = await store.savePlan(
+      5,
+      m,
+      {
+        goal: "",
+        items: [
+          { ref: "my-team/core#1", assignees: ["sam"], startDate: null, dueDate: null },
+          { ref: "my-team/core#7", assignees: ["alex"], startDate: null, dueDate: null },
+        ],
+      },
+      4,
+    );
+    await store.markPlanCommitted(5, m, 4, null, saved.version);
+    const s = await (await as("sam").get(S)).json();
+    // core#7 was planned but isn't in the milestone; core#2 and core#3 were added.
+    expect(s.delivery).toMatchObject({
+      basis: "plan",
+      planned: 2,
+      delivered: 0,
+      dropped: 1,
+      added: 2,
+    });
   });
 });
