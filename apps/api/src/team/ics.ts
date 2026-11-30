@@ -65,17 +65,65 @@ function parseLine(line: string): Prop | null {
 const unescapeText = (v: string) =>
   v.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? " " : c)).trim();
 
-/**
- * The calendar date of a DATE or DATE-TIME value. A date-time keeps its written date: holiday
- * feeds that use times put them at local midnight, and shifting zones would move the day.
- */
-function toDate(value: string): string | null {
-  const m = /^(\d{4})(\d{2})(\d{2})(T\d{6}Z?)?$/.exec(value.trim());
-  if (!m) return null;
-  const iso = `${m[1]}-${m[2]}-${m[3]}`;
+interface When {
+  date: string;
+  /** "HHMMSS" for a DATE-TIME; null for a DATE. */
+  time: string | null;
+}
+
+/** A real calendar date, YYYY-MM-DD, between 1970 and 2200; null otherwise. */
+function checkDate(y: string, m: string, d: string): string | null {
+  const iso = `${y}-${m}-${d}`;
   const t = Date.parse(`${iso}T00:00:00Z`);
   if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== iso) return null;
-  return m[1] && m[1] >= "1970" && m[1] <= "2200" ? iso : null;
+  return y >= "1970" && y <= "2200" ? iso : null;
+}
+
+/**
+ * A DATE or DATE-TIME value as a date and local time. Floating and TZID times keep their
+ * written date (holiday feeds put them at local midnight). UTC times ("Z") are moved into the
+ * calendar's own zone (X-WR-TIMEZONE) when it names one, since a feed written in UTC puts
+ * local midnight on the previous UTC day; without a zone they stay in UTC.
+ */
+function toWhen(value: string, zone: string | null): When | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(value.trim());
+  if (!m) return null;
+  const [, y = "", mo = "", d = "", hh, mi, ss, z] = m;
+  if (!checkDate(y, mo, d)) return null;
+  if (hh === undefined) return { date: `${y}-${mo}-${d}`, time: null };
+  if (z && zone) {
+    const at = new Date(Date.UTC(+y, +mo - 1, +d, +hh, Number(mi), Number(ss)));
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+        .formatToParts(at)
+        .map((p) => [p.type, p.value]),
+    );
+    const date = checkDate(parts.year ?? "", parts.month ?? "", parts.day ?? "");
+    return date ? { date, time: `${parts.hour}${parts.minute}${parts.second}` } : null;
+  }
+  return { date: `${y}-${mo}-${d}`, time: `${hh}${mi}${ss}` };
+}
+
+/** The zone named by X-WR-TIMEZONE, if it is one this runtime knows. */
+function calendarZone(lines: string[]): string | null {
+  const line = lines.find((l) => /^X-WR-TIMEZONE[:;]/i.test(l));
+  const zone = line?.slice(line.indexOf(":") + 1).trim();
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
 }
 
 /** Whole days in a DURATION such as P1D or P2W; null for anything else. */
@@ -86,7 +134,7 @@ function durationDays(value: string): number | null {
 }
 
 export function parseIcs(text: string): ParsedCalendar {
-  const lines = unfold(text.replace(/^﻿/, ""));
+  const lines = unfold(text.replace(/^\uFEFF/, ""));
   if (!lines[0] || !/^BEGIN:VCALENDAR$/i.test(lines[0].trim())) {
     throw new IcsError("That isn't an iCalendar (.ics) file: it should start with BEGIN:VCALENDAR");
   }
@@ -95,6 +143,7 @@ export function parseIcs(text: string): ParsedCalendar {
   const skipped = { recurring: 0, invalid: 0 };
   let event: Prop[] | null = null;
   let depth = 0; // nested components inside a VEVENT, such as VALARM
+  const zone = calendarZone(lines);
 
   for (const line of lines) {
     const prop = parseLine(line);
@@ -124,23 +173,24 @@ export function parseIcs(text: string): ParsedCalendar {
       return;
     }
     const start = get("DTSTART");
-    const from = start && toDate(start.value);
-    if (!start || !from) {
+    const begin = start && toWhen(start.value, zone);
+    if (!begin) {
       skipped.invalid++;
       return;
     }
-    const allDay = start.params.VALUE?.toUpperCase() === "DATE" || /^\d{8}$/.test(start.value);
-    // DTEND is exclusive for all-day events; a timed event covers the day it ends on.
+    const from = begin.date;
+    // An event ending at midnight ends on the day before; otherwise it covers the end date.
+    // So DTEND is exclusive for all-day events and for timed events that end at 00:00.
     let to = from;
     const end = get("DTEND");
     const duration = get("DURATION");
     if (end) {
-      const e = toDate(end.value);
+      const e = toWhen(end.value, zone);
       if (!e) {
         skipped.invalid++;
         return;
       }
-      to = allDay ? addDays(e, -1) : e;
+      to = e.time === null || (e.time === "000000" && e.date > from) ? addDays(e.date, -1) : e.date;
     } else if (duration) {
       const n = durationDays(duration.value);
       if (n === null) {

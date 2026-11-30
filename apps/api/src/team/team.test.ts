@@ -31,13 +31,18 @@ const member = (username: Who, over: Record<string, unknown> = {}) => ({
 });
 
 function fakeGitLab() {
-  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false };
+  // myTeamId: a new group can take my-team's path after it is renamed to my-team-renamed.
+  const state = { calls: 0, down: false, jordanLevel: 40, hugeGroup: false, myTeamId: 5 };
   const impl: typeof fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     if (state.down) return new Response("maintenance", { status: 503 });
     if (url.pathname === "/api/v4/groups/my-team")
-      return Response.json({ id: 5, full_path: "my-team", name: "My Team" });
+      return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
+    if (url.pathname === "/api/v4/groups/my-team-renamed")
+      return Response.json({ id: 5, full_path: "my-team-renamed", name: "My Team" });
+    if (url.pathname === "/api/v4/groups/99/members/all")
+      return Response.json([member("mallory"), member("sam"), member("jordan")]);
     // Someone else's top-level group, with Sam added as a member and Mallory as Owner.
     if (url.pathname === "/api/v4/groups/mallory-grp")
       return Response.json({ id: 66, full_path: "mallory-grp", name: "Mallory" });
@@ -483,7 +488,10 @@ describe("holiday calendars", () => {
     const id = created.calendar.id;
     const listed = await (await as("sam").get(path)).json();
     expect(listed.calendars).toHaveLength(1);
-    expect(listed.calendars[0].editable).toBe(false);
+    // Feed addresses can hold a secret: only people who can change the calendar see them.
+    expect(listed.calendars[0]).toMatchObject({ editable: false, source: "url", url: null });
+    const forLead = await (await as("jordan").get(path)).json();
+    expect(forLead.calendars[0]).toMatchObject({ editable: true, url: FEED });
     const one = `/api/v1/availability/holiday-calendars/${id}`;
     expect((await as("sam").send("POST", `${one}/refresh?group=my-team`)).status).toBe(403);
     expect((await as("sam").send("DELETE", `${one}?group=my-team`)).status).toBe(403);
@@ -594,5 +602,33 @@ describe("holiday calendars", () => {
       `/api/v1/availability/holiday-calendars/${calendar.id}/refresh?group=my-team`,
     );
     expect(res.status).toBe(400);
+  });
+
+  it("follows a group rename, and gives a new group at the old path nothing", async () => {
+    const { as, gl, clock } = await setup();
+    await as("jordan").send("POST", "/api/v1/availability/holiday-calendars?group=my-team", {
+      name: "Public holidays",
+      ics: ics(["2026-11-18", "Founders' Day"]),
+    });
+    // my-team (ID 5) is renamed, and someone creates a new my-team (ID 99) with Mallory as Owner.
+    gl.state.myTeamId = 99;
+    clock.t += 120_000;
+    const squat = await (await as("mallory").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(squat.holidays).toEqual([]);
+    const squatList = await (
+      await as("mallory").get("/api/v1/availability/holiday-calendars?group=my-team")
+    ).json();
+    expect(squatList.calendars).toEqual([]);
+    // Opening the renamed group finds its calendar again, still editable by its lead.
+    const renamed = await (
+      await as("jordan").get("/api/v1/availability/holiday-calendars?group=my-team-renamed")
+    ).json();
+    expect(renamed.calendars[0]).toMatchObject({ group: "my-team-renamed", editable: true });
+    const view = await (
+      await as("sam").get(
+        "/api/v1/availability?group=my-team-renamed&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(view.holidays).toHaveLength(1);
   });
 });

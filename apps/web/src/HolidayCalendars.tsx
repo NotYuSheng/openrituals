@@ -135,19 +135,21 @@ export function HolidayCalendars({
                     `, ${shortDate(c.firstDate)} – ${shortDate(c.lastDate)}`}
                   {c.group !== group.toLowerCase() && ` · from ${c.group}`}
                   {" · "}
-                  {c.url ? (
+                  {c.source === "file" ? (
+                    "uploaded file"
+                  ) : c.url ? (
                     <a href={c.url} rel="noreferrer noopener" target="_blank">
                       feed
                     </a>
                   ) : (
-                    "uploaded file"
+                    "feed"
                   )}
                   {` · updated ${shortDate(c.importedAt.slice(0, 10))}`}
                 </span>
               </div>
               {c.editable && (
                 <div className="hc-actions">
-                  {c.url && (
+                  {c.source === "url" && (
                     <button type="button" disabled={busyId === c.id} onClick={() => refresh(c)}>
                       Refresh<span className="sr-only"> {c.name}</span>
                     </button>

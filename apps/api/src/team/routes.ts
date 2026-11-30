@@ -5,6 +5,7 @@ import {
   DEFAULT_PATTERN,
   daysBetween,
   ErrorSchema,
+  type HolidayCalendar,
   HolidayCalendarsResponseSchema,
   HolidayImportResultSchema,
   HolidayImportSchema,
@@ -201,7 +202,21 @@ function groupPaths(team: Team): string[] {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
-const isOwnGroup = (team: Team, c: StoredCalendar) => c.group === team.group.path.toLowerCase();
+const ownGroup = (team: Team) => ({ id: team.group.id, path: team.group.path.toLowerCase() });
+
+/** By GitLab ID, so a new group at a renamed group's old path doesn't get its calendars. */
+const isOwnGroup = (team: Team, c: StoredCalendar) => c.groupId === team.group.id;
+
+/** What a person sees of a calendar: the address only if they may change it. */
+function present(c: StoredCalendar, editable: boolean): HolidayCalendar {
+  return { ...c, source: c.url ? "url" : "file", url: editable ? c.url : null, editable };
+}
+
+/** Calendars and holidays that apply to the team, after catching up with any rename. */
+async function teamHolidays(deps: AvailabilityDeps, team: Team) {
+  await stored(deps.store.relinkCalendars(ownGroup(team)));
+  return { paths: groupPaths(team), own: ownGroup(team) };
+}
 
 function assertLead(me: Member, team: Team) {
   if (!me.lead) {
@@ -293,11 +308,12 @@ export function registerAvailabilityRoutes(
     try {
       const { team, me } = await deps.directory.team(session, group);
       const ids = team.members.map((m) => m.gitlabUserId);
+      const { paths, own } = await teamHolidays(deps, team);
       const [patterns, timeOff, holidays] = await stored(
         Promise.all([
           deps.store.patterns(team.scope, ids),
           deps.store.timeOff(team.scope, ids, from, to),
-          deps.store.holidays(groupPaths(team), from, to),
+          deps.store.holidays(paths, own, from, to),
         ]),
       );
       return c.json(
@@ -405,14 +421,10 @@ export function registerAvailabilityRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await deps.directory.team(session, group);
-      const calendars = await stored(deps.store.calendars(groupPaths(team)));
+      const { paths, own } = await teamHolidays(deps, team);
+      const calendars = await stored(deps.store.calendars(paths, own));
       return c.json(
-        {
-          calendars: calendars.map((cal) => ({
-            ...cal,
-            editable: me.lead && isOwnGroup(team, cal),
-          })),
-        },
+        { calendars: calendars.map((cal) => present(cal, me.lead && isOwnGroup(team, cal))) },
         200,
       );
     } catch (err) {
@@ -433,6 +445,7 @@ export function registerAvailabilityRoutes(
       const calendar = await stored(
         deps.store.createCalendar(
           {
+            groupId: team.group.id,
             groupPath: team.group.path.toLowerCase(),
             name: body.name,
             url: body.url ?? null,
@@ -441,7 +454,7 @@ export function registerAvailabilityRoutes(
           parsed.holidays,
         ),
       );
-      return c.json({ calendar: { ...calendar, editable: true }, skipped: parsed.skipped }, 201);
+      return c.json({ calendar: present(calendar, true), skipped: parsed.skipped }, 201);
     } catch (err) {
       const f = toFail(err);
       return c.json(f.body, f.status);
@@ -466,7 +479,7 @@ export function registerAvailabilityRoutes(
       );
       if (!calendar)
         throw deny(404, "not_found", `That calendar doesn't belong to ${team.group.path}`);
-      return c.json({ calendar: { ...calendar, editable: true }, skipped: parsed.skipped }, 200);
+      return c.json({ calendar: present(calendar, true), skipped: parsed.skipped }, 200);
     } catch (err) {
       const f = toFail(err);
       return c.json(f.body, f.status);

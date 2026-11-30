@@ -596,7 +596,6 @@ function TimeOffDialog({
   );
 }
 
-/** A label tied to its control by id, so a select's options never leak into its name. */
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function PatternDialog({

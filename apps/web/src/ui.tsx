@@ -17,7 +17,7 @@ export function useModal(onClose: () => void, busy: boolean) {
   return ref;
 }
 
-/** A labelled form control; the label points at the control by ID. */
+/** A label tied to its control by id, so a select's options never leak into its name. */
 export function Field({
   label,
   children,

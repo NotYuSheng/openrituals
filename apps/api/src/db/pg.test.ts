@@ -213,7 +213,7 @@ describe.skipIf(!url)("Postgres", () => {
   it("stores holiday calendars per group, and replaces or removes them whole", async () => {
     const store = new PgAvailabilityStore(sql);
     const c = await store.createCalendar(
-      { groupPath: "my-team", name: "Public holidays", url: null, importedBy: 4 },
+      { groupId: 5, groupPath: "my-team", name: "Public holidays", url: null, importedBy: 4 },
       [
         { date: "2026-12-25", name: "Winter Day" },
         { date: "2027-01-01", name: "New Year's Day" },
@@ -227,14 +227,30 @@ describe.skipIf(!url)("Postgres", () => {
       importedBy: 4,
     });
     await store.createCalendar(
-      { groupPath: "elsewhere", name: "Other", url: "https://example.com/a.ics", importedBy: 66 },
+      {
+        groupId: 66,
+        groupPath: "elsewhere",
+        name: "Other",
+        url: "https://example.com/a.ics",
+        importedBy: 66,
+      },
       [{ date: "2026-12-24", name: "Elsewhere Day" }],
     );
-    expect(await store.holidays(["my-team", "my-team/core"], "2026-12-01", "2026-12-31")).toEqual([
-      { date: "2026-12-25", name: "Winter Day", calendarId: c.id },
-    ]);
-    expect(await store.calendars(["my-team"])).toHaveLength(1);
-    expect(await store.calendars([])).toEqual([]);
+    const own = { id: 5, path: "my-team" };
+    expect(
+      await store.holidays(["my-team", "my-team/core"], own, "2026-12-01", "2026-12-31"),
+    ).toEqual([{ date: "2026-12-25", name: "Winter Day", calendarId: c.id }]);
+    expect(await store.calendars(["my-team"], own)).toHaveLength(1);
+    expect(await store.calendars([], own)).toEqual([]);
+    // A different group at the same path (after a rename) doesn't see it...
+    const squatter = { id: 99, path: "my-team" };
+    expect(await store.calendars(["my-team"], squatter)).toEqual([]);
+    expect(await store.holidays(["my-team"], squatter, "2026-01-01", "2030-01-01")).toEqual([]);
+    // ...and the renamed group takes it along once opened.
+    const renamed = { id: 5, path: "my-team-renamed" };
+    await store.relinkCalendars(renamed);
+    expect(await store.calendars(["my-team-renamed"], renamed)).toHaveLength(1);
+    await store.relinkCalendars(own);
 
     // A thousand-plus holidays go in chunks.
     const many = Array.from({ length: 1500 }, (_, i) => ({
@@ -247,7 +263,7 @@ describe.skipIf(!url)("Postgres", () => {
 
     expect(await store.deleteCalendar(c.id)).toBe(true);
     expect(await store.getCalendar(c.id)).toBeNull();
-    expect(await store.holidays(["my-team"], "2026-01-01", "2030-01-01")).toEqual([]);
+    expect(await store.holidays(["my-team"], own, "2026-01-01", "2030-01-01")).toEqual([]);
     expect(await store.replaceHolidays(c.id, many, 2)).toBeNull();
   });
 });

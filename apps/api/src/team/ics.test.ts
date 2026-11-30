@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPrivateAddress } from "./fetch-ics.js";
+import { FetchIcsError, fetchIcs, isPrivateAddress } from "./fetch-ics.js";
 import { IcsError, parseIcs } from "./ics.js";
 
 const cal = (...lines: string[]) =>
@@ -51,6 +51,44 @@ describe("parseIcs", () => {
       ),
     );
     expect(r.holidays.map((h) => h.date)).toEqual(["2026-11-18", "2026-11-19"]);
+  });
+
+  it("treats a timed event ending at midnight as ending the day before", () => {
+    const r = parseIcs(
+      cal(
+        "BEGIN:VEVENT",
+        "DTSTART:20261225T000000",
+        "DTEND:20261226T000000",
+        "SUMMARY:Winter Day",
+        "END:VEVENT",
+        "BEGIN:VEVENT",
+        "DTSTART:20261228T090000",
+        "DTEND:20261229T120000",
+        "SUMMARY:Into the next day",
+        "END:VEVENT",
+      ),
+    );
+    expect(r.holidays.map((h) => h.date)).toEqual(["2026-12-25", "2026-12-28", "2026-12-29"]);
+  });
+
+  it("moves UTC times into the calendar's own zone", () => {
+    const event = [
+      "BEGIN:VEVENT",
+      "DTSTART:20261224T230000Z",
+      "DTEND:20261225T230000Z",
+      "SUMMARY:Winter Day",
+      "END:VEVENT",
+    ];
+    // Midnight to midnight in Paris (UTC+1) is one day, the 25th.
+    expect(parseIcs(cal("X-WR-TIMEZONE:Europe/Paris", ...event)).holidays).toEqual([
+      { date: "2026-12-25", name: "Winter Day" },
+    ]);
+    // Without a zone, or with one this runtime doesn't know, the UTC dates stand.
+    expect(parseIcs(cal(...event)).holidays.map((h) => h.date)).toEqual([
+      "2026-12-24",
+      "2026-12-25",
+    ]);
+    expect(parseIcs(cal("X-WR-TIMEZONE:Mars/Olympus", ...event)).holidays).toHaveLength(2);
   });
 
   it("skips repeating, cancelled and undated events, and alarms inside events", () => {
@@ -128,6 +166,12 @@ describe("isPrivateAddress", () => {
       "fd00::1",
       "fe80::1",
       "::ffff:127.0.0.1",
+      // The same, as URLs normalise it: new URL("https://[::ffff:127.0.0.1]/").hostname
+      "::ffff:7f00:1",
+      "::ffff:a9fe:a9fe",
+      "::ffff:0:7f00:1",
+      "::7f00:1",
+      "2002:7f00:1::",
       "64:ff9b::a00:1",
     ]) {
       expect(isPrivateAddress(a), a).toBe(true);
@@ -135,8 +179,33 @@ describe("isPrivateAddress", () => {
   });
 
   it("allows public addresses", () => {
-    for (const a of ["93.184.215.14", "8.8.8.8", "172.32.0.1", "2606:4700::1111"]) {
+    for (const a of [
+      "93.184.215.14",
+      "8.8.8.8",
+      "172.32.0.1",
+      "2606:4700::1111",
+      "::ffff:808:808",
+      "2002:808:808::",
+    ]) {
       expect(isPrivateAddress(a), a).toBe(false);
     }
+  });
+});
+
+describe("fetchIcs", () => {
+  it("refuses private addresses, however they're written, before connecting", async () => {
+    for (const url of [
+      "https://127.0.0.1/a.ics",
+      "https://[::ffff:127.0.0.1]/a.ics",
+      "https://[::1]/a.ics",
+      "https://localhost/a.ics",
+    ]) {
+      await expect(fetchIcs(url), url).rejects.toThrow(FetchIcsError);
+      await expect(fetchIcs(url), url).rejects.toThrow(/private network/);
+    }
+  });
+
+  it("only fetches https", async () => {
+    await expect(fetchIcs("http://example.com/a.ics")).rejects.toThrow(/Only https/);
   });
 });

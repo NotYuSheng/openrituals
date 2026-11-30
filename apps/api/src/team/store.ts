@@ -24,12 +24,18 @@ export interface AvailabilityStore {
   ): Promise<TimeOff | null>;
   deleteTimeOff(scope: string, id: string): Promise<boolean>;
 
-  /** Holidays from–to (inclusive) in calendars of these groups (lowercase paths). */
-  holidays(groupPaths: string[], from: string, to: string): Promise<Holiday[]>;
-  calendars(groupPaths: string[]): Promise<StoredCalendar[]>;
+  /**
+   * Holidays from–to (inclusive) in calendars of these groups (lowercase paths). `own` is the
+   * group being viewed: a calendar at its path owned by another group ID is left out (it
+   * belonged to a group that was renamed away, and this is a new group at the old path).
+   */
+  holidays(groupPaths: string[], own: OwnGroup, from: string, to: string): Promise<Holiday[]>;
+  calendars(groupPaths: string[], own: OwnGroup): Promise<StoredCalendar[]>;
+  /** Points a group's calendars at its current path, after a rename. */
+  relinkCalendars(own: OwnGroup): Promise<void>;
   getCalendar(id: string): Promise<StoredCalendar | null>;
   createCalendar(
-    c: { groupPath: string; name: string; url: string | null; importedBy: number },
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
     holidays: HolidayRecord[],
   ): Promise<StoredCalendar>;
   /** Swaps in a fresh import; null when the calendar no longer exists. */
@@ -42,8 +48,10 @@ export interface AvailabilityStore {
 }
 
 export type HolidayRecord = { date: string; name: string };
-/** A calendar as stored; `editable` depends on who's asking, so routes add it. */
-export type StoredCalendar = Omit<HolidayCalendar, "editable">;
+/** A calendar as stored, with its address; routes decide who may see it and edit. */
+export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+/** A group by GitLab ID and lowercase full path. */
+export type OwnGroup = { id: number; path: string };
 
 interface TimeOffRow {
   id: string;
@@ -80,6 +88,7 @@ const COLUMNS = `id, gitlab_user_id, kind, start_date::text as start_date,
 
 interface CalendarRow {
   id: string;
+  group_id: string;
   group_path: string;
   name: string;
   url: string | null;
@@ -94,6 +103,7 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
   id: r.id,
   name: r.name,
   group: r.group_path,
+  groupId: Number(r.group_id),
   url: r.url,
   holidays: Number(r.holidays),
   firstDate: r.first_date,
@@ -166,12 +176,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count > 0;
   }
 
-  async holidays(groupPaths: string[], from: string, to: string) {
+  async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
     if (!groupPaths.length) return [];
     const rows = await this.sql<{ date: string; name: string; calendar_id: string }[]>`
       select h.date::text as date, h.name, h.calendar_id from holidays h
       join holiday_calendars c on c.id = h.calendar_id
       where c.group_path = any(${groupPaths}::text[])
+        and not (c.group_path = ${own.path} and c.group_id <> ${own.id})
         and h.date between ${from}::date and ${to}::date
       order by h.date, h.name`;
     return rows.map((r) => ({ date: r.date, name: r.name, calendarId: r.calendar_id }));
@@ -179,18 +190,27 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   #calendarQuery(where: ReturnType<Sql>) {
     return this.sql<CalendarRow[]>`
-      select c.id, c.group_path, c.name, c.url, c.imported_by, c.imported_at,
-        count(h.date)::int as holidays, min(h.date)::text as first_date,
+      select c.id, c.group_id, c.group_path, c.name, c.url, c.imported_by, c.imported_at,
+        count(distinct h.date)::int as holidays, min(h.date)::text as first_date,
         max(h.date)::text as last_date
       from holiday_calendars c left join holidays h on h.calendar_id = c.id
       where ${where}
       group by c.id order by c.group_path, c.name, c.imported_at`;
   }
 
-  async calendars(groupPaths: string[]) {
+  async calendars(groupPaths: string[], own: OwnGroup) {
     if (!groupPaths.length) return [];
-    const rows = await this.#calendarQuery(this.sql`c.group_path = any(${groupPaths}::text[])`);
+    const rows = await this.#calendarQuery(
+      this.sql`c.group_path = any(${groupPaths}::text[])
+        and not (c.group_path = ${own.path} and c.group_id <> ${own.id})`,
+    );
     return rows.map(fromCalendarRow);
+  }
+
+  async relinkCalendars(own: OwnGroup) {
+    await this.sql`
+      update holiday_calendars set group_path = ${own.path}
+      where group_id = ${own.id} and group_path <> ${own.path}`;
   }
 
   async getCalendar(id: string) {
@@ -200,13 +220,14 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async createCalendar(
-    c: { groupPath: string; name: string; url: string | null; importedBy: number },
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
     holidays: HolidayRecord[],
   ) {
     const id = await this.sql.begin(async (tx) => {
       const [row] = await tx<{ id: string }[]>`
-        insert into holiday_calendars (group_path, name, url, imported_by)
-        values (${c.groupPath}, ${c.name}, ${c.url}, ${c.importedBy}) returning id`;
+        insert into holiday_calendars (group_id, group_path, name, url, imported_by)
+        values (${c.groupId}, ${c.groupPath}, ${c.name}, ${c.url}, ${c.importedBy})
+        returning id`;
       const calendarId = (row as { id: string }).id;
       await insertHolidays(tx, calendarId, holidays);
       return calendarId;
@@ -261,25 +282,32 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     Omit<StoredCalendar, "holidays" | "firstDate" | "lastDate"> & { days: HolidayRecord[] }
   >();
 
-  async holidays(groupPaths: string[], from: string, to: string) {
+  #visible(groupPaths: string[], own: OwnGroup) {
+    return [...this.#calendars.values()].filter(
+      (c) => groupPaths.includes(c.group) && !(c.group === own.path && c.groupId !== own.id),
+    );
+  }
+  async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
     const out: Holiday[] = [];
-    for (const c of this.#calendars.values()) {
-      if (!groupPaths.includes(c.group)) continue;
+    for (const c of this.#visible(groupPaths, own)) {
       for (const h of c.days) {
         if (h.date >= from && h.date <= to) out.push({ ...h, calendarId: c.id });
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   }
-  async calendars(groupPaths: string[]) {
-    return [...this.#calendars.values()].filter((c) => groupPaths.includes(c.group)).map(summarise);
+  async calendars(groupPaths: string[], own: OwnGroup) {
+    return this.#visible(groupPaths, own).map(summarise);
+  }
+  async relinkCalendars(own: OwnGroup) {
+    for (const c of this.#calendars.values()) if (c.groupId === own.id) c.group = own.path;
   }
   async getCalendar(id: string) {
     const c = this.#calendars.get(id);
     return c ? summarise(c) : null;
   }
   async createCalendar(
-    c: { groupPath: string; name: string; url: string | null; importedBy: number },
+    c: { groupId: number; groupPath: string; name: string; url: string | null; importedBy: number },
     holidays: HolidayRecord[],
   ) {
     const id = crypto.randomUUID();
@@ -287,6 +315,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       id,
       name: c.name,
       group: c.groupPath,
+      groupId: c.groupId,
       url: c.url,
       importedBy: c.importedBy,
       importedAt: new Date().toISOString(),
@@ -351,10 +380,10 @@ function summarise(
   c: Omit<StoredCalendar, "holidays" | "firstDate" | "lastDate"> & { days: HolidayRecord[] },
 ): StoredCalendar {
   const { days, ...rest } = c;
-  const dates = days.map((d) => d.date).sort();
+  const dates = [...new Set(days.map((d) => d.date))].sort();
   return {
     ...rest,
-    holidays: days.length,
+    holidays: dates.length,
     firstDate: dates[0] ?? null,
     lastDate: dates[dates.length - 1] ?? null,
   };

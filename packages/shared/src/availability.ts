@@ -128,8 +128,13 @@ export const HolidayCalendarSchema = z
       description: "Group the calendar belongs to; it applies to that group and every group below",
       example: "my-team",
     }),
-    url: z.string().nullable().meta({ description: "Where it was imported from; null for a file" }),
-    holidays: z.number().int().meta({ description: "How many holidays it holds" }),
+    groupId: z.number().int().meta({ description: "GitLab ID of that group" }),
+    source: z.enum(["url", "file"]).meta({ description: "Imported from an address or a file" }),
+    url: z.string().nullable().meta({
+      description:
+        "The address, shown only to people who can change the calendar: private feed addresses often contain a secret",
+    }),
+    holidays: z.number().int().meta({ description: "How many dates it covers" }),
     firstDate: isoDate.nullable(),
     lastDate: isoDate.nullable(),
     importedBy: z.number().int().meta({ description: "GitLab user ID" }),
