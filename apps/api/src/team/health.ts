@@ -1,0 +1,151 @@
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import {
+  HealthResponseSchema,
+  HOURS_PER_DAY,
+  sprintHealth,
+  type TeamSettings,
+  TeamSettingsSchema,
+} from "@openrituals/shared";
+import type { AuthVariables } from "../auth/routes.js";
+import { json, unauthenticated } from "../http.js";
+import type { SprintService } from "../sprints/service.js";
+import { loadSprintInput } from "./capacity.js";
+import type { Team } from "./directory.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+
+const groupQuery = z.object({ group: groupParam });
+
+const healthRoute = createRoute({
+  method: "get",
+  path: "/api/v1/health",
+  tags: ["team"],
+  summary: "Computed RAG for the sprint: per person, for the team and per ticket, with reasons",
+  description:
+    "Capacity (as GET /api/v1/capacity) plus what the tickets say, under the team's thresholds: " +
+    "amber when a due date has passed or estimates exceed the days left, red when a ticket " +
+    "can't fit before it's due, is blocked, or work is far beyond the days left.",
+  request: {
+    query: z.object({
+      group: groupParam,
+      milestone: z.string().min(1).meta({
+        description: "Milestone global ID (preferred) or title",
+        example: "gid://gitlab/Milestone/1",
+      }),
+      today: z.iso.date().optional().meta({
+        description: "Today in your time zone. Defaults to the server's UTC date",
+      }),
+    }),
+  },
+  responses: { 200: json(HealthResponseSchema, "Health"), ...errors },
+});
+
+const SettingsResponseSchema = z
+  .object({
+    settings: TeamSettingsSchema,
+    editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
+  })
+  .meta({ id: "TeamSettingsResponse" });
+
+const getSettingsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/team-settings",
+  tags: ["team"],
+  summary: "The team's settings, such as RAG thresholds (defaults when never saved)",
+  request: { query: groupQuery },
+  responses: { 200: json(SettingsResponseSchema, "Settings"), ...errors },
+});
+
+const putSettingsRoute = createRoute({
+  method: "put",
+  path: "/api/v1/team-settings",
+  tags: ["team"],
+  summary: "Change the team's settings (Maintainers and Owners)",
+  request: {
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: TeamSettingsSchema } } },
+  },
+  responses: { 200: json(SettingsResponseSchema, "Saved"), ...errors },
+});
+
+/** Saved settings with defaults for anything missing, or plain defaults if unreadable. */
+async function settingsOf(deps: AvailabilityDeps, team: Team): Promise<TeamSettings> {
+  const raw = await stored(deps.store.getSettings(team.group.id));
+  const parsed = TeamSettingsSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : TeamSettingsSchema.parse({});
+}
+
+export function registerHealthRoutes(
+  app: OpenAPIHono<{ Variables: AuthVariables }>,
+  deps: { availability: AvailabilityDeps | null; sprints: SprintService | null },
+  clock: () => Date = () => new Date(),
+) {
+  app.openapi(healthRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const { group, milestone, today = clock().toISOString().slice(0, 10) } = c.req.valid("query");
+    try {
+      const { team, sprint, sync, input } = await loadSprintInput(availability, sprints, session, {
+        group,
+        milestone,
+        today,
+      });
+      const settings = await settingsOf(availability, team);
+      return c.json(
+        {
+          group,
+          milestone: sprint.milestone,
+          today,
+          hoursPerDay: HOURS_PER_DAY,
+          settings: settings.rag,
+          ...sprintHealth(input, settings.rag),
+          truncated: sprint.truncated,
+          sync,
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(getSettingsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      return c.json({ settings: await settingsOf(availability, team), editable: me.lead }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(putSettingsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const settings = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      if (!me.lead) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: `Only Maintainers and Owners of ${team.group.path} can change its settings`,
+          },
+          403,
+        );
+      }
+      await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
+      return c.json({ settings, editable: true }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+}

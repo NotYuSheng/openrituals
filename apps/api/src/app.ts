@@ -20,6 +20,7 @@ import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
+import { registerHealthRoutes } from "./team/health.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 
 export interface AppDeps {
@@ -154,10 +155,9 @@ export function createApp(deps: AppDeps) {
 
   registerSprintRoutes(app, deps.sprints ?? null);
   registerAvailabilityRoutes(app, deps.availability ?? null);
-  registerCapacityRoutes(app, {
-    availability: deps.availability ?? null,
-    sprints: deps.sprints ?? null,
-  });
+  const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
+  registerCapacityRoutes(app, teamDeps);
+  registerHealthRoutes(app, teamDeps);
 
   if (auth) app.route("/", authRoutes(auth));
 

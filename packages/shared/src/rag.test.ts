@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import type { TeamMember, TimeOff } from "./availability.js";
+import { DEFAULT_RAG, RagSettingsSchema, sprintHealth, worst } from "./rag.js";
+import type { SprintItem } from "./sprints.js";
+
+const H = 3600;
+const D = 8 * H; // a day of estimate
+const person = (id: number, username: string): TeamMember => ({
+  gitlabUserId: id,
+  username,
+  name: username[0]?.toUpperCase() + username.slice(1),
+  avatarUrl: null,
+  lead: false,
+  pattern: [1, 1, 1, 1, 1, 0, 0],
+  patternSet: false,
+});
+const who = (username: string) => ({ username, name: username, avatarUrl: null });
+let iid = 0;
+const ticket = (over: Partial<SprintItem> = {}): SprintItem => {
+  iid++;
+  return {
+    ref: `my-team/core#${iid}`,
+    iid,
+    projectPath: "my-team/core",
+    title: `Ticket ${iid}`,
+    type: "Issue",
+    state: "open",
+    webUrl: "",
+    assignees: [who("sam")],
+    labels: [],
+    startDate: null,
+    dueDate: null,
+    timeEstimate: 0,
+    timeSpent: 0,
+    closedAt: null,
+    ...over,
+  };
+};
+const leave = (gitlabUserId: number, startDate: string, endDate: string): TimeOff => ({
+  id: `${gitlabUserId}-${startDate}`,
+  gitlabUserId,
+  kind: "leave",
+  startDate,
+  endDate,
+  portion: "full",
+  reachable: false,
+  note: "",
+  createdBy: gitlabUserId,
+  updatedAt: "2026-11-01T00:00:00Z",
+});
+
+// Mon 16 – Fri 27 Nov 2026; today is Mon 23rd, so 5 working days are left.
+const milestone = {
+  id: "gid://gitlab/Milestone/1",
+  title: "Sprint 2",
+  state: "active" as const,
+  startDate: "2026-11-16",
+  dueDate: "2026-11-27",
+  webUrl: null,
+};
+const people = [person(2, "alex"), person(3, "sam")];
+const health = (
+  items: SprintItem[],
+  opts: { timeOff?: TimeOff[]; settings?: Partial<typeof DEFAULT_RAG> } = {},
+) =>
+  sprintHealth(
+    {
+      sprint: { milestone, items },
+      people,
+      timeOff: opts.timeOff ?? [],
+      holidays: new Set(),
+      today: "2026-11-23",
+    },
+    RagSettingsSchema.parse({ ...DEFAULT_RAG, ...opts.settings }),
+  );
+const sam = (h: ReturnType<typeof health>) => h.people.find((p) => p.username === "sam");
+
+describe("sprintHealth", () => {
+  it("is green when nothing is past due and estimates fit the days left", () => {
+    const h = health([ticket({ timeEstimate: 3 * D, dueDate: "2026-11-27" })]);
+    expect(sam(h)).toMatchObject({ level: "green", reasons: [] });
+    expect(h.team.level).toBe("green");
+    expect(h.tickets).toEqual([]);
+  });
+
+  it("goes amber when a due date has passed", () => {
+    const late = ticket({ dueDate: "2026-11-20", timeEstimate: D });
+    const h = health([late]);
+    expect(sam(h)?.level).toBe("amber");
+    expect(sam(h)?.reasons).toEqual([
+      { rule: "overdue", level: "amber", message: "1 ticket past its due date", refs: [late.ref] },
+    ]);
+    expect(h.tickets[0]).toMatchObject({ ref: late.ref, level: "amber" });
+  });
+
+  it("goes amber when estimates exceed the days left, red past the red load", () => {
+    // 6 days of work in 5 days: amber (over 1×). 8 days: red (over 1.5×). Each ticket fits on
+    // its own, so this is load alone.
+    const amber = health([ticket({ timeEstimate: 3 * D }), ticket({ timeEstimate: 3 * D })]);
+    expect(sam(amber)?.reasons).toEqual([
+      expect.objectContaining({
+        rule: "overloaded",
+        level: "amber",
+        message: "6 days of work left, 5 days to do it",
+      }),
+    ]);
+    const red = health([ticket({ timeEstimate: 4 * D }), ticket({ timeEstimate: 4 * D })]);
+    expect(sam(red)?.reasons.map((r) => [r.rule, r.level])).toEqual([["overloaded", "red"]]);
+  });
+
+  it("goes red when a ticket can't fit before it's due, counting time off", () => {
+    // 3 days left on a ticket due Wed 25th; Sam has Mon–Wed, less Tuesday off: 2 days.
+    const t = ticket({ timeEstimate: 3 * D, dueDate: "2026-11-25" });
+    const h = health([t], { timeOff: [leave(3, "2026-11-24", "2026-11-24")] });
+    expect(sam(h)?.level).toBe("red");
+    expect(sam(h)?.reasons.map((r) => r.rule)).toEqual(["unfit"]);
+    expect(h.tickets[0]?.reasons[0]?.message).toBe(
+      "3 days of estimate left; sam can't fit it before it's due",
+    );
+    // Without the day off it fits.
+    expect(sam(health([ticket({ timeEstimate: 3 * D, dueDate: "2026-11-25" })]))?.level).toBe(
+      "green",
+    );
+  });
+
+  it("only counts an unfit shared ticket against the person who can't fit it", () => {
+    const t = ticket({
+      assignees: [who("sam"), who("alex")],
+      timeEstimate: 4 * D,
+      dueDate: "2026-11-24",
+    });
+    // 2 days each by Tuesday; Alex is off Monday, so only Alex can't fit it.
+    const h = health([t], { timeOff: [leave(2, "2026-11-23", "2026-11-23")] });
+    expect(h.people.find((p) => p.username === "alex")?.level).toBe("red");
+    expect(sam(h)?.level).toBe("green");
+  });
+
+  it("goes red when a ticket is blocked, by label in any case", () => {
+    const t = ticket({ labels: ["Status::Blocked"] });
+    const h = health([t]);
+    expect(sam(h)?.reasons).toEqual([
+      { rule: "blocked", level: "red", message: "1 ticket blocked", refs: [t.ref] },
+    ]);
+    expect(h.team.level).toBe("red");
+  });
+
+  it("follows the team's thresholds", () => {
+    const items = [
+      ticket({ dueDate: "2026-11-20" }),
+      ticket({ labels: ["blocked"] }),
+      ticket({ timeEstimate: 3 * D }),
+      ticket({ timeEstimate: 3 * D }),
+    ];
+    const lenient = health(items, {
+      settings: { amberOverdueTickets: 2, amberLoad: 1.5, redLoad: 2, redBlocked: false },
+    });
+    expect(sam(lenient)).toMatchObject({ level: "green", reasons: [] });
+    const custom = health([ticket({ labels: ["on-hold"] })], {
+      settings: { blockedLabels: ["on-hold"] },
+    });
+    expect(sam(custom)?.level).toBe("red");
+  });
+
+  it("doesn't judge capacity for people outside the group, or closed tickets", () => {
+    const h = health([
+      ticket({ assignees: [who("contractor")], timeEstimate: 20 * D }),
+      ticket({ state: "closed", dueDate: "2026-11-20", labels: ["blocked"] }),
+    ]);
+    expect(h.people.find((p) => p.username === "contractor")?.level).toBe("green");
+    expect(sam(h)?.level).toBe("green");
+  });
+
+  it("judges the team on its totals and every ticket, unassigned included", () => {
+    const h = health([ticket({ assignees: [], dueDate: "2026-11-19" })]);
+    expect(h.team.reasons.map((r) => r.rule)).toEqual(["overdue"]);
+  });
+
+  it("refuses a red load below the amber load", () => {
+    expect(RagSettingsSchema.safeParse({ amberLoad: 2, redLoad: 1 }).success).toBe(false);
+  });
+
+  it("ranks levels", () => {
+    expect(worst(["green", "red", "amber"])).toBe("red");
+    expect(worst([])).toBe("green");
+  });
+});
