@@ -1963,3 +1963,170 @@ td.av-total {
     gap: 4px;
   }
 }
+
+/* Retro (#27) */
+.retro-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.retro-phases li {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.retro-phases li.is-past {
+  color: var(--ink);
+}
+
+.retro-phases li.is-now {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.retro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.retro-timer {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.retro-timer.is-up {
+  color: var(--late-ink);
+}
+
+.retro-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.retro-col {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.retro-col h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.retro-cards {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.retro-card {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  background: #fffdf5;
+}
+
+.retro-card.is-mine {
+  border-color: #9db6f2;
+}
+
+.retro-card.is-hidden {
+  color: var(--muted);
+  font-style: italic;
+  background: repeating-linear-gradient(135deg, #f6f7f9 0 6px, #fff 6px 12px);
+}
+
+.retro-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.retro-card-actions button,
+.retro-new button,
+.retro-fact button,
+.retro-bar button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 1px solid #d5dae1;
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+}
+
+.retro-bar button.av-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.retro-card-actions select {
+  min-height: 44px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.retro-children {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.retro-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.retro-new textarea,
+.retro-new input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.retro-fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+}
+
+@media (max-width: 639px) {
+  .retro-cols {
+    grid-template-columns: 1fr;
+  }
+}

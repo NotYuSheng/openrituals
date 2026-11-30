@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Pages that exist so far; the rest of the tab bar is "soon". */
-export type Page = "today" | "sprint" | "health" | "team";
+export type Page = "today" | "sprint" | "health" | "rituals" | "team";
 
 export const PAGE_PATH: Record<Page, string> = {
   today: "/today",
   sprint: "/",
   health: "/health",
+  rituals: "/rituals",
   team: "/team",
 };
 

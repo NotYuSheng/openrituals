@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nearestSprints } from "./calendar.js";
 import { parseIcs } from "./ics.js";
 import { toIcs } from "./ics-writer.js";
+import { PgRetroBus } from "./retro-bus.js";
 import { recordDays } from "./standup.js";
 
 const event = {
@@ -93,5 +94,24 @@ describe("recordDays", () => {
     ]);
     // Posting on a Saturday: today shows even though nobody works Saturdays.
     expect(recordDays("2026-11-21", [monFri]).at(-1)).toBe("2026-11-21");
+  });
+});
+
+describe("PgRetroBus", () => {
+  it("tries LISTEN again after it failed, instead of staying broken", async () => {
+    let calls = 0;
+    const sql = {
+      listen: async () => {
+        calls++;
+        if (calls === 1) throw new Error("database unreachable");
+        return {};
+      },
+      notify: async () => undefined,
+    };
+    const bus = new PgRetroBus(sql as never);
+    await expect(bus.subscribe("r", () => undefined)).rejects.toThrow("unreachable");
+    const off = await bus.subscribe("r", () => undefined);
+    off();
+    expect(calls).toBe(2);
   });
 });

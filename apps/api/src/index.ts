@@ -13,6 +13,8 @@ import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 import { TeamDirectory } from "./team/directory.js";
 import { fetchIcs, postWebhook } from "./team/fetch-ics.js";
+import { MemoryRetroBus, PgRetroBus } from "./team/retro-bus.js";
+import { MemoryRetroStore, PgRetroStore } from "./team/retro-store.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import { MemoryAvailabilityStore, PgAvailabilityStore } from "./team/store.js";
 
@@ -127,6 +129,11 @@ const app = createApp({
   ...(sprints && { sprints }),
   ...(client && { gitlab: client }),
   ...(availability && { availability }),
+  ...(availability && {
+    retros: sql
+      ? { store: new PgRetroStore(sql), bus: new PgRetroBus(sql) }
+      : { store: new MemoryRetroStore(), bus: new MemoryRetroBus() },
+  }),
   defaultGroup: config.defaultGroup,
 });
 
