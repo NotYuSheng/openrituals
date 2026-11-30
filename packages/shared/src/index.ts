@@ -50,6 +50,7 @@ export type ApiError = z.infer<typeof ErrorSchema>;
 export * from "./availability.js";
 export * from "./calendar.js";
 export * from "./capacity.js";
+export * from "./planning.js";
 export * from "./rag.js";
 export * from "./sprints.js";
 export * from "./standup.js";

@@ -1,0 +1,241 @@
+import { z } from "zod";
+import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
+
+/**
+ * Planning (#26): goal, capacity, pick tickets, assign and set dates, order them (the last are
+ * dropped first), then write to GitLab, every change previewed first. A plan belongs to a team
+ * and the milestone it fills.
+ */
+
+/** Share of available days a person can be planned to, before the plan warns. */
+export const DEFAULT_LOAD_LIMIT = 0.8;
+
+export const PlanItemInputSchema = z
+  .object({
+    ref: z.string().min(1).max(300).meta({ example: "my-team/core#5" }),
+    assignees: z.array(z.string().min(1)).max(10).meta({ description: "Usernames; may be empty" }),
+    startDate: z.iso.date().nullable(),
+    dueDate: z.iso.date().nullable(),
+  })
+  .refine((i) => !i.startDate || !i.dueDate || i.startDate <= i.dueDate, {
+    message: "The start date is after the due date",
+    path: ["dueDate"],
+  })
+  .meta({ id: "PlanItemInput" });
+export type PlanItemInput = z.infer<typeof PlanItemInputSchema>;
+
+export const PlanInputSchema = z
+  .object({
+    goal: z.string().trim().max(1000).default(""),
+    items: z.array(PlanItemInputSchema).max(300).meta({
+      description: "Planned tickets, most important first; the last are dropped first",
+    }),
+  })
+  .meta({ id: "PlanInput" });
+export type PlanInput = z.input<typeof PlanInputSchema>;
+
+export const PlanTicketSchema = z
+  .object({
+    ref: z.string(),
+    workItemId: z.string().nullable(),
+    title: z.string(),
+    webUrl: z.string(),
+    inSprint: z.boolean().meta({ description: "Already in the milestone being planned" }),
+    assignees: z.array(PersonSchema),
+    startDate: z.iso.date().nullable(),
+    dueDate: z.iso.date().nullable(),
+    remaining: z.number().int().meta({ description: "Estimate not yet spent, in seconds" }),
+  })
+  .meta({ id: "PlanTicket" });
+export type PlanTicket = z.infer<typeof PlanTicketSchema>;
+
+export const PlanChangeSchema = z
+  .object({
+    ref: z.string(),
+    title: z.string(),
+    kind: z.enum(["add", "remove", "assignee", "dates"]),
+    from: z.string(),
+    to: z.string(),
+  })
+  .meta({ id: "PlanChange" });
+export type PlanChange = z.infer<typeof PlanChangeSchema>;
+
+export const PlanLoadSchema = z
+  .object({
+    username: z.string(),
+    name: z.string(),
+    availableDays: z.number().nullable(),
+    plannedDays: z.number().meta({ description: "Remaining estimate of their planned tickets" }),
+    load: z.number().nullable().meta({ description: "plannedDays / availableDays" }),
+    over: z.boolean(),
+  })
+  .meta({ id: "PlanLoad" });
+export type PlanLoad = z.infer<typeof PlanLoadSchema>;
+
+export const PlanChecksSchema = z
+  .object({
+    limit: z.number(),
+    people: z.array(PlanLoadSchema),
+    undated: z
+      .array(z.string())
+      .meta({ description: "Planned tickets missing a start or due date" }),
+    unassigned: z.array(z.string()),
+    unestimated: z.array(z.string()).meta({ description: "Planned tickets with no estimate left" }),
+    ok: z.boolean().meta({
+      description: "Nothing undated and nobody over the limit; otherwise closing needs a reason",
+    }),
+  })
+  .meta({ id: "PlanChecks" });
+export type PlanChecks = z.infer<typeof PlanChecksSchema>;
+
+export const PlanningResponseSchema = z
+  .object({
+    group: z.string(),
+    milestone: MilestoneSchema,
+    goal: z.string(),
+    items: z.array(PlanItemInputSchema).meta({ description: "The saved plan, in drop order" }),
+    candidates: z.array(PlanTicketSchema).meta({
+      description: "Tickets that can be planned: open ones in the milestone, then the backlog",
+    }),
+    checks: PlanChecksSchema,
+    changes: z.array(PlanChangeSchema).meta({ description: "What writing the plan would change" }),
+    status: z.enum(["draft", "committed"]),
+    committedAt: z.iso.datetime({ offset: true }).nullable(),
+    overrideReason: z.string().nullable(),
+    canWrite: z.boolean().meta({ description: "Your GitLab sign-in has the api scope" }),
+    hoursPerDay: z.number(),
+  })
+  .meta({ id: "PlanningResponse" });
+export type PlanningResponse = z.infer<typeof PlanningResponseSchema>;
+
+export const CommitPlanSchema = z
+  .object({
+    overrideReason: z.string().trim().max(500).optional().meta({
+      description: "Required when the checks fail: why the plan goes ahead anyway",
+    }),
+  })
+  .meta({ id: "CommitPlan" });
+
+export const CommitResultSchema = z
+  .object({
+    results: z.array(z.object({ ref: z.string(), ok: z.boolean(), error: z.string().nullable() })),
+    committed: z.boolean().meta({ description: "Every change was written" }),
+  })
+  .meta({ id: "CommitResult" });
+
+/** A ticket as the planning screen lists it. */
+export function planTicket(i: SprintItem, inSprint: boolean): PlanTicket {
+  return {
+    ref: i.ref,
+    workItemId: i.workItemId ?? null,
+    title: i.title,
+    webUrl: i.webUrl,
+    inSprint,
+    assignees: i.assignees,
+    startDate: i.startDate,
+    dueDate: i.dueDate,
+    remaining: Math.max(0, i.timeEstimate - i.timeSpent),
+  };
+}
+
+/** Load per person, and what blocks closing the plan. */
+export function planChecks(input: {
+  items: readonly PlanItemInput[];
+  tickets: ReadonlyMap<string, PlanTicket>;
+  people: readonly { username: string; name: string; availableDays: number | null }[];
+  limit: number;
+  hoursPerDay: number;
+}): PlanChecks {
+  const days = (s: number) => s / (input.hoursPerDay * 3600);
+  const planned = new Map<string, number>();
+  const undated: string[] = [];
+  const unassigned: string[] = [];
+  const unestimated: string[] = [];
+  for (const item of input.items) {
+    const t = input.tickets.get(item.ref);
+    if (!item.startDate || !item.dueDate) undated.push(item.ref);
+    if (!item.assignees.length) unassigned.push(item.ref);
+    if (!t?.remaining) unestimated.push(item.ref);
+    // Shared equally, as capacity counts it.
+    for (const a of t ? item.assignees : []) {
+      planned.set(a, (planned.get(a) ?? 0) + days(t?.remaining ?? 0) / item.assignees.length);
+    }
+  }
+  const people = input.people.map((p) => {
+    const plannedDays = Math.round((planned.get(p.username) ?? 0) * 10) / 10;
+    const load =
+      p.availableDays === null
+        ? null
+        : p.availableDays > 0
+          ? plannedDays / p.availableDays
+          : plannedDays > 0
+            ? Number.POSITIVE_INFINITY
+            : 0;
+    return {
+      username: p.username,
+      name: p.name,
+      availableDays: p.availableDays,
+      plannedDays,
+      // JSON has no Infinity: someone with no days but planned work counts as 999 × limit.
+      load: load === null ? null : Number.isFinite(load) ? Math.round(load * 100) / 100 : 999,
+      over: load !== null && load > input.limit,
+    };
+  });
+  return {
+    limit: input.limit,
+    people,
+    undated,
+    unassigned,
+    unestimated,
+    ok: undated.length === 0 && !people.some((p) => p.over),
+  };
+}
+
+const who = (usernames: readonly string[]) => [...usernames].sort().join(", ") || "nobody";
+const span = (start: string | null, due: string | null) =>
+  start || due ? `${start ?? "?"} → ${due ?? "?"}` : "no dates";
+
+/**
+ * Everything writing the plan would change in GitLab: tickets added to or removed from the
+ * milestone, new assignees, new dates. Tickets already as planned produce nothing.
+ */
+export function planChanges(
+  items: readonly PlanItemInput[],
+  tickets: ReadonlyMap<string, PlanTicket>,
+): PlanChange[] {
+  const changes: PlanChange[] = [];
+  const planned = new Set(items.map((i) => i.ref));
+  for (const item of items) {
+    const t = tickets.get(item.ref);
+    if (!t) continue;
+    if (!t.inSprint) {
+      changes.push({ ref: t.ref, title: t.title, kind: "add", from: "backlog", to: "this sprint" });
+    }
+    const current = who(t.assignees.map((a) => a.username));
+    const next = who(item.assignees);
+    if (current !== next) {
+      changes.push({ ref: t.ref, title: t.title, kind: "assignee", from: current, to: next });
+    }
+    if (t.startDate !== item.startDate || t.dueDate !== item.dueDate) {
+      changes.push({
+        ref: t.ref,
+        title: t.title,
+        kind: "dates",
+        from: span(t.startDate, t.dueDate),
+        to: span(item.startDate, item.dueDate),
+      });
+    }
+  }
+  for (const t of tickets.values()) {
+    if (t.inSprint && !planned.has(t.ref)) {
+      changes.push({
+        ref: t.ref,
+        title: t.title,
+        kind: "remove",
+        from: "this sprint",
+        to: "backlog",
+      });
+    }
+  }
+  return changes;
+}

@@ -364,4 +364,22 @@ describe.skipIf(!url)("Postgres", () => {
       ["2026-11-20", "a"],
     ]);
   });
+
+  it("stores one plan per team and milestone, back to draft when changed", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const m = "gid://gitlab/Milestone/2";
+    const item = { ref: "my-team/core#7", assignees: ["alex"], startDate: null, dueDate: null };
+    expect(await store.getPlan(5, m)).toBeNull();
+    await store.savePlan(5, m, { goal: "Ship it", items: [item] }, 4);
+    const done = await store.markPlanCommitted(5, m, 4, "Agreed in planning");
+    expect(done).toMatchObject({ status: "committed", overrideReason: "Agreed in planning" });
+    const again = await store.savePlan(5, m, { goal: "Ship it", items: [] }, 4);
+    expect(again).toMatchObject({
+      status: "draft",
+      overrideReason: null,
+      committedAt: null,
+      items: [],
+    });
+    expect(await store.markPlanCommitted(5, "gid://gitlab/Milestone/9", 4, null)).toBeNull();
+  });
 });

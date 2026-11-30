@@ -208,6 +208,7 @@ export function registerHealthRoutes(
       const merged = TeamSettingsSchema.safeParse({
         rag: { ...current.rag, ...change.rag },
         statusLabels: { ...current.statusLabels, ...change.statusLabels },
+        planning: { ...current.planning, ...change.planning },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);

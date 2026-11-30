@@ -7,6 +7,7 @@ import {
   sprintCapacity,
   toDays,
 } from "./capacity.js";
+import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
@@ -70,10 +71,23 @@ export type RagSettings = z.infer<typeof RagSettingsSchema>;
 
 export const DEFAULT_RAG: RagSettings = RagSettingsSchema.parse({});
 
+const planningField = {
+  loadLimit: z.number().min(0.1).max(2).meta({
+    description: "Share of their available days a person can be planned to (0.8 = 80%)",
+  }),
+};
+
+export const PlanningSettingsSchema = z
+  .object({ loadLimit: planningField.loadLimit.default(DEFAULT_LOAD_LIMIT) })
+  .meta({ id: "PlanningSettings" });
+export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
+const DEFAULT_PLANNING: PlanningSettings = PlanningSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
     statusLabels: StatusLabelsSchema.default(DEFAULT_STATUS_LABELS),
+    planning: PlanningSettingsSchema.default(DEFAULT_PLANNING),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -86,6 +100,7 @@ export const TeamSettingsChangeSchema = z
     // Strict, so a misspelt or retired setting is refused rather than silently ignored.
     rag: z.strictObject(ragField).partial().optional(),
     statusLabels: z.strictObject(statusLabelField).partial().optional(),
+    planning: z.strictObject(planningField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -140,7 +155,14 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "statusLabels",
     dropped,
   );
-  return { settings: { rag, statusLabels }, dropped };
+  const planning = lenient(
+    PlanningSettingsSchema,
+    DEFAULT_PLANNING,
+    section("planning"),
+    "planning",
+    dropped,
+  );
+  return { settings: { rag, statusLabels, planning }, dropped };
 }
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;

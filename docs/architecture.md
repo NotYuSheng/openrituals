@@ -138,6 +138,21 @@ guard as calendar fetches) and become a comment on the picked tickets. Comments 
 `api` scope (`GITLAB_SCOPES`); without it the option is off. These are the person's own,
 explicit actions from the browser; writes by agent tokens will go through drafts (#31).
 
+## Planning
+
+Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open
+tickets and the group's backlog), assignees and dates, and drop order (the last are dropped
+first). Each person's planned work is measured against their available days and the team's
+load limit (`planning.loadLimit`, default 80%). The same checks and the list of GitLab changes
+(added to or taken out of the sprint, assignees, dates) update as the plan is edited, from the
+shared `planChecks` and `planChanges`.
+
+Plans are saved as drafts (`PUT /api/v1/plans`, leads only) and written with
+`POST /api/v1/plans/commit`: refused while a planned ticket has no dates or someone is over
+the limit unless a reason is given, needs the `api` scope, and makes one `workItemUpdate` per
+changed ticket, each reporting its own result. The plan is marked written only when every
+change went through.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

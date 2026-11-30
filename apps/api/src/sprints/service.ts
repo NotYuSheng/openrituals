@@ -52,6 +52,16 @@ export class SprintService {
     return this.#cached(session, ["sprint", group, milestone], refresh);
   }
 
+  /** The group's backlog (open tickets with no milestone), read fresh for planning. */
+  backlog(session: Session, group: string) {
+    return this.source.backlog(session, group);
+  }
+
+  /** Writes a ticket's milestone, assignees or dates (needs the api scope). */
+  updateWorkItem(...args: Parameters<GitLabSprintSource["updateWorkItem"]>) {
+    return this.source.updateWorkItem(...args);
+  }
+
   /** Drop the person's cache. Nothing is lost: the next view re-fetches from GitLab. */
   dropCache(session: Session): Promise<number> {
     return this.cache.drop(session.gitlabUserId);

@@ -25,6 +25,9 @@ export type Person = z.infer<typeof PersonSchema>;
 /** One ticket in a sprint, normalised from a GitLab work item. Time values are seconds. */
 export const SprintItemSchema = z
   .object({
+    workItemId: z.string().optional().meta({
+      description: "GitLab work item global ID, for writes (absent in data cached before #26)",
+    }),
     ref: z.string().meta({ example: "my-team/core#5" }),
     iid: z.number().int(),
     projectPath: z.string().meta({ example: "my-team/core" }),

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
 import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
+import { PlanView } from "./Plan.js";
 import {
   CopyMermaid,
   FilterChips,
@@ -84,6 +85,17 @@ export function SprintPanel({ group }: { group: string }) {
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
   const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
+  // The roadmap of a sprint, or planning one (#26); kept in ?view= so links carry it.
+  const [view, setView] = useState<"roadmap" | "plan">(() =>
+    new URLSearchParams(window.location.search).get("view") === "plan" ? "plan" : "roadmap",
+  );
+  const chooseView = (v: "roadmap" | "plan") => {
+    setView(v);
+    const q = new URLSearchParams(window.location.search);
+    if (v === "plan") q.set("view", "plan");
+    else q.delete("view");
+    window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
+  };
 
   // The team's status labels (#23) decide how tickets are coloured and grouped.
   useEffect(() => {
@@ -158,60 +170,86 @@ export function SprintPanel({ group }: { group: string }) {
       <h2 id="sprint-h" style={{ fontSize: 20 }}>
         Sprint
       </h2>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
-        {milestones.kind === "ok" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label htmlFor="milestone-select">Milestone</label>
-            <select
-              id="milestone-select"
-              value={milestone}
-              onChange={(e) => setMilestone(e.target.value)}
-              style={{ minHeight: 40 }}
+      {group && (
+        <div className="rm-segmented" role="radiogroup" aria-label="View">
+          {(["roadmap", "plan"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              className={view === v ? "is-on" : ""}
+              onClick={() => chooseView(v)}
             >
-              {milestones.value.milestones.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.title}
-                  {m.state === "closed" ? " (closed)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
-      {!group && <p>Choose a GitLab group above.</p>}
-      {milestones.kind === "loading" && <p>Loading milestones…</p>}
-      {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
-      {milestones.kind === "ok" && milestones.value.sync.stale && (
-        <p role="status" style={{ color: "#8A3A0B" }}>
-          Milestones may be out of date. {milestones.value.sync.warning}
-        </p>
+              {v === "roadmap" ? "Roadmap" : "Plan"}
+            </button>
+          ))}
+        </div>
       )}
-      {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
-        <p>This group has no milestones yet.</p>
-      )}
-
-      {sprint.kind === "loading" && <p>Loading the sprint from GitLab…</p>}
-      {sprint.kind === "error" && <p role="alert">{sprint.message}</p>}
-      {sprint.kind === "ok" && (
+      {group && view === "plan" && <PlanView group={group} />}
+      {view === "roadmap" && (
         <>
-          <SyncLine sync={sprint.value.sync} onRefresh={() => loadSprint(true)} busy={refreshing} />
-          {sprint.value.sprint.truncated && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
+            {milestones.kind === "ok" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <label htmlFor="milestone-select">Milestone</label>
+                <select
+                  id="milestone-select"
+                  value={milestone}
+                  onChange={(e) => setMilestone(e.target.value)}
+                  style={{ minHeight: 40 }}
+                >
+                  {milestones.value.milestones.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                      {m.state === "closed" ? " (closed)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {!group && <p>Choose a GitLab group above.</p>}
+          {milestones.kind === "loading" && <p>Loading milestones…</p>}
+          {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
+          {milestones.kind === "ok" && milestones.value.sync.stale && (
             <p role="status" style={{ color: "#8A3A0B" }}>
-              This milestone has more tickets than OpenRituals loads (5,000); totals are incomplete.
+              Milestones may be out of date. {milestones.value.sync.warning}
             </p>
           )}
-          <p>
-            {sprint.value.sprint.milestone.startDate ?? "?"} →{" "}
-            {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
-            tickets
-          </p>
-          <RoadmapSection sprint={sprint.value.sprint} statusLabels={statusLabels} />
-          <CapacitySection
-            group={group}
-            milestone={sprint.value.sprint.milestone.id}
-            syncedAt={sprint.value.sync.syncedAt}
-          />
+          {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
+            <p>This group has no milestones yet.</p>
+          )}
+
+          {sprint.kind === "loading" && <p>Loading the sprint from GitLab…</p>}
+          {sprint.kind === "error" && <p role="alert">{sprint.message}</p>}
+          {sprint.kind === "ok" && (
+            <>
+              <SyncLine
+                sync={sprint.value.sync}
+                onRefresh={() => loadSprint(true)}
+                busy={refreshing}
+              />
+              {sprint.value.sprint.truncated && (
+                <p role="status" style={{ color: "#8A3A0B" }}>
+                  This milestone has more tickets than OpenRituals loads (5,000); totals are
+                  incomplete.
+                </p>
+              )}
+              <p>
+                {sprint.value.sprint.milestone.startDate ?? "?"} →{" "}
+                {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
+                tickets
+              </p>
+              <RoadmapSection sprint={sprint.value.sprint} statusLabels={statusLabels} />
+              <CapacitySection
+                group={group}
+                milestone={sprint.value.sprint.milestone.id}
+                syncedAt={sprint.value.sync.syncedAt}
+              />
+            </>
+          )}
         </>
       )}
     </section>
