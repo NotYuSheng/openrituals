@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import type { TimeOff } from "./availability.js";
+import { StandupInputSchema, standupMarks } from "./standup.js";
+
+const leave: TimeOff = {
+  id: "t",
+  gitlabUserId: 2,
+  kind: "leave",
+  startDate: "2026-11-19",
+  endDate: "2026-11-19",
+  portion: "full",
+  reachable: false,
+  note: "",
+  createdBy: 2,
+  updatedAt: "2026-11-01T00:00:00Z",
+};
+const days = ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23", "2026-11-24"];
+
+describe("standupMarks", () => {
+  it("marks posted, off, missed, due and upcoming days", () => {
+    const marks = standupMarks({
+      people: [
+        { gitlabUserId: 2, pattern: [1, 1, 1, 1, 1, 0, 0] },
+        { gitlabUserId: 3, pattern: [1, 1, 1, 1, 0, 0, 0] }, // never works Fridays
+      ],
+      timeOff: [leave],
+      holidays: new Set(["2026-11-18"]),
+      entries: [
+        { gitlabUserId: 2, date: "2026-11-20", notWorking: false },
+        { gitlabUserId: 3, date: "2026-11-19", notWorking: true },
+      ],
+      days,
+      today: "2026-11-23",
+    });
+    // Wed holiday, Thu leave, Fri posted, Mon (today) not yet, Tue ahead.
+    expect(marks.get(2)).toEqual(["off", "off", "posted", "due", "upcoming"]);
+    // Wed holiday, Thu posted as not working, Fri not a working day, Mon due.
+    expect(marks.get(3)).toEqual(["off", "not_working", "off", "due", "upcoming"]);
+  });
+
+  it("counts a past working day with nothing posted as missed", () => {
+    const marks = standupMarks({
+      people: [{ gitlabUserId: 2, pattern: [1, 1, 1, 1, 1, 0, 0] }],
+      timeOff: [],
+      holidays: new Set(),
+      entries: [],
+      days: ["2026-11-20"],
+      today: "2026-11-23",
+    });
+    expect(marks.get(2)).toEqual(["missed"]);
+  });
+});
+
+describe("StandupInputSchema", () => {
+  it("needs a RAG answer unless not working", () => {
+    expect(StandupInputSchema.safeParse({ done: "x" }).success).toBe(false);
+    expect(StandupInputSchema.safeParse({ rag: "green" }).success).toBe(true);
+    expect(StandupInputSchema.safeParse({ notWorking: true }).success).toBe(true);
+  });
+});

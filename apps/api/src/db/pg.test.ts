@@ -334,4 +334,34 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.deleteFeed(3, f.id)).toBe(true);
     expect(await store.useFeed("hash-1")).toBeNull();
   });
+
+  it("stores one standup per person, team and day", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = {
+      gitlabUserId: 3,
+      date: "2026-11-23",
+      milestone: null,
+      tickets: ["my-team/core#1"],
+      done: "a",
+      next: "",
+      blockers: "",
+      rag: "green" as const,
+      notWorking: false,
+    };
+    await store.saveStandup(5, base);
+    const second = await store.saveStandup(5, { ...base, done: "b", rag: null, notWorking: true });
+    expect(second).toMatchObject({
+      done: "b",
+      notWorking: true,
+      rag: null,
+      tickets: ["my-team/core#1"],
+    });
+    await store.saveStandup(5, { ...base, date: "2026-11-20" });
+    await store.saveStandup(6, base);
+    const got = await store.standups(5, "2026-11-20", "2026-11-23");
+    expect(got.map((s) => [s.date, s.done])).toEqual([
+      ["2026-11-23", "b"],
+      ["2026-11-20", "a"],
+    ]);
+  });
 });

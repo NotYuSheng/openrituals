@@ -3,6 +3,7 @@ import type {
   HolidayCalendar,
   RagLevel,
   RagReported,
+  Standup,
   TimeOff,
   WorkingPattern,
 } from "@openrituals/shared";
@@ -16,6 +17,10 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** Standups posted in a team from–to, newest first. */
+  standups(groupId: number, from: string, to: string): Promise<Standup[]>;
+  /** Saves (or replaces) someone's standup for a day. */
+  saveStandup(groupId: number, s: Omit<Standup, "updatedAt">): Promise<Standup>;
   /** A person's calendar feeds in a group, newest first. */
   feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
   createFeed(
@@ -131,6 +136,35 @@ const fromFeedRow = (r: FeedRow): StoredFeed => ({
   lastUsedAt: r.last_used_at?.toISOString() ?? null,
 });
 
+interface StandupRow {
+  gitlab_user_id: string;
+  date: string;
+  milestone_id: string | null;
+  tickets: string[];
+  done: string;
+  next: string;
+  blockers: string;
+  rag: Standup["rag"];
+  not_working: boolean;
+  updated_at: Date;
+}
+
+const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done, next,
+  blockers, rag, not_working, updated_at`;
+
+const fromStandupRow = (r: StandupRow): Standup => ({
+  gitlabUserId: Number(r.gitlab_user_id),
+  date: r.date,
+  milestone: r.milestone_id,
+  tickets: r.tickets,
+  done: r.done,
+  next: r.next,
+  blockers: r.blockers,
+  rag: r.rag,
+  notWorking: r.not_working,
+  updatedAt: r.updated_at.toISOString(),
+});
+
 /** A group by GitLab ID and lowercase full path. */
 export type OwnGroup = { id: number; path: string };
 
@@ -195,6 +229,28 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async standups(groupId: number, from: string, to: string) {
+    const rows = await this.sql<StandupRow[]>`
+      select ${this.sql.unsafe(STANDUP_COLUMNS)} from standups
+      where group_id = ${groupId} and date between ${from}::date and ${to}::date
+      order by date desc, updated_at desc`;
+    return rows.map(fromStandupRow);
+  }
+
+  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt">) {
+    const [row] = await this.sql<StandupRow[]>`
+      insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
+        blockers, rag, not_working)
+      values (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
+        ${s.done}, ${s.next}, ${s.blockers}, ${s.rag}, ${s.notWorking})
+      on conflict (group_id, gitlab_user_id, date) do update set
+        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
+        next = excluded.next, blockers = excluded.blockers, rag = excluded.rag,
+        not_working = excluded.not_working, updated_at = now()
+      returning ${this.sql.unsafe(STANDUP_COLUMNS)}`;
+    return fromStandupRow(row as StandupRow);
+  }
 
   async feeds(userId: number, groupId: number) {
     const rows = await this.sql<FeedRow[]>`
@@ -474,6 +530,19 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #standups = new Map<string, Standup & { groupId: number }>();
+  async standups(groupId: number, from: string, to: string) {
+    return [...this.#standups.values()]
+      .filter((s) => s.groupId === groupId && s.date >= from && s.date <= to)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt))
+      .map(({ groupId: _, ...s }) => ({ ...s, tickets: [...s.tickets] }));
+  }
+  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt">) {
+    const saved = { ...s, tickets: [...s.tickets], updatedAt: new Date().toISOString() };
+    this.#standups.set(`${groupId}:${s.gitlabUserId}:${s.date}`, { ...saved, groupId });
+    return saved;
+  }
+
   readonly #feeds = new Map<string, StoredFeed & { tokenHash: string }>();
   async feeds(userId: number, groupId: number) {
     return [...this.#feeds.values()]

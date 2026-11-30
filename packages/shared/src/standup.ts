@@ -1,0 +1,122 @@
+import { z } from "zod";
+import {
+  dayAvailability,
+  type HolidayDates,
+  type TeamMember,
+  type TimeOff,
+} from "./availability.js";
+import { RagLevelSchema } from "./rag.js";
+
+/**
+ * Standups (#24): a short daily update checked against tickets. One entry per person, team
+ * and day. Days someone doesn't work (time off, holidays, their pattern) never count as missed.
+ */
+
+const text = (description: string) => z.string().trim().max(2000).default("").meta({ description });
+
+export const StandupInputSchema = z
+  .object({
+    milestone: z
+      .string()
+      .min(1)
+      .nullable()
+      .default(null)
+      .meta({ description: "Sprint (milestone global ID); its reported RAG is set too" }),
+    tickets: z
+      .array(z.string().min(1).max(300))
+      .max(50)
+      .default([])
+      .meta({ description: "Tickets touched, as references like my-team/core#5" }),
+    done: text("What got done"),
+    next: text("What's next"),
+    blockers: text("What's in the way"),
+    rag: RagLevelSchema.nullable()
+      .default(null)
+      .meta({ description: "Will your due dates hold? Null when not working" }),
+    notWorking: z.boolean().default(false).meta({ description: "Not working today" }),
+  })
+  .refine((s) => s.notWorking || s.rag !== null, {
+    message: "Say whether your due dates will hold (green, amber or red)",
+    path: ["rag"],
+  })
+  .meta({ id: "StandupInput" });
+export type StandupInput = z.input<typeof StandupInputSchema>;
+
+export const StandupSchema = z
+  .object({
+    gitlabUserId: z.number().int(),
+    date: z.iso.date(),
+    milestone: z.string().nullable(),
+    tickets: z.array(z.string()),
+    done: z.string(),
+    next: z.string(),
+    blockers: z.string(),
+    rag: RagLevelSchema.nullable(),
+    notWorking: z.boolean(),
+    updatedAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "Standup" });
+export type Standup = z.infer<typeof StandupSchema>;
+
+export const STANDUP_MARKS = ["posted", "not_working", "off", "missed", "due", "upcoming"] as const;
+export const StandupMarkSchema = z.enum(STANDUP_MARKS).meta({
+  id: "StandupMark",
+  description:
+    "posted; not_working (posted as not working); off (time off, holiday or not a working day); missed (a past working day with nothing posted); due (today, not posted yet); upcoming",
+});
+export type StandupMark = z.infer<typeof StandupMarkSchema>;
+
+export const StandupFeedSchema = z
+  .object({
+    group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
+    today: z.iso.date(),
+    me: z.object({ gitlabUserId: z.number().int() }),
+    days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
+    people: z.array(
+      z.object({
+        gitlabUserId: z.number().int(),
+        username: z.string(),
+        name: z.string(),
+        avatarUrl: z.string().nullable(),
+        marks: z.array(StandupMarkSchema).meta({ description: "One per day in `days`" }),
+      }),
+    ),
+    entries: z
+      .array(StandupSchema)
+      .meta({ description: "Updates posted on those days, newest first" }),
+  })
+  .meta({ id: "StandupFeed" });
+export type StandupFeed = z.infer<typeof StandupFeedSchema>;
+
+/** How many working days the record shows. */
+export const RECORD_DAYS = 5;
+
+/**
+ * Each person's mark for each day: posted, off or missed. Today is "due" until they post; a
+ * day they don't work is "off" even with nothing posted.
+ */
+export function standupMarks(input: {
+  people: readonly Pick<TeamMember, "gitlabUserId" | "pattern">[];
+  timeOff: readonly TimeOff[];
+  holidays: HolidayDates;
+  entries: readonly Pick<Standup, "gitlabUserId" | "date" | "notWorking">[];
+  days: readonly string[];
+  today: string;
+}): Map<number, StandupMark[]> {
+  const posted = new Map(input.entries.map((e) => [`${e.gitlabUserId}:${e.date}`, e]));
+  const out = new Map<number, StandupMark[]>();
+  for (const p of input.people) {
+    const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
+    out.set(
+      p.gitlabUserId,
+      input.days.map((date): StandupMark => {
+        const e = posted.get(`${p.gitlabUserId}:${date}`);
+        if (e) return e.notWorking ? "not_working" : "posted";
+        if (date > input.today) return "upcoming";
+        if (dayAvailability(date, p.pattern, off, input.holidays).available === 0) return "off";
+        return date === input.today ? "due" : "missed";
+      }),
+    );
+  }
+  return out;
+}

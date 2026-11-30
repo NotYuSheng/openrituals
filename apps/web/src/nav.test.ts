@@ -7,6 +7,7 @@ describe("navigation", () => {
     expect(pageOf("/team")).toBe("team");
     expect(pageOf("/team/")).toBe("team");
     expect(pageOf("/health")).toBe("health");
+    expect(pageOf("/today/")).toBe("today");
     expect(pageOf("/anything-else")).toBe("sprint");
   });
 

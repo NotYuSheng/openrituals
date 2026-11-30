@@ -52,4 +52,5 @@ export * from "./calendar.js";
 export * from "./capacity.js";
 export * from "./rag.js";
 export * from "./sprints.js";
+export * from "./standup.js";
 export * from "./status.js";

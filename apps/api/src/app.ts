@@ -23,6 +23,7 @@ import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
+import { registerStandupRoutes } from "./team/standup.js";
 
 export interface AppDeps {
   version: string;
@@ -161,6 +162,7 @@ export function createApp(deps: AppDeps) {
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
+  registerStandupRoutes(app, teamDeps, deps.now);
   registerCalendarRoutes(
     app,
     {

@@ -1664,3 +1664,146 @@ td.av-total {
     margin-left: 0;
   }
 }
+
+/* Standup (#24) */
+.su-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.su-form .av-check,
+.su-form .av-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.su-form input[type="checkbox"],
+.su-form input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.su-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.su-form legend {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.su-text textarea {
+  min-height: 60px;
+  padding: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.su-text label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.su-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.su-offnote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 14px;
+}
+
+.su-post {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.su-post button {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+}
+
+.su-record td,
+.su-record th {
+  text-align: center;
+}
+
+.su-record th[scope="row"] {
+  text-align: left;
+}
+
+.su-mark {
+  font-weight: 700;
+}
+
+.su-posted {
+  background: #d3eedb;
+  color: #14532d;
+}
+
+.su-missed {
+  background: #b42318;
+  color: #fff;
+}
+
+.su-off,
+.su-not_working {
+  color: var(--muted);
+}
+
+.su-due {
+  background: #fde7b0;
+  color: #6b4205;
+}
+
+.su-refs {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Phones: the Post button stays in reach, above the tab bar. */
+@media (max-width: 639px) {
+  .su-post {
+    position: sticky;
+    bottom: 76px;
+    z-index: 2;
+    margin: 0 -16px -12px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 12px 12px;
+  }
+  .su-post button {
+    flex: 1;
+  }
+}

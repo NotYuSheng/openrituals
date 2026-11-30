@@ -4,6 +4,7 @@ import { HealthPage } from "./Health.js";
 import { type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
+import { TodayPage } from "./Today.js";
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -148,6 +149,11 @@ export function App() {
       {meta.kind === "ok" && me.kind === "ok" && me.value && (
         <>
           <GroupPicker group={group} onChange={chooseGroup} />
+          {visited.has("today") && (
+            <div hidden={page !== "today"}>
+              <TodayPage key={reload} group={group} myId={me.value.gitlabUserId} />
+            </div>
+          )}
           {visited.has("sprint") && (
             <div hidden={page !== "sprint"}>
               <SprintPanel key={reload} group={group} />
@@ -245,6 +251,9 @@ function PageLink({
 function TopNav({ page, group, go }: NavProps) {
   return (
     <nav className="topnav" aria-label="Main">
+      <PageLink to="today" group={group} go={go} current={page === "today"}>
+        Today
+      </PageLink>
       <PageLink to="sprint" group={group} go={go} current={page === "sprint"}>
         Sprint
       </PageLink>
@@ -290,7 +299,7 @@ function GroupPicker({ group, onChange }: { group: string; onChange: (g: string)
 /** Phone navigation (#15). Sections not built yet are shown but disabled. */
 function TabBar({ page, group, go }: NavProps) {
   // Rituals has no page yet; Health holds its place until it does.
-  const soon = ["Today", "Inbox"];
+  const soon = ["Inbox"];
   const tab = (label: string) => (
     <span key={label} aria-disabled="true" title="Coming soon">
       <span className="tabbar-mark" />
@@ -300,7 +309,10 @@ function TabBar({ page, group, go }: NavProps) {
   );
   return (
     <nav className="tabbar" aria-label="Main (phone)">
-      {tab(soon[0] as string)}
+      <PageLink to="today" group={group} go={go} current={page === "today"}>
+        <span className="tabbar-mark" />
+        Today
+      </PageLink>
       <PageLink to="sprint" group={group} go={go} current={page === "sprint"}>
         <span className="tabbar-mark" />
         Sprint
@@ -313,7 +325,7 @@ function TabBar({ page, group, go }: NavProps) {
         <span className="tabbar-mark" />
         Team
       </PageLink>
-      {tab(soon[1] as string)}
+      {tab(soon[0] as string)}
     </nav>
   );
 }

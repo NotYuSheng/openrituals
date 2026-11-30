@@ -45,4 +45,4 @@ typecheck, test, build) before opening a PR.
 
 ## Status
 
-M0 and M1 (timeline) are done; M2 (team and health) is in progress. See `docs/roadmap.md`.
+M0–M2 (timeline, team and health) are done, except edition-dependent bits waiting on #4; M3 (rituals) is in progress. See `docs/roadmap.md`.

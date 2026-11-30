@@ -997,3 +997,73 @@ describe("calendar API", () => {
     expect((await app.request(path)).status).toBe(410);
   });
 });
+
+describe("standup API", () => {
+  const post = (
+    as: Awaited<ReturnType<typeof setup>>["as"],
+    who: Who,
+    body: unknown,
+    date = "2026-11-23",
+  ) => as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${date}`, body);
+
+  it("saves a standup, sets the reported RAG, and records posted, off and missed days", async () => {
+    const { as } = await setup();
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(2),
+      startDate: "2026-11-19",
+      endDate: "2026-11-20",
+    });
+    const res = await post(as, "sam", {
+      milestone: "gid://gitlab/Milestone/1",
+      tickets: ["my-team/core#1"],
+      done: "Finished the parser",
+      next: "Tests",
+      blockers: "Waiting on review",
+      rag: "amber",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ rag: "amber", tickets: ["my-team/core#1"] });
+    await post(as, "jordan", { notWorking: true, done: "ignored", rag: "red" });
+
+    const feed = await (
+      await as("alex").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    expect(feed.days).toEqual([
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-23",
+    ]);
+    const marks = Object.fromEntries(
+      feed.people.map((p: { username: string; marks: string[] }) => [p.username, p.marks]),
+    );
+    expect(marks.sam).toEqual(["missed", "missed", "missed", "missed", "posted"]);
+    expect(marks.alex).toEqual(["missed", "missed", "off", "off", "due"]);
+    expect(marks.jordan?.at(-1)).toBe("not_working");
+    const jordan = feed.entries.find((e: { gitlabUserId: number }) => e.gitlabUserId === 4);
+    expect(jordan).toMatchObject({ notWorking: true, done: "", rag: null });
+
+    // Health shows the standup's answer as Sam's reported RAG.
+    const health = await (
+      await as("sam").get(
+        "/api/v1/health?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+      )
+    ).json();
+    const sam = health.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam.reported).toMatchObject({ level: "amber", note: "Waiting on review" });
+  });
+
+  it("replaces the day's standup, and refuses other days and missing answers", async () => {
+    const { as } = await setup();
+    await post(as, "sam", { rag: "green", done: "first" });
+    await post(as, "sam", { rag: "green", done: "second" });
+    const feed = await (
+      await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    expect(feed.entries.map((e: { done: string }) => e.done)).toEqual(["second"]);
+    expect((await post(as, "sam", { rag: "green" }, "2026-11-19")).status).toBe(400);
+    expect((await post(as, "sam", { done: "no answer" })).status).toBe(400);
+    expect((await post(as, "outsider", { rag: "green" })).status).toBe(403);
+  });
+});
