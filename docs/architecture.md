@@ -55,6 +55,11 @@ change anyone's in their group. A group created under another top-level namespac
 separate calendar, so a person who creates a group and adds you to it can't change what your
 real teams see. Membership is re-read from GitLab before every write.
 
+A scope is named by the top-level group's path but tied to its GitLab ID as soon as someone
+who can see that group opens it (a member of only a subgroup of a private group can't). If
+the group is renamed, its availability follows it the next time it is opened; a new group
+created at the old path starts empty and never sees the old data.
+
 Public holidays belong to a **group** and apply to it and every group below it, so an
 organisation imports its holidays once at the top. Only leads of that group can import,
 refresh or remove its calendars; a team sees its parents' calendars but changes them from

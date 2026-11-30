@@ -28,6 +28,11 @@ export interface Team {
    * same organisation share it; a group someone creates elsewhere can't reach it.
    */
   scope: string;
+  /**
+   * GitLab ID of the top-level group, or null when the viewer can't see it (a member of only a
+   * subgroup of a private group). Ties the scope to the group, so it survives renames.
+   */
+  topGroupId: number | null;
   members: Member[];
 }
 
@@ -121,10 +126,25 @@ export class TeamDirectory {
       page = res.headers.get("x-next-page") ?? "";
     }
     members.sort((a, b) => a.name.localeCompare(b.name) || a.username.localeCompare(b.username));
+    const top = g.full_path.split("/")[0] ?? g.full_path;
     return {
       group: { id: g.id, path: g.full_path, name: g.name },
-      scope: (g.full_path.split("/")[0] ?? g.full_path).toLowerCase(),
+      scope: top.toLowerCase(),
+      topGroupId: top === g.full_path ? g.id : await this.#groupId(session, top),
       members,
     };
+  }
+
+  /** A group's ID, or null when the person can't see it. */
+  async #groupId(session: Session, path: string): Promise<number | null> {
+    try {
+      const g = GroupJson.parse(
+        await this.gitlab.json(session, `/api/v4/groups/${encodeURIComponent(path)}`),
+      );
+      return g.id;
+    } catch (err) {
+      if (err instanceof GitLabError && (err.status === 403 || err.status === 404)) return null;
+      throw err;
+    }
   }
 }

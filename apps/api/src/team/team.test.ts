@@ -449,6 +449,41 @@ const ics = (...events: [string, string][]) =>
 
 const FEED = "https://holidays.example.com/public.ics";
 
+describe("availability across group renames (#55)", () => {
+  it("follows the renamed group, and gives a new group at the old path nothing", async () => {
+    const { as, gl, clock } = await setup();
+    const res = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3),
+    );
+    expect(res.status).toBe(201);
+    // my-team (ID 5) becomes my-team-renamed; Mallory creates a new my-team (ID 99), adds Sam.
+    gl.state.myTeamId = 99;
+    clock.t += 120_000;
+    const squat = await (await as("mallory").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(squat.timeOff).toEqual([]);
+    const sam = PEOPLE.sam.id;
+    expect(
+      (await as("mallory").send("POST", "/api/v1/availability/time-off?group=my-team", exam(sam)))
+        .status,
+    ).toBe(201);
+    // The real team finds its data under the new path, without Mallory's entry.
+    const real = await (
+      await as("jordan").get(
+        "/api/v1/availability?group=my-team-renamed&from=2026-11-16&to=2026-11-29",
+      )
+    ).json();
+    expect(real.timeOff).toHaveLength(1);
+    expect(real.timeOff[0].createdBy).toBe(sam);
+    // And Mallory's group still sees only its own.
+    const again = await (await as("mallory").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(again.timeOff.map((t: { createdBy: number }) => t.createdBy)).toEqual([
+      PEOPLE.mallory.id,
+    ]);
+  });
+});
+
 describe("holiday calendars", () => {
   it("lets a lead import from a file, and takes holidays off everyone's days", async () => {
     const { as } = await setup();

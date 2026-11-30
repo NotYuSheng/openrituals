@@ -266,4 +266,35 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.holidays(["my-team"], own, "2026-01-01", "2030-01-01")).toEqual([]);
     expect(await store.replaceHolidays(c.id, many, 2)).toBeNull();
   });
+
+  it("keeps scopes with their top-level group through renames (#55)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const entry = (createdBy: number) => ({
+      gitlabUserId: 3,
+      kind: "leave" as const,
+      startDate: "2027-03-01",
+      endDate: "2027-03-01",
+      portion: "full" as const,
+      reachable: false,
+      note: "",
+      createdBy,
+    });
+    const range = ["2027-01-01", "2027-12-31"] as const;
+    expect(await store.resolveScope("acme", 500)).toBe("acme");
+    await store.createTimeOff("acme", entry(3));
+    await store.setPattern("acme", 3, [1, 1, 1, 1, 0, 0, 0], 3);
+    // acme is renamed acme-eu. Someone who can't see the top group writes at the new path first.
+    expect(await store.resolveScope("acme-eu", null)).toBe("acme-eu");
+    await store.createTimeOff("acme-eu", entry(4));
+    await store.setPattern("acme-eu", 3, [1, 1, 1, 0, 0, 0, 0], 4);
+    // A new group takes the old path: it starts empty.
+    expect(await store.resolveScope("acme", 501)).toBe("acme");
+    expect(await store.timeOff("acme", [3], ...range)).toEqual([]);
+    // The renamed group is seen: its data follows, merged with what was written meanwhile.
+    expect(await store.resolveScope("acme-eu", 500)).toBe("acme-eu");
+    const moved = await store.timeOff("acme-eu", [3], ...range);
+    expect(moved.map((t) => t.createdBy).sort()).toEqual([3, 4]);
+    expect(await store.patterns("acme-eu", [3])).toEqual(new Map([[3, [1, 1, 1, 0, 0, 0, 0]]]));
+    expect(await store.timeOff("acme", [3], ...range)).toEqual([]);
+  });
 });

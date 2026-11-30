@@ -188,8 +188,8 @@ function assertCanEdit(me: Member, team: Team, targetUserId: number) {
 }
 
 /** An entry in the team's scope belonging to one of its members; 404 otherwise. */
-async function findEntry(deps: AvailabilityDeps, team: Team, id: string) {
-  const entry = await stored(deps.store.getTimeOff(team.scope, id));
+async function findEntry(deps: AvailabilityDeps, scope: string, team: Team, id: string) {
+  const entry = await stored(deps.store.getTimeOff(scope, id));
   if (!entry || !team.members.some((m) => m.gitlabUserId === entry.gitlabUserId)) {
     throw noEntry();
   }
@@ -257,6 +257,10 @@ async function readCalendar(
   }
 }
 
+/** Where the team's availability is stored, following any rename of its top-level group. */
+const scopeOf = (deps: AvailabilityDeps, team: Team) =>
+  stored(deps.store.resolveScope(team.scope, team.topGroupId));
+
 /** A storage (database) failure, kept apart from GitLab failures so it maps to 503. */
 class StorageError extends Error {}
 
@@ -307,12 +311,13 @@ export function registerAvailabilityRoutes(
     }
     try {
       const { team, me } = await deps.directory.team(session, group);
+      const scope = await scopeOf(deps, team);
       const ids = team.members.map((m) => m.gitlabUserId);
       const { paths, own } = await teamHolidays(deps, team);
       const [patterns, timeOff, holidays] = await stored(
         Promise.all([
-          deps.store.patterns(team.scope, ids),
-          deps.store.timeOff(team.scope, ids, from, to),
+          deps.store.patterns(scope, ids),
+          deps.store.timeOff(scope, ids, from, to),
           deps.store.holidays(paths, own, from, to),
         ]),
       );
@@ -350,8 +355,9 @@ export function registerAvailabilityRoutes(
     const { days } = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      const scope = await scopeOf(deps, team);
       assertCanEdit(me, team, gitlabUserId);
-      await stored(deps.store.setPattern(team.scope, gitlabUserId, days, me.gitlabUserId));
+      await stored(deps.store.setPattern(scope, gitlabUserId, days, me.gitlabUserId));
       return c.json({ gitlabUserId, days }, 200);
     } catch (err) {
       const f = plainFail(err);
@@ -366,9 +372,10 @@ export function registerAvailabilityRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      const scope = await scopeOf(deps, team);
       assertCanEdit(me, team, input.gitlabUserId);
       const created = await stored(
-        deps.store.createTimeOff(team.scope, { ...input, createdBy: me.gitlabUserId }),
+        deps.store.createTimeOff(scope, { ...input, createdBy: me.gitlabUserId }),
       );
       return c.json(created, 201);
     } catch (err) {
@@ -385,11 +392,12 @@ export function registerAvailabilityRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
-      const existing = await findEntry(deps, team, id);
+      const scope = await scopeOf(deps, team);
+      const existing = await findEntry(deps, scope, team, id);
       // Moving an entry to someone else needs rights over both people.
       assertCanEdit(me, team, existing.gitlabUserId);
       assertCanEdit(me, team, input.gitlabUserId);
-      const updated = await stored(deps.store.updateTimeOff(team.scope, id, input));
+      const updated = await stored(deps.store.updateTimeOff(scope, id, input));
       if (!updated) throw noEntry();
       return c.json(updated, 200);
     } catch (err) {
@@ -405,9 +413,10 @@ export function registerAvailabilityRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
-      const existing = await findEntry(deps, team, id);
+      const scope = await scopeOf(deps, team);
+      const existing = await findEntry(deps, scope, team, id);
       assertCanEdit(me, team, existing.gitlabUserId);
-      await stored(deps.store.deleteTimeOff(team.scope, id));
+      await stored(deps.store.deleteTimeOff(scope, id));
       return c.body(null, 204);
     } catch (err) {
       const f = plainFail(err);
