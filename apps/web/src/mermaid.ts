@@ -1,4 +1,9 @@
-import type { Sprint, SprintItem } from "@openrituals/shared";
+import {
+  DEFAULT_STATUS_LABELS,
+  type Sprint,
+  type SprintItem,
+  type StatusLabels,
+} from "@openrituals/shared";
 import { statusOf } from "./roadmapLayout.js";
 
 /**
@@ -13,6 +18,7 @@ export function toMermaid(
   sprint: Sprint,
   today: string,
   items: SprintItem[] = sprint.items,
+  statusLabels: StatusLabels = DEFAULT_STATUS_LABELS,
 ): string {
   const lines = [
     "```mermaid",
@@ -49,7 +55,7 @@ export function toMermaid(
       const due = item.dueDate as string;
       // Never start after the due date: Mermaid can't draw a negative bar.
       const start = earlier(item.startDate ?? sprint.milestone.startDate, due);
-      const tags = taskTags(item, today);
+      const tags = taskTags(item, today, statusLabels);
       const label = clean(`${shortRef(item)} ${item.title}`);
       // Mermaid end dates are exclusive: add a day so the due date is included.
       lines.push(`    ${label} :${[...tags, `t${++n}`, start, addDay(due)].join(", ")}`);
@@ -64,11 +70,12 @@ export function toMermaid(
   return lines.join("\n");
 }
 
-function taskTags(item: SprintItem, today: string): string[] {
-  const status = statusOf(item);
+function taskTags(item: SprintItem, today: string, map: StatusLabels): string[] {
+  const status = statusOf(item, map);
   if (status === "done") return ["done"];
   const tags: string[] = [];
-  if (item.dueDate && item.dueDate < today) tags.push("crit");
+  // Blocked work is critical too: Mermaid has no "blocked" tag.
+  if ((item.dueDate && item.dueDate < today) || status === "blocked") tags.push("crit");
   if (status === "in_progress" || status === "review") tags.push("active");
   return tags;
 }

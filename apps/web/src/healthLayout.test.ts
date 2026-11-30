@@ -132,3 +132,14 @@ describe("healthSummary", () => {
     );
   });
 });
+
+describe("splitLabels", () => {
+  it("splits on commas and trims, keeping spaces inside labels", async () => {
+    const { splitLabels } = await import("./TeamSettings.js");
+    expect(splitLabels(" status::in progress, doing ,, WIP")).toEqual([
+      "status::in progress",
+      "doing",
+      "WIP",
+    ]);
+  });
+});

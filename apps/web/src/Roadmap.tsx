@@ -209,6 +209,10 @@ export function Roadmap({
             Not started
           </span>
           <span>
+            <i className="rm-swatch st-blocked" />
+            Blocked
+          </span>
+          <span>
             <i className="rm-swatch st-done" />
             Done
           </span>

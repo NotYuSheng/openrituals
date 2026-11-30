@@ -121,14 +121,14 @@ export function registerHealthRoutes(
       });
       const settings = await settingsOf(availability, team);
       const reports = await stored(availability.store.reports(team.group.id, sprint.milestone.id));
-      const health = sprintHealth(input, settings.rag);
+      const health = sprintHealth(input, settings);
       return c.json(
         {
           group,
           milestone: sprint.milestone,
           today,
           hoursPerDay: HOURS_PER_DAY,
-          settings: settings.rag,
+          settings,
           ...health,
           people: health.people.map((p) => ({
             ...p,
@@ -205,7 +205,10 @@ export function registerHealthRoutes(
         );
       }
       const current = await settingsOf(availability, team);
-      const merged = TeamSettingsSchema.safeParse({ rag: { ...current.rag, ...change.rag } });
+      const merged = TeamSettingsSchema.safeParse({
+        rag: { ...current.rag, ...change.rag },
+        statusLabels: { ...current.statusLabels, ...change.statusLabels },
+      });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
       }

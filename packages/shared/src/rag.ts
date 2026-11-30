@@ -8,6 +8,15 @@ import {
   toDays,
 } from "./capacity.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
+import {
+  DEFAULT_STATUS_LABELS,
+  labelledStatuses,
+  STATUS_NAMES,
+  type StatusLabels,
+  StatusLabelsSchema,
+  statusLabelField,
+  ticketStatus,
+} from "./status.js";
 
 /**
  * Computed RAG (#20): what the tickets say about a sprint, so a reported green can't hide due
@@ -22,26 +31,35 @@ const RANK: Record<RagLevel, number> = { green: 0, amber: 1, red: 2 };
 export const worst = (levels: readonly RagLevel[]): RagLevel =>
   levels.reduce<RagLevel>((w, l) => (RANK[l] > RANK[w] ? l : w), "green");
 
-/** The fields, without the cross-field check, so a change can name only some of them. */
-const RagFields = z.object({
-  amberOverdueTickets: z.number().int().min(1).max(100).default(1).meta({
+/**
+ * Each field without its default, so a change can name only some (a default inside a partial
+ * object would still be filled in and overwrite the saved value).
+ */
+const ragField = {
+  amberOverdueTickets: z.number().int().min(1).max(100).meta({
     description: "Amber once this many open tickets are past their due date",
   }),
-  amberLoad: z.number().min(0.1).max(10).default(1).meta({
+  amberLoad: z.number().min(0.1).max(10).meta({
     description: "Amber when remaining work is more than this many times the days left",
   }),
-  redLoad: z.number().min(0.1).max(10).default(1.5).meta({
+  redLoad: z.number().min(0.1).max(10).meta({
     description: "Red when remaining work is more than this many times the days left",
   }),
-  redUnfit: z.boolean().default(true).meta({
+  redUnfit: z.boolean().meta({
     description: "Red when an open ticket's remaining estimate can't fit before it is due",
   }),
-  redBlocked: z.boolean().default(true).meta({ description: "Red when a ticket is blocked" }),
-  blockedLabels: z
-    .array(z.string().trim().min(1).max(100))
-    .max(20)
-    .default(["blocked", "status::blocked", "workflow::blocked"])
-    .meta({ description: "Labels that mark a ticket blocked (any case)" }),
+  redBlocked: z.boolean().meta({
+    description: "Red when a ticket has a blocked label (see statusLabels.blocked)",
+  }),
+};
+
+/** The fields with defaults, without the cross-field check. */
+const RagFields = z.object({
+  amberOverdueTickets: ragField.amberOverdueTickets.default(1),
+  amberLoad: ragField.amberLoad.default(1),
+  redLoad: ragField.redLoad.default(1.5),
+  redUnfit: ragField.redUnfit.default(true),
+  redBlocked: ragField.redBlocked.default(true),
 });
 
 export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
@@ -53,13 +71,23 @@ export type RagSettings = z.infer<typeof RagSettingsSchema>;
 export const DEFAULT_RAG: RagSettings = RagSettingsSchema.parse({});
 
 export const TeamSettingsSchema = z
-  .object({ rag: RagSettingsSchema.default(DEFAULT_RAG) })
+  .object({
+    rag: RagSettingsSchema.default(DEFAULT_RAG),
+    statusLabels: StatusLabelsSchema.default(DEFAULT_STATUS_LABELS),
+  })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
 
+export const DEFAULT_TEAM_SETTINGS: TeamSettings = TeamSettingsSchema.parse({});
+
 /** A change to team settings: only the fields given change. */
 export const TeamSettingsChangeSchema = z
-  .object({ rag: RagFields.partial().optional() })
+  .object({
+    // Strict, so a misspelt or retired setting is refused rather than silently ignored.
+    rag: z.strictObject(ragField).partial().optional(),
+    statusLabels: z.strictObject(statusLabelField).partial().optional(),
+  })
+  .strict()
   .meta({ id: "TeamSettingsChange" });
 export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
 
@@ -68,22 +96,54 @@ export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
  * defaults, so a stricter schema later doesn't wipe a team's choices. Returns what was
  * dropped, for logging.
  */
-export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
-  const saved =
-    raw && typeof raw === "object" && "rag" in raw && raw.rag && typeof raw.rag === "object"
-      ? (raw.rag as Record<string, unknown>)
-      : {};
-  let rag: RagSettings = DEFAULT_RAG;
-  const dropped: string[] = [];
+/**
+ * The saved section as a whole if it's valid; otherwise value by value (each checked with the
+ * values kept so far), so one bad value doesn't take the rest with it. Whole first, because
+ * values can depend on each other (amber 2 is only valid once red 3 is in place).
+ */
+function lenient<T extends object>(
+  schema: z.ZodType<T>,
+  defaults: T,
+  saved: Record<string, unknown>,
+  name: string,
+  dropped: string[],
+): T {
+  const whole = schema.safeParse({ ...defaults, ...saved });
+  if (whole.success) return whole.data;
+  let out = defaults;
   for (const [key, value] of Object.entries(saved)) {
-    const next = RagSettingsSchema.safeParse({ ...rag, [key]: value });
-    if (next.success) rag = next.data;
-    else dropped.push(`rag.${key}`);
+    const next = schema.safeParse({ ...out, [key]: value });
+    if (next.success) out = next.data;
+    else dropped.push(`${name}.${key}`);
   }
-  return { settings: { rag }, dropped };
+  return out;
 }
 
-export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked"] as const;
+export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
+  const section = (name: string): Record<string, unknown> => {
+    const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>)[name] : undefined;
+    return v && typeof v === "object" ? { ...(v as Record<string, unknown>) } : {};
+  };
+  const dropped: string[] = [];
+  const savedRag = section("rag");
+  const savedLabels = section("statusLabels");
+  // Before #23, blocked labels were a RAG setting.
+  if ("blockedLabels" in savedRag) {
+    if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;
+    delete savedRag.blockedLabels;
+  }
+  const rag = lenient(RagSettingsSchema, DEFAULT_RAG, savedRag, "rag", dropped);
+  const statusLabels = lenient(
+    StatusLabelsSchema,
+    DEFAULT_STATUS_LABELS,
+    savedLabels,
+    "statusLabels",
+    dropped,
+  );
+  return { settings: { rag, statusLabels }, dropped };
+}
+
+export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;
 export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
 export type RagRule = z.infer<typeof RagRuleSchema>;
 
@@ -132,7 +192,7 @@ export const HealthPersonSchema = ComputedPersonSchema.extend({
 export type HealthPerson = z.infer<typeof HealthPersonSchema>;
 
 /** Which reason a ticket's fix answers: blocked first (nothing else helps until then). */
-const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "overloaded"];
+const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "status_conflict", "overloaded"];
 const fixFor = (reasons: readonly RagReason[]): RagRule =>
   FIX_ORDER.find((rule) => reasons.some((r) => r.rule === rule)) ?? "overdue";
 
@@ -142,6 +202,7 @@ export const FIX: Record<RagRule, string> = {
   unfit: "Split it, share it, or move it to the next sprint",
   overdue: "Agree a new due date, or finish and close it",
   overloaded: "Move work to someone with days left, or out of the sprint",
+  status_conflict: "Keep one status label on it",
 };
 
 export const HealthTicketSchema = z
@@ -160,7 +221,7 @@ export type HealthTicket = z.infer<typeof HealthTicketSchema>;
 
 export const HealthResponseSchema = CapacityResponseSchema.omit({ people: true })
   .extend({
-    settings: RagSettingsSchema,
+    settings: TeamSettingsSchema,
     team: z.object(RagResultShape),
     people: z.array(HealthPersonSchema),
     tickets: z.array(HealthTicketSchema).meta({
@@ -180,13 +241,17 @@ const remainingOf = (i: SprintItem) =>
   i.state === "open" ? Math.max(0, i.timeEstimate - i.timeSpent) : 0;
 
 /** The capacity numbers plus computed RAG for each person, the team and each ticket. */
-export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAULT_RAG) {
+export function sprintHealth(
+  input: CapacityInput,
+  teamSettings: TeamSettings = DEFAULT_TEAM_SETTINGS,
+) {
+  const settings = teamSettings.rag;
   const capacity = sprintCapacity(input);
   const { range } = capacity;
   const today = input.today;
   const open = input.sprint.items.filter((i) => i.state === "open");
-  const blockedSet = new Set(settings.blockedLabels.map((l) => l.toLowerCase()));
-  const isBlocked = (i: SprintItem) => i.labels.some((l) => blockedSet.has(l.toLowerCase()));
+  const isBlocked = (i: SprintItem) =>
+    labelledStatuses(i, teamSettings.statusLabels).includes("blocked");
   const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today;
 
   // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
@@ -274,6 +339,17 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
         refs: blocked.map((i) => i.ref),
       });
     }
+    const clashing = items.filter(
+      (i) => ticketStatus(i, teamSettings.statusLabels).conflict.length > 0,
+    );
+    if (clashing.length) {
+      reasons.push({
+        rule: "status_conflict",
+        level: "amber",
+        message: `${plural(clashing.length, "ticket")} with more than one status label`,
+        refs: clashing.map((i) => i.ref),
+      });
+    }
     return { level: worst(reasons.map((r) => r.level)), reasons };
   }
 
@@ -310,6 +386,16 @@ export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAU
     }
     if (settings.redBlocked && isBlocked(i)) {
       reasons.push({ rule: "blocked", level: "red", message: "Labelled blocked", refs: [i.ref] });
+    }
+    // On GitLab Free nothing stops two status labels; say which ones clash.
+    const { conflict } = ticketStatus(i, teamSettings.statusLabels);
+    if (conflict.length) {
+      reasons.push({
+        rule: "status_conflict",
+        level: "amber",
+        message: `Labelled ${names_(conflict.map((s) => STATUS_NAMES[s]))} at once`,
+        refs: [i.ref],
+      });
     }
     if (!reasons.length) continue;
     tickets.push({

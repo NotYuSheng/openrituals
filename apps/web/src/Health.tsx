@@ -14,6 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
 import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay, stripLabel } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
+import { TeamSettingsDialog } from "./TeamSettings.js";
 import { Field, useModal } from "./ui.js";
 
 type Load<T> =
@@ -35,6 +36,23 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
     data: AvailabilityResponse | null;
   } | null>(null);
   const [reporting, setReporting] = useState<HealthPerson | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+  const [editingSettings, setEditingSettings] = useState(false);
+
+  // Leads can change the team's thresholds and status labels.
+  useEffect(() => {
+    if (!group) return;
+    let live = true;
+    setCanEdit(false);
+    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
+      Boolean((v as { editable?: unknown }).editable),
+    )
+      .then((e) => live && setCanEdit(e))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [group]);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -126,7 +144,10 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       {health.kind === "error" && <p role="alert">{health.message}</p>}
       {health.kind === "ok" && (
         <>
-          <TeamBanner health={health.value} />
+          <TeamBanner
+            health={health.value}
+            onSettings={canEdit ? () => setEditingSettings(true) : null}
+          />
           <People
             health={health.value}
             availability={
@@ -139,6 +160,16 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
           />
           <NeedsAttention health={health.value} />
         </>
+      )}
+      {editingSettings && health.kind === "ok" && (
+        <TeamSettingsDialog
+          group={group}
+          settings={health.value.settings}
+          onClose={(saved) => {
+            setEditingSettings(false);
+            if (saved) load();
+          }}
+        />
       )}
       {reporting && health.kind === "ok" && (
         <ReportDialog
@@ -164,7 +195,13 @@ function Chip({ level, prefix }: { level: RagLevel; prefix?: string }) {
   );
 }
 
-function TeamBanner({ health }: { health: HealthResponse }) {
+function TeamBanner({
+  health,
+  onSettings,
+}: {
+  health: HealthResponse;
+  onSettings: (() => void) | null;
+}) {
   const [copied, setCopied] = useState("");
   const copy = async () => {
     try {
@@ -194,9 +231,16 @@ function TeamBanner({ health }: { health: HealthResponse }) {
         )}
       </div>
       <div className="hl-copy">
-        <button type="button" className="av-primary" onClick={copy}>
-          Copy summary
-        </button>
+        <span className="hl-copy-buttons">
+          {onSettings && (
+            <button type="button" onClick={onSettings}>
+              Team settings
+            </button>
+          )}
+          <button type="button" className="av-primary" onClick={copy}>
+            Copy summary
+          </button>
+        </span>
         <span aria-live="polite" className="hl-muted">
           {copied}
         </span>

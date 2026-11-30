@@ -1,9 +1,12 @@
 import {
+  DEFAULT_STATUS_LABELS,
   type MilestonesResponse,
   MilestonesResponseSchema,
   type SprintResponse,
   SprintResponseSchema,
+  type StatusLabels,
   type SyncInfo,
+  TeamSettingsSchema,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
@@ -80,6 +83,22 @@ export function SprintPanel({ group }: { group: string }) {
   const [milestone, setMilestone] = useState("");
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
+  const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
+
+  // The team's status labels (#23) decide how tickets are coloured and grouped.
+  useEffect(() => {
+    if (!group) return;
+    let live = true;
+    setStatusLabels(DEFAULT_STATUS_LABELS);
+    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
+      TeamSettingsSchema.parse((v as { settings: unknown }).settings),
+    )
+      .then((s) => live && setStatusLabels(s.statusLabels))
+      .catch(() => undefined); // keep the defaults
+    return () => {
+      live = false;
+    };
+  }, [group]);
 
   const loadMilestones = useCallback((g: string) => {
     if (!g) return;
@@ -187,7 +206,7 @@ export function SprintPanel({ group }: { group: string }) {
             {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
             tickets
           </p>
-          <RoadmapSection sprint={sprint.value.sprint} />
+          <RoadmapSection sprint={sprint.value.sprint} statusLabels={statusLabels} />
           <CapacitySection
             group={group}
             milestone={sprint.value.sprint.milestone.id}
@@ -226,7 +245,13 @@ export function writeViewParams(
   return out ? `?${out}` : "";
 }
 
-function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["sprint"] }) {
+function RoadmapSection({
+  sprint,
+  statusLabels,
+}: {
+  sprint: Parameters<typeof Roadmap>[0]["sprint"];
+  statusLabels: StatusLabels;
+}) {
   const [view, setView] = useState(() => readViewParams(window.location.search));
   const update = (next: Partial<typeof view>) => {
     const merged = { ...view, ...next };
@@ -239,7 +264,7 @@ function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["spr
     );
   };
   const today = localToday();
-  const layout = buildRoadmap(sprint, today, view);
+  const layout = buildRoadmap(sprint, today, { ...view, statusLabels });
   return (
     <>
       <div className="rm-controls">
@@ -263,6 +288,7 @@ function RoadmapSection({ sprint }: { sprint: Parameters<typeof Roadmap>[0]["spr
           sprint,
           today,
           layout.lanes.flatMap((l) => l.bars.map((b) => b.item)),
+          statusLabels,
         )}
         filtered={view.filter !== "all"}
       />
