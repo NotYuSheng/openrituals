@@ -1775,9 +1775,13 @@ td.av-total {
   color: #fff;
 }
 
-.su-off,
-.su-not_working {
+.su-off {
   color: var(--muted);
+}
+
+.su-not_working {
+  background: var(--line-soft);
+  color: var(--ink);
 }
 
 .su-due {

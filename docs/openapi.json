@@ -4332,11 +4332,24 @@
             "schema": {
               "type": "string",
               "format": "date",
-              "description": "The day it's for, in your time zone"
+              "description": "The day it's for: today in your time zone"
             },
             "required": true,
-            "description": "The day it's for, in your time zone",
+            "description": "The day it's for: today in your time zone",
             "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, e.g. Europe/London, so `date` is checked as your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, e.g. Europe/London, so `date` is checked as your today",
+            "name": "tz",
             "in": "query"
           }
         ],

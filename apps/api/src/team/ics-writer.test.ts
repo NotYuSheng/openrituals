@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nearestSprints } from "./calendar.js";
 import { parseIcs } from "./ics.js";
 import { toIcs } from "./ics-writer.js";
+import { recordDays } from "./standup.js";
 
 const event = {
   id: "due:my-team/core#5",
@@ -68,5 +69,29 @@ describe("nearestSprints", () => {
     );
     // S2 runs over 10 Dec; then S3 (4 days on), S1 (13 back), S4 (18 on), S0 (27 back).
     expect(kept.map((s) => s.title)).toEqual(["S2", "S3", "S1", "S4", "S0"]);
+  });
+});
+
+describe("recordDays", () => {
+  it("uses the days someone in the team works, and always today", () => {
+    const monFri = [1, 1, 1, 1, 1, 0, 0];
+    expect(recordDays("2026-11-23", [monFri])).toEqual([
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-23",
+    ]);
+    // A Sunday–Thursday team: Sundays count, Fridays don't.
+    const sunThu = [1, 1, 1, 1, 0, 0, 1];
+    expect(recordDays("2026-11-23", [sunThu])).toEqual([
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-22",
+      "2026-11-23",
+    ]);
+    // Posting on a Saturday: today shows even though nobody works Saturdays.
+    expect(recordDays("2026-11-21", [monFri]).at(-1)).toBe("2026-11-21");
   });
 });

@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
 import { LEVEL_LABEL } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
-import { dayLabel, MARK, offReason } from "./standupLayout.js";
+import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
 
 interface Context {
   milestone: Milestone | null;
@@ -52,40 +52,43 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
     // What the form needs: the sprint, your tickets in it, what the tickets say, and whether
     // you're working today. Each part is optional; the form works without it.
     (async () => {
-      const g = encodeURIComponent(group);
-      const milestones = await fetchParsed(`/api/v1/milestones?group=${g}`, (v) =>
-        MilestonesResponseSchema.parse(v),
-      ).catch(() => null);
-      const milestone =
-        milestones?.milestones.find(
-          (m) => m.state === "active" && (!m.dueDate || m.dueDate >= today),
-        ) ??
-        milestones?.milestones.find((m) => m.state === "active") ??
-        null;
-      const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
-      const [sprint, health, availability] = await Promise.all([
-        q
-          ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
-              () => null,
-            )
-          : null,
-        q
-          ? fetchParsed(`/api/v1/health?${q}`, (v) => HealthResponseSchema.parse(v)).catch(
-              () => null,
-            )
-          : null,
-        fetchParsed(
-          `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
-          (v) => AvailabilityResponseSchema.parse(v),
-        ).catch(() => null),
-      ]);
-      if (n !== seq.current) return;
-      setContext({
-        milestone,
-        items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
-        suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
-        off: availability ? offReason(availability, myId, today) : null,
-      });
+      try {
+        const g = encodeURIComponent(group);
+        const milestones = await fetchParsed(`/api/v1/milestones?group=${g}`, (v) =>
+          MilestonesResponseSchema.parse(v),
+        ).catch(() => null);
+        const milestone = currentSprint(milestones?.milestones ?? [], today);
+        const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
+        const [sprint, health, availability] = await Promise.all([
+          q
+            ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
+                () => null,
+              )
+            : null,
+          q
+            ? fetchParsed(`/api/v1/health?${q}`, (v) => HealthResponseSchema.parse(v)).catch(
+                () => null,
+              )
+            : null,
+          fetchParsed(
+            `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
+            (v) => AvailabilityResponseSchema.parse(v),
+          ).catch(() => null),
+        ]);
+        if (n !== seq.current) return;
+        setContext({
+          milestone,
+          items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
+          suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
+          off: availability ? offReason(availability, myId, today) : null,
+        });
+      } catch (err) {
+        // The form still works without its context; say what went wrong.
+        if (n === seq.current) {
+          setError((err as Error).message);
+          setContext({ milestone: null, items: [], suggestion: null, off: null });
+        }
+      }
     })();
   }, [group, today, myId, loadFeed]);
 
@@ -100,7 +103,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       {error && <p role="alert">{error}</p>}
       {group && context && feed && (
         <StandupForm
-          key={`${group}:${mine?.updatedAt ?? "new"}`}
+          key={`${group}:${today}`}
           group={group}
           today={today}
           context={context}
@@ -152,15 +155,23 @@ function StandupForm({
     setStatus("");
     try {
       StandupSchema.parse(
-        await send("PUT", `/api/v1/standups/mine?${new URLSearchParams({ group, date: today })}`, {
-          milestone: context.milestone?.id ?? null,
-          tickets,
-          done,
-          next,
-          blockers,
-          rag: notWorking ? null : rag,
-          notWorking,
-        }),
+        await send(
+          "PUT",
+          `/api/v1/standups/mine?${new URLSearchParams({
+            group,
+            date: today,
+            tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          })}`,
+          {
+            milestone: context.milestone?.id ?? null,
+            tickets,
+            done,
+            next,
+            blockers,
+            rag: notWorking ? null : rag,
+            notWorking,
+          },
+        ),
       );
       setStatus("Posted.");
       onPosted();
@@ -342,7 +353,7 @@ function TeamFeed({ feed }: { feed: StandupFeed }) {
         </table>
       </div>
       <ul className="av-legend" aria-label="Legend">
-        {(["posted", "missed", "off", "due"] as const).map((m) => (
+        {(["posted", "missed", "not_working", "off", "due"] as const).map((m) => (
           <li key={m}>
             <span className={`av-swatch su-${m}`}>{MARK[m].symbol}</span>
             {MARK[m].label}
