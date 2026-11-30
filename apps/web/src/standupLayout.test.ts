@@ -101,3 +101,36 @@ describe("currentSprint", () => {
     expect(currentSprint([], "2026-11-23")).toBeNull();
   });
 });
+
+describe("postedMessage", () => {
+  it("says where the standup went, and what failed", async () => {
+    const { postedMessage } = await import("./Today.js");
+    const base = {
+      gitlabUserId: 3,
+      date: "2026-11-23",
+      milestone: null,
+      tickets: [],
+      done: "",
+      next: "",
+      blockers: "",
+      rag: "green" as const,
+      notWorking: false,
+      updatedAt: "2026-11-23T09:00:00Z",
+    };
+    expect(postedMessage({ ...base, shared: { chat: null, comments: [] } })).toBe("Posted.");
+    expect(
+      postedMessage({
+        ...base,
+        shared: {
+          chat: { ok: true, error: null },
+          comments: [
+            { ref: "my-team/core#1", ok: true, error: null },
+            { ref: "my-team/core#2", ok: false, error: "GitLab answered 403" },
+          ],
+        },
+      }),
+    ).toBe(
+      "Posted. Sent to the chat. Commented on my-team/core#1. No comment on my-team/core#2: GitLab answered 403.",
+    );
+  });
+});

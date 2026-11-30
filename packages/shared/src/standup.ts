@@ -34,6 +34,16 @@ export const StandupInputSchema = z
       .default(null)
       .meta({ description: "Will your due dates hold? Null when not working" }),
     notWorking: z.boolean().default(false).meta({ description: "Not working today" }),
+    share: z
+      .object({
+        chat: z.boolean().default(false).meta({ description: "Post it to the team's chat" }),
+        comment: z
+          .boolean()
+          .default(false)
+          .meta({ description: "Add it as a comment on the picked tickets (needs the api scope)" }),
+      })
+      .default({ chat: false, comment: false })
+      .meta({ description: "Opt-in, per post" }),
   })
   .refine((s) => s.notWorking || s.rag !== null, {
     message: "Say whether your due dates will hold (green, amber or red)",
@@ -87,6 +97,75 @@ export const StandupFeedSchema = z
   })
   .meta({ id: "StandupFeed" });
 export type StandupFeed = z.infer<typeof StandupFeedSchema>;
+
+const ShareResult = z.object({ ok: z.boolean(), error: z.string().nullable() });
+
+export const StandupPostedSchema = StandupSchema.extend({
+  shared: z.object({
+    chat: ShareResult.nullable().meta({ description: "Null when not asked for" }),
+    comments: z.array(ShareResult.extend({ ref: z.string() })),
+  }),
+}).meta({ id: "StandupPosted" });
+export type StandupPosted = z.infer<typeof StandupPostedSchema>;
+
+export const TeamIntegrationsSchema = z
+  .object({
+    chat: z.object({
+      configured: z.boolean(),
+      url: z.string().nullable().meta({
+        description: "The webhook address, for leads only: anyone with it can post to the chat",
+      }),
+    }),
+    comments: z.object({
+      available: z.boolean().meta({
+        description: "Your sign-in can write to GitLab (OpenRituals was given the api scope)",
+      }),
+    }),
+    editable: z.boolean(),
+  })
+  .meta({ id: "TeamIntegrations" });
+export type TeamIntegrations = z.infer<typeof TeamIntegrationsSchema>;
+
+export const TeamIntegrationsChangeSchema = z
+  .object({
+    chatWebhookUrl: z
+      .url({ protocol: /^https$/ })
+      .max(2000)
+      .nullable()
+      .meta({ description: "A Slack-compatible incoming webhook (https), or null to remove it" }),
+  })
+  .meta({ id: "TeamIntegrationsChange" });
+
+const RAG_WORD = { green: "Green", amber: "Amber", red: "Red" } as const;
+
+/** A standup as one chat message (Slack-compatible mrkdwn). */
+export function standupDigest(
+  s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
+  who: string,
+  when: string,
+): string {
+  if (s.notWorking) return `*${who}* · ${when}: not working today`;
+  const lines = [`*${who}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
+  if (s.tickets.length) lines.push(`Tickets: ${s.tickets.join(", ")}`);
+  if (s.done) lines.push(`Done: ${s.done}`);
+  if (s.next) lines.push(`Next: ${s.next}`);
+  if (s.blockers) lines.push(`Blockers: ${s.blockers}`);
+  return lines.join("\n");
+}
+
+/** A standup as a GitLab comment (Markdown). */
+export function standupComment(
+  s: Pick<Standup, "done" | "next" | "blockers" | "rag">,
+  when: string,
+): string {
+  const lines = [`**Standup update**, ${when}`, ""];
+  if (s.done) lines.push(`- **Done:** ${s.done}`);
+  if (s.next) lines.push(`- **Next:** ${s.next}`);
+  if (s.blockers) lines.push(`- **Blockers:** ${s.blockers}`);
+  if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
+  lines.push("", "_Posted from OpenRituals_");
+  return lines.join("\n");
+}
 
 /** How many working days the record shows. */
 export const RECORD_DAYS = 5;

@@ -26,6 +26,8 @@ export interface AvailabilityDeps {
   store: AvailabilityStore;
   /** Fetches a holiday feed; defaults to fetchIcs, which refuses private addresses. */
   fetchIcs?: (url: string) => Promise<string>;
+  /** Posts to a chat webhook; defaults to postWebhook, which refuses private addresses. */
+  postWebhook?: (url: string, body: unknown) => Promise<void>;
 }
 
 export const groupParam = z

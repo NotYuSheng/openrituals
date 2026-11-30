@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimeOff } from "./availability.js";
-import { StandupInputSchema, standupMarks } from "./standup.js";
+import { StandupInputSchema, standupComment, standupDigest, standupMarks } from "./standup.js";
 
 const leave: TimeOff = {
   id: "t",
@@ -56,5 +56,27 @@ describe("StandupInputSchema", () => {
     expect(StandupInputSchema.safeParse({ done: "x" }).success).toBe(false);
     expect(StandupInputSchema.safeParse({ rag: "green" }).success).toBe(true);
     expect(StandupInputSchema.safeParse({ notWorking: true }).success).toBe(true);
+  });
+});
+
+describe("standup messages", () => {
+  const s = {
+    tickets: ["my-team/core#5"],
+    done: "Parser",
+    next: "Tests",
+    blockers: "",
+    rag: "red" as const,
+    notWorking: false,
+  };
+  it("writes a chat digest and a ticket comment, leaving out empty parts", () => {
+    expect(standupDigest(s, "Sam", "Mon 23 Nov")).toBe(
+      "*Sam* · standup, Mon 23 Nov · due dates: Red\nTickets: my-team/core#5\nDone: Parser\nNext: Tests",
+    );
+    expect(standupDigest({ ...s, notWorking: true }, "Sam", "Mon 23 Nov")).toBe(
+      "*Sam* · Mon 23 Nov: not working today",
+    );
+    const c = standupComment(s, "Mon 23 Nov");
+    expect(c).toContain("- **Next:** Tests");
+    expect(c).not.toContain("Blockers");
   });
 });

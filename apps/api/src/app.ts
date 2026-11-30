@@ -162,7 +162,7 @@ export function createApp(deps: AppDeps) {
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
-  registerStandupRoutes(app, teamDeps, deps.now);
+  registerStandupRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
   registerCalendarRoutes(
     app,
     {

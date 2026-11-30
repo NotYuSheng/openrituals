@@ -17,6 +17,9 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** The team's chat webhook address, or null. */
+  chatWebhook(groupId: number): Promise<string | null>;
+  setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
   /** Standups posted in a team from–to, newest first. */
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
   /** Saves (or replaces) someone's standup for a day. */
@@ -229,6 +232,20 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async chatWebhook(groupId: number) {
+    const [row] = await this.sql<{ chat_webhook_url: string | null }[]>`
+      select chat_webhook_url from team_integrations where group_id = ${groupId}`;
+    return row?.chat_webhook_url ?? null;
+  }
+
+  async setChatWebhook(groupId: number, url: string | null, by: number) {
+    await this.sql`
+      insert into team_integrations (group_id, chat_webhook_url, updated_by)
+      values (${groupId}, ${url}, ${by})
+      on conflict (group_id) do update set chat_webhook_url = excluded.chat_webhook_url,
+        updated_by = excluded.updated_by, updated_at = now()`;
+  }
 
   async standups(groupId: number, from: string, to: string) {
     const rows = await this.sql<StandupRow[]>`
@@ -530,6 +547,14 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #webhooks = new Map<number, string | null>();
+  async chatWebhook(groupId: number) {
+    return this.#webhooks.get(groupId) ?? null;
+  }
+  async setChatWebhook(groupId: number, url: string | null) {
+    this.#webhooks.set(groupId, url);
+  }
+
   readonly #standups = new Map<string, Standup & { groupId: number }>();
   async standups(groupId: number, from: string, to: string) {
     return [...this.#standups.values()]
