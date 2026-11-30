@@ -7,6 +7,7 @@ import {
 } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
+import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
 import {
   CopyMermaid,
@@ -187,6 +188,11 @@ export function SprintPanel({ group }: { group: string }) {
             tickets
           </p>
           <RoadmapSection sprint={sprint.value.sprint} />
+          <CapacitySection
+            group={group}
+            milestone={sprint.value.sprint.milestone.id}
+            syncedAt={sprint.value.sync.syncedAt}
+          />
         </>
       )}
     </section>

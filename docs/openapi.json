@@ -825,6 +825,243 @@
         "required": [
           "name"
         ]
+      },
+      "CapacityResponse": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "milestone": {
+            "$ref": "#/components/schemas/Milestone"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "range": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "description": "The sprint's dates; null when the milestone has no start or due date"
+          },
+          "hoursPerDay": {
+            "type": "number",
+            "description": "Hours in a day of estimate (GitLab: 8)"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapacityPerson"
+            },
+            "description": "Group members, then assignees from outside the group"
+          },
+          "unassigned": {
+            "type": "object",
+            "properties": {
+              "estimate": {
+                "type": "integer",
+                "description": "Time estimates, in seconds (a person's share of shared tickets)"
+              },
+              "spent": {
+                "type": "integer",
+                "description": "Time spent, in seconds (a person's share of shared tickets)"
+              },
+              "remaining": {
+                "type": "integer",
+                "description": "Estimate not yet spent on open tickets, in seconds"
+              },
+              "items": {
+                "type": "integer",
+                "description": "Tickets (each counted once in totals)"
+              },
+              "openItems": {
+                "type": "integer",
+                "description": "Open tickets"
+              }
+            },
+            "required": [
+              "estimate",
+              "spent",
+              "remaining",
+              "items",
+              "openItems"
+            ],
+            "description": "Tickets with no assignee"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "usualDays": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Group members only"
+              },
+              "availableDays": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "daysLeft": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "estimate": {
+                "type": "integer",
+                "description": "Time estimates, in seconds (a person's share of shared tickets)"
+              },
+              "spent": {
+                "type": "integer",
+                "description": "Time spent, in seconds (a person's share of shared tickets)"
+              },
+              "remaining": {
+                "type": "integer",
+                "description": "Estimate not yet spent on open tickets, in seconds"
+              },
+              "items": {
+                "type": "integer",
+                "description": "Tickets (each counted once in totals)"
+              },
+              "openItems": {
+                "type": "integer",
+                "description": "Open tickets"
+              }
+            },
+            "required": [
+              "usualDays",
+              "availableDays",
+              "daysLeft",
+              "estimate",
+              "spent",
+              "remaining",
+              "items",
+              "openItems"
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The sprint has more tickets than were read"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/SyncInfo"
+          }
+        },
+        "required": [
+          "group",
+          "milestone",
+          "today",
+          "range",
+          "hoursPerDay",
+          "people",
+          "unassigned",
+          "totals",
+          "truncated",
+          "sync"
+        ]
+      },
+      "CapacityPerson": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gitlabUserId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null when not in the group"
+          },
+          "inGroup": {
+            "type": "boolean",
+            "description": "False for assignees who aren't group members"
+          },
+          "usualDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Days the working pattern gives in the sprint; null without sprint dates"
+          },
+          "availableDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "usualDays less time off and holidays; null without sprint dates"
+          },
+          "daysLeft": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Days available from today (or the sprint start) to the due date"
+          },
+          "estimate": {
+            "type": "integer",
+            "description": "Time estimates, in seconds (a person's share of shared tickets)"
+          },
+          "spent": {
+            "type": "integer",
+            "description": "Time spent, in seconds (a person's share of shared tickets)"
+          },
+          "remaining": {
+            "type": "integer",
+            "description": "Estimate not yet spent on open tickets, in seconds"
+          },
+          "items": {
+            "type": "integer",
+            "description": "Tickets (each counted once in totals)"
+          },
+          "openItems": {
+            "type": "integer",
+            "description": "Open tickets"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "avatarUrl",
+          "gitlabUserId",
+          "inGroup",
+          "usualDays",
+          "availableDays",
+          "daysLeft",
+          "estimate",
+          "spent",
+          "remaining",
+          "items",
+          "openItems"
+        ]
       }
     },
     "parameters": {}
@@ -2167,6 +2404,134 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/capacity": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Each person's available days in a sprint against their estimated and spent work",
+        "description": "Available days are the working pattern less time off and public holidays between the milestone's start and due dates. Estimates and time spent come from GitLab time tracking on the sprint's tickets; a ticket with several assignees counts an equal share for each.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Milestone global ID (preferred) or title",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "Milestone global ID (preferred) or title",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "For days left: today in your time zone. Defaults to the server's UTC date"
+            },
+            "required": false,
+            "description": "For days left: today in your time zone. Defaults to the server's UTC date",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Capacity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is invalid",
