@@ -2,6 +2,7 @@ import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openritu
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { HealthPage } from "./Health.js";
 import { type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
+import { RitualsPage } from "./Rituals.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
@@ -164,6 +165,11 @@ export function App() {
               <HealthPage key={reload} group={group} myId={me.value.gitlabUserId} />
             </div>
           )}
+          {visited.has("rituals") && (
+            <div hidden={page !== "rituals"}>
+              <RitualsPage key={reload} group={group} />
+            </div>
+          )}
           {visited.has("team") && (
             <div hidden={page !== "team"}>
               <TeamPage key={reload} group={group} />
@@ -260,6 +266,9 @@ function TopNav({ page, group, go }: NavProps) {
       <PageLink to="health" group={group} go={go} current={page === "health"}>
         Health
       </PageLink>
+      <PageLink to="rituals" group={group} go={go} current={page === "rituals"}>
+        Rituals
+      </PageLink>
       <PageLink to="team" group={group} go={go} current={page === "team"}>
         Team
       </PageLink>
@@ -298,34 +307,19 @@ function GroupPicker({ group, onChange }: { group: string; onChange: (g: string)
 
 /** Phone navigation (#15). Sections not built yet are shown but disabled. */
 function TabBar({ page, group, go }: NavProps) {
-  // Rituals has no page yet; Health holds its place until it does.
-  const soon = ["Inbox"];
-  const tab = (label: string) => (
-    <span key={label} aria-disabled="true" title="Coming soon">
+  const tab = (to: Page, label: string) => (
+    <PageLink to={to} group={group} go={go} current={page === to}>
       <span className="tabbar-mark" />
       {label}
-      <small>soon</small>
-    </span>
+    </PageLink>
   );
   return (
     <nav className="tabbar" aria-label="Main (phone)">
-      <PageLink to="today" group={group} go={go} current={page === "today"}>
-        <span className="tabbar-mark" />
-        Today
-      </PageLink>
-      <PageLink to="sprint" group={group} go={go} current={page === "sprint"}>
-        <span className="tabbar-mark" />
-        Sprint
-      </PageLink>
-      <PageLink to="health" group={group} go={go} current={page === "health"}>
-        <span className="tabbar-mark" />
-        Health
-      </PageLink>
-      <PageLink to="team" group={group} go={go} current={page === "team"}>
-        <span className="tabbar-mark" />
-        Team
-      </PageLink>
-      {tab(soon[0] as string)}
+      {tab("today", "Today")}
+      {tab("sprint", "Sprint")}
+      {tab("health", "Health")}
+      {tab("rituals", "Rituals")}
+      {tab("team", "Team")}
     </nav>
   );
 }

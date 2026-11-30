@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
 import { PgGitLabCache } from "../sprints/cache.js";
+import { PgRetroBus } from "../team/retro-bus.js";
+import { PgRetroStore } from "../team/retro-store.js";
 import { PgAvailabilityStore } from "../team/store.js";
 import { migrate } from "./migrate.js";
 
@@ -385,5 +387,67 @@ describe.skipIf(!url)("Postgres", () => {
     expect(
       await store.markPlanCommitted(5, "gid://gitlab/Milestone/9", 4, null, again.version),
     ).toBeNull();
+  });
+
+  it("stores retros, anonymous cards, votes and actions", async () => {
+    const store = new PgRetroStore(sql);
+    const r = await store.open(5, { id: "gid://gitlab/Milestone/1", title: "Sprint 2" }, 4);
+    expect((await store.open(5, { id: "gid://gitlab/Milestone/1", title: "Sprint 2" }, 4)).id).toBe(
+      r.id,
+    );
+    const moved = await store.update(r.id, {
+      phase: "write",
+      timerEndsAt: "2026-11-23T09:05:00.000Z",
+    });
+    expect(moved).toMatchObject({ phase: "write", timerEndsAt: "2026-11-23T09:05:00.000Z" });
+    expect(moved.version).toBeGreaterThan(r.version);
+    expect((await store.update(r.id, { timerEndsAt: null })).timerEndsAt).toBeNull();
+    const a = await store.addCard(r.id, {
+      column: "keep",
+      text: "Pairing",
+      authorId: 3,
+      fact: false,
+    });
+    const b = await store.addCard(r.id, {
+      column: "change",
+      text: "Long standups",
+      authorId: 2,
+      fact: true,
+    });
+    expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
+    await store.setVotes(a.id, 3, 2);
+    await store.setVotes(a.id, 3, 1);
+    await store.setVotes(b.id, 2, 3);
+    await store.setVotes(b.id, 2, 0);
+    expect(await store.votes(r.id)).toEqual([{ cardId: a.id, userId: 3, votes: 1 }]);
+    const act = await store.addAction(r.id, { text: "Time-box", owner: "alex", cardId: a.id }, 4);
+    expect(
+      await store.approveAction(r.id, act.id, {
+        ref: "my-team/core#41",
+        url: "u",
+        projectId: 11,
+        iid: 41,
+      }),
+    ).toBe(true);
+    expect((await store.actions(r.id))[0]).toMatchObject({
+      status: "approved",
+      issue: { iid: 41 },
+    });
+    expect(await store.deleteAction(r.id, act.id)).toBe(false); // approved ones stay
+    expect(await store.deleteCard(r.id, a.id)).toBe(true);
+    expect((await store.cards(r.id))[0]?.groupedUnder).toBeNull();
+    const next = await store.open(5, { id: "gid://gitlab/Milestone/2", title: "Sprint 3" }, 4);
+    expect((await store.previous(5, next))?.id).toBe(r.id);
+  });
+
+  it("carries retro changes between listeners with LISTEN/NOTIFY", async () => {
+    const bus = new PgRetroBus(sql);
+    const got: number[] = [];
+    const off = await bus.subscribe("r1", (v) => got.push(v));
+    await bus.publish("r1", 7);
+    await bus.publish("r2", 8);
+    for (let i = 0; i < 50 && !got.length; i++) await new Promise((r) => setTimeout(r, 20));
+    off();
+    expect(got).toEqual([7]);
   });
 });

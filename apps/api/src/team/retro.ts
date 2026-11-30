@@ -1,0 +1,740 @@
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import {
+  ApproveActionSchema,
+  CardChangeSchema,
+  NewActionSchema,
+  NewCardSchema,
+  RETRO_PHASES,
+  type RetroAction,
+  type RetroCard,
+  RetroChangeSchema,
+  RetroListSchema,
+  type RetroPhase,
+  RetroStateSchema,
+  readTeamSettings,
+  sprintFacts,
+  sprintHealth,
+  VOTES_EACH,
+} from "@openrituals/shared";
+import { streamSSE } from "hono/streaming";
+import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
+import type { GitLabClient } from "../gitlab/client.js";
+import { json, unauthenticated } from "../http.js";
+import type { SprintService } from "../sprints/service.js";
+import { loadSprintInput } from "./capacity.js";
+import type { Member, Team } from "./directory.js";
+import type { RetroBus } from "./retro-bus.js";
+import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+
+export interface RetroDeps {
+  availability: AvailabilityDeps | null;
+  sprints: SprintService | null;
+  gitlab: GitLabClient | null;
+  retros: RetroStore | null;
+  bus: RetroBus | null;
+}
+
+const groupQuery = z.object({ group: groupParam });
+const idParam = z.object({ id: z.string().min(1) });
+
+const listRoute = createRoute({
+  method: "get",
+  path: "/api/v1/retros",
+  tags: ["rituals"],
+  summary: "The team's recent retros",
+  request: { query: groupQuery },
+  responses: { 200: json(RetroListSchema, "Retros"), ...errors },
+});
+
+const openRoute = createRoute({
+  method: "post",
+  path: "/api/v1/retros",
+  tags: ["rituals"],
+  summary: "Open the retro for a milestone (Maintainers and Owners); the same one if it exists",
+  request: {
+    query: groupQuery,
+    body: {
+      required: true,
+      content: { "application/json": { schema: z.object({ milestone: z.string().min(1) }) } },
+    },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const stateRoute = createRoute({
+  method: "get",
+  path: "/api/v1/retros/{id}",
+  tags: ["rituals"],
+  summary: "A retro as you see it: cards (anonymous), your votes, actions, last retro's actions",
+  request: { params: idParam, query: groupQuery },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const changeRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/retros/{id}",
+  tags: ["rituals"],
+  summary: "Move to another phase or start a timer (Maintainers and Owners)",
+  request: {
+    params: idParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: RetroChangeSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const addCardRoute = createRoute({
+  method: "post",
+  path: "/api/v1/retros/{id}/cards",
+  tags: ["rituals"],
+  summary: "Add a card (while writing)",
+  request: {
+    params: idParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: NewCardSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const cardParam = z.object({ id: z.string().min(1), cardId: z.string().min(1) });
+
+const changeCardRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/retros/{id}/cards/{cardId}",
+  tags: ["rituals"],
+  summary: "Edit your own card while writing, or (leads) group cards together",
+  request: {
+    params: cardParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: CardChangeSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const deleteCardRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/retros/{id}/cards/{cardId}",
+  tags: ["rituals"],
+  summary: "Remove your own card while writing",
+  request: { params: cardParam, query: groupQuery },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const voteRoute = createRoute({
+  method: "put",
+  path: "/api/v1/retros/{id}/cards/{cardId}/votes",
+  tags: ["rituals"],
+  summary: `Set your votes on a card while voting (${VOTES_EACH} in all)`,
+  request: {
+    params: cardParam,
+    query: groupQuery,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({ votes: z.number().int().min(0).max(VOTES_EACH) }),
+        },
+      },
+    },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const addActionRoute = createRoute({
+  method: "post",
+  path: "/api/v1/retros/{id}/actions",
+  tags: ["rituals"],
+  summary: "Propose an action (while agreeing actions)",
+  request: {
+    params: idParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: NewActionSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const actionParam = z.object({ id: z.string().min(1), actionId: z.string().min(1) });
+
+const approveRoute = createRoute({
+  method: "post",
+  path: "/api/v1/retros/{id}/actions/{actionId}/approve",
+  tags: ["rituals"],
+  summary: "Approve an action: it becomes a GitLab issue (Maintainers and Owners, api scope)",
+  request: {
+    params: actionParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: ApproveActionSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const deleteActionRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/retros/{id}/actions/{actionId}",
+  tags: ["rituals"],
+  summary: "Drop a proposed action (Maintainers and Owners)",
+  request: { params: actionParam, query: groupQuery },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
+const eventsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/retros/{id}/events",
+  tags: ["rituals"],
+  summary: "Server-sent events: `changed` (with the version) whenever the retro changes",
+  description:
+    "Read the retro again on each `changed` event. A `ping` comes every 25 seconds so proxies " +
+    "keep the connection open.",
+  request: { params: idParam, query: groupQuery },
+  responses: {
+    200: {
+      description: "An event stream",
+      content: { "text/event-stream": { schema: z.string() } },
+    },
+    ...errors,
+  },
+});
+
+class Refusal extends Error {
+  constructor(
+    readonly status: 400 | 403 | 404,
+    readonly error: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
+
+export function registerRetroRoutes(
+  app: OpenAPIHono<{ Variables: AuthVariables }>,
+  deps: RetroDeps,
+  clock: () => Date = () => new Date(),
+) {
+  type Ready = {
+    availability: AvailabilityDeps;
+    sprints: SprintService;
+    retros: RetroStore;
+    bus: RetroBus;
+  };
+  const ready = (): Ready | null =>
+    deps.availability && deps.sprints && deps.retros && deps.bus
+      ? {
+          availability: deps.availability,
+          sprints: deps.sprints,
+          retros: deps.retros,
+          bus: deps.bus,
+        }
+      : null;
+
+  /** The retro, if it belongs to this team; the same 404 otherwise. */
+  async function find(d: Ready, team: Team, id: string) {
+    const r = await stored(d.retros.get(id));
+    if (!r || r.groupId !== team.group.id) throw new Refusal(404, "not_found", "No such retro");
+    return r;
+  }
+
+  /** Approved actions' issues, with their state read from GitLab now. */
+  async function withIssueState(session: Session, actions: ActionRow[]): Promise<RetroAction[]> {
+    const out: RetroAction[] = [];
+    for (const a of actions.slice(0, 30)) {
+      let state: "open" | "closed" | null = null;
+      if (a.issue && deps.gitlab) {
+        try {
+          const res = await deps.gitlab.fetch(
+            session,
+            `/api/v4/projects/${a.issue.projectId}/issues/${a.issue.iid}`,
+          );
+          if (res.ok)
+            state =
+              ((await res.json()) as { state: string }).state === "closed" ? "closed" : "open";
+        } catch {
+          // State unknown; the action still shows.
+        }
+      }
+      out.push(present(a, state));
+    }
+    return out;
+  }
+
+  const present = (a: ActionRow, state: "open" | "closed" | null = null): RetroAction => ({
+    id: a.id,
+    text: a.text,
+    owner: a.owner,
+    cardId: a.cardId,
+    status: a.status,
+    issue: a.issue ? { ref: a.issue.ref, url: a.issue.url, state } : null,
+  });
+
+  /** The retro as this person sees it. */
+  async function state(d: Ready, session: Session, team: Team, me: Member, r: RetroRow) {
+    const [cards, votes, actions, previous] = await stored(
+      Promise.all([
+        d.retros.cards(r.id),
+        d.retros.votes(r.id),
+        d.retros.actions(r.id),
+        d.retros.previous(team.group.id, r),
+      ]),
+    );
+    const writing = phaseAt(r.phase) <= phaseAt("write");
+    const counted = phaseAt(r.phase) >= phaseAt("actions");
+    const shown: RetroCard[] = cards.map((c) => {
+      const mine = c.authorId === me.gitlabUserId;
+      const hidden = writing && !mine;
+      return {
+        id: c.id,
+        column: c.column,
+        text: hidden ? "" : c.text,
+        hidden,
+        mine,
+        fact: c.fact,
+        groupedUnder: c.groupedUnder,
+        votes: counted
+          ? votes.filter((v) => v.cardId === c.id).reduce((t, v) => t + v.votes, 0)
+          : null,
+        myVotes: votes.find((v) => v.cardId === c.id && v.userId === me.gitlabUserId)?.votes ?? 0,
+      };
+    });
+    const used = votes.filter((v) => v.userId === me.gitlabUserId).reduce((t, v) => t + v.votes, 0);
+    const lastActions = previous
+      ? await withIssueState(
+          session,
+          (await stored(d.retros.actions(previous.id))).filter((a) => a.status === "approved"),
+        )
+      : [];
+    let facts: string[] = [];
+    try {
+      const today = clock().toISOString().slice(0, 10);
+      const { input } = await loadSprintInput(d.availability, d.sprints, session, {
+        group: team.group.path,
+        milestone: r.milestoneId,
+        today,
+      });
+      const { settings } = readTeamSettings(
+        await stored(d.availability.store.getSettings(team.group.id)),
+      );
+      const h = sprintHealth(input, settings);
+      facts = sprintFacts({ ...h, hoursPerDay: 8 });
+    } catch {
+      // Facts are a help, not a must.
+    }
+    return {
+      retro: {
+        id: r.id,
+        group: team.group.path,
+        milestone: { id: r.milestoneId, title: r.milestoneTitle },
+        phase: r.phase,
+        timerEndsAt: r.timerEndsAt,
+        createdAt: r.createdAt,
+        version: r.version,
+      },
+      lead: me.lead,
+      canWrite: canWrite(session),
+      cards: shown,
+      votesLeft: VOTES_EACH - used,
+      actions: actions.map((a) => present(a)),
+      lastActions,
+      facts,
+      writers: new Set(cards.map((c) => c.authorId)).size,
+    };
+  }
+
+  /** Runs a change to a retro: membership, the retro, the change, a version bump, an event. */
+  async function change(
+    session: Session,
+    group: string,
+    id: string,
+    fn: (ctx: { d: Ready; team: Team; me: Member; r: RetroRow }) => Promise<void>,
+  ) {
+    const d = ready();
+    if (!d) return null;
+    const { team, me } = await d.availability.directory.team(session, group, { fresh: true });
+    const r = await find(d, team, id);
+    await fn({ d, team, me, r });
+    const after = await stored(d.retros.touch(r.id));
+    await d.bus.publish(r.id, after.version).catch(() => undefined);
+    return state(d, session, team, me, after);
+  }
+
+  const fail = (err: unknown) => {
+    if (err instanceof Refusal)
+      return { status: err.status, body: { error: err.error, message: err.message } };
+    return plainFail(err);
+  };
+  const leadOnly = (me: Member, team: Team) => {
+    if (!me.lead) {
+      throw new Refusal(
+        403,
+        "forbidden",
+        `Only Maintainers and Owners of ${team.group.path} can do that`,
+      );
+    }
+  };
+  const inPhase = (r: RetroRow, phase: RetroPhase, what: string) => {
+    if (r.phase !== phase)
+      throw new Refusal(400, "wrong_phase", `${what} happens in the ${phase} phase`);
+  };
+
+  app.openapi(listRoute, async (c) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team } = await d.availability.directory.team(session, group);
+      const rows = await stored(d.retros.list(team.group.id));
+      return c.json(
+        {
+          retros: rows.map((r) => ({
+            id: r.id,
+            group: team.group.path,
+            milestone: { id: r.milestoneId, title: r.milestoneTitle },
+            phase: r.phase,
+            timerEndsAt: r.timerEndsAt,
+            createdAt: r.createdAt,
+            version: r.version,
+          })),
+        },
+        200,
+      );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(openRoute, async (c) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const { milestone } = c.req.valid("json");
+    try {
+      const { team, me } = await d.availability.directory.team(session, group, { fresh: true });
+      leadOnly(me, team);
+      // The cached list may predate a new milestone: look again before refusing.
+      const lookup = async (refresh: boolean) =>
+        (await d.sprints.milestones(session, group, refresh)).data.find((x) => x.id === milestone);
+      const m = (await lookup(false)) ?? (await lookup(true));
+      if (!m)
+        throw new Refusal(404, "not_found", `No milestone ${milestone} in ${team.group.path}`);
+      const r = await stored(
+        d.retros.open(team.group.id, { id: m.id, title: m.title }, me.gitlabUserId),
+      );
+      return c.json(await state(d, session, team, me, r), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(stateRoute, async (c) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await d.availability.directory.team(session, group);
+      const r = await find(d, team, id);
+      return c.json(await state(d, session, team, me, r), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(changeRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        const timerEndsAt =
+          body.timerMinutes === undefined
+            ? undefined
+            : body.timerMinutes === 0
+              ? null
+              : new Date(clock().getTime() + body.timerMinutes * 60_000).toISOString();
+        // A new phase stops the timer unless one is set at the same time.
+        await stored(
+          d.retros.update(r.id, {
+            ...(body.phase && { phase: body.phase }),
+            ...(timerEndsAt !== undefined
+              ? { timerEndsAt }
+              : body.phase && body.phase !== r.phase
+                ? { timerEndsAt: null }
+                : {}),
+          }),
+        );
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(addCardRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const card = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, me, r }) => {
+        inPhase(r, "write", "Adding cards");
+        await stored(d.retros.addCard(r.id, { ...card, authorId: me.gitlabUserId }));
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(changeCardRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, cardId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        const cards = await stored(d.retros.cards(r.id));
+        const card = cards.find((x) => x.id === cardId);
+        if (!card) throw new Refusal(404, "not_found", "No such card");
+        if (body.text !== undefined) {
+          inPhase(r, "write", "Editing cards");
+          if (card.authorId !== me.gitlabUserId) {
+            throw new Refusal(403, "forbidden", "You can only edit your own cards");
+          }
+        }
+        if (body.groupedUnder !== undefined) {
+          leadOnly(me, team);
+          if (phaseAt(r.phase) < phaseAt("vote")) {
+            throw new Refusal(400, "wrong_phase", "Cards are grouped once everyone can see them");
+          }
+          if (body.groupedUnder !== null) {
+            const head = cards.find((x) => x.id === body.groupedUnder);
+            // One level only: group under a card that isn't itself grouped, and not itself.
+            if (!head || head.id === card.id || head.groupedUnder) {
+              throw new Refusal(
+                400,
+                "invalid_request",
+                "Group cards under a card that isn't grouped",
+              );
+            }
+          }
+        }
+        await stored(
+          d.retros.updateCard(r.id, cardId, {
+            ...(body.text !== undefined && { text: body.text }),
+            ...(body.groupedUnder !== undefined && { groupedUnder: body.groupedUnder }),
+          }),
+        );
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteCardRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, cardId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const s = await change(session, group, id, async ({ d, me, r }) => {
+        inPhase(r, "write", "Removing cards");
+        const card = (await stored(d.retros.cards(r.id))).find((x) => x.id === cardId);
+        if (!card) throw new Refusal(404, "not_found", "No such card");
+        if (card.authorId !== me.gitlabUserId) {
+          throw new Refusal(403, "forbidden", "You can only remove your own cards");
+        }
+        await stored(d.retros.deleteCard(r.id, cardId));
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(voteRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, cardId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const { votes } = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, me, r }) => {
+        inPhase(r, "vote", "Voting");
+        const card = (await stored(d.retros.cards(r.id))).find((x) => x.id === cardId);
+        if (!card) throw new Refusal(404, "not_found", "No such card");
+        if (card.groupedUnder) {
+          throw new Refusal(400, "invalid_request", "Vote on the card this one is grouped with");
+        }
+        const others = (await stored(d.retros.votes(r.id)))
+          .filter((v) => v.userId === me.gitlabUserId && v.cardId !== cardId)
+          .reduce((t, v) => t + v.votes, 0);
+        if (others + votes > VOTES_EACH) {
+          throw new Refusal(400, "no_votes_left", `You have ${VOTES_EACH} votes in all`);
+        }
+        await stored(d.retros.setVotes(cardId, me.gitlabUserId, votes));
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(addActionRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const action = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        inPhase(r, "actions", "Proposing actions");
+        if (action.owner && !team.members.some((m) => m.username === action.owner)) {
+          throw new Refusal(400, "invalid_request", `${action.owner} isn't in ${team.group.path}`);
+        }
+        if (
+          action.cardId &&
+          !(await stored(d.retros.cards(r.id))).some((x) => x.id === action.cardId)
+        ) {
+          throw new Refusal(400, "invalid_request", "No such card");
+        }
+        await stored(d.retros.addAction(r.id, action, me.gitlabUserId));
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(approveRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, actionId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const { project } = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        if (!canWrite(session) || !deps.gitlab) {
+          throw new Refusal(
+            403,
+            "forbidden",
+            "Creating issues needs OpenRituals to have write access to GitLab",
+          );
+        }
+        // Only projects inside the team's group, so actions can't be filed elsewhere.
+        if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
+          throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
+        }
+        const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
+        if (!a || a.status !== "proposed")
+          throw new Refusal(404, "not_found", "No such proposed action");
+        const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
+        const res = await deps.gitlab.fetch(
+          session,
+          `/api/v4/projects/${encodeURIComponent(project)}/issues`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              title: a.text,
+              description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
+              ...(owner && { assignee_ids: [owner.gitlabUserId] }),
+            }),
+          },
+        );
+        if (!res.ok) throw new Refusal(400, "gitlab_refused", `GitLab answered ${res.status}`);
+        const issue = (await res.json()) as {
+          iid: number;
+          project_id: number;
+          web_url: string;
+          references?: { full?: string };
+        };
+        await stored(
+          d.retros.approveAction(r.id, actionId, {
+            ref: issue.references?.full ?? `${project}#${issue.iid}`,
+            url: issue.web_url,
+            projectId: issue.project_id,
+            iid: issue.iid,
+          }),
+        );
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteActionRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, actionId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        if (!(await stored(d.retros.deleteAction(r.id, actionId)))) {
+          throw new Refusal(404, "not_found", "No such proposed action");
+        }
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(eventsRoute, (async (c: Parameters<Parameters<typeof app.openapi>[1]>[0]) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d) return c.json(unauthenticated, 401);
+    const { id } = c.req.param() as { id: string };
+    const group = c.req.query("group") ?? "";
+    try {
+      const { team } = await d.availability.directory.team(session, group);
+      const r = await find(d, team, id);
+      // Proxies such as nginx must pass events through as they come, not buffer them.
+      c.header("X-Accel-Buffering", "no");
+      c.header("Cache-Control", "no-cache");
+      return streamSSE(c, async (stream) => {
+        let last = r.version;
+        const unsubscribe = await d.bus.subscribe(r.id, (version) => {
+          if (version <= last) return;
+          last = version;
+          void stream.writeSSE({ event: "changed", data: String(version) });
+        });
+        await stream.writeSSE({ event: "changed", data: String(r.version) });
+        stream.onAbort(unsubscribe);
+        while (!stream.aborted) {
+          await stream.sleep(25_000);
+          if (!stream.aborted) await stream.writeSSE({ event: "ping", data: "" });
+        }
+        unsubscribe();
+      });
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  }) as never);
+}

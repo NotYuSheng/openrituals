@@ -272,3 +272,20 @@ describe("sprintHealth", () => {
     expect(worst([])).toBe("green");
   });
 });
+
+describe("sprintFacts", () => {
+  it("states what was finished, estimated against logged, and what the rules found", async () => {
+    const { sprintFacts } = await import("./retro.js");
+    expect(
+      sprintFacts({
+        totals: { items: 8, openItems: 3, estimate: 80 * 3600, spent: 60 * 3600 },
+        team: { reasons: [{ message: "2 tickets past their due date" }] },
+        hoursPerDay: 8,
+      }),
+    ).toEqual([
+      "5 of 8 tickets finished",
+      "10 days estimated, 7.5 days logged",
+      "2 tickets past their due date",
+    ]);
+  });
+});

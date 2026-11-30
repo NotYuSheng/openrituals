@@ -23,6 +23,9 @@ import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { registerPlanningRoutes } from "./team/planning.js";
+import { registerRetroRoutes } from "./team/retro.js";
+import type { RetroBus } from "./team/retro-bus.js";
+import type { RetroStore } from "./team/retro-store.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 import { registerStandupRoutes } from "./team/standup.js";
 
@@ -42,6 +45,8 @@ export interface AppDeps {
   /** Group the web app opens by default. */
   defaultGroup?: string | null;
   fetch?: typeof fetch;
+  /** Retro boards and the bus that tells viewers about changes; present with `auth`. */
+  retros?: { store: RetroStore; bus: RetroBus };
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -164,6 +169,16 @@ export function createApp(deps: AppDeps) {
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
   registerPlanningRoutes(app, teamDeps, deps.now);
+  registerRetroRoutes(
+    app,
+    {
+      ...teamDeps,
+      gitlab: deps.gitlab ?? null,
+      retros: deps.retros?.store ?? null,
+      bus: deps.retros?.bus ?? null,
+    },
+    deps.now,
+  );
   registerStandupRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
   registerCalendarRoutes(
     app,

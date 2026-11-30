@@ -153,6 +153,22 @@ the limit unless a reason is given, needs the `api` scope, and makes one `workIt
 changed ticket, each reporting its own result. The plan is marked written only when every
 change went through.
 
+## Retro
+
+Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
+(with their issues' state in GitLab now), write, vote, actions, done. Leads move the phases
+and start a shared timer. Cards are anonymous: authors are stored (to edit your own and
+count votes) but never returned; others' cards stay hidden until voting, and vote totals
+(three each) until voting ends. Leads group cards; facts from the sprint's health can be
+added as cards. Approved actions become GitLab issues in one of the group's projects (needs
+the `api` scope).
+
+Everyone in a retro sees changes as they happen: `GET /api/v1/retros/{id}/events` is a
+server-sent event stream that says `changed`, and clients read the state again through the
+normal API and permissions. Between API instances the news travels by Postgres
+LISTEN/NOTIFY (in memory without a database). The stream sends `X-Accel-Buffering: no` so
+proxies pass events straight through, and a `ping` every 25 seconds.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API
