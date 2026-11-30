@@ -95,6 +95,13 @@ describe("parseIcs", () => {
     expect(r.skipped.invalid).toBe(2);
   });
 
+  it("reads a leap second as the second before", () => {
+    const r = parseIcs(
+      cal("BEGIN:VEVENT", "DTSTART:20161231T235960Z", "DURATION:P1D", "SUMMARY:Leap", "END:VEVENT"),
+    );
+    expect(r.holidays.map((h) => h.date)).toEqual(["2016-12-31", "2017-01-01"]);
+  });
+
   it("rejects impossible times instead of rolling them over", () => {
     const r = parseIcs(
       cal(

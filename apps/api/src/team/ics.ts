@@ -88,7 +88,9 @@ function checkDate(y: string, m: string, d: string): string | null {
 function toWhen(value: string, zone: string | null): When | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(value.trim());
   if (!m) return null;
-  const [, y = "", mo = "", d = "", hh, mi, ss, z] = m;
+  const [, y = "", mo = "", d = "", hh, mi, rawSs, z] = m;
+  // A leap second (60) is read as 59, as RFC 5545 suggests; Date can't represent it.
+  const ss = rawSs === "60" ? "59" : rawSs;
   if (!checkDate(y, mo, d)) return null;
   if (hh === undefined) return { date: `${y}-${mo}-${d}`, time: null };
   // 00–23 hours, 00–59 minutes, 00–60 seconds (a leap second); Date.UTC would roll over.
