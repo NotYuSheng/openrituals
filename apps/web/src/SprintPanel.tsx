@@ -186,7 +186,9 @@ export function SprintPanel({ group }: { group: string }) {
           ))}
         </div>
       )}
-      {group && view === "plan" && <PlanView group={group} />}
+      {!group && view === "plan" && <p>Choose a GitLab group above.</p>}
+      {/* Keyed by group: a plan never carries state from another group. */}
+      {group && view === "plan" && <PlanView key={group} group={group} />}
       {view === "roadmap" && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>

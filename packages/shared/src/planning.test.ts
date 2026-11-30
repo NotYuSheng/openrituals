@@ -44,6 +44,19 @@ describe("planChecks", () => {
     expect(c.ok).toBe(true);
   });
 
+  it("compares the load as shown, so exactly at the limit isn't over", () => {
+    const c = planChecks({
+      items: [
+        { ref: "core#1", assignees: ["sam"], startDate: "2026-12-01", dueDate: "2026-12-04" },
+      ],
+      tickets: new Map([["core#1", t("core#1", { remaining: 2.1 * 8 * H })]]),
+      people: [{ username: "sam", name: "Sam", availableDays: 3 }],
+      limit: 0.7,
+      hoursPerDay: 8,
+    });
+    expect(c.people[0]).toMatchObject({ load: 0.7, over: false });
+  });
+
   it("blocks on missing dates or anyone over, and lists unassigned and unestimated tickets", () => {
     const c = planChecks({
       items: [

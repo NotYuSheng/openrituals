@@ -66,6 +66,30 @@ const UPDATE_WORK_ITEM = `mutation Update($input: WorkItemUpdateInput!) {
   workItemUpdate(input: $input) { errors }
 }`;
 
+/** One ticket by project and IID, with the same fields as a sprint. */
+const BY_REF = `query ByRef($project: ID!, $iid: String!) {
+  project(fullPath: $project) {
+    workItems(iids: [$iid], first: 1) {
+      nodes {
+        id iid title state webUrl closedAt
+        namespace { fullPath }
+        workItemType { name }
+        widgets {
+          type
+          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
+          ... on WorkItemWidgetLabels { labels { nodes { title } } }
+          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+          ... on WorkItemWidgetMilestone { milestone { id } }
+        }
+      }
+    }
+  }
+}`;
+
+/** Tickets looked up one by one at most per request. */
+const MAX_BY_REF = 30;
+
 /** Backlog tickets read at most, for a planning screen. */
 const MAX_BACKLOG_PAGES = 3;
 
@@ -188,11 +212,22 @@ export class GitLabSprintSource {
     return { group, milestone, items, truncated };
   }
 
-  /** Open tickets with no milestone across the group, newest pages first (at most 300). */
-  async backlog(session: Session, group: string): Promise<SprintItem[]> {
+  /**
+   * Open tickets with no milestone across the group (at most 300); `truncated` says there
+   * were more.
+   */
+  async backlog(
+    session: Session,
+    group: string,
+  ): Promise<{ items: SprintItem[]; truncated: boolean }> {
     const items: SprintItem[] = [];
     let after: string | null = null;
-    for (let page = 0; page < MAX_BACKLOG_PAGES; page++) {
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page === MAX_BACKLOG_PAGES) {
+        truncated = true;
+        break;
+      }
       const data: {
         group: {
           workItems: {
@@ -206,7 +241,25 @@ export class GitLabSprintSource {
       if (!data.group.workItems.pageInfo.hasNextPage) break;
       after = data.group.workItems.pageInfo.endCursor;
     }
-    return items;
+    return { items, truncated };
+  }
+
+  async workItemsByRef(session: Session, refs: readonly string[]): Promise<SprintItem[]> {
+    const out: SprintItem[] = [];
+    for (const ref of refs.slice(0, MAX_BY_REF)) {
+      const m = /^(.+)#(\d+)$/.exec(ref);
+      if (!m) continue;
+      try {
+        const data = await graphql<{
+          project: { workItems: { nodes: WorkItemNode[] } } | null;
+        }>(this.client, session, BY_REF, { project: m[1], iid: m[2] });
+        const node = data.project?.workItems.nodes[0];
+        if (node) out.push(this.#item(node));
+      } catch (err) {
+        if (!(err instanceof GitLabError)) throw err; // a missing project or ticket is skipped
+      }
+    }
+    return out;
   }
 
   /**

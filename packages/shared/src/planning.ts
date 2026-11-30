@@ -103,6 +103,9 @@ export const PlanningResponseSchema = z
     committedAt: z.iso.datetime({ offset: true }).nullable(),
     overrideReason: z.string().nullable(),
     canWrite: z.boolean().meta({ description: "Your GitLab sign-in has the api scope" }),
+    backlogTruncated: z.boolean().meta({
+      description: "The backlog has more open tickets than are listed (planned ones still are)",
+    }),
     hoursPerDay: z.number(),
   })
   .meta({ id: "PlanningResponse" });
@@ -163,7 +166,7 @@ export function planChecks(input: {
   }
   const people = input.people.map((p) => {
     const plannedDays = Math.round((planned.get(p.username) ?? 0) * 10) / 10;
-    const load =
+    const raw =
       p.availableDays === null
         ? null
         : p.availableDays > 0
@@ -171,14 +174,16 @@ export function planChecks(input: {
           : plannedDays > 0
             ? Number.POSITIVE_INFINITY
             : 0;
+    const shown = raw === null ? null : Number.isFinite(raw) ? Math.round(raw * 100) / 100 : 999;
     return {
       username: p.username,
       name: p.name,
       availableDays: p.availableDays,
       plannedDays,
-      // JSON has no Infinity: someone with no days but planned work counts as 999 × limit.
-      load: load === null ? null : Number.isFinite(load) ? Math.round(load * 100) / 100 : 999,
-      over: load !== null && load > input.limit,
+      // JSON has no Infinity: a load of 999 means planned work and no days at all.
+      load: shown,
+      // Compared as shown, so 2.1 of 3 days is 70%, not 70.00000000000001%.
+      over: shown !== null && shown > input.limit,
     };
   });
   return {

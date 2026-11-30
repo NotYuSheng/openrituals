@@ -79,11 +79,15 @@ async function loadPlanning(
   q: { group: string; milestone: string; today: string },
 ) {
   const { availability, sprints } = deps;
-  const { team, me, sprint, input } = await loadSprintInput(availability, sprints, session, q);
+  // Fresh from GitLab: a plan must not be worked out from (or written over) an old copy.
+  const { team, me, sprint, input } = await loadSprintInput(availability, sprints, session, {
+    ...q,
+    fresh: true,
+  });
   const backlog = await sprints.backlog(session, q.group);
   const tickets = new Map<string, PlanTicket>();
   for (const i of sprint.items) if (i.state === "open") tickets.set(i.ref, planTicket(i, true));
-  for (const i of backlog) if (!tickets.has(i.ref)) tickets.set(i.ref, planTicket(i, false));
+  for (const i of backlog.items) if (!tickets.has(i.ref)) tickets.set(i.ref, planTicket(i, false));
   const capacity = sprintCapacity(input);
   const people = capacity.people
     .filter((p) => p.inGroup)
@@ -92,6 +96,14 @@ async function loadPlanning(
     await stored(availability.store.getSettings(team.group.id)),
   );
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
+  // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
+  // a long backlog never drops them from the plan.
+  const missing = (saved?.items ?? []).map((i) => i.ref).filter((ref) => !tickets.has(ref));
+  if (missing.length) {
+    for (const i of await sprints.workItemsByRef(session, missing)) {
+      if (i.state === "open") tickets.set(i.ref, planTicket(i, false));
+    }
+  }
   // No plan yet: start from the milestone as it is, so nothing would change.
   const items: PlanItemInput[] =
     saved?.items.filter((i) => tickets.has(i.ref)) ??
@@ -110,7 +122,17 @@ async function loadPlanning(
     limit: settings.planning.loadLimit,
     hoursPerDay: HOURS_PER_DAY,
   });
-  return { team, me, sprint, tickets, items, saved, checks, changes: planChanges(items, tickets) };
+  return {
+    team,
+    me,
+    sprint,
+    tickets,
+    items,
+    saved,
+    checks,
+    changes: planChanges(items, tickets),
+    backlogTruncated: backlog.truncated,
+  };
 }
 
 function respond(group: string, session: Session, p: Awaited<ReturnType<typeof loadPlanning>>) {
@@ -127,6 +149,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     overrideReason: p.saved?.overrideReason ?? null,
     canWrite: canWrite(session),
     hoursPerDay: HOURS_PER_DAY,
+    backlogTruncated: p.backlogTruncated,
   };
 }
 
@@ -179,13 +202,19 @@ export function registerPlanningRoutes(
       for (const item of plan.items) {
         const current = new Set(before.tickets.get(item.ref)?.assignees.map((a) => a.username));
         const stranger = item.assignees.find((a) => !members.has(a) && !current.has(a));
+        // GitLab Free keeps one assignee per ticket and quietly drops the rest, so more than
+        // one is only accepted when it's what the ticket already has.
+        const same =
+          item.assignees.length === current.size && item.assignees.every((a) => current.has(a));
         const problem = !before.tickets.has(item.ref)
           ? `${item.ref} isn't open in this milestone or the backlog`
           : seen.has(item.ref)
             ? `${item.ref} is planned twice`
             : stranger
               ? `${stranger} isn't in ${team.group.path}`
-              : null;
+              : item.assignees.length > 1 && !same
+                ? `${item.ref}: GitLab Free allows one assignee per ticket`
+                : null;
         if (problem) return c.json({ error: "invalid_request", message: problem }, 400);
         seen.add(item.ref);
       }
@@ -247,19 +276,22 @@ export function registerPlanningRoutes(
         );
       }
       const results = await writePlan(sprints, session, team.members, p);
-      const committed = results.every((r) => r.ok);
+      let committed = results.every((r) => r.ok);
       if (committed) {
-        await stored(
+        // Only the plan that was written: if someone saved a new draft meanwhile, it stays one.
+        const marked = await stored(
           availability.store.markPlanCommitted(
             team.group.id,
             p.sprint.milestone.id,
             me.gitlabUserId,
             p.checks.ok ? null : (overrideReason ?? null),
+            p.saved.version,
           ),
         );
+        committed = marked !== null;
       }
-      // The cached sprint is out of date now; the next view reads GitLab again.
-      await sprints.sprint(session, q.group, q.milestone, true).catch(() => undefined);
+      // The sprint changed in GitLab: store a fresh copy (not a throttled refresh) for views.
+      await sprints.sprintFresh(session, q.group, q.milestone).catch(() => undefined);
       return c.json({ results, committed }, 200);
     } catch (err) {
       const f = plainFail(err);

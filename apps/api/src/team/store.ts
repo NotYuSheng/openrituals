@@ -26,11 +26,13 @@ export interface AvailabilityStore {
     plan: { goal: string; items: PlanItemInput[] },
     by: number,
   ): Promise<StoredPlan>;
+  /** Marks the plan written, only if it is still the version that was written. */
   markPlanCommitted(
     groupId: number,
     milestoneId: string,
     by: number,
     overrideReason: string | null,
+    version: string,
   ): Promise<StoredPlan | null>;
   /** The team's chat webhook address, or null. */
   chatWebhook(groupId: number): Promise<string | null>;
@@ -125,6 +127,8 @@ export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
 export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
 export interface StoredPlan {
+  /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
+  version: string;
   goal: string;
   items: PlanItemInput[];
   status: "draft" | "committed";
@@ -133,6 +137,7 @@ export interface StoredPlan {
 }
 
 interface PlanRow {
+  version: string;
   goal: string;
   items: PlanItemInput[];
   status: "draft" | "committed";
@@ -141,6 +146,7 @@ interface PlanRow {
 }
 
 const fromPlanRow = (r: PlanRow): StoredPlan => ({
+  version: r.version,
   goal: r.goal,
   items: r.items,
   status: r.status,
@@ -274,7 +280,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async getPlan(groupId: number, milestoneId: string) {
     const [row] = await this.sql<PlanRow[]>`
-      select goal, items, status, override_reason, committed_at from plans
+      select updated_at::text as version, goal, items, status, override_reason, committed_at from plans
       where group_id = ${groupId} and milestone_id = ${milestoneId}`;
     return row ? fromPlanRow(row) : null;
   }
@@ -291,7 +297,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
       on conflict (group_id, milestone_id) do update set goal = excluded.goal,
         items = excluded.items, status = 'draft', override_reason = null, committed_by = null,
         committed_at = null, updated_by = excluded.updated_by, updated_at = now()
-      returning goal, items, status, override_reason, committed_at`;
+      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
     return fromPlanRow(row as PlanRow);
   }
 
@@ -300,12 +306,14 @@ export class PgAvailabilityStore implements AvailabilityStore {
     milestoneId: string,
     by: number,
     overrideReason: string | null,
+    version: string,
   ) {
     const [row] = await this.sql<PlanRow[]>`
       update plans set status = 'committed', override_reason = ${overrideReason},
         committed_by = ${by}, committed_at = now()
       where group_id = ${groupId} and milestone_id = ${milestoneId}
-      returning goal, items, status, override_reason, committed_at`;
+        and updated_at::text = ${version}
+      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
     return row ? fromPlanRow(row) : null;
   }
 
@@ -624,6 +632,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
   readonly #plans = new Map<string, StoredPlan>();
+  #planVersion = 0;
   async getPlan(groupId: number, milestoneId: string) {
     const p = this.#plans.get(`${groupId}\n${milestoneId}`);
     return p ? structuredClone(p) : null;
@@ -634,6 +643,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     plan: { goal: string; items: PlanItemInput[] },
   ) {
     const saved: StoredPlan = {
+      version: String(++this.#planVersion),
       goal: plan.goal,
       items: structuredClone(plan.items),
       status: "draft",
@@ -648,9 +658,10 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     milestoneId: string,
     _by: number,
     overrideReason: string | null,
+    version: string,
   ) {
     const p = this.#plans.get(`${groupId}\n${milestoneId}`);
-    if (!p) return null;
+    if (!p || p.version !== version) return null;
     Object.assign(p, {
       status: "committed",
       overrideReason,

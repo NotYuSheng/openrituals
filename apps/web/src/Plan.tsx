@@ -49,7 +49,9 @@ export function PlanView({ group }: { group: string }) {
   const [goal, setGoal] = useState("");
   const [items, setItems] = useState<PlanItemInput[]>([]);
   const [lead, setLead] = useState(false);
+  // A failure to list milestones replaces the view; a failure to load one plan doesn't.
   const [error, setError] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
@@ -90,10 +92,11 @@ export function PlanView({ group }: { group: string }) {
     setData(null);
     setResults(null);
     setStatus("");
+    setPlanError(null);
     const q = new URLSearchParams({ group, milestone, today });
     fetchParsed(`/api/v1/plans?${q}`, (v) => PlanningResponseSchema.parse(v))
       .then((v) => n === seq.current && accept(v))
-      .catch((err: Error) => n === seq.current && setError(err.message));
+      .catch((err: Error) => n === seq.current && setPlanError(err.message));
   }, [group, milestone, today, accept]);
 
   if (error) return <p role="alert">{error}</p>;
@@ -144,11 +147,26 @@ export function PlanView({ group }: { group: string }) {
       );
       setResults(r.results);
       setStatus(
-        r.committed ? "Written to GitLab." : "Some changes couldn't be written; see below.",
+        r.committed
+          ? "Written to GitLab."
+          : r.results.every((x) => x.ok)
+            ? "Written to GitLab, but the plan changed meanwhile, so it stays a draft."
+            : "Some changes couldn't be written; see below.",
       );
-      accept(PlanningResponseSchema.parse(await fetchParsed(`/api/v1/plans?${q}`, (v) => v)));
     } catch (err) {
       setStatus((err as Error).message);
+      setBusy(false);
+      return;
+    }
+    // Reload apart from the write, so a failed reload never hides that the write worked.
+    const n = ++seq.current;
+    try {
+      const v = await fetchParsed(`/api/v1/plans?${q}`, (x) => PlanningResponseSchema.parse(x));
+      if (n === seq.current) accept(v);
+    } catch {
+      if (n === seq.current) {
+        setPlanError("Written, but the plan couldn't be reloaded; refresh the page");
+      }
     } finally {
       setBusy(false);
     }
@@ -192,7 +210,8 @@ export function PlanView({ group }: { group: string }) {
           ))}
         </select>
       </div>
-      {!data && <p>Loading the plan…</p>}
+      {planError && <p role="alert">{planError}</p>}
+      {!data && !planError && <p>Loading the plan…</p>}
       {data && checks && (
         <>
           {data.status === "committed" && (
@@ -237,6 +256,11 @@ export function PlanView({ group }: { group: string }) {
 
           <fieldset className="plan-step" disabled={!lead}>
             <legend>3. Pick tickets</legend>
+            {data.backlogTruncated && (
+              <p className="hl-muted">
+                The backlog has more open tickets than are listed here; planned ones always show.
+              </p>
+            )}
             <ul className="plan-pick">
               {data.candidates.map((t) => (
                 <li key={t.ref}>

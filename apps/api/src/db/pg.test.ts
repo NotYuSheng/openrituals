@@ -370,8 +370,10 @@ describe.skipIf(!url)("Postgres", () => {
     const m = "gid://gitlab/Milestone/2";
     const item = { ref: "my-team/core#7", assignees: ["alex"], startDate: null, dueDate: null };
     expect(await store.getPlan(5, m)).toBeNull();
-    await store.savePlan(5, m, { goal: "Ship it", items: [item] }, 4);
-    const done = await store.markPlanCommitted(5, m, 4, "Agreed in planning");
+    const first = await store.savePlan(5, m, { goal: "Ship it", items: [item] }, 4);
+    // A stale version (another save happened) marks nothing.
+    expect(await store.markPlanCommitted(5, m, 4, null, "not-the-version")).toBeNull();
+    const done = await store.markPlanCommitted(5, m, 4, "Agreed in planning", first.version);
     expect(done).toMatchObject({ status: "committed", overrideReason: "Agreed in planning" });
     const again = await store.savePlan(5, m, { goal: "Ship it", items: [] }, 4);
     expect(again).toMatchObject({
@@ -380,6 +382,8 @@ describe.skipIf(!url)("Postgres", () => {
       committedAt: null,
       items: [],
     });
-    expect(await store.markPlanCommitted(5, "gid://gitlab/Milestone/9", 4, null)).toBeNull();
+    expect(
+      await store.markPlanCommitted(5, "gid://gitlab/Milestone/9", 4, null, again.version),
+    ).toBeNull();
   });
 });

@@ -1841,6 +1841,10 @@
             "type": "boolean",
             "description": "Your GitLab sign-in has the api scope"
           },
+          "backlogTruncated": {
+            "type": "boolean",
+            "description": "The backlog has more open tickets than are listed (planned ones still are)"
+          },
           "hoursPerDay": {
             "type": "number"
           }
@@ -1857,6 +1861,7 @@
           "committedAt",
           "overrideReason",
           "canWrite",
+          "backlogTruncated",
           "hoursPerDay"
         ]
       },

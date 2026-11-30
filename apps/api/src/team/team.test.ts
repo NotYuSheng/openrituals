@@ -185,11 +185,19 @@ async function setup() {
   // Writes the planning flow made, and the backlog it plans from.
   const writes: { id: string; change: unknown }[] = [];
   const backlog = [ticket(7, [], 9 * 8 * H)];
+  // planning.backlogCut hides the backlog (as if past its cap); onWrite runs during a write.
+  const planning = { backlogCut: false, onWrite: async () => {} };
   const source = {
     milestones: async () => [...milestones],
-    backlog: async () => backlog.map((b) => ({ ...b })),
+    backlog: async () => ({
+      items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
+      truncated: planning.backlogCut,
+    }),
+    workItemsByRef: async (_s: Session, refs: string[]) =>
+      backlog.filter((b) => refs.includes(b.ref)).map((b) => ({ ...b })),
     updateWorkItem: async (_s: Session, id: string, change: unknown) => {
       if (id.endsWith("/2")) throw new Error("GitLab refused it");
+      await planning.onWrite();
       writes.push({ id, change });
     },
     sprint: async (_s: Session, group: string) => ({
@@ -238,7 +246,7 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app, feeds, milestones, chat, writes };
+  return { gl, store, clock, as, app, feeds, milestones, chat, writes, planning };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -1358,5 +1366,53 @@ describe("planning API", () => {
       overrideReason: "Dates come at refinement",
       goal: "Small sprint",
     });
+  });
+
+  it("keeps a planned ticket the backlog no longer lists, and says the backlog was cut", async () => {
+    const { as, planning } = await setup();
+    await as("jordan").send("PUT", plans, plan("2026-11-27"));
+    planning.backlogCut = true;
+    const body = await (await as("jordan").get(plans)).json();
+    expect(body.backlogTruncated).toBe(true);
+    expect(body.items.map((i: { ref: string }) => i.ref)).toContain("my-team/core#7");
+    expect(body.candidates.map((c: { ref: string }) => c.ref)).toContain("my-team/core#7");
+  });
+
+  it("allows one assignee per ticket on GitLab Free, unless it already has more", async () => {
+    const { as } = await setup();
+    const save = (ref: string, assignees: string[]) =>
+      as("jordan").send("PUT", plans, {
+        items: [{ ref, assignees, startDate: null, dueDate: null }],
+      });
+    const two = await save("my-team/core#7", ["sam", "alex"]);
+    expect(two.status).toBe(400);
+    expect((await two.json()).message).toContain("one assignee");
+    // core#2 already has Sam and Jordan: keeping them is fine.
+    expect((await save("my-team/core#2", ["sam", "jordan"])).status).toBe(200);
+  });
+
+  it("doesn't mark a newer draft as written when it was saved during the write", async () => {
+    const { as, store, planning } = await setup();
+    await as("jordan").send("PUT", plans, {
+      items: [
+        {
+          ref: "my-team/core#1",
+          assignees: ["sam"],
+          startDate: "2026-11-17",
+          dueDate: "2026-11-24",
+        },
+      ],
+    });
+    // Someone saves another draft while GitLab is being written to.
+    planning.onWrite = async () => {
+      await store.savePlan(5, "gid://gitlab/Milestone/1", { goal: "Changed", items: [] }, 4);
+    };
+    const body = await (
+      await as("jordan").send("POST", plans.replace("/plans?", "/plans/commit?"), {
+        overrideReason: "x",
+      })
+    ).json();
+    expect(body.committed).toBe(false);
+    expect((await (await as("jordan").get(plans)).json()).status).toBe("draft");
   });
 });

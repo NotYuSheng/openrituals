@@ -57,6 +57,24 @@ export class SprintService {
     return this.source.backlog(session, group);
   }
 
+  /** Tickets by reference (my-team/core#5), read fresh; missing or unreadable ones are left out. */
+  workItemsByRef(session: Session, refs: readonly string[]) {
+    return this.source.workItemsByRef(session, refs);
+  }
+
+  /**
+   * The sprint straight from GitLab, bypassing the cache and its refresh throttle, and stored
+   * for later views. For planning, which must not work from (or write over) an old copy.
+   */
+  async sprintFresh(session: Session, group: string, milestone: string): Promise<Synced<Sprint>> {
+    const { data, fetchedAt } = await this.#fetchAndStore<Sprint>(session, [
+      "sprint",
+      group,
+      milestone,
+    ]);
+    return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
+  }
+
   /** Writes a ticket's milestone, assignees or dates (needs the api scope). */
   updateWorkItem(...args: Parameters<GitLabSprintSource["updateWorkItem"]>) {
     return this.source.updateWorkItem(...args);
