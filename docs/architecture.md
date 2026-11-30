@@ -122,6 +122,15 @@ its owner through their most recent sign-in, re-checks membership by group ID (r
 working), and stops (410) when they leave the group or have no sign-in left. Feeds cover a
 month back and six months ahead, and never include time-off notes.
 
+## Standups
+
+The Today page (`/today`) is the standup: pick the tickets you touched; done, next and
+blockers; and "will your due dates hold?", with the rules engine's answer suggested. One per
+person, team and day (`PUT /api/v1/standups/mine`), and its answer becomes your reported RAG
+for the sprint in Health. "Not working today" is a valid post; days someone doesn't work
+(time off, holidays, their pattern) are marked off, never missed. `GET /api/v1/standups`
+gives the team's updates and a posted / missed / off record for the last five weekdays.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

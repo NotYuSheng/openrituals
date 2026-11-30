@@ -1747,6 +1747,244 @@
         },
         "additionalProperties": false
       },
+      "StandupFeed": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "name"
+            ]
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "me": {
+            "type": "object",
+            "properties": {
+              "gitlabUserId": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "gitlabUserId"
+            ]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The record's days, oldest first"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gitlabUserId": {
+                  "type": "integer"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "marks": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StandupMark"
+                  },
+                  "description": "One per day in `days`"
+                }
+              },
+              "required": [
+                "gitlabUserId",
+                "username",
+                "name",
+                "avatarUrl",
+                "marks"
+              ]
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Standup"
+            },
+            "description": "Updates posted on those days, newest first"
+          }
+        },
+        "required": [
+          "group",
+          "today",
+          "me",
+          "days",
+          "people",
+          "entries"
+        ]
+      },
+      "StandupMark": {
+        "type": "string",
+        "enum": [
+          "posted",
+          "not_working",
+          "off",
+          "missed",
+          "due",
+          "upcoming"
+        ],
+        "description": "posted; not_working (posted as not working); off (time off, holiday or not a working day); missed (a past working day with nothing posted); due (today, not posted yet); upcoming"
+      },
+      "Standup": {
+        "type": "object",
+        "properties": {
+          "gitlabUserId": {
+            "type": "integer"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "done": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "string"
+          },
+          "rag": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RagLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "notWorking": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "gitlabUserId",
+          "date",
+          "milestone",
+          "tickets",
+          "done",
+          "next",
+          "blockers",
+          "rag",
+          "notWorking",
+          "updatedAt"
+        ]
+      },
+      "StandupInput": {
+        "type": "object",
+        "properties": {
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "default": null,
+            "description": "Sprint (milestone global ID); its reported RAG is set too"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 50,
+            "default": [],
+            "description": "Tickets touched, as references like my-team/core#5"
+          },
+          "done": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "What got done"
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "What's next"
+          },
+          "blockers": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "What's in the way"
+          },
+          "rag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "green",
+              "amber",
+              "red",
+              null
+            ],
+            "default": null,
+            "description": "Will your due dates hold? Null when not working"
+          },
+          "notWorking": {
+            "type": "boolean",
+            "default": false,
+            "description": "Not working today"
+          }
+        }
+      },
       "CalendarResponse": {
         "type": "object",
         "properties": {
@@ -3879,6 +4117,259 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "The team's standups and a five-day posted / missed / off record",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone. Defaults to the server's UTC date"
+            },
+            "required": false,
+            "description": "Today in your time zone. Defaults to the server's UTC date",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Standups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandupFeed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/mine": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Post (or change) your standup for a day; also sets your reported RAG for the sprint",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "The day it's for: today in your time zone"
+            },
+            "required": true,
+            "description": "The day it's for: today in your time zone",
+            "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, e.g. Europe/London, so `date` is checked as your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, e.g. Europe/London, so `date` is checked as your today",
+            "name": "tz",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandupInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Standup"
                 }
               }
             }

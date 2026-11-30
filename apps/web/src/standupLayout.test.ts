@@ -1,0 +1,103 @@
+import type { AvailabilityResponse } from "@openrituals/shared";
+import { describe, expect, it } from "vitest";
+import { currentSprint, MARK, offReason } from "./standupLayout.js";
+
+const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
+  group: { id: 5, path: "my-team", name: "My Team" },
+  from: "2026-11-23",
+  to: "2026-11-29",
+  me: { gitlabUserId: 3, lead: false },
+  people: [
+    {
+      gitlabUserId: 3,
+      username: "sam",
+      name: "Sam",
+      avatarUrl: null,
+      lead: false,
+      pattern: [1, 1, 1, 1, 0, 0, 0],
+      patternSet: true,
+    },
+  ],
+  timeOff: [],
+  holidays: [],
+  ...over,
+});
+
+describe("offReason", () => {
+  it("says why someone isn't working, or null when they are", () => {
+    expect(offReason(data(), 3, "2026-11-23")).toBeNull();
+    expect(offReason(data(), 3, "2026-11-27")).toBe("not one of your working days");
+    expect(
+      offReason(
+        data({ holidays: [{ date: "2026-11-24", name: "Founders' Day", calendarId: "c" }] }),
+        3,
+        "2026-11-24",
+      ),
+    ).toBe("a public holiday (Founders' Day)");
+    const exam = {
+      id: "t",
+      gitlabUserId: 3,
+      kind: "exam" as const,
+      startDate: "2026-11-25",
+      endDate: "2026-11-25",
+      portion: "full" as const,
+      reachable: false,
+      note: "",
+      createdBy: 3,
+      updatedAt: "2026-11-01T00:00:00Z",
+    };
+    expect(offReason(data({ timeOff: [exam] }), 3, "2026-11-25")).toBe("exam");
+    // A morning off still leaves the afternoon to work.
+    expect(offReason(data({ timeOff: [{ ...exam, portion: "am" }] }), 3, "2026-11-25")).toBeNull();
+  });
+
+  it("gives the pattern as the reason before any time off on that day", () => {
+    const leave = {
+      id: "t",
+      gitlabUserId: 3,
+      kind: "leave" as const,
+      startDate: "2026-11-23",
+      endDate: "2026-11-29",
+      portion: "full" as const,
+      reachable: false,
+      note: "",
+      createdBy: 3,
+      updatedAt: "2026-11-01T00:00:00Z",
+    };
+    expect(offReason(data({ timeOff: [leave] }), 3, "2026-11-27")).toBe(
+      "not one of your working days",
+    );
+    expect(offReason(data({ timeOff: [leave] }), 3, "2026-11-24")).toBe("leave");
+  });
+
+  it("gives every mark words, not just a colour", () => {
+    for (const m of Object.values(MARK)) expect(m.label.length).toBeGreaterThan(0);
+  });
+});
+
+describe("currentSprint", () => {
+  const m = (
+    title: string,
+    startDate: string | null,
+    dueDate: string | null,
+    state = "active",
+  ) => ({
+    title,
+    state,
+    startDate,
+    dueDate,
+  });
+  it("picks the sprint running today, not the latest one", () => {
+    // GitLab's order: latest due first.
+    const list = [
+      m("Sprint 13", "2026-11-30", "2026-12-11"),
+      m("Sprint 12", "2026-11-16", "2026-11-27"),
+      m("Sprint 11", "2026-11-02", "2026-11-13", "closed"),
+    ];
+    expect(currentSprint(list, "2026-11-23")?.title).toBe("Sprint 12");
+    // Between sprints: the next one due.
+    expect(currentSprint(list, "2026-11-28")?.title).toBe("Sprint 13");
+    expect(currentSprint([m("Undated", null, null)], "2026-11-23")?.title).toBe("Undated");
+    expect(currentSprint([], "2026-11-23")).toBeNull();
+  });
+});

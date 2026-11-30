@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Pages that exist so far; the rest of the tab bar is "soon". */
-export type Page = "sprint" | "health" | "team";
+export type Page = "today" | "sprint" | "health" | "team";
 
-export const PAGE_PATH: Record<Page, string> = { sprint: "/", health: "/health", team: "/team" };
+export const PAGE_PATH: Record<Page, string> = {
+  today: "/today",
+  sprint: "/",
+  health: "/health",
+  team: "/team",
+};
 
 export function pageOf(pathname: string): Page {
   const path = pathname.replace(/\/+$/, "");
-  return path === "/team" ? "team" : path === "/health" ? "health" : "sprint";
+  const found = (Object.keys(PAGE_PATH) as Page[]).find(
+    (p) => p !== "sprint" && PAGE_PATH[p] === path,
+  );
+  return found ?? "sprint";
 }
 
 /** The group in ?group=, or the instance default. */
