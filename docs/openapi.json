@@ -275,6 +275,10 @@
       "SprintItem": {
         "type": "object",
         "properties": {
+          "workItemId": {
+            "type": "string",
+            "description": "GitLab work item global ID, for writes (absent in data cached before #26)"
+          },
           "ref": {
             "type": "string",
             "example": "my-team/core#5"
@@ -1255,6 +1259,9 @@
           },
           "statusLabels": {
             "$ref": "#/components/schemas/StatusLabels"
+          },
+          "planning": {
+            "$ref": "#/components/schemas/PlanningSettings"
           }
         }
       },
@@ -1386,6 +1393,21 @@
             "workflow::done",
             "done"
           ]
+        }
+      },
+      "PlanningSettings": {
+        "type": "object",
+        "properties": {
+          "loadLimit": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 2,
+            "default": 0.8,
+            "description": "Share of their available days a person can be planned to (0.8 = 80%)"
+          }
+        },
+        "default": {
+          "loadLimit": 0.8
         }
       },
       "RagLevel": {
@@ -1743,9 +1765,391 @@
               }
             },
             "additionalProperties": false
+          },
+          "planning": {
+            "type": "object",
+            "properties": {
+              "loadLimit": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 2,
+                "description": "Share of their available days a person can be planned to (0.8 = 80%)"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
+      },
+      "PlanningResponse": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "milestone": {
+            "$ref": "#/components/schemas/Milestone"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanItemInput"
+            },
+            "description": "The saved plan, in drop order"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanTicket"
+            },
+            "description": "Tickets that can be planned: open ones in the milestone, then the backlog"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PlanChecks"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanChange"
+            },
+            "description": "What writing the plan would change"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "committed"
+            ]
+          },
+          "committedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "overrideReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canWrite": {
+            "type": "boolean",
+            "description": "Your GitLab sign-in has the api scope"
+          },
+          "backlogTruncated": {
+            "type": "boolean",
+            "description": "The backlog has more open tickets than are listed (planned ones still are)"
+          },
+          "hoursPerDay": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "group",
+          "milestone",
+          "goal",
+          "items",
+          "candidates",
+          "checks",
+          "changes",
+          "status",
+          "committedAt",
+          "overrideReason",
+          "canWrite",
+          "backlogTruncated",
+          "hoursPerDay"
+        ]
+      },
+      "PlanItemInput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "example": "my-team/core#5"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 10,
+            "description": "Usernames; may be empty"
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "ref",
+          "assignees",
+          "startDate",
+          "dueDate"
+        ]
+      },
+      "PlanTicket": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "workItemId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "inSprint": {
+            "type": "boolean",
+            "description": "Already in the milestone being planned"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "remaining": {
+            "type": "integer",
+            "description": "Estimate not yet spent, in seconds"
+          }
+        },
+        "required": [
+          "ref",
+          "workItemId",
+          "title",
+          "webUrl",
+          "inSprint",
+          "assignees",
+          "startDate",
+          "dueDate",
+          "remaining"
+        ]
+      },
+      "PlanChecks": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanLoad"
+            }
+          },
+          "undated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Planned tickets missing a start or due date"
+          },
+          "unassigned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unestimated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Planned tickets with no estimate left"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Nothing undated and nobody over the limit; otherwise closing needs a reason"
+          }
+        },
+        "required": [
+          "limit",
+          "people",
+          "undated",
+          "unassigned",
+          "unestimated",
+          "ok"
+        ]
+      },
+      "PlanLoad": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "availableDays": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "plannedDays": {
+            "type": "number",
+            "description": "Remaining estimate of their planned tickets"
+          },
+          "load": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "plannedDays / availableDays"
+          },
+          "over": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "availableDays",
+          "plannedDays",
+          "load",
+          "over"
+        ]
+      },
+      "PlanChange": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "assignee",
+              "dates"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "kind",
+          "from",
+          "to"
+        ]
+      },
+      "PlanInput": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": ""
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanItemInput"
+            },
+            "maxItems": 300,
+            "description": "Planned tickets, most important first; the last are dropped first"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CommitResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ref",
+                "ok",
+                "error"
+              ]
+            }
+          },
+          "committed": {
+            "type": "boolean",
+            "description": "Every change was written"
+          }
+        },
+        "required": [
+          "results",
+          "committed"
+        ]
+      },
+      "CommitPlan": {
+        "type": "object",
+        "properties": {
+          "overrideReason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required when the checks fail: why the plan goes ahead anyway"
+          }
+        }
       },
       "TeamIntegrations": {
         "type": "object",
@@ -4360,6 +4764,428 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "The plan for a milestone: tickets to choose from, load checks, and the GitLab changes",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone being planned (global ID)",
+              "example": "gid://gitlab/Milestone/2"
+            },
+            "required": true,
+            "description": "The milestone being planned (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Save the plan as a draft (Maintainers and Owners); nothing is written to GitLab",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone being planned (global ID)",
+              "example": "gid://gitlab/Milestone/2"
+            },
+            "required": true,
+            "description": "The milestone being planned (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans/commit": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Write the saved plan to GitLab: the changes GET /api/v1/plans previews",
+        "description": "Refused (409) while a planned ticket has no dates or someone is over the load limit, unless an overrideReason is given. Needs the api scope. Each ticket reports its own result.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone being planned (global ID)",
+              "example": "gid://gitlab/Milestone/2"
+            },
+            "required": true,
+            "description": "The milestone being planned (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitPlan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Written (see each result)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Checks failed; give a reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
                 }
               }
             }

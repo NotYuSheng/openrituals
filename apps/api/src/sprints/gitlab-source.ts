@@ -24,7 +24,7 @@ const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String)
     workItems(milestoneTitle: $milestone, includeDescendants: true, first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        iid title state webUrl closedAt
+        id iid title state webUrl closedAt
         namespace { fullPath }
         workItemType { name }
         widgets {
@@ -39,6 +39,59 @@ const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String)
     }
   }
 }`;
+
+/** Open tickets with no milestone: the backlog to plan from. Same fields as a sprint. */
+const BACKLOG = `query Backlog($group: ID!, $after: String) {
+  group(fullPath: $group) {
+    workItems(state: opened, milestoneWildcardId: NONE, includeDescendants: true, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id iid title state webUrl closedAt
+        namespace { fullPath }
+        workItemType { name }
+        widgets {
+          type
+          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
+          ... on WorkItemWidgetLabels { labels { nodes { title } } }
+          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+          ... on WorkItemWidgetMilestone { milestone { id } }
+        }
+      }
+    }
+  }
+}`;
+
+const UPDATE_WORK_ITEM = `mutation Update($input: WorkItemUpdateInput!) {
+  workItemUpdate(input: $input) { errors }
+}`;
+
+/** One ticket by project and IID, with the same fields as a sprint. */
+const BY_REF = `query ByRef($project: ID!, $iid: String!) {
+  project(fullPath: $project) {
+    workItems(iids: [$iid], first: 1) {
+      nodes {
+        id iid title state webUrl closedAt
+        namespace { fullPath }
+        workItemType { name }
+        widgets {
+          type
+          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
+          ... on WorkItemWidgetLabels { labels { nodes { title } } }
+          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+          ... on WorkItemWidgetMilestone { milestone { id } }
+        }
+      }
+    }
+  }
+}`;
+
+/** Tickets looked up one by one at most per request. */
+const MAX_BY_REF = 30;
+
+/** Backlog tickets read at most, for a planning screen. */
+const MAX_BACKLOG_PAGES = 3;
 
 /** Upper bound on pages so a misconfigured milestone can't page forever. */
 const MAX_PAGES = 50;
@@ -64,6 +117,7 @@ interface Widget {
 }
 
 interface WorkItemNode {
+  id?: string;
   iid: string;
   title: string;
   state: string;
@@ -158,6 +212,84 @@ export class GitLabSprintSource {
     return { group, milestone, items, truncated };
   }
 
+  /**
+   * Open tickets with no milestone across the group (at most 300); `truncated` says there
+   * were more.
+   */
+  async backlog(
+    session: Session,
+    group: string,
+  ): Promise<{ items: SprintItem[]; truncated: boolean }> {
+    const items: SprintItem[] = [];
+    let after: string | null = null;
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page === MAX_BACKLOG_PAGES) {
+        truncated = true;
+        break;
+      }
+      const data: {
+        group: {
+          workItems: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: WorkItemNode[];
+          };
+        } | null;
+      } = await graphql(this.client, session, BACKLOG, { group, after });
+      if (!data.group) throw new GroupNotFoundError(group);
+      items.push(...data.group.workItems.nodes.map((n) => this.#item(n)));
+      if (!data.group.workItems.pageInfo.hasNextPage) break;
+      after = data.group.workItems.pageInfo.endCursor;
+    }
+    return { items, truncated };
+  }
+
+  async workItemsByRef(session: Session, refs: readonly string[]): Promise<SprintItem[]> {
+    const out: SprintItem[] = [];
+    for (const ref of refs.slice(0, MAX_BY_REF)) {
+      const m = /^(.+)#(\d+)$/.exec(ref);
+      if (!m) continue;
+      try {
+        const data = await graphql<{
+          project: { workItems: { nodes: WorkItemNode[] } } | null;
+        }>(this.client, session, BY_REF, { project: m[1], iid: m[2] });
+        const node = data.project?.workItems.nodes[0];
+        if (node) out.push(this.#item(node));
+      } catch (err) {
+        if (!(err instanceof GitLabError)) throw err; // a missing project or ticket is skipped
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Sets a ticket's milestone, assignees and dates in one call (fields left out are kept).
+   * Needs the api scope. Throws GitLabError with GitLab's own message on failure.
+   */
+  async updateWorkItem(
+    session: Session,
+    workItemId: string,
+    change: {
+      milestoneId?: string | null;
+      assigneeIds?: string[];
+      dates?: { startDate: string | null; dueDate: string | null };
+    },
+  ): Promise<void> {
+    const input: Record<string, unknown> = { id: workItemId };
+    if (change.milestoneId !== undefined)
+      input.milestoneWidget = { milestoneId: change.milestoneId };
+    if (change.assigneeIds) input.assigneesWidget = { assigneeIds: change.assigneeIds };
+    if (change.dates) input.startAndDueDateWidget = change.dates;
+    const data = await graphql<{ workItemUpdate: { errors: string[] } | null }>(
+      this.client,
+      session,
+      UPDATE_WORK_ITEM,
+      { input },
+    );
+    const errors = data.workItemUpdate?.errors ?? ["GitLab didn't update it"];
+    if (errors.length) throw new GitLabError(errors.join("; "), 422);
+  }
+
   #milestone(m: MilestoneNode): Milestone {
     return {
       id: m.id,
@@ -175,6 +307,7 @@ export class GitLabSprintSource {
     const time = widget("TIME_TRACKING");
     const projectPath = n.namespace?.fullPath ?? "";
     return {
+      ...(n.id && { workItemId: n.id }),
       ref: `${projectPath}#${n.iid}`,
       iid: Number(n.iid),
       projectPath,

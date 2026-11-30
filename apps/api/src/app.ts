@@ -22,6 +22,7 @@ import type { SprintService } from "./sprints/service.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import { registerHealthRoutes } from "./team/health.js";
+import { registerPlanningRoutes } from "./team/planning.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 import { registerStandupRoutes } from "./team/standup.js";
 
@@ -162,6 +163,7 @@ export function createApp(deps: AppDeps) {
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps);
+  registerPlanningRoutes(app, teamDeps, deps.now);
   registerStandupRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
   registerCalendarRoutes(
     app,

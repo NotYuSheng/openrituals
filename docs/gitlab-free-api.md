@@ -72,6 +72,18 @@ when `startDate` is empty: the first time the ticket got the "in progress" statu
 - No `RateLimit-*` headers were returned by default; the sync worker should still back off
   on HTTP 429 and respect `Retry-After`.
 
+## Planning: backlog and writes (#26)
+
+Checked on CE 19.6 with a Maintainer's token:
+
+- `group.workItems(state: opened, includeDescendants: true, milestoneWildcardId: NONE)`
+  lists open tickets with no milestone (the backlog) across the group's projects.
+- One `workItemUpdate(input: { id, milestoneWidget: { milestoneId }, assigneesWidget:
+  { assigneeIds }, startAndDueDateWidget: { startDate, dueDate } })` sets the milestone,
+  assignees and both dates together; `null` / `[]` clears them. Assignee IDs are user global
+  IDs (`gid://gitlab/User/<id>`), so the numeric IDs from group members are enough.
+- Writes need the `api` scope; `read_api` tokens get an error from the mutation.
+
 ## Edition and version (#4)
 
 What we saw, with an ordinary developer's `read_api` token as well as an admin token:

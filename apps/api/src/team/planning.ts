@@ -1,0 +1,354 @@
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import {
+  CommitPlanSchema,
+  CommitResultSchema,
+  HOURS_PER_DAY,
+  PlanInputSchema,
+  type PlanItemInput,
+  PlanningResponseSchema,
+  type PlanTicket,
+  planChanges,
+  planChecks,
+  planTicket,
+  readTeamSettings,
+  sprintCapacity,
+} from "@openrituals/shared";
+import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
+import { json, unauthenticated } from "../http.js";
+import type { SprintService } from "../sprints/service.js";
+import { loadSprintInput } from "./capacity.js";
+import type { Member, Team } from "./directory.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+
+const query = z.object({
+  group: groupParam,
+  milestone: z.string().min(1).meta({
+    description: "The milestone being planned (global ID)",
+    example: "gid://gitlab/Milestone/2",
+  }),
+  today: z.iso.date().optional().meta({ description: "Today in your time zone" }),
+});
+
+const getRoute = createRoute({
+  method: "get",
+  path: "/api/v1/plans",
+  tags: ["rituals"],
+  summary: "The plan for a milestone: tickets to choose from, load checks, and the GitLab changes",
+  request: { query },
+  responses: { 200: json(PlanningResponseSchema, "Plan"), ...errors },
+});
+
+const saveRoute = createRoute({
+  method: "put",
+  path: "/api/v1/plans",
+  tags: ["rituals"],
+  summary: "Save the plan as a draft (Maintainers and Owners); nothing is written to GitLab",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: PlanInputSchema } } },
+  },
+  responses: { 200: json(PlanningResponseSchema, "Saved"), ...errors },
+});
+
+const commitRoute = createRoute({
+  method: "post",
+  path: "/api/v1/plans/commit",
+  tags: ["rituals"],
+  summary: "Write the saved plan to GitLab: the changes GET /api/v1/plans previews",
+  description:
+    "Refused (409) while a planned ticket has no dates or someone is over the load limit, unless " +
+    "an overrideReason is given. Needs the api scope. Each ticket reports its own result.",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: CommitPlanSchema } } },
+  },
+  responses: {
+    200: json(CommitResultSchema, "Written (see each result)"),
+    409: json(z.object({ error: z.string(), message: z.string() }), "Checks failed; give a reason"),
+    ...errors,
+  },
+});
+
+const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+
+/** Everything a plan is worked out from, read as the person. */
+async function loadPlanning(
+  deps: { availability: AvailabilityDeps; sprints: SprintService },
+  session: Session,
+  q: { group: string; milestone: string; today: string },
+) {
+  const { availability, sprints } = deps;
+  // Fresh from GitLab: a plan must not be worked out from (or written over) an old copy.
+  const { team, me, sprint, input } = await loadSprintInput(availability, sprints, session, {
+    ...q,
+    fresh: true,
+  });
+  const backlog = await sprints.backlog(session, q.group);
+  const tickets = new Map<string, PlanTicket>();
+  for (const i of sprint.items) if (i.state === "open") tickets.set(i.ref, planTicket(i, true));
+  for (const i of backlog.items) if (!tickets.has(i.ref)) tickets.set(i.ref, planTicket(i, false));
+  const capacity = sprintCapacity(input);
+  const people = capacity.people
+    .filter((p) => p.inGroup)
+    .map((p) => ({ username: p.username, name: p.name, availableDays: p.availableDays }));
+  const { settings } = readTeamSettings(
+    await stored(availability.store.getSettings(team.group.id)),
+  );
+  const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
+  // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
+  // a long backlog never drops them from the plan.
+  const missing = (saved?.items ?? []).map((i) => i.ref).filter((ref) => !tickets.has(ref));
+  if (missing.length) {
+    for (const i of await sprints.workItemsByRef(session, missing)) {
+      if (i.state === "open") tickets.set(i.ref, planTicket(i, false));
+    }
+  }
+  // No plan yet: start from the milestone as it is, so nothing would change.
+  const items: PlanItemInput[] =
+    saved?.items.filter((i) => tickets.has(i.ref)) ??
+    [...tickets.values()]
+      .filter((t) => t.inSprint)
+      .map((t) => ({
+        ref: t.ref,
+        assignees: t.assignees.map((a) => a.username),
+        startDate: t.startDate,
+        dueDate: t.dueDate,
+      }));
+  const checks = planChecks({
+    items,
+    tickets,
+    people,
+    limit: settings.planning.loadLimit,
+    hoursPerDay: HOURS_PER_DAY,
+  });
+  return {
+    team,
+    me,
+    sprint,
+    tickets,
+    items,
+    saved,
+    checks,
+    changes: planChanges(items, tickets),
+    backlogTruncated: backlog.truncated,
+  };
+}
+
+function respond(group: string, session: Session, p: Awaited<ReturnType<typeof loadPlanning>>) {
+  return {
+    group,
+    milestone: p.sprint.milestone,
+    goal: p.saved?.goal ?? "",
+    items: p.items,
+    candidates: [...p.tickets.values()],
+    checks: p.checks,
+    changes: p.changes,
+    status: p.saved?.status ?? ("draft" as const),
+    committedAt: p.saved?.committedAt ?? null,
+    overrideReason: p.saved?.overrideReason ?? null,
+    canWrite: canWrite(session),
+    hoursPerDay: HOURS_PER_DAY,
+    backlogTruncated: p.backlogTruncated,
+  };
+}
+
+const notLead = (team: Team) => ({
+  error: "forbidden",
+  message: `Only Maintainers and Owners of ${team.group.path} can plan its sprints`,
+});
+
+export function registerPlanningRoutes(
+  app: OpenAPIHono<{ Variables: AuthVariables }>,
+  deps: { availability: AvailabilityDeps | null; sprints: SprintService | null },
+  clock: () => Date = () => new Date(),
+) {
+  const today = (t: string | undefined) => t ?? clock().toISOString().slice(0, 10);
+
+  app.openapi(getRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    try {
+      const p = await loadPlanning({ availability, sprints }, session, {
+        ...q,
+        today: today(q.today),
+      });
+      return c.json(respond(q.group, session, p), 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(saveRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const plan = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group, { fresh: true });
+      if (!me.lead) return c.json(notLead(team), 403);
+      const before = await loadPlanning({ availability, sprints }, session, {
+        ...q,
+        today: today(q.today),
+      });
+      // Only tickets that can be planned, each once, assigned to people in the team (or the
+      // ticket's current assignees, who may be outside it).
+      const members = new Set(team.members.map((m) => m.username));
+      const seen = new Set<string>();
+      for (const item of plan.items) {
+        const current = new Set(before.tickets.get(item.ref)?.assignees.map((a) => a.username));
+        const stranger = item.assignees.find((a) => !members.has(a) && !current.has(a));
+        // GitLab Free keeps one assignee per ticket and quietly drops the rest, so more than
+        // one is only accepted when it's what the ticket already has.
+        const same =
+          item.assignees.length === current.size && item.assignees.every((a) => current.has(a));
+        const problem = !before.tickets.has(item.ref)
+          ? `${item.ref} isn't open in this milestone or the backlog`
+          : seen.has(item.ref)
+            ? `${item.ref} is planned twice`
+            : stranger
+              ? `${stranger} isn't in ${team.group.path}`
+              : item.assignees.length > 1 && !same
+                ? `${item.ref}: GitLab Free allows one assignee per ticket`
+                : null;
+        if (problem) return c.json({ error: "invalid_request", message: problem }, 400);
+        seen.add(item.ref);
+      }
+      await stored(
+        availability.store.savePlan(
+          team.group.id,
+          before.sprint.milestone.id,
+          plan,
+          me.gitlabUserId,
+        ),
+      );
+      const after = await loadPlanning({ availability, sprints }, session, {
+        ...q,
+        today: today(q.today),
+      });
+      return c.json(respond(q.group, session, after), 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(commitRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const { overrideReason } = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group, { fresh: true });
+      if (!me.lead) return c.json(notLead(team), 403);
+      if (!canWrite(session)) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: "Your GitLab sign-in can only read; OpenRituals needs the api scope to write",
+          },
+          403,
+        );
+      }
+      const p = await loadPlanning({ availability, sprints }, session, {
+        ...q,
+        today: today(q.today),
+      });
+      if (!p.saved) {
+        return c.json(
+          { error: "invalid_request", message: "Save the plan before writing it" },
+          400,
+        );
+      }
+      if (!p.checks.ok && !overrideReason) {
+        return c.json(
+          {
+            error: "checks_failed",
+            message:
+              "A planned ticket has no dates or someone is over the limit; give a reason to go ahead",
+          },
+          409,
+        );
+      }
+      const results = await writePlan(sprints, session, team.members, p);
+      let committed = results.every((r) => r.ok);
+      if (committed) {
+        // Only the plan that was written: if someone saved a new draft meanwhile, it stays one.
+        const marked = await stored(
+          availability.store.markPlanCommitted(
+            team.group.id,
+            p.sprint.milestone.id,
+            me.gitlabUserId,
+            p.checks.ok ? null : (overrideReason ?? null),
+            p.saved.version,
+          ),
+        );
+        committed = marked !== null;
+      }
+      // The sprint changed in GitLab: store a fresh copy (not a throttled refresh) for views.
+      await sprints.sprintFresh(session, q.group, q.milestone).catch(() => undefined);
+      return c.json({ results, committed }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+}
+
+/** One GitLab update per ticket that changes; each reports its own result. */
+async function writePlan(
+  sprints: SprintService,
+  session: Session,
+  members: readonly Member[],
+  p: Awaited<ReturnType<typeof loadPlanning>>,
+) {
+  const userId = new Map(members.map((m) => [m.username, `gid://gitlab/User/${m.gitlabUserId}`]));
+  const byRef = new Map<string, Set<string>>();
+  for (const ch of p.changes) {
+    const kinds = byRef.get(ch.ref) ?? new Set<string>();
+    kinds.add(ch.kind);
+    byRef.set(ch.ref, kinds);
+  }
+  const planned = new Map(p.items.map((i) => [i.ref, i]));
+  const results: { ref: string; ok: boolean; error: string | null }[] = [];
+  for (const [ref, kinds] of byRef) {
+    const t = p.tickets.get(ref);
+    if (!t?.workItemId) {
+      results.push({
+        ref,
+        ok: false,
+        error: "No GitLab work item ID; refresh the sprint and retry",
+      });
+      continue;
+    }
+    const item = planned.get(ref);
+    const change: Parameters<SprintService["updateWorkItem"]>[2] = {};
+    if (kinds.has("add")) change.milestoneId = p.sprint.milestone.id;
+    if (kinds.has("remove")) change.milestoneId = null;
+    if (item && kinds.has("assignee")) {
+      // Only group members have IDs here. A change of assignees that keeps someone from
+      // outside the group can't be written without dropping them, so it's refused instead.
+      const ids = item.assignees.map((a) => userId.get(a));
+      if (ids.some((id) => !id)) {
+        results.push({ ref, ok: false, error: "Can't assign someone outside the group" });
+        continue;
+      }
+      change.assigneeIds = ids as string[];
+    }
+    if (item && kinds.has("dates")) {
+      change.dates = { startDate: item.startDate, dueDate: item.dueDate };
+    }
+    try {
+      await sprints.updateWorkItem(session, t.workItemId, change);
+      results.push({ ref, ok: true, error: null });
+    } catch (err) {
+      results.push({ ref, ok: false, error: (err as Error).message });
+    }
+  }
+  return results;
+}

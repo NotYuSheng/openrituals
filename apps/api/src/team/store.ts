@@ -1,6 +1,7 @@
 import type {
   Holiday,
   HolidayCalendar,
+  PlanItemInput,
   RagLevel,
   RagReported,
   Standup,
@@ -17,6 +18,22 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  getPlan(groupId: number, milestoneId: string): Promise<StoredPlan | null>;
+  /** Saves a draft plan (a saved plan goes back to draft until written again). */
+  savePlan(
+    groupId: number,
+    milestoneId: string,
+    plan: { goal: string; items: PlanItemInput[] },
+    by: number,
+  ): Promise<StoredPlan>;
+  /** Marks the plan written, only if it is still the version that was written. */
+  markPlanCommitted(
+    groupId: number,
+    milestoneId: string,
+    by: number,
+    overrideReason: string | null,
+    version: string,
+  ): Promise<StoredPlan | null>;
   /** The team's chat webhook address, or null. */
   chatWebhook(groupId: number): Promise<string | null>;
   setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
@@ -109,6 +126,34 @@ export const legacyScope = (path: string) => `legacy:${path}`;
 export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
 export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+export interface StoredPlan {
+  /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
+  version: string;
+  goal: string;
+  items: PlanItemInput[];
+  status: "draft" | "committed";
+  overrideReason: string | null;
+  committedAt: string | null;
+}
+
+interface PlanRow {
+  version: string;
+  goal: string;
+  items: PlanItemInput[];
+  status: "draft" | "committed";
+  override_reason: string | null;
+  committed_at: Date | null;
+}
+
+const fromPlanRow = (r: PlanRow): StoredPlan => ({
+  version: r.version,
+  goal: r.goal,
+  items: r.items,
+  status: r.status,
+  overrideReason: r.override_reason,
+  committedAt: r.committed_at?.toISOString() ?? null,
+});
+
 export interface StoredFeed {
   id: string;
   gitlabUserId: number;
@@ -232,6 +277,45 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async getPlan(groupId: number, milestoneId: string) {
+    const [row] = await this.sql<PlanRow[]>`
+      select updated_at::text as version, goal, items, status, override_reason, committed_at from plans
+      where group_id = ${groupId} and milestone_id = ${milestoneId}`;
+    return row ? fromPlanRow(row) : null;
+  }
+
+  async savePlan(
+    groupId: number,
+    milestoneId: string,
+    plan: { goal: string; items: PlanItemInput[] },
+    by: number,
+  ) {
+    const [row] = await this.sql<PlanRow[]>`
+      insert into plans (group_id, milestone_id, goal, items, updated_by)
+      values (${groupId}, ${milestoneId}, ${plan.goal}, ${this.sql.json(plan.items as never)}, ${by})
+      on conflict (group_id, milestone_id) do update set goal = excluded.goal,
+        items = excluded.items, status = 'draft', override_reason = null, committed_by = null,
+        committed_at = null, updated_by = excluded.updated_by, updated_at = now()
+      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
+    return fromPlanRow(row as PlanRow);
+  }
+
+  async markPlanCommitted(
+    groupId: number,
+    milestoneId: string,
+    by: number,
+    overrideReason: string | null,
+    version: string,
+  ) {
+    const [row] = await this.sql<PlanRow[]>`
+      update plans set status = 'committed', override_reason = ${overrideReason},
+        committed_by = ${by}, committed_at = now()
+      where group_id = ${groupId} and milestone_id = ${milestoneId}
+        and updated_at::text = ${version}
+      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
+    return row ? fromPlanRow(row) : null;
+  }
 
   async chatWebhook(groupId: number) {
     const [row] = await this.sql<{ chat_webhook_url: string | null }[]>`
@@ -547,6 +631,45 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #plans = new Map<string, StoredPlan>();
+  #planVersion = 0;
+  async getPlan(groupId: number, milestoneId: string) {
+    const p = this.#plans.get(`${groupId}\n${milestoneId}`);
+    return p ? structuredClone(p) : null;
+  }
+  async savePlan(
+    groupId: number,
+    milestoneId: string,
+    plan: { goal: string; items: PlanItemInput[] },
+  ) {
+    const saved: StoredPlan = {
+      version: String(++this.#planVersion),
+      goal: plan.goal,
+      items: structuredClone(plan.items),
+      status: "draft",
+      overrideReason: null,
+      committedAt: null,
+    };
+    this.#plans.set(`${groupId}\n${milestoneId}`, saved);
+    return structuredClone(saved);
+  }
+  async markPlanCommitted(
+    groupId: number,
+    milestoneId: string,
+    _by: number,
+    overrideReason: string | null,
+    version: string,
+  ) {
+    const p = this.#plans.get(`${groupId}\n${milestoneId}`);
+    if (!p || p.version !== version) return null;
+    Object.assign(p, {
+      status: "committed",
+      overrideReason,
+      committedAt: new Date().toISOString(),
+    });
+    return structuredClone(p);
+  }
+
   readonly #webhooks = new Map<number, string | null>();
   async chatWebhook(groupId: number) {
     return this.#webhooks.get(groupId) ?? null;
