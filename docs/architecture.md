@@ -82,6 +82,22 @@ internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`.
   seconds; the response gives `hoursPerDay` (8, GitLab's default day) to turn them into days.
 - Assignees who aren't group members are listed with their work but no days.
 
+## Computed RAG
+
+`GET /api/v1/health` adds what the tickets say to the capacity numbers, per person, for the
+team, and per open ticket, each with its reasons:
+
+| Rule         | Level       | When                                                                                                           |
+| ------------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `overdue`    | amber       | At least `amberOverdueTickets` open tickets are past their due date                                            |
+| `overloaded` | amber / red | Remaining work is over `amberLoad` / `redLoad` times the days left                                             |
+| `unfit`      | red         | A ticket's remaining estimate can't fit in its assignee's days before it's due (time off and holidays counted) |
+| `blocked`    | red         | A ticket has one of `blockedLabels`                                                                            |
+
+Green means none apply. Overdue tickets aren't also called unfit, and a shared ticket counts as
+unfit only for the assignee who can't fit their share. Thresholds are per team
+(`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

@@ -1,0 +1,293 @@
+import { z } from "zod";
+import { availableDays } from "./availability.js";
+import {
+  type CapacityInput,
+  CapacityPersonSchema,
+  CapacityResponseSchema,
+  sprintCapacity,
+  toDays,
+} from "./capacity.js";
+import { PersonSchema, type SprintItem } from "./sprints.js";
+
+/**
+ * Computed RAG (#20): what the tickets say about a sprint, so a reported green can't hide due
+ * dates slipping. Rules work per person, for the team and per ticket, and every result says
+ * why. Thresholds are set per team.
+ */
+
+export const RagLevelSchema = z.enum(["green", "amber", "red"]).meta({ id: "RagLevel" });
+export type RagLevel = z.infer<typeof RagLevelSchema>;
+
+const RANK: Record<RagLevel, number> = { green: 0, amber: 1, red: 2 };
+export const worst = (levels: readonly RagLevel[]): RagLevel =>
+  levels.reduce<RagLevel>((w, l) => (RANK[l] > RANK[w] ? l : w), "green");
+
+/** The fields, without the cross-field check, so a change can name only some of them. */
+const RagFields = z.object({
+  amberOverdueTickets: z.number().int().min(1).max(100).default(1).meta({
+    description: "Amber once this many open tickets are past their due date",
+  }),
+  amberLoad: z.number().min(0.1).max(10).default(1).meta({
+    description: "Amber when remaining work is more than this many times the days left",
+  }),
+  redLoad: z.number().min(0.1).max(10).default(1.5).meta({
+    description: "Red when remaining work is more than this many times the days left",
+  }),
+  redUnfit: z.boolean().default(true).meta({
+    description: "Red when an open ticket's remaining estimate can't fit before it is due",
+  }),
+  redBlocked: z.boolean().default(true).meta({ description: "Red when a ticket is blocked" }),
+  blockedLabels: z
+    .array(z.string().trim().min(1).max(100))
+    .max(20)
+    .default(["blocked", "status::blocked", "workflow::blocked"])
+    .meta({ description: "Labels that mark a ticket blocked (any case)" }),
+});
+
+export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
+  message: "The red load must be at least the amber load",
+  path: ["redLoad"],
+}).meta({ id: "RagSettings" });
+export type RagSettings = z.infer<typeof RagSettingsSchema>;
+
+export const DEFAULT_RAG: RagSettings = RagSettingsSchema.parse({});
+
+export const TeamSettingsSchema = z
+  .object({ rag: RagSettingsSchema.default(DEFAULT_RAG) })
+  .meta({ id: "TeamSettings" });
+export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
+
+/** A change to team settings: only the fields given change. */
+export const TeamSettingsChangeSchema = z
+  .object({ rag: RagFields.partial().optional() })
+  .meta({ id: "TeamSettingsChange" });
+export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
+
+/**
+ * Stored settings read leniently: each saved value that is still valid is kept, the rest get
+ * defaults, so a stricter schema later doesn't wipe a team's choices. Returns what was
+ * dropped, for logging.
+ */
+export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
+  const saved =
+    raw && typeof raw === "object" && "rag" in raw && raw.rag && typeof raw.rag === "object"
+      ? (raw.rag as Record<string, unknown>)
+      : {};
+  let rag: RagSettings = DEFAULT_RAG;
+  const dropped: string[] = [];
+  for (const [key, value] of Object.entries(saved)) {
+    const next = RagSettingsSchema.safeParse({ ...rag, [key]: value });
+    if (next.success) rag = next.data;
+    else dropped.push(`rag.${key}`);
+  }
+  return { settings: { rag }, dropped };
+}
+
+export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked"] as const;
+export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
+export type RagRule = z.infer<typeof RagRuleSchema>;
+
+export const RagReasonSchema = z
+  .object({
+    rule: RagRuleSchema,
+    level: RagLevelSchema,
+    message: z.string().meta({ example: "2 tickets past their due date" }),
+    refs: z.array(z.string()).meta({ description: "Tickets involved, e.g. my-team/core#5" }),
+  })
+  .meta({ id: "RagReason" });
+export type RagReason = z.infer<typeof RagReasonSchema>;
+
+const RagResultShape = {
+  level: RagLevelSchema,
+  reasons: z.array(RagReasonSchema).meta({ description: "Empty when green" }),
+};
+
+export const HealthPersonSchema = CapacityPersonSchema.extend(RagResultShape).meta({
+  id: "HealthPerson",
+});
+export type HealthPerson = z.infer<typeof HealthPersonSchema>;
+
+export const HealthTicketSchema = z
+  .object({
+    ref: z.string(),
+    title: z.string(),
+    webUrl: z.string(),
+    dueDate: z.iso.date().nullable(),
+    assignees: z.array(PersonSchema),
+    remaining: z.number().int().meta({ description: "Estimate not yet spent, in seconds" }),
+    ...RagResultShape,
+  })
+  .meta({ id: "HealthTicket" });
+export type HealthTicket = z.infer<typeof HealthTicketSchema>;
+
+export const HealthResponseSchema = CapacityResponseSchema.omit({ people: true })
+  .extend({
+    settings: RagSettingsSchema,
+    team: z.object(RagResultShape),
+    people: z.array(HealthPersonSchema),
+    tickets: z.array(HealthTicketSchema).meta({
+      description: "Open tickets that aren't green, worst first",
+    }),
+  })
+  .meta({ id: "HealthResponse" });
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const fmt = (d: number) => String(Math.round(d * 10) / 10);
+const days = (d: number) => `${fmt(d)} ${fmt(d) === "1" ? "day" : "days"}`;
+/** "Sam", "Sam and Alex", "Sam, Alex and Jordan". */
+const names_ = (n: string[]) =>
+  n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+const remainingOf = (i: SprintItem) =>
+  i.state === "open" ? Math.max(0, i.timeEstimate - i.timeSpent) : 0;
+
+/** The capacity numbers plus computed RAG for each person, the team and each ticket. */
+export function sprintHealth(input: CapacityInput, settings: RagSettings = DEFAULT_RAG) {
+  const capacity = sprintCapacity(input);
+  const { range } = capacity;
+  const today = input.today;
+  const open = input.sprint.items.filter((i) => i.state === "open");
+  const blockedSet = new Set(settings.blockedLabels.map((l) => l.toLowerCase()));
+  const isBlocked = (i: SprintItem) => i.labels.some((l) => blockedSet.has(l.toLowerCase()));
+  const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today;
+
+  // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
+  // days they have from today until the ticket is due (or the sprint ends)? Overdue tickets
+  // are already flagged as overdue, so they're not also called unfit.
+  const unfitFor = new Map<string, Set<string>>(); // ref → usernames who can't fit it
+  if (range && settings.redUnfit) {
+    const sprintOver = today > range.to;
+    for (const i of open) {
+      const left = remainingOf(i);
+      if (!left || isOverdue(i) || !i.assignees.length) continue;
+      // Work is due by the ticket's date, or the sprint's end while the sprint runs. Once the
+      // sprint is over, only tickets with their own (later) due date can still be judged.
+      if (sprintOver && !i.dueDate) continue;
+      const own = i.dueDate ?? range.to;
+      const due = !sprintOver && own > range.to ? range.to : own;
+      // Work in the sprint starts at its start, unless the ticket is due before then.
+      const from = today < range.from && due >= range.from ? range.from : today;
+      const share = toDays(left) / i.assignees.length;
+      for (const a of i.assignees) {
+        const p = input.people.find((x) => x.username === a.username);
+        if (!p) continue;
+        const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
+        const free = from > due ? 0 : availableDays(p.pattern, off, from, due, input.holidays);
+        if (share > free) {
+          const names = unfitFor.get(i.ref) ?? new Set<string>();
+          names.add(a.username);
+          unfitFor.set(i.ref, names);
+        }
+      }
+    }
+  }
+
+  /**
+   * Rules over a set of tickets and, when given, the days left to do them in. With `who`, only
+   * tickets that person can't fit count as unfit (not a co-assignee's).
+   */
+  function judge(
+    items: SprintItem[],
+    load: { remaining: number; daysLeft: number | null } | null,
+    who?: string,
+  ) {
+    const reasons: RagReason[] = [];
+    const overdue = items.filter(isOverdue);
+    if (overdue.length >= settings.amberOverdueTickets) {
+      reasons.push({
+        rule: "overdue",
+        level: "amber",
+        message: `${plural(overdue.length, "ticket")} past ${overdue.length === 1 ? "its" : "their"} due date`,
+        refs: overdue.map((i) => i.ref),
+      });
+    }
+    if (load && load.daysLeft !== null) {
+      const work = toDays(load.remaining);
+      const ratio = load.daysLeft > 0 ? work / load.daysLeft : work > 0 ? Infinity : 0;
+      const level: RagLevel | null =
+        ratio > settings.redLoad ? "red" : ratio > settings.amberLoad ? "amber" : null;
+      if (level) {
+        reasons.push({
+          rule: "overloaded",
+          level,
+          message: `${days(work)} of work left, ${days(load.daysLeft)} to do it`,
+          refs: [],
+        });
+      }
+    }
+    const unfit = items.filter((i) => {
+      const names = unfitFor.get(i.ref);
+      return names !== undefined && (who === undefined || names.has(who));
+    });
+    if (unfit.length) {
+      reasons.push({
+        rule: "unfit",
+        level: "red",
+        message: `${plural(unfit.length, "ticket")} can't be finished before ${unfit.length === 1 ? "it's" : "they're"} due`,
+        refs: unfit.map((i) => i.ref),
+      });
+    }
+    const blocked = settings.redBlocked ? items.filter(isBlocked) : [];
+    if (blocked.length) {
+      reasons.push({
+        rule: "blocked",
+        level: "red",
+        message: `${plural(blocked.length, "ticket")} blocked`,
+        refs: blocked.map((i) => i.ref),
+      });
+    }
+    return { level: worst(reasons.map((r) => r.level)), reasons };
+  }
+
+  const people: HealthPerson[] = capacity.people.map((p) => {
+    const mine = open.filter((i) => i.assignees.some((a) => a.username === p.username));
+    const load = p.inGroup ? { remaining: p.remaining, daysLeft: p.daysLeft } : null;
+    return { ...p, ...judge(mine, load, p.username) };
+  });
+
+  // The team's load is its members' work against their days; unassigned work and outsiders'
+  // aren't counted against days nobody in the team has.
+  const team = judge(open, {
+    remaining: capacity.people.filter((p) => p.inGroup).reduce((t, p) => t + p.remaining, 0),
+    daysLeft: capacity.totals.daysLeft,
+  });
+
+  // Per ticket, with messages about that ticket. Any overdue ticket is flagged, whatever the
+  // team's count threshold.
+  const tickets: HealthTicket[] = [];
+  for (const i of open) {
+    const reasons: RagReason[] = [];
+    if (isOverdue(i)) {
+      reasons.push({ rule: "overdue", level: "amber", message: `Due ${i.dueDate}`, refs: [i.ref] });
+    }
+    const names = unfitFor.get(i.ref);
+    if (names) {
+      const who = i.assignees.filter((a) => names.has(a.username)).map((a) => a.name);
+      reasons.push({
+        rule: "unfit",
+        level: "red",
+        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before it's due`,
+        refs: [i.ref],
+      });
+    }
+    if (settings.redBlocked && isBlocked(i)) {
+      reasons.push({ rule: "blocked", level: "red", message: "Labelled blocked", refs: [i.ref] });
+    }
+    if (!reasons.length) continue;
+    tickets.push({
+      ref: i.ref,
+      title: i.title,
+      webUrl: i.webUrl,
+      dueDate: i.dueDate,
+      assignees: i.assignees,
+      remaining: remainingOf(i),
+      level: worst(reasons.map((r) => r.level)),
+      reasons,
+    });
+  }
+  tickets.sort(
+    (a, b) => RANK[b.level] - RANK[a.level] || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"),
+  );
+
+  return { ...capacity, people, team, tickets };
+}

@@ -800,3 +800,55 @@ describe("capacity API", () => {
     expect((await as("outsider").get(url())).status).toBe(403);
   });
 });
+
+describe("health API", () => {
+  const url = (extra = "") =>
+    `/api/v1/health?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1${extra}`;
+
+  it("computes RAG per person, team and ticket under the team's settings", async () => {
+    const { as } = await setup();
+    // Sam: ticket 1 has 1.5 days left, ticket 2 a share of 0.5; 5 days left from Monday 23rd.
+    const res = await as("sam").get(url("&today=2026-11-23"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.settings).toMatchObject({ amberLoad: 1, redLoad: 1.5 });
+    const sam = body.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam).toMatchObject({ level: "green", reasons: [], daysLeft: 5 });
+    expect(body.team.level).toBe("green");
+
+    // A lead tightens the load threshold: 2 days of work in 5 now counts as amber for Sam.
+    const put = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      rag: { amberLoad: 0.3, redLoad: 3 },
+    });
+    expect(put.status).toBe(200);
+    const after = await (await as("sam").get(url("&today=2026-11-23"))).json();
+    const sam2 = after.people.find((p: { username: string }) => p.username === "sam");
+    expect(sam2.level).toBe("amber");
+    expect(sam2.reasons[0]).toMatchObject({ rule: "overloaded" });
+  });
+
+  it("counts work still open after the sprint as overload", async () => {
+    const { as } = await setup();
+    // After the sprint ends nobody has days left, so any open work is overload.
+    const body = await (await as("sam").get(url("&today=2026-12-01"))).json();
+    expect(body.team.level).toBe("red");
+    expect(body.team.reasons.map((r: { rule: string }) => r.rule)).toContain("overloaded");
+  });
+
+  it("lets only leads change settings, filling defaults and validating", async () => {
+    const { as } = await setup();
+    const path = "/api/v1/team-settings?group=my-team";
+    const got = await (await as("sam").get(path)).json();
+    expect(got).toMatchObject({ editable: false, settings: { rag: { amberOverdueTickets: 1 } } });
+    expect((await as("sam").send("PATCH", path, { rag: { amberLoad: 1.2 } })).status).toBe(403);
+    expect(
+      (await as("jordan").send("PATCH", path, { rag: { amberLoad: 2, redLoad: 1 } })).status,
+    ).toBe(400);
+    const saved = await (
+      await as("jordan").send("PATCH", path, { rag: { redBlocked: false } })
+    ).json();
+    expect(saved.settings.rag).toMatchObject({ redBlocked: false, amberLoad: 1 });
+    expect((await (await as("jordan").get(path)).json()).editable).toBe(true);
+    expect((await as("outsider").get(path)).status).toBe(403);
+  });
+});

@@ -9,6 +9,9 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** A group's saved settings as stored (JSON), or null when it has none. */
+  getSettings(groupId: number): Promise<unknown | null>;
+  setSettings(groupId: number, settings: unknown, by: number): Promise<void>;
   /** The scope to store a team's availability under; see ScopeTeam. */
   resolveScope(team: ScopeTeam): Promise<string>;
   /** Saved patterns for these people; anyone missing uses the default. */
@@ -137,6 +140,20 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async getSettings(groupId: number) {
+    const [row] = await this.sql<{ settings: unknown }[]>`
+      select settings from team_settings where group_id = ${groupId}`;
+    return row ? row.settings : null;
+  }
+
+  async setSettings(groupId: number, settings: unknown, by: number) {
+    await this.sql`
+      insert into team_settings (group_id, settings, updated_by)
+      values (${groupId}, ${this.sql.json(settings as never)}, ${by})
+      on conflict (group_id) do update
+      set settings = excluded.settings, updated_by = excluded.updated_by, updated_at = now()`;
+  }
 
   async resolveScope({ groupId, topGroupId, topPath }: ScopeTeam) {
     if (topGroupId === null) {
@@ -343,6 +360,15 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #settings = new Map<number, unknown>();
+  async getSettings(groupId: number) {
+    const s = this.#settings.get(groupId);
+    return s === undefined ? null : structuredClone(s);
+  }
+  async setSettings(groupId: number, settings: unknown) {
+    this.#settings.set(groupId, structuredClone(settings));
+  }
+
   /** Group ID → top-level group ID, once seen together. */
   readonly #scopeGroups = new Map<number, number>();
 

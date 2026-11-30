@@ -299,4 +299,13 @@ describe.skipIf(!url)("Postgres", () => {
     const squat = await store.resolveScope({ groupId: 999, topGroupId: 999, topPath: "acme" });
     expect(await store.timeOff(squat, [3], ...range)).toEqual([]);
   });
+
+  it("stores team settings per group", async () => {
+    const store = new PgAvailabilityStore(sql);
+    expect(await store.getSettings(5)).toBeNull();
+    await store.setSettings(5, { rag: { amberLoad: 1.2 } }, 4);
+    await store.setSettings(5, { rag: { amberLoad: 1.4 } }, 4);
+    expect(await store.getSettings(5)).toEqual({ rag: { amberLoad: 1.4 } });
+    expect(await store.getSettings(6)).toBeNull();
+  });
 });
