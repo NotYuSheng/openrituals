@@ -14,6 +14,7 @@ import {
   STATUS_NAMES,
   type StatusLabels,
   StatusLabelsSchema,
+  statusLabelField,
   ticketStatus,
 } from "./status.js";
 
@@ -30,23 +31,35 @@ const RANK: Record<RagLevel, number> = { green: 0, amber: 1, red: 2 };
 export const worst = (levels: readonly RagLevel[]): RagLevel =>
   levels.reduce<RagLevel>((w, l) => (RANK[l] > RANK[w] ? l : w), "green");
 
-/** The fields, without the cross-field check, so a change can name only some of them. */
-const RagFields = z.object({
-  amberOverdueTickets: z.number().int().min(1).max(100).default(1).meta({
+/**
+ * Each field without its default, so a change can name only some (a default inside a partial
+ * object would still be filled in and overwrite the saved value).
+ */
+const ragField = {
+  amberOverdueTickets: z.number().int().min(1).max(100).meta({
     description: "Amber once this many open tickets are past their due date",
   }),
-  amberLoad: z.number().min(0.1).max(10).default(1).meta({
+  amberLoad: z.number().min(0.1).max(10).meta({
     description: "Amber when remaining work is more than this many times the days left",
   }),
-  redLoad: z.number().min(0.1).max(10).default(1.5).meta({
+  redLoad: z.number().min(0.1).max(10).meta({
     description: "Red when remaining work is more than this many times the days left",
   }),
-  redUnfit: z.boolean().default(true).meta({
+  redUnfit: z.boolean().meta({
     description: "Red when an open ticket's remaining estimate can't fit before it is due",
   }),
-  redBlocked: z.boolean().default(true).meta({
+  redBlocked: z.boolean().meta({
     description: "Red when a ticket has a blocked label (see statusLabels.blocked)",
   }),
+};
+
+/** The fields with defaults, without the cross-field check. */
+const RagFields = z.object({
+  amberOverdueTickets: ragField.amberOverdueTickets.default(1),
+  amberLoad: ragField.amberLoad.default(1),
+  redLoad: ragField.redLoad.default(1.5),
+  redUnfit: ragField.redUnfit.default(true),
+  redBlocked: ragField.redBlocked.default(true),
 });
 
 export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
@@ -70,9 +83,11 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = TeamSettingsSchema.parse({});
 /** A change to team settings: only the fields given change. */
 export const TeamSettingsChangeSchema = z
   .object({
-    rag: RagFields.partial().optional(),
-    statusLabels: StatusLabelsSchema.partial().optional(),
+    // Strict, so a misspelt or retired setting is refused rather than silently ignored.
+    rag: z.strictObject(ragField).partial().optional(),
+    statusLabels: z.strictObject(statusLabelField).partial().optional(),
   })
+  .strict()
   .meta({ id: "TeamSettingsChange" });
 export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
 
@@ -81,6 +96,29 @@ export type TeamSettingsChange = z.infer<typeof TeamSettingsChangeSchema>;
  * defaults, so a stricter schema later doesn't wipe a team's choices. Returns what was
  * dropped, for logging.
  */
+/**
+ * The saved section as a whole if it's valid; otherwise value by value (each checked with the
+ * values kept so far), so one bad value doesn't take the rest with it. Whole first, because
+ * values can depend on each other (amber 2 is only valid once red 3 is in place).
+ */
+function lenient<T extends object>(
+  schema: z.ZodType<T>,
+  defaults: T,
+  saved: Record<string, unknown>,
+  name: string,
+  dropped: string[],
+): T {
+  const whole = schema.safeParse({ ...defaults, ...saved });
+  if (whole.success) return whole.data;
+  let out = defaults;
+  for (const [key, value] of Object.entries(saved)) {
+    const next = schema.safeParse({ ...out, [key]: value });
+    if (next.success) out = next.data;
+    else dropped.push(`${name}.${key}`);
+  }
+  return out;
+}
+
 export function readTeamSettings(raw: unknown): { settings: TeamSettings; dropped: string[] } {
   const section = (name: string): Record<string, unknown> => {
     const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>)[name] : undefined;
@@ -94,18 +132,14 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;
     delete savedRag.blockedLabels;
   }
-  let rag: RagSettings = DEFAULT_RAG;
-  for (const [key, value] of Object.entries(savedRag)) {
-    const next = RagSettingsSchema.safeParse({ ...rag, [key]: value });
-    if (next.success) rag = next.data;
-    else dropped.push(`rag.${key}`);
-  }
-  let statusLabels: StatusLabels = DEFAULT_STATUS_LABELS;
-  for (const [key, value] of Object.entries(savedLabels)) {
-    const next = StatusLabelsSchema.safeParse({ ...statusLabels, [key]: value });
-    if (next.success) statusLabels = next.data;
-    else dropped.push(`statusLabels.${key}`);
-  }
+  const rag = lenient(RagSettingsSchema, DEFAULT_RAG, savedRag, "rag", dropped);
+  const statusLabels = lenient(
+    StatusLabelsSchema,
+    DEFAULT_STATUS_LABELS,
+    savedLabels,
+    "statusLabels",
+    dropped,
+  );
   return { settings: { rag, statusLabels }, dropped };
 }
 
@@ -303,6 +337,17 @@ export function sprintHealth(
         level: "red",
         message: `${plural(blocked.length, "ticket")} blocked`,
         refs: blocked.map((i) => i.ref),
+      });
+    }
+    const clashing = items.filter(
+      (i) => ticketStatus(i, teamSettings.statusLabels).conflict.length > 0,
+    );
+    if (clashing.length) {
+      reasons.push({
+        rule: "status_conflict",
+        level: "amber",
+        message: `${plural(clashing.length, "ticket")} with more than one status label`,
+        refs: clashing.map((i) => i.ref),
       });
     }
     return { level: worst(reasons.map((r) => r.level)), reasons };

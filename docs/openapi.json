@@ -1673,34 +1673,30 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 1,
                 "description": "Amber once this many open tickets are past their due date"
               },
               "amberLoad": {
                 "type": "number",
                 "minimum": 0.1,
                 "maximum": 10,
-                "default": 1,
                 "description": "Amber when remaining work is more than this many times the days left"
               },
               "redLoad": {
                 "type": "number",
                 "minimum": 0.1,
                 "maximum": 10,
-                "default": 1.5,
                 "description": "Red when remaining work is more than this many times the days left"
               },
               "redUnfit": {
                 "type": "boolean",
-                "default": true,
                 "description": "Red when an open ticket's remaining estimate can't fit before it is due"
               },
               "redBlocked": {
                 "type": "boolean",
-                "default": true,
                 "description": "Red when a ticket has a blocked label (see statusLabels.blocked)"
               }
-            }
+            },
+            "additionalProperties": false
           },
           "statusLabels": {
             "type": "object",
@@ -1713,11 +1709,6 @@
                   "maxLength": 100
                 },
                 "maxItems": 20,
-                "default": [
-                  "status::in progress",
-                  "workflow::in progress",
-                  "doing"
-                ],
                 "description": "Labels meaning in progress (any case)"
               },
               "review": {
@@ -1728,11 +1719,6 @@
                   "maxLength": 100
                 },
                 "maxItems": 20,
-                "default": [
-                  "status::review",
-                  "workflow::review",
-                  "review"
-                ],
                 "description": "Labels meaning in review"
               },
               "blocked": {
@@ -1743,11 +1729,6 @@
                   "maxLength": 100
                 },
                 "maxItems": 20,
-                "default": [
-                  "status::blocked",
-                  "workflow::blocked",
-                  "blocked"
-                ],
                 "description": "Labels meaning blocked"
               },
               "done": {
@@ -1758,16 +1739,13 @@
                   "maxLength": 100
                 },
                 "maxItems": 20,
-                "default": [
-                  "status::done",
-                  "workflow::done",
-                  "done"
-                ],
                 "description": "Labels meaning done but not yet closed"
               }
-            }
+            },
+            "additionalProperties": false
           }
-        }
+        },
+        "additionalProperties": false
       }
     },
     "parameters": {}

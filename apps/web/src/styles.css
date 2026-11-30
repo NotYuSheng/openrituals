@@ -276,7 +276,7 @@ a {
 
 /* Blocked: the darkest bar, and striped, so it reads apart from in progress without colour. */
 .st-blocked {
-  background: repeating-linear-gradient(135deg, #b42318 0 6px, #8f1c13 6px 12px);
+  background: repeating-linear-gradient(135deg, #5c0f0a 0 6px, #7a140d 6px 12px);
 }
 
 .rm-chip.st-blocked {
@@ -1305,7 +1305,7 @@ td.av-total {
   gap: 8px;
 }
 
-.ts-group {
+.av-dialog fieldset.ts-group {
   flex-direction: column;
   flex-wrap: nowrap;
   gap: 8px;

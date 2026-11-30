@@ -20,23 +20,45 @@ export const STATUS_NAMES: Record<TicketStatus, string> = {
   not_started: "Not started",
 };
 
-const labels = (description: string, defaults: string[]) =>
-  z.array(z.string().trim().min(1).max(100)).max(20).default(defaults).meta({ description });
+const labels = (description: string) =>
+  z.array(z.string().trim().min(1).max(100)).max(20).meta({ description });
+
+/** Each list without its default, for changes that name only some statuses. */
+export const statusLabelField = {
+  in_progress: labels("Labels meaning in progress (any case)"),
+  review: labels("Labels meaning in review"),
+  blocked: labels("Labels meaning blocked"),
+  done: labels("Labels meaning done but not yet closed"),
+};
 
 export const StatusLabelsSchema = z
   .object({
-    in_progress: labels("Labels meaning in progress (any case)", [
+    in_progress: statusLabelField.in_progress.default([
       "status::in progress",
       "workflow::in progress",
       "doing",
     ]),
-    review: labels("Labels meaning in review", ["status::review", "workflow::review", "review"]),
-    blocked: labels("Labels meaning blocked", ["status::blocked", "workflow::blocked", "blocked"]),
-    done: labels("Labels meaning done but not yet closed", [
-      "status::done",
-      "workflow::done",
-      "done",
-    ]),
+    review: statusLabelField.review.default(["status::review", "workflow::review", "review"]),
+    blocked: statusLabelField.blocked.default(["status::blocked", "workflow::blocked", "blocked"]),
+    done: statusLabelField.done.default(["status::done", "workflow::done", "done"]),
+  })
+  // A label under two statuses would make every ticket with it a conflict nobody can fix.
+  .superRefine((map, ctx) => {
+    const seen = new Map<string, string>();
+    for (const status of TICKET_STATUSES) {
+      for (const label of map[status]) {
+        const key = label.toLowerCase();
+        const other = seen.get(key);
+        if (other && other !== status) {
+          ctx.addIssue({
+            code: "custom",
+            path: [status],
+            message: `"${label}" is already a ${STATUS_NAMES[other as MappedStatus]} label`,
+          });
+        }
+        seen.set(key, status);
+      }
+    }
   })
   .meta({ id: "StatusLabels" });
 export type StatusLabels = z.infer<typeof StatusLabelsSchema>;

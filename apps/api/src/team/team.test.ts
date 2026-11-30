@@ -892,10 +892,28 @@ describe("health API", () => {
     expect(
       (await as("jordan").send("PATCH", path, { rag: { amberLoad: 2, redLoad: 1 } })).status,
     ).toBe(400);
+    await as("jordan").send("PATCH", path, { rag: { amberLoad: 0.5, redLoad: 3 } });
+    // A later change to one field keeps the others as saved.
     const saved = await (
       await as("jordan").send("PATCH", path, { rag: { redBlocked: false } })
     ).json();
-    expect(saved.settings.rag).toMatchObject({ redBlocked: false, amberLoad: 1 });
+    expect(saved.settings.rag).toMatchObject({ redBlocked: false, amberLoad: 0.5, redLoad: 3 });
+    // Checked against what's saved: amber 2 is fine now that red is 3.
+    expect((await as("jordan").send("PATCH", path, { rag: { amberLoad: 2 } })).status).toBe(200);
+    // Status lists too: changing one keeps the others as saved.
+    await as("jordan").send("PATCH", path, { statusLabels: { in_progress: ["wip"] } });
+    const one = await (
+      await as("jordan").send("PATCH", path, { statusLabels: { blocked: ["on-hold"] } })
+    ).json();
+    expect(one.settings.statusLabels).toMatchObject({ in_progress: ["wip"], blocked: ["on-hold"] });
+    expect(one.settings.rag).toMatchObject({ amberLoad: 2, redLoad: 3, redBlocked: false });
+    // A label under two statuses, or a setting that no longer exists, is refused.
+    expect(
+      (await as("jordan").send("PATCH", path, { statusLabels: { done: ["WIP"] } })).status,
+    ).toBe(400);
+    expect((await as("jordan").send("PATCH", path, { rag: { blockedLabels: ["x"] } })).status).toBe(
+      400,
+    );
     expect((await (await as("jordan").get(path)).json()).editable).toBe(true);
     expect((await as("outsider").get(path)).status).toBe(403);
   });

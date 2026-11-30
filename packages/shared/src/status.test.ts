@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_STATUS_LABELS, labelledStatuses, ticketStatus } from "./status.js";
+import {
+  DEFAULT_STATUS_LABELS,
+  labelledStatuses,
+  StatusLabelsSchema,
+  ticketStatus,
+} from "./status.js";
 
 const open = (labels: string[]) => ({ state: "open" as const, labels });
 
@@ -19,6 +24,12 @@ describe("ticketStatus", () => {
     const map = { ...DEFAULT_STATUS_LABELS, in_progress: ["wip"] };
     expect(ticketStatus(open(["WIP"]), map).status).toBe("in_progress");
     expect(ticketStatus(open(["doing"]), map).status).toBe("not_started");
+  });
+
+  it("refuses a label under two statuses, in any case", () => {
+    const r = StatusLabelsSchema.safeParse({ review: ["review"], done: ["Review"] });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toBe('"Review" is already a Review label');
   });
 
   it("flags more than one status, showing the most urgent", () => {

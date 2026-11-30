@@ -230,6 +230,11 @@ describe("sprintHealth", () => {
     expect(r.settings.rag).toMatchObject({ amberLoad: 1.2, redLoad: 1.5 });
     expect(r.dropped).toEqual(["rag.redLoad"]);
     expect(readTeamSettings(null).settings.rag).toEqual(DEFAULT_RAG);
+    // Values that depend on each other are read together.
+    expect(readTeamSettings({ rag: { amberLoad: 2, redLoad: 3 } }).settings.rag).toMatchObject({
+      amberLoad: 2,
+      redLoad: 3,
+    });
     // Blocked labels saved as a RAG setting before #23 move to the status labels.
     const old = readTeamSettings({ rag: { blockedLabels: ["on-hold"], amberLoad: 1.2 } });
     expect(old.settings.statusLabels.blocked).toEqual(["on-hold"]);
@@ -251,6 +256,9 @@ describe("sprintHealth", () => {
       ],
       fix: "Keep one status label on it",
     });
+    // It counts against the person and the team too.
+    expect(sam(h)?.reasons.map((r) => [r.rule, r.level])).toEqual([["status_conflict", "amber"]]);
+    expect(h.team.level).toBe("amber");
     // A closed ticket is done, whatever its labels.
     expect(health([ticket({ state: "closed", labels: t.labels })]).tickets).toEqual([]);
   });
