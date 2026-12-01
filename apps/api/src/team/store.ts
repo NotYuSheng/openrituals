@@ -21,6 +21,16 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * group's lowercase path); data in one scope is invisible from another.
  */
 export interface AvailabilityStore {
+  /** Saves (or replaces) a browser's push subscription for a person and team. */
+  savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">): Promise<StoredPush>;
+  /** A person's subscription for this browser and team. */
+  getPush(userId: number, groupId: number, endpoint: string): Promise<StoredPush | null>;
+  deletePush(userId: number, groupId: number, endpoint: string): Promise<boolean>;
+  /** Every subscription, for the reminder job. */
+  allPush(): Promise<StoredPush[]>;
+  markReminded(id: string, day: string): Promise<void>;
+  /** Drops a dead endpoint (the push service said it's gone) for everyone. */
+  dropEndpoint(endpoint: string): Promise<void>;
   getSession(groupId: number, milestoneId: string): Promise<StoredSession | null>;
   /**
    * Creates or changes a team's session for a milestone; fields left out are kept, and
@@ -141,6 +151,51 @@ export const legacyScope = (path: string) => `legacy:${path}`;
 export type HolidayRecord = { date: string; name: string };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
 export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+export interface StoredPush {
+  id: string;
+  gitlabUserId: number;
+  groupId: number;
+  groupPath: string;
+  scope: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  standupTime: string;
+  timeZone: string;
+  lastRemindedOn: string | null;
+}
+
+interface PushRow {
+  id: string;
+  gitlab_user_id: string;
+  group_id: string;
+  group_path: string;
+  scope: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  standup_time: string;
+  time_zone: string;
+  last_reminded_on: string | null;
+}
+
+const fromPushRow = (r: PushRow): StoredPush => ({
+  id: r.id,
+  gitlabUserId: Number(r.gitlab_user_id),
+  groupId: Number(r.group_id),
+  groupPath: r.group_path,
+  scope: r.scope,
+  endpoint: r.endpoint,
+  p256dh: r.p256dh,
+  auth: r.auth,
+  standupTime: r.standup_time,
+  timeZone: r.time_zone,
+  lastRemindedOn: r.last_reminded_on,
+});
+
+const PUSH_COLUMNS = `id, gitlab_user_id, group_id, group_path, scope, endpoint, p256dh, auth,
+  standup_time, time_zone, last_reminded_on::text as last_reminded_on`;
+
 export interface StoredSession {
   agenda: AgendaItem[];
   current: number;
@@ -352,6 +407,49 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
 
 export class PgAvailabilityStore implements AvailabilityStore {
   constructor(private readonly sql: Sql) {}
+
+  async savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">) {
+    const [row] = await this.sql<PushRow[]>`
+      insert into push_subscriptions (gitlab_user_id, group_id, group_path, scope, endpoint,
+        p256dh, auth, standup_time, time_zone)
+      values (${p.gitlabUserId}, ${p.groupId}, ${p.groupPath}, ${p.scope}, ${p.endpoint},
+        ${p.p256dh}, ${p.auth}, ${p.standupTime}, ${p.timeZone})
+      on conflict (endpoint, group_id) do update set gitlab_user_id = excluded.gitlab_user_id,
+        group_path = excluded.group_path, scope = excluded.scope, p256dh = excluded.p256dh,
+        auth = excluded.auth, standup_time = excluded.standup_time,
+        time_zone = excluded.time_zone, last_reminded_on = null
+      returning ${this.sql.unsafe(PUSH_COLUMNS)}`;
+    return fromPushRow(row as PushRow);
+  }
+
+  async getPush(userId: number, groupId: number, endpoint: string) {
+    const [row] = await this.sql<PushRow[]>`
+      select ${this.sql.unsafe(PUSH_COLUMNS)} from push_subscriptions
+      where gitlab_user_id = ${userId} and group_id = ${groupId} and endpoint = ${endpoint}`;
+    return row ? fromPushRow(row) : null;
+  }
+
+  async deletePush(userId: number, groupId: number, endpoint: string) {
+    const res = await this.sql`
+      delete from push_subscriptions
+      where gitlab_user_id = ${userId} and group_id = ${groupId} and endpoint = ${endpoint}`;
+    return res.count > 0;
+  }
+
+  async allPush() {
+    const rows = await this.sql<PushRow[]>`
+      select ${this.sql.unsafe(PUSH_COLUMNS)} from push_subscriptions`;
+    return rows.map(fromPushRow);
+  }
+
+  async markReminded(id: string, day: string) {
+    await this.sql`
+      update push_subscriptions set last_reminded_on = ${day}::date where id = ${id}::uuid`;
+  }
+
+  async dropEndpoint(endpoint: string) {
+    await this.sql`delete from push_subscriptions where endpoint = ${endpoint}`;
+  }
 
   async getSession(groupId: number, milestoneId: string) {
     const [row] = await this.sql<SessionRow[]>`
@@ -750,6 +848,36 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #push = new Map<string, StoredPush>();
+  async savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">) {
+    const key = `${p.endpoint}\n${p.groupId}`;
+    const saved = {
+      ...p,
+      id: this.#push.get(key)?.id ?? crypto.randomUUID(),
+      lastRemindedOn: null,
+    };
+    this.#push.set(key, saved);
+    return { ...saved };
+  }
+  async getPush(userId: number, groupId: number, endpoint: string) {
+    const p = this.#push.get(`${endpoint}\n${groupId}`);
+    return p && p.gitlabUserId === userId ? { ...p } : null;
+  }
+  async deletePush(userId: number, groupId: number, endpoint: string) {
+    const key = `${endpoint}\n${groupId}`;
+    const p = this.#push.get(key);
+    return Boolean(p && p.gitlabUserId === userId && this.#push.delete(key));
+  }
+  async allPush() {
+    return [...this.#push.values()].map((p) => ({ ...p }));
+  }
+  async markReminded(id: string, day: string) {
+    for (const p of this.#push.values()) if (p.id === id) p.lastRemindedOn = day;
+  }
+  async dropEndpoint(endpoint: string) {
+    for (const [key, p] of [...this.#push]) if (p.endpoint === endpoint) this.#push.delete(key);
+  }
+
   readonly #sessions = new Map<string, StoredSession>();
   async getSession(groupId: number, milestoneId: string) {
     const s = this.#sessions.get(`${groupId}\n${milestoneId}`);

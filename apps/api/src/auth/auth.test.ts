@@ -155,7 +155,9 @@ describe("GitLab sign-in", () => {
   });
 
   it("serves /api/v1/me by calling GitLab with the person's own token", async () => {
-    const t = setup();
+    // The real clock: /me checks the token against the time now, so a token issued at a
+    // fixed date would look expired once that date has passed, and be refreshed.
+    const t = setup(() => new Date());
     const { session } = await signIn(t);
     const res = await t.app.request("/api/v1/me", { headers: { cookie: `or_session=${session}` } });
     expect(res.status).toBe(200);

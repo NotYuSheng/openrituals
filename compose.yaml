@@ -41,6 +41,9 @@ services:
       DEFAULT_GROUP: ${DEFAULT_GROUP:-my-team}
       HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
       CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       # Add api (e.g. "openid profile email read_api api") to let people write to GitLab.
       GITLAB_SCOPES: ${GITLAB_SCOPES:-}
     ports:

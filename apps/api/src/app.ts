@@ -23,6 +23,7 @@ import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { registerPlanningRoutes } from "./team/planning.js";
+import { type PushSender, registerPushRoutes } from "./team/push.js";
 import { registerRetroRoutes } from "./team/retro.js";
 import type { RetroBus } from "./team/retro-bus.js";
 import type { RetroStore } from "./team/retro-store.js";
@@ -46,6 +47,8 @@ export interface AppDeps {
   /** Group the web app opens by default. */
   defaultGroup?: string | null;
   fetch?: typeof fetch;
+  /** Sends push reminders; absent when no VAPID keys are configured. */
+  push?: PushSender;
   /** Retro boards and the bus that tells viewers about changes; present with `auth`. */
   retros?: { store: RetroStore; bus: RetroBus };
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
@@ -171,6 +174,7 @@ export function createApp(deps: AppDeps) {
   registerHealthRoutes(app, teamDeps);
   registerPlanningRoutes(app, teamDeps, deps.now);
   registerSessionRoutes(app, teamDeps, deps.now);
+  registerPushRoutes(app, { availability: deps.availability ?? null, push: deps.push ?? null });
   registerRetroRoutes(
     app,
     {

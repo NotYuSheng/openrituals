@@ -27,6 +27,11 @@ const ConfigSchema = z
     HOLIDAY_FETCH_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
     /** Let teams post standups to chat webhooks on private network addresses (self-hosted chat). */
     CHAT_WEBHOOK_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
+    /** Web Push keys (npx web-push generate-vapid-keys); reminders are off without them. */
+    VAPID_PUBLIC_KEY: z.string().min(20).optional(),
+    VAPID_PRIVATE_KEY: z.string().min(20).optional(),
+    /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL. */
+    VAPID_SUBJECT: z.string().optional(),
   })
   .transform((env) => {
     const trim = (u: string | undefined) => u?.replace(/\/+$/, "");
@@ -56,6 +61,14 @@ const ConfigSchema = z
       },
       holidayFetchAllowPrivate: env.HOLIDAY_FETCH_ALLOW_PRIVATE === "true",
       chatWebhookAllowPrivate: env.CHAT_WEBHOOK_ALLOW_PRIVATE === "true",
+      vapid:
+        env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+          ? {
+              publicKey: env.VAPID_PUBLIC_KEY,
+              privateKey: env.VAPID_PRIVATE_KEY,
+              subject: env.VAPID_SUBJECT ?? publicUrl,
+            }
+          : null,
       cookieSecure: env.COOKIE_SECURE
         ? env.COOKIE_SECURE === "true"
         : publicUrl.startsWith("https://"),

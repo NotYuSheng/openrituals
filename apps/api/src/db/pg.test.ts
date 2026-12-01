@@ -472,4 +472,27 @@ describe.skipIf(!url)("Postgres", () => {
     const second = await store.saveSession(5, m, { decisions: { "my-team/core#1": "close" } }, 4);
     expect(second).toMatchObject({ notes: "Hello", decisions: { "my-team/core#1": "close" } });
   });
+
+  it("stores push subscriptions per browser and team", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = {
+      gitlabUserId: 3,
+      groupId: 5,
+      groupPath: "my-team",
+      scope: "top:5",
+      endpoint: "https://push.example.com/a",
+      p256dh: "K",
+      auth: "A",
+      standupTime: "09:00",
+      timeZone: "Europe/London",
+    };
+    const a = await store.savePush(base);
+    const again = await store.savePush({ ...base, standupTime: "10:00" });
+    expect(again.id).toBe(a.id);
+    await store.markReminded(a.id, "2026-11-23");
+    expect((await store.getPush(3, 5, base.endpoint))?.lastRemindedOn).toBe("2026-11-23");
+    expect(await store.getPush(4, 5, base.endpoint)).toBeNull();
+    await store.dropEndpoint(base.endpoint);
+    expect(await store.allPush()).toEqual([]);
+  });
 });

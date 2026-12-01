@@ -1,5 +1,7 @@
 import { serve } from "@hono/node-server";
 import postgres from "postgres";
+// web-push 4 is an ES module with named exports only.
+import { sendNotification } from "web-push";
 import { createApp } from "./app.js";
 import { Sealer } from "./auth/crypto.js";
 import type { AuthDeps } from "./auth/routes.js";
@@ -13,6 +15,7 @@ import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 import { TeamDirectory } from "./team/directory.js";
 import { fetchIcs, postWebhook } from "./team/fetch-ics.js";
+import { type PushSender, remindStandups } from "./team/push.js";
 import { MemoryRetroBus, PgRetroBus } from "./team/retro-bus.js";
 import { MemoryRetroStore, PgRetroStore } from "./team/retro-store.js";
 import type { AvailabilityDeps } from "./team/routes.js";
@@ -116,6 +119,29 @@ if (auth && sessions && config.gitlab.publicUrl) {
   };
 }
 
+// Push reminders, when VAPID keys are set.
+let push: PushSender | undefined;
+if (config.vapid) {
+  const { publicKey, privateKey, subject } = config.vapid;
+  push = {
+    publicKey,
+    async send(sub, payload) {
+      try {
+        await sendNotification(
+          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+          JSON.stringify(payload),
+          { vapidDetails: { subject, publicKey, privateKey }, TTL: 3600 },
+        );
+        return "sent";
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410) return "gone";
+        throw err;
+      }
+    },
+  };
+}
+
 const app = createApp({
   version: config.version,
   gitlabUrl: config.gitlab.publicUrl,
@@ -129,6 +155,7 @@ const app = createApp({
   ...(sprints && { sprints }),
   ...(client && { gitlab: client }),
   ...(availability && { availability }),
+  ...(push && { push }),
   ...(availability && {
     retros: sql
       ? { store: new PgRetroStore(sql), bus: new PgRetroBus(sql) }
@@ -152,6 +179,17 @@ const syncTimer =
       }, config.sync.intervalMs)
     : undefined;
 
+// Standup reminders: checked every minute; each subscription fires at most once a day.
+const reminders =
+  push && availability
+    ? setInterval(() => {
+        if ((sql && !migrated) || !push || !availability) return;
+        void remindStandups(availability.store, push, new Date())
+          .then((n) => n && console.log(`Sent ${n} standup reminder(s)`))
+          .catch((err) => console.warn("Standup reminders failed:", String(err)));
+      }, 60_000)
+    : undefined;
+
 const cleanup = sessions
   ? setInterval(() => void sessions?.deleteExpired().catch(() => undefined), 3_600_000)
   : undefined;
@@ -160,6 +198,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
     clearInterval(cleanup);
     clearInterval(syncTimer);
+    clearInterval(reminders);
     await sql?.end({ timeout: 5 });
     process.exit(0);
   });

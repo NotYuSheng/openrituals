@@ -180,6 +180,21 @@ backlog), carried out in GitLab per ticket. Notes, a present mode for a shared s
 export that writes the summary into the milestone's description between OpenRituals'
 markers, so the rest of the description is kept and a later export replaces the earlier one.
 
+## Phones: install, offline, reminders
+
+The web app is installable (web manifest, icons, iOS home-screen tags; it opens on Today).
+A service worker (`apps/web/public/sw.js`, no build step) caches the app shell as it loads,
+and every API read as it's answered; when the network is down it serves the last answer,
+marked `X-OpenRituals-Offline`, and the page says it's showing saved data and from when.
+Sign-in, event streams and calendar feeds are never cached, and signing out deletes the
+cached API data, for shared devices.
+
+Standup reminders use Web Push (VAPID keys from the self-hoster; off without them). People
+opt in per browser and team with a time in their own time zone; a job checks every minute
+and reminds each subscription at most once a day, skipping days they've posted or don't
+work. Push services' "gone" answers drop dead subscriptions. Reminders about drafts to
+approve come with the drafts flow (#31).
+
 ## Authentication
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API

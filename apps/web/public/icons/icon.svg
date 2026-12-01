@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2557d6"/>
+  <!-- Three rounded bars, as in a sprint timeline, staggered like rituals in a sprint. -->
+  <rect x="112" y="150" width="200" height="52" rx="26" fill="#ffffff"/>
+  <rect x="176" y="230" width="224" height="52" rx="26" fill="#dce6fc"/>
+  <rect x="136" y="310" width="160" height="52" rx="26" fill="#ffffff"/>
+</svg>

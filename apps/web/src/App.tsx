@@ -1,7 +1,9 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { HealthPage } from "./Health.js";
+import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
+import { clearOfflineData, noteResponse } from "./offline.js";
 import { RitualsPage } from "./Rituals.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
@@ -18,6 +20,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
 
 async function getJson(url: string) {
   const res = await fetch(url, { credentials: "same-origin" });
+  noteResponse(res);
   const body = await res.json().catch(() => null);
   const parsed = res.ok ? null : ErrorSchema.safeParse(body);
   return {
@@ -80,6 +83,8 @@ export function App() {
 
   const signOut = async () => {
     await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+    // Nothing of this person's stays on the device for the next one.
+    await clearOfflineData();
     loadMe();
   };
 
@@ -104,6 +109,7 @@ export function App() {
           <TopNav page={page} group={group} go={go} />
         )}
       </header>
+      <OfflineBanner />
 
       {signinError && (
         <p role="alert" style={{ color: "#8A3A0B" }}>
@@ -213,6 +219,7 @@ export function App() {
         <p style={{ color: "#59606B" }}>
           API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
           <a href="/docs">API docs</a>
+          <InstallHint />
         </p>
       )}
     </main>

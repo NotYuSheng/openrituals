@@ -2226,3 +2226,13 @@ td.av-total {
 .session.is-present .session-agenda li {
   font-size: 20px;
 }
+
+/* Offline (#29) */
+.offline-banner {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fde7b0;
+  color: #6b4205;
+  font-size: 14px;
+}

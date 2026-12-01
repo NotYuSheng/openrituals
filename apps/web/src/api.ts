@@ -1,8 +1,10 @@
 import { ErrorSchema } from "@openrituals/shared";
+import { noteResponse } from "./offline.js";
 
 /** GET a JSON endpoint and parse it; throws with the API's own message on failure. */
 export async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Promise<T> {
   const res = await fetch(url, { credentials: "same-origin" });
+  noteResponse(res);
   return parse(await bodyOrThrow(res));
 }
 
