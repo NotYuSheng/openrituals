@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { HealthPage } from "./Health.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
-import { clearOfflineData, noteResponse } from "./offline.js";
+import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { RitualsPage } from "./Rituals.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
@@ -57,13 +57,15 @@ export function App() {
 
   const loadMe = useCallback(() => {
     getJson("/api/v1/me")
-      .then(({ status, body }) =>
+      .then(({ status, body }) => {
+        // Signed out (or the session ended elsewhere): keep nobody's data on the device.
+        if (status === 401) void clearOfflineData();
         setMe(
           status === 401
             ? { kind: "ok", value: null }
             : { kind: "ok", value: MeSchema.parse(body) },
-        ),
-      )
+        );
+      })
       .catch((err: unknown) => setMe({ kind: "error", message: String(err) }));
   }, []);
 
@@ -82,10 +84,16 @@ export function App() {
   }, [loadMe]);
 
   const signOut = async () => {
-    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
-    // Nothing of this person's stays on the device for the next one.
-    await clearOfflineData();
-    loadMe();
+    try {
+      await forgetPush();
+      await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // Offline or the API is down: the device is still cleared below.
+    } finally {
+      // Nothing of this person's stays on the device for the next one.
+      await clearOfflineData();
+      loadMe();
+    }
   };
 
   // Keep the query (e.g. a shared ?by=&filter= view) and hash through sign-in.

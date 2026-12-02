@@ -14,3 +14,13 @@ describe("install and push helpers", () => {
     expect([...keyBytes("AQID_-8")]).toEqual([1, 2, 3, 255, 239]);
   });
 });
+
+describe("push key changes", () => {
+  it("tells a subscription made with another server key apart", async () => {
+    const { sameKey } = await import("./Reminders.js");
+    const key = new Uint8Array([1, 2, 3]);
+    expect(sameKey(new Uint8Array([1, 2, 3]).buffer, key)).toBe(true);
+    expect(sameKey(new Uint8Array([1, 2, 4]).buffer, key)).toBe(false);
+    expect(sameKey(null, key)).toBe(false);
+  });
+});

@@ -30,8 +30,11 @@ const ConfigSchema = z
     /** Web Push keys (npx web-push generate-vapid-keys); reminders are off without them. */
     VAPID_PUBLIC_KEY: z.string().min(20).optional(),
     VAPID_PRIVATE_KEY: z.string().min(20).optional(),
-    /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL. */
-    VAPID_SUBJECT: z.string().optional(),
+    /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL if https. */
+    VAPID_SUBJECT: z
+      .string()
+      .regex(/^(mailto:|https:\/\/)/, "VAPID_SUBJECT must be a mailto: or https: URL")
+      .optional(),
   })
   .transform((env) => {
     const trim = (u: string | undefined) => u?.replace(/\/+$/, "");
@@ -61,8 +64,17 @@ const ConfigSchema = z
       },
       holidayFetchAllowPrivate: env.HOLIDAY_FETCH_ALLOW_PRIVATE === "true",
       chatWebhookAllowPrivate: env.CHAT_WEBHOOK_ALLOW_PRIVATE === "true",
+      vapidKeysWithoutSubject: Boolean(
+        env.VAPID_PUBLIC_KEY &&
+          env.VAPID_PRIVATE_KEY &&
+          !env.VAPID_SUBJECT &&
+          !publicUrl.startsWith("https://"),
+      ),
+      // Push services refuse other subjects; without a usable one, reminders stay off.
       vapid:
-        env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+        env.VAPID_PUBLIC_KEY &&
+        env.VAPID_PRIVATE_KEY &&
+        (env.VAPID_SUBJECT || publicUrl.startsWith("https://"))
           ? {
               publicKey: env.VAPID_PUBLIC_KEY,
               privateKey: env.VAPID_PRIVATE_KEY,

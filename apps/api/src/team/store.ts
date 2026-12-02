@@ -28,7 +28,15 @@ export interface AvailabilityStore {
   deletePush(userId: number, groupId: number, endpoint: string): Promise<boolean>;
   /** Every subscription, for the reminder job. */
   allPush(): Promise<StoredPush[]>;
-  markReminded(id: string, day: string): Promise<void>;
+  /**
+   * Claims today's reminder for a subscription: true only for the first caller, so two runs
+   * (or replicas) can't both send it.
+   */
+  claimReminder(id: string, day: string): Promise<boolean>;
+  /** Gives a claim back (the reminder couldn't be worked out), so the next run tries again. */
+  releaseReminder(id: string, previous: string | null): Promise<void>;
+  /** Removes a person's subscriptions for one browser, in every team (on sign-out). */
+  forgetEndpoint(userId: number, endpoint: string): Promise<void>;
   /** Drops a dead endpoint (the push service said it's gone) for everyone. */
   dropEndpoint(endpoint: string): Promise<void>;
   getSession(groupId: number, milestoneId: string): Promise<StoredSession | null>;
@@ -417,7 +425,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
       on conflict (endpoint, group_id) do update set gitlab_user_id = excluded.gitlab_user_id,
         group_path = excluded.group_path, scope = excluded.scope, p256dh = excluded.p256dh,
         auth = excluded.auth, standup_time = excluded.standup_time,
-        time_zone = excluded.time_zone, last_reminded_on = null
+        time_zone = excluded.time_zone,
+        -- A new time or zone may fall later today; the same one keeps today's reminder done.
+        last_reminded_on = case
+          when push_subscriptions.standup_time = excluded.standup_time
+            and push_subscriptions.time_zone = excluded.time_zone
+          then push_subscriptions.last_reminded_on else null end
       returning ${this.sql.unsafe(PUSH_COLUMNS)}`;
     return fromPushRow(row as PushRow);
   }
@@ -442,9 +455,21 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.map(fromPushRow);
   }
 
-  async markReminded(id: string, day: string) {
+  async claimReminder(id: string, day: string) {
+    const res = await this.sql`
+      update push_subscriptions set last_reminded_on = ${day}::date
+      where id = ${id}::uuid and last_reminded_on is distinct from ${day}::date`;
+    return res.count > 0;
+  }
+
+  async releaseReminder(id: string, previous: string | null) {
     await this.sql`
-      update push_subscriptions set last_reminded_on = ${day}::date where id = ${id}::uuid`;
+      update push_subscriptions set last_reminded_on = ${previous}::date where id = ${id}::uuid`;
+  }
+
+  async forgetEndpoint(userId: number, endpoint: string) {
+    await this.sql`
+      delete from push_subscriptions where gitlab_user_id = ${userId} and endpoint = ${endpoint}`;
   }
 
   async dropEndpoint(endpoint: string) {
@@ -851,10 +876,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #push = new Map<string, StoredPush>();
   async savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">) {
     const key = `${p.endpoint}\n${p.groupId}`;
+    const old = this.#push.get(key);
+    const same = old && old.standupTime === p.standupTime && old.timeZone === p.timeZone;
     const saved = {
       ...p,
-      id: this.#push.get(key)?.id ?? crypto.randomUUID(),
-      lastRemindedOn: null,
+      id: old?.id ?? crypto.randomUUID(),
+      lastRemindedOn: same ? old.lastRemindedOn : null,
     };
     this.#push.set(key, saved);
     return { ...saved };
@@ -871,8 +898,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async allPush() {
     return [...this.#push.values()].map((p) => ({ ...p }));
   }
-  async markReminded(id: string, day: string) {
-    for (const p of this.#push.values()) if (p.id === id) p.lastRemindedOn = day;
+  async claimReminder(id: string, day: string) {
+    for (const p of this.#push.values()) {
+      if (p.id !== id || p.lastRemindedOn === day) continue;
+      p.lastRemindedOn = day;
+      return true;
+    }
+    return false;
+  }
+  async releaseReminder(id: string, previous: string | null) {
+    for (const p of this.#push.values()) if (p.id === id) p.lastRemindedOn = previous;
+  }
+  async forgetEndpoint(userId: number, endpoint: string) {
+    for (const [key, p] of [...this.#push]) {
+      if (p.gitlabUserId === userId && p.endpoint === endpoint) this.#push.delete(key);
+    }
   }
   async dropEndpoint(endpoint: string) {
     for (const [key, p] of [...this.#push]) if (p.endpoint === endpoint) this.#push.delete(key);

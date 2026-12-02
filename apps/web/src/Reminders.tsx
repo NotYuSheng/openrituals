@@ -13,6 +13,13 @@ export function keyBytes(base64url: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+/** Same bytes: a subscription made with another server key can't be used with this one. */
+export function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  return x.length === b.length && x.every((v, i) => v === b[i]);
+}
+
 const supported = () =>
   typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
 
@@ -64,12 +71,17 @@ export function ReminderSetting({ group }: { group: string }) {
         throw new Error("Notifications are blocked for this site; allow them in your browser");
       }
       const reg = await navigator.serviceWorker.ready;
-      const sub =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: keyBytes(status.publicKey ?? "") as BufferSource,
-        }));
+      const key = keyBytes(status.publicKey ?? "");
+      let sub = await reg.pushManager.getSubscription();
+      // The server's key changed (new VAPID keys): the old subscription can't be used.
+      if (sub && !sameKey(sub.options.applicationServerKey, key)) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      sub ??= await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key as BufferSource,
+      });
       const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
       setStatus(
         PushStatusSchema.parse(

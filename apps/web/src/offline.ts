@@ -29,6 +29,27 @@ export async function clearOfflineData() {
   await globalThis.caches?.delete("or-api-v1").catch(() => false);
 }
 
+/**
+ * Stops this browser's push reminders for the person signing out, in every team, and drops
+ * the browser's subscription, so the next person on the device doesn't get them.
+ */
+export async function forgetPush() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    await fetch("/api/v1/push/forget", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    }).catch(() => undefined);
+    await sub.unsubscribe();
+  } catch {
+    // Signing out goes ahead regardless.
+  }
+}
+
 /** Registers the service worker (production builds only: Vite's dev server has none). */
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;

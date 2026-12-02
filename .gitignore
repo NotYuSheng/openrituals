@@ -5,3 +5,7 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# Local Compose overrides (machine-specific ports, hosts); never committed.
+compose.override.yaml
+.local/

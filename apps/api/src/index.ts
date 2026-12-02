@@ -1,3 +1,4 @@
+import { Agent } from "node:https";
 import { serve } from "@hono/node-server";
 import postgres from "postgres";
 // web-push 4 is an ES module with named exports only.
@@ -13,9 +14,14 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
-import { TeamDirectory } from "./team/directory.js";
-import { fetchIcs, postWebhook } from "./team/fetch-ics.js";
-import { type PushSender, remindStandups } from "./team/push.js";
+import { NotAMemberError, TeamDirectory } from "./team/directory.js";
+import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
+import {
+  type MemberCheck,
+  type PushSender,
+  pushEndpointProblem,
+  remindStandups,
+} from "./team/push.js";
 import { MemoryRetroBus, PgRetroBus } from "./team/retro-bus.js";
 import { MemoryRetroStore, PgRetroStore } from "./team/retro-store.js";
 import type { AvailabilityDeps } from "./team/routes.js";
@@ -123,23 +129,32 @@ if (auth && sessions && config.gitlab.publicUrl) {
 let push: PushSender | undefined;
 if (config.vapid) {
   const { publicKey, privateKey, subject } = config.vapid;
+  // Endpoints come from browsers: only public addresses, checked as each connection is made.
+  const agent = new Agent({ lookup: guardedLookup(false), keepAlive: true });
   push = {
     publicKey,
     async send(sub, payload) {
+      const problem = pushEndpointProblem(sub.endpoint);
+      if (problem) return "gone";
       try {
         await sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
-          { vapidDetails: { subject, publicKey, privateKey }, TTL: 3600 },
+          { vapidDetails: { subject, publicKey, privateKey }, TTL: 3600, agent },
         );
         return "sent";
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) return "gone";
+        // 403: made with another VAPID key; the browser subscribes again when it next opens.
+        if (status === 403 || status === 404 || status === 410) return "gone";
         throw err;
       }
     },
   };
+} else if (config.vapidKeysWithoutSubject) {
+  console.warn(
+    "Push reminders are off: set VAPID_SUBJECT (mailto: or https:) or an https PUBLIC_URL",
+  );
 }
 
 const app = createApp({
@@ -179,14 +194,36 @@ const syncTimer =
       }, config.sync.intervalMs)
     : undefined;
 
-// Standup reminders: checked every minute; each subscription fires at most once a day.
+// Reminders go only to people still signed in somewhere and still in the team.
+const checkMember: MemberCheck | undefined =
+  sessions && availability
+    ? async (sub) => {
+        const session = await sessions?.latestForUser(sub.gitlabUserId);
+        if (!session) return "gone";
+        try {
+          await availability?.directory.team(session, sub.groupPath, { fresh: true });
+          return "member";
+        } catch (err) {
+          if (err instanceof NotAMemberError) return "gone";
+          throw err; // GitLab unreachable: try again next run
+        }
+      }
+    : undefined;
+
+// Standup reminders: checked every minute, one run at a time; each subscription fires at
+// most once a day.
+let reminding = false;
 const reminders =
   push && availability
     ? setInterval(() => {
-        if ((sql && !migrated) || !push || !availability) return;
-        void remindStandups(availability.store, push, new Date())
+        if ((sql && !migrated) || !push || !availability || reminding) return;
+        reminding = true;
+        void remindStandups(availability.store, push, new Date(), checkMember)
           .then((n) => n && console.log(`Sent ${n} standup reminder(s)`))
-          .catch((err) => console.warn("Standup reminders failed:", String(err)));
+          .catch((err) => console.warn("Standup reminders failed:", String(err)))
+          .finally(() => {
+            reminding = false;
+          });
       }, 60_000)
     : undefined;
 

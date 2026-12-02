@@ -189,11 +189,16 @@ marked `X-OpenRituals-Offline`, and the page says it's showing saved data and fr
 Sign-in, event streams and calendar feeds are never cached, and signing out deletes the
 cached API data, for shared devices.
 
-Standup reminders use Web Push (VAPID keys from the self-hoster; off without them). People
-opt in per browser and team with a time in their own time zone; a job checks every minute
-and reminds each subscription at most once a day, skipping days they've posted or don't
-work. Push services' "gone" answers drop dead subscriptions. Reminders about drafts to
-approve come with the drafts flow (#31).
+Standup reminders use Web Push (VAPID keys and a `mailto:` or `https:` subject from the
+self-hoster; off without them). People opt in per browser and team with a time in their own
+time zone; a job checks every minute (one run at a time) and reminds each subscription at
+most once a day, skipping days they've posted or don't work. Each reminder is claimed in the
+database before it's worked out, so replicas can't both send it, and given back if sending
+fails. Endpoints must be public https addresses, checked again as each connection is made.
+Push services' "gone" answers (and 403, a subscription made with other keys) drop dead
+subscriptions; so does signing out, which forgets the browser's subscriptions in every team,
+and so does the job for people signed out everywhere or no longer in the team. Reminders
+about drafts to approve come with the drafts flow (#31).
 
 ## Authentication
 

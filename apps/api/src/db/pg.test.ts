@@ -489,9 +489,21 @@ describe.skipIf(!url)("Postgres", () => {
     const a = await store.savePush(base);
     const again = await store.savePush({ ...base, standupTime: "10:00" });
     expect(again.id).toBe(a.id);
-    await store.markReminded(a.id, "2026-11-23");
+    // Claimed once a day, even by parallel runs.
+    const claims = await Promise.all([
+      store.claimReminder(a.id, "2026-11-23"),
+      store.claimReminder(a.id, "2026-11-23"),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
     expect((await store.getPush(3, 5, base.endpoint))?.lastRemindedOn).toBe("2026-11-23");
+    // Saving the same time keeps today's reminder done; a new time starts over.
+    await store.savePush({ ...base, standupTime: "10:00" });
+    expect((await store.getPush(3, 5, base.endpoint))?.lastRemindedOn).toBe("2026-11-23");
+    await store.releaseReminder(a.id, null);
+    expect((await store.getPush(3, 5, base.endpoint))?.lastRemindedOn).toBeNull();
     expect(await store.getPush(4, 5, base.endpoint)).toBeNull();
+    await store.forgetEndpoint(4, base.endpoint); // someone else's: untouched
+    expect(await store.getPush(3, 5, base.endpoint)).not.toBeNull();
     await store.dropEndpoint(base.endpoint);
     expect(await store.allPush()).toEqual([]);
   });

@@ -32,6 +32,18 @@ describe("config", () => {
     ).toBe(false);
   });
 
+  it("turns push on only with a mailto: or https: subject", () => {
+    const keys = { VAPID_PUBLIC_KEY: "p".repeat(40), VAPID_PRIVATE_KEY: "k".repeat(40) };
+    const https = loadConfig({ ...keys, PUBLIC_URL: "https://rituals.example.com" });
+    expect(https.vapid?.subject).toBe("https://rituals.example.com");
+    const http = loadConfig({ ...keys, PUBLIC_URL: "http://100.64.0.1:8080" });
+    expect(http.vapid).toBeNull();
+    expect(http.vapidKeysWithoutSubject).toBe(true);
+    const mail = loadConfig({ ...keys, PUBLIC_URL: "http://x", VAPID_SUBJECT: "mailto:a@b.c" });
+    expect(mail.vapid?.subject).toBe("mailto:a@b.c");
+    expect(() => loadConfig({ ...keys, VAPID_SUBJECT: "admin@example.com" })).toThrow();
+  });
+
   it("rejects a short session secret", () => {
     expect(() => loadConfig({ SESSION_SECRET: "too-short" })).toThrow();
   });
