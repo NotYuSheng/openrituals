@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type PlanTicket, planChanges, planChecks } from "./planning.js";
+import { isSpike, type PlanTicket, planChanges, planChecks } from "./planning.js";
 
 const H = 3600;
 const t = (ref: string, over: Partial<PlanTicket> = {}): PlanTicket => ({
@@ -7,7 +7,10 @@ const t = (ref: string, over: Partial<PlanTicket> = {}): PlanTicket => ({
   workItemId: `gid://gitlab/WorkItem/${ref.split("#")[1]}`,
   title: `Ticket ${ref}`,
   webUrl: "",
+  type: "Issue",
+  labels: [],
   inSprint: true,
+  carryOver: false,
   assignees: [{ username: "sam", name: "Sam", avatarUrl: null }],
   startDate: "2026-12-01",
   dueDate: "2026-12-04",
@@ -95,5 +98,52 @@ describe("planChanges", () => {
       ["core#3", "dates", "no dates", "2026-12-07 → 2026-12-09"],
       ["core#2", "remove", "this sprint", "backlog"],
     ]);
+  });
+});
+
+describe("planning advice", () => {
+  it("flags people without a drop-first ticket or a pattern, and spikes over the cap", () => {
+    const spike = t("core#9", { title: "Spike: clustering", remaining: 7 * 8 * H });
+    const all = new Map([...tickets, [spike.ref, spike]]);
+    const c = planChecks({
+      items: [
+        {
+          ref: "core#1",
+          assignees: ["sam"],
+          startDate: "2026-12-01",
+          dueDate: "2026-12-04",
+          dropFirst: false,
+        },
+        {
+          ref: "core#9",
+          assignees: ["alex"],
+          startDate: "2026-12-01",
+          dueDate: "2026-12-04",
+          dropFirst: true,
+        },
+      ],
+      tickets: all,
+      people: [
+        { username: "sam", name: "Sam", availableDays: 5, patternSet: true },
+        { username: "alex", name: "Alex", availableDays: 5, patternSet: false },
+      ],
+      limit: 0.8,
+      hoursPerDay: 8,
+      spikeCapDays: 5,
+    });
+    expect(c.noDropFirst).toEqual(["sam"]);
+    expect(c.noAvailability).toEqual(["alex"]);
+    expect(c.spikesOverCap).toEqual(["core#9"]);
+    // Advice only: closing isn't blocked by these.
+    expect(c.people.find((p) => p.username === "alex")?.over).toBe(true);
+    const noCap = planChecks({ items: [], tickets: all, people: [], limit: 0.8, hoursPerDay: 8 });
+    expect(noCap).toMatchObject({ spikesOverCap: [], spikeCapDays: null });
+  });
+
+  it("knows a spike by label, type or title", () => {
+    expect(isSpike(t("a#1", { labels: ["Spike"] }))).toBe(true);
+    expect(isSpike(t("a#2", { title: "Spike: options" }))).toBe(true);
+    expect(isSpike(t("a#3", { type: "Spike" }))).toBe(true);
+    expect(isSpike(t("a#4", { title: "Spiked drinks policy" }))).toBe(false);
   });
 });

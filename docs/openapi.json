@@ -1404,10 +1404,21 @@
             "maximum": 2,
             "default": 0.8,
             "description": "Share of their available days a person can be planned to (0.8 = 80%)"
+          },
+          "spikeCapDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.5,
+            "maximum": 30,
+            "default": null,
+            "description": "Longest a spike may be estimated at, in days; null for no cap"
           }
         },
         "default": {
-          "loadLimit": 0.8
+          "loadLimit": 0.8,
+          "spikeCapDays": null
         }
       },
       "RagLevel": {
@@ -1774,6 +1785,15 @@
                 "minimum": 0.1,
                 "maximum": 2,
                 "description": "Share of their available days a person can be planned to (0.8 = 80%)"
+              },
+              "spikeCapDays": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0.5,
+                "maximum": 30,
+                "description": "Longest a spike may be estimated at, in days; null for no cap"
               }
             },
             "additionalProperties": false
@@ -1789,6 +1809,13 @@
           },
           "milestone": {
             "$ref": "#/components/schemas/Milestone"
+          },
+          "workingDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Working days in the sprint after public holidays (Monday to Friday)"
           },
           "goal": {
             "type": "string"
@@ -1852,6 +1879,7 @@
         "required": [
           "group",
           "milestone",
+          "workingDays",
           "goal",
           "items",
           "candidates",
@@ -1896,6 +1924,11 @@
               "null"
             ],
             "format": "date"
+          },
+          "dropFirst": {
+            "type": "boolean",
+            "default": false,
+            "description": "Marked to drop first if the sprint runs short (one per person is enough)"
           }
         },
         "required": [
@@ -1923,9 +1956,23 @@
           "webUrl": {
             "type": "string"
           },
+          "type": {
+            "type": "string",
+            "example": "Issue"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "inSprint": {
             "type": "boolean",
             "description": "Already in the milestone being planned"
+          },
+          "carryOver": {
+            "type": "boolean",
+            "description": "Came from the previous sprint: open in it, or moved here by its session"
           },
           "assignees": {
             "type": "array",
@@ -1957,7 +2004,10 @@
           "workItemId",
           "title",
           "webUrl",
+          "type",
+          "labels",
           "inSprint",
+          "carryOver",
           "assignees",
           "startDate",
           "dueDate",
@@ -1996,6 +2046,33 @@
             },
             "description": "Planned tickets with no estimate left"
           },
+          "noAvailability": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "People whose working pattern hasn't been entered (usernames)"
+          },
+          "noDropFirst": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "People with planned tickets but none marked to drop first (usernames)"
+          },
+          "spikesOverCap": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Spikes estimated over the cap"
+          },
+          "spikeCapDays": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "ok": {
             "type": "boolean",
             "description": "Nothing undated and nobody over the limit; otherwise closing needs a reason"
@@ -2007,6 +2084,10 @@
           "undated",
           "unassigned",
           "unestimated",
+          "noAvailability",
+          "noDropFirst",
+          "spikesOverCap",
+          "spikeCapDays",
           "ok"
         ]
       },
@@ -2038,6 +2119,39 @@
           },
           "over": {
             "type": "boolean"
+          },
+          "daysPerWeek": {
+            "type": "number",
+            "description": "Working days in their pattern"
+          },
+          "patternSet": {
+            "type": "boolean",
+            "description": "Their working pattern has been entered"
+          },
+          "timeOff": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "$ref": "#/components/schemas/TimeOffKind"
+                },
+                "startDate": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "endDate": {
+                  "type": "string",
+                  "format": "date"
+                }
+              },
+              "required": [
+                "kind",
+                "startDate",
+                "endDate"
+              ]
+            },
+            "description": "Time off in the sprint"
           }
         },
         "required": [
@@ -2046,7 +2160,10 @@
           "availableDays",
           "plannedDays",
           "load",
-          "over"
+          "over",
+          "daysPerWeek",
+          "patternSet",
+          "timeOff"
         ]
       },
       "PlanChange": {

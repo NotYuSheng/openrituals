@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TimeOffKindSchema } from "./availability.js";
 import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
 
 /**
@@ -16,6 +17,9 @@ export const PlanItemInputSchema = z
     assignees: z.array(z.string().min(1)).max(10).meta({ description: "Usernames; may be empty" }),
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
+    dropFirst: z.boolean().default(false).meta({
+      description: "Marked to drop first if the sprint runs short (one per person is enough)",
+    }),
   })
   .refine((i) => !i.startDate || !i.dueDate || i.startDate <= i.dueDate, {
     message: "The start date is after the due date",
@@ -40,7 +44,12 @@ export const PlanTicketSchema = z
     workItemId: z.string().nullable(),
     title: z.string(),
     webUrl: z.string(),
+    type: z.string().meta({ example: "Issue" }),
+    labels: z.array(z.string()),
     inSprint: z.boolean().meta({ description: "Already in the milestone being planned" }),
+    carryOver: z.boolean().meta({
+      description: "Came from the previous sprint: open in it, or moved here by its session",
+    }),
     assignees: z.array(PersonSchema),
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
@@ -68,6 +77,11 @@ export const PlanLoadSchema = z
     plannedDays: z.number().meta({ description: "Remaining estimate of their planned tickets" }),
     load: z.number().nullable().meta({ description: "plannedDays / availableDays" }),
     over: z.boolean(),
+    daysPerWeek: z.number().meta({ description: "Working days in their pattern" }),
+    patternSet: z.boolean().meta({ description: "Their working pattern has been entered" }),
+    timeOff: z
+      .array(z.object({ kind: TimeOffKindSchema, startDate: z.iso.date(), endDate: z.iso.date() }))
+      .meta({ description: "Time off in the sprint" }),
   })
   .meta({ id: "PlanLoad" });
 export type PlanLoad = z.infer<typeof PlanLoadSchema>;
@@ -81,6 +95,14 @@ export const PlanChecksSchema = z
       .meta({ description: "Planned tickets missing a start or due date" }),
     unassigned: z.array(z.string()),
     unestimated: z.array(z.string()).meta({ description: "Planned tickets with no estimate left" }),
+    noAvailability: z
+      .array(z.string())
+      .meta({ description: "People whose working pattern hasn't been entered (usernames)" }),
+    noDropFirst: z.array(z.string()).meta({
+      description: "People with planned tickets but none marked to drop first (usernames)",
+    }),
+    spikesOverCap: z.array(z.string()).meta({ description: "Spikes estimated over the cap" }),
+    spikeCapDays: z.number().nullable(),
     ok: z.boolean().meta({
       description: "Nothing undated and nobody over the limit; otherwise closing needs a reason",
     }),
@@ -92,6 +114,9 @@ export const PlanningResponseSchema = z
   .object({
     group: z.string(),
     milestone: MilestoneSchema,
+    workingDays: z.number().int().nullable().meta({
+      description: "Working days in the sprint after public holidays (Monday to Friday)",
+    }),
     goal: z.string(),
     items: z.array(PlanItemInputSchema).meta({ description: "The saved plan, in drop order" }),
     candidates: z.array(PlanTicketSchema).meta({
@@ -126,14 +151,23 @@ export const CommitResultSchema = z
   })
   .meta({ id: "CommitResult" });
 
+/** A spike: labelled "spike", or titled "Spike: …". */
+export const isSpike = (t: Pick<PlanTicket, "labels" | "title" | "type">) =>
+  t.type.toLowerCase() === "spike" ||
+  t.labels.some((l) => l.toLowerCase() === "spike") ||
+  /^spike\b/i.test(t.title);
+
 /** A ticket as the planning screen lists it. */
-export function planTicket(i: SprintItem, inSprint: boolean): PlanTicket {
+export function planTicket(i: SprintItem, inSprint: boolean, carryOver = false): PlanTicket {
   return {
     ref: i.ref,
     workItemId: i.workItemId ?? null,
     title: i.title,
     webUrl: i.webUrl,
+    type: i.type,
+    labels: i.labels,
     inSprint,
+    carryOver,
     assignees: i.assignees,
     startDate: i.startDate,
     dueDate: i.dueDate,
@@ -145,9 +179,17 @@ export function planTicket(i: SprintItem, inSprint: boolean): PlanTicket {
 export function planChecks(input: {
   items: readonly PlanItemInput[];
   tickets: ReadonlyMap<string, PlanTicket>;
-  people: readonly { username: string; name: string; availableDays: number | null }[];
+  people: readonly {
+    username: string;
+    name: string;
+    availableDays: number | null;
+    daysPerWeek?: number;
+    patternSet?: boolean;
+    timeOff?: PlanLoad["timeOff"];
+  }[];
   limit: number;
   hoursPerDay: number;
+  spikeCapDays?: number | null;
 }): PlanChecks {
   const days = (s: number) => s / (input.hoursPerDay * 3600);
   const planned = new Map<string, number>();
@@ -179,6 +221,9 @@ export function planChecks(input: {
       username: p.username,
       name: p.name,
       availableDays: p.availableDays,
+      daysPerWeek: p.daysPerWeek ?? 5,
+      patternSet: p.patternSet ?? true,
+      timeOff: p.timeOff ?? [],
       plannedDays,
       // JSON has no Infinity: a load of 999 means planned work and no days at all.
       load: shown,
@@ -186,12 +231,31 @@ export function planChecks(input: {
       over: shown !== null && shown > input.limit,
     };
   });
+  // Advice, not blockers: each person should have something to drop first; spikes stay short.
+  const assigned = new Set(input.items.flatMap((i) => i.assignees));
+  const marked = new Set(input.items.filter((i) => i.dropFirst).flatMap((i) => i.assignees));
+  const cap = input.spikeCapDays ?? null;
+  const spikesOverCap =
+    cap === null
+      ? []
+      : input.items
+          .filter((i) => {
+            const t = input.tickets.get(i.ref);
+            return t && isSpike(t) && days(t.remaining) > cap;
+          })
+          .map((i) => i.ref);
   return {
     limit: input.limit,
     people,
     undated,
     unassigned,
     unestimated,
+    noAvailability: people.filter((p) => !p.patternSet).map((p) => p.username),
+    noDropFirst: people
+      .filter((p) => assigned.has(p.username) && !marked.has(p.username))
+      .map((p) => p.username),
+    spikesOverCap,
+    spikeCapDays: cap,
     ok: undated.length === 0 && !people.some((p) => p.over),
   };
 }
