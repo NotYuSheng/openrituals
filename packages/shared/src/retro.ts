@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 /**
- * Retro board (#27). Phases run in order; cards are anonymous (authors are never shown) and
+ * Retro board (#27). Phases run in order; cards are anonymous unless the lead shows authors
+ * (then only cards written while authors are shown carry a name, #71), and
  * other people's cards stay hidden while everyone writes; votes are three per person and their
  * totals are shown once voting ends, so early votes don't steer later ones.
  */
@@ -39,6 +40,10 @@ export const RetroCardSchema = z
     hidden: z.boolean().meta({ description: "Someone else's card, not shown until voting" }),
     mine: z.boolean(),
     fact: z.boolean().meta({ description: "Added from the sprint's data" }),
+    author: z.string().nullable().meta({
+      description:
+        "Author's name: only while authors are shown, and only on cards written while they were",
+    }),
     groupedUnder: z.string().nullable().meta({ description: "The card it's grouped with" }),
     votes: z.number().int().nullable().meta({ description: "Shown once voting ends" }),
     myVotes: z.number().int(),
@@ -52,6 +57,7 @@ export const RetroActionSchema = z
     text: z.string(),
     owner: z.string().nullable().meta({ description: "Username" }),
     cardId: z.string().nullable(),
+    dueDate: z.iso.date().nullable().meta({ description: "Set as the issue's due date" }),
     status: z.enum(["proposed", "approving", "approved"]),
     issue: z
       .object({
@@ -74,6 +80,7 @@ export const RetroSchema = z
     milestone: z.object({ id: z.string(), title: z.string() }),
     phase: RetroPhaseSchema,
     timerEndsAt: z.iso.datetime({ offset: true }).nullable(),
+    hideAuthors: z.boolean().meta({ description: "Cards are anonymous (the default)" }),
     createdAt: z.iso.datetime({ offset: true }),
     version: z.number().int().meta({ description: "Changes on every update; events carry it" }),
   })
@@ -93,6 +100,9 @@ export const RetroStateSchema = z
     }),
     facts: z.array(z.string()).meta({ description: "Suggested cards from the sprint's data" }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
+    people: z
+      .array(z.object({ username: z.string(), name: z.string() }))
+      .meta({ description: "The team, for action owners (once actions are agreed)" }),
   })
   .meta({ id: "RetroState" });
 export type RetroState = z.infer<typeof RetroStateSchema>;
@@ -108,6 +118,10 @@ export const RetroChangeSchema = z
     phase: RetroPhaseSchema.optional(),
     timerMinutes: z.number().int().min(0).max(120).optional().meta({
       description: "Start a timer for this many minutes; 0 stops it",
+    }),
+    hideAuthors: z.boolean().optional().meta({
+      description:
+        "false shows authors on cards written from now on; cards already written stay anonymous",
     }),
   })
   .meta({ id: "RetroChange" });
@@ -132,8 +146,17 @@ export const NewActionSchema = z
     text: z.string().trim().min(1).max(250),
     owner: z.string().min(1).nullable().default(null),
     cardId: z.string().nullable().default(null),
+    dueDate: z.iso.date().nullable().default(null),
   })
   .meta({ id: "NewRetroAction" });
+
+export const ActionChangeSchema = z
+  .object({
+    text: z.string().trim().min(1).max(250).optional(),
+    owner: z.string().min(1).nullable().optional(),
+    dueDate: z.iso.date().nullable().optional(),
+  })
+  .meta({ id: "RetroActionChange" });
 
 export const ApproveActionSchema = z
   .object({

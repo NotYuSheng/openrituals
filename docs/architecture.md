@@ -157,11 +157,15 @@ change went through.
 
 Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
 (with their issues' state in GitLab now), write, vote, actions, done. Leads move the phases
-and start a shared timer. Cards are anonymous: authors are stored (to edit your own and
-count votes) but never returned; others' cards stay hidden until voting, and vote totals
-(three each) until voting ends. Leads group cards; facts from the sprint's health can be
-added as cards. Approved actions become GitLab issues in one of the group's projects (needs
-the `api` scope).
+and start a shared timer. Cards are anonymous by default: authors are stored (to edit your
+own and count votes) but not returned. A lead can untick "Hide authors"; then cards written
+from that moment carry their author's name (each card records whether it was written while
+names were shown), and ticking it again hides every name. Turning names on never reveals a
+card written anonymously. Others' cards stay hidden until voting, and vote totals (three
+each) until voting ends. Leads group cards; facts from the sprint's health can be added as
+cards. Actions have an owner and a due date, which leads can change until the action is
+approved; approved actions become GitLab issues (assignee and due date set) in one of the
+group's projects (needs the `api` scope).
 
 Everyone in a retro sees changes as they happen: `GET /api/v1/retros/{id}/events` is a
 server-sent event stream that says `changed`, and clients read the state again through the

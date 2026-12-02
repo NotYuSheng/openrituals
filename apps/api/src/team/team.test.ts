@@ -1612,6 +1612,64 @@ describe("retro API", () => {
     ]);
   });
 
+  it("gives actions a due date, editable until the issue exists, set on the issue", async () => {
+    const { as, gl } = await setup();
+    const { retro } = await open(as);
+    const base = `/api/v1/retros/${retro.id}`;
+    await phase(as, retro.id, "actions");
+    await as("sam").send("POST", `${base}/actions?${G}`, {
+      text: "Dates before planning closes",
+      dueDate: "2026-12-14",
+    });
+    const actionId = (await get(as, "jordan", retro.id)).actions[0]?.id as string;
+    const edit = (who: Who, body: unknown) =>
+      as(who).send("PATCH", `${base}/actions/${actionId}?${G}`, body);
+    expect((await edit("sam", { dueDate: "2026-12-15" })).status).toBe(403); // leads only
+    expect((await edit("jordan", { owner: "mallory" })).status).toBe(400); // not in the team
+    expect((await edit("jordan", { owner: "jordan", dueDate: "2026-12-16" })).status).toBe(200);
+    expect((await get(as, "sam", retro.id)).actions[0]).toMatchObject({
+      owner: "jordan",
+      dueDate: "2026-12-16",
+    });
+    await as("jordan").send("POST", `${base}/actions/${actionId}/approve?${G}`, {
+      project: "my-team/core",
+    });
+    expect(gl.state.issues[0]?.body).toMatchObject({ assignee_ids: [4], due_date: "2026-12-16" });
+    // Once the issue exists, GitLab is where it changes.
+    expect((await edit("jordan", { dueDate: null })).status).toBe(404);
+  });
+
+  it("shows authors only on cards written while the lead shows them", async () => {
+    const { as } = await setup();
+    const { retro } = await open(as);
+    const id = retro.id;
+    const card = (who: Who, text: string) =>
+      as(who).send("POST", `/api/v1/retros/${id}/cards?${G}`, { column: "keep", text });
+    await phase(as, id, "write");
+    await card("alex", "Written anonymously");
+    expect(
+      (await as("sam").send("PATCH", `/api/v1/retros/${id}?${G}`, { hideAuthors: false })).status,
+    ).toBe(403);
+    await as("jordan").send("PATCH", `/api/v1/retros/${id}?${G}`, { hideAuthors: false });
+    await card("alex", "Written with names on");
+    // Others' cards stay hidden while writing, names included.
+    const writing = await get(as, "sam", id);
+    expect(JSON.stringify(writing)).not.toContain("Alex");
+    await phase(as, id, "vote");
+    const authors = async () =>
+      (await get(as, "sam", id)).cards.map((c) => [c.text, (c as { author?: unknown }).author]);
+    expect(await authors()).toEqual([
+      ["Written anonymously", null],
+      ["Written with names on", "Alex"],
+    ]);
+    // Hiding authors again hides every name.
+    await as("jordan").send("PATCH", `/api/v1/retros/${id}?${G}`, { hideAuthors: true });
+    expect(await authors()).toEqual([
+      ["Written anonymously", null],
+      ["Written with names on", null],
+    ]);
+  });
+
   it("offers facts from the sprint's data, keeps teams apart, and sets a timer", async () => {
     const { as } = await setup();
     const { retro } = await open(as);

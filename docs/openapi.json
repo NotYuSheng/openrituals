@@ -2629,6 +2629,10 @@
             ],
             "format": "date-time"
           },
+          "hideAuthors": {
+            "type": "boolean",
+            "description": "Cards are anonymous (the default)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2644,6 +2648,7 @@
           "milestone",
           "phase",
           "timerEndsAt",
+          "hideAuthors",
           "createdAt",
           "version"
         ]
@@ -2704,6 +2709,25 @@
           "writers": {
             "type": "integer",
             "description": "People who have added a card"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "name"
+              ]
+            },
+            "description": "The team, for action owners (once actions are agreed)"
           }
         },
         "required": [
@@ -2715,7 +2739,8 @@
           "actions",
           "lastActions",
           "facts",
-          "writers"
+          "writers",
+          "people"
         ]
       },
       "RetroCard": {
@@ -2742,6 +2767,13 @@
             "type": "boolean",
             "description": "Added from the sprint's data"
           },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author's name: only while authors are shown, and only on cards written while they were"
+          },
           "groupedUnder": {
             "type": [
               "string",
@@ -2767,6 +2799,7 @@
           "hidden",
           "mine",
           "fact",
+          "author",
           "groupedUnder",
           "votes",
           "myVotes"
@@ -2801,6 +2834,14 @@
               "string",
               "null"
             ]
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Set as the issue's due date"
           },
           "status": {
             "type": "string",
@@ -2847,6 +2888,7 @@
           "text",
           "owner",
           "cardId",
+          "dueDate",
           "status",
           "issue"
         ]
@@ -2862,6 +2904,10 @@
             "minimum": 0,
             "maximum": 120,
             "description": "Start a timer for this many minutes; 0 stops it"
+          },
+          "hideAuthors": {
+            "type": "boolean",
+            "description": "false shows authors on cards written from now on; cards already written stay anonymous"
           }
         }
       },
@@ -2926,6 +2972,14 @@
               "null"
             ],
             "default": null
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null
           }
         },
         "required": [
@@ -2946,6 +3000,30 @@
         "required": [
           "project"
         ]
+      },
+      "RetroActionChange": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
       },
       "TeamIntegrations": {
         "type": "object",
@@ -8159,6 +8237,136 @@
       }
     },
     "/api/v1/retros/{id}/actions/{actionId}": {
+      "patch": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Change a proposed action's text, owner or due date (Maintainers and Owners)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "actionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetroActionChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The retro",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetroState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "rituals"
