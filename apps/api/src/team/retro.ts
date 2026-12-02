@@ -257,6 +257,7 @@ export function registerRetroRoutes(
     return Promise.all(
       actions.slice(0, 30).map(async (a) => {
         let state: "open" | "closed" | null = null;
+        let dueDate = a.dueDate;
         if (a.issue && deps.gitlab) {
           try {
             const res = await deps.gitlab.fetch(
@@ -264,14 +265,16 @@ export function registerRetroRoutes(
               `/api/v4/projects/${a.issue.projectId}/issues/${a.issue.iid}`,
             );
             if (res.ok) {
-              const json = (await res.json()) as { state: string };
+              const json = (await res.json()) as { state: string; due_date?: string | null };
               state = json.state === "closed" ? "closed" : "open";
+              // Once the issue exists its due date lives in GitLab.
+              if (json.due_date !== undefined) dueDate = json.due_date;
             }
           } catch {
             // State unknown; the action still shows.
           }
         }
-        return present(a, state);
+        return present({ ...a, dueDate }, state);
       }),
     );
   }
@@ -541,9 +544,15 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, me, r }) => {
         inPhase(r, "write", "Adding cards");
-        // Named only if authors are shown as it's written; hiding them later hides it again.
+        // Named only if the writer saw names shown and they still are: a lead turning names on
+        // mid-sentence never puts a name on a card written as anonymous. Hiding them later
+        // hides it again.
         await stored(
-          d.retros.addCard(r.id, { ...card, authorId: me.gitlabUserId, named: !r.hideAuthors }),
+          d.retros.addCard(r.id, {
+            ...card,
+            authorId: me.gitlabUserId,
+            named: card.named && !r.hideAuthors,
+          }),
         );
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
@@ -703,11 +712,13 @@ export function registerRetroRoutes(
         if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
           throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
         }
-        const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
-        // Claimed before GitLab is asked, so a double click or a second lead can't make two.
-        if (!a || !(await stored(d.retros.claimAction(r.id, actionId)))) {
+        // Claimed before GitLab is asked, so a double click or a second lead can't make two;
+        // read after the claim, so an edit just before it isn't lost (edits stop at the claim).
+        if (!(await stored(d.retros.claimAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
         }
+        const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
+        if (!a) throw new Refusal(404, "not_found", "No such proposed action");
         const gitlab = deps.gitlab;
         try {
           const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;

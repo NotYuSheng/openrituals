@@ -2925,6 +2925,11 @@
           "fact": {
             "type": "boolean",
             "default": false
+          },
+          "named": {
+            "type": "boolean",
+            "default": false,
+            "description": "The writer saw authors shown; the card carries a name only if they still are when it's saved"
           }
         },
         "required": [

@@ -131,6 +131,10 @@ export const NewCardSchema = z
     column: RetroColumnSchema,
     text: z.string().trim().min(1).max(500),
     fact: z.boolean().default(false),
+    named: z.boolean().default(false).meta({
+      description:
+        "The writer saw authors shown; the card carries a name only if they still are when it's saved",
+    }),
   })
   .meta({ id: "NewRetroCard" });
 

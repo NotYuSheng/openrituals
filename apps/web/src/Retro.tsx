@@ -250,7 +250,7 @@ function Board({ group, id }: { group: string; id: string }) {
                   if (
                     !hide &&
                     !window.confirm(
-                      "Show authors? Everyone will see names on cards written from now on. Cards already written stay anonymous.",
+                      "Show authors? Everyone will see names on cards written from now on. Cards written while authors were hidden stay anonymous.",
                     )
                   )
                     return;
@@ -270,8 +270,8 @@ function Board({ group, id }: { group: string; id: string }) {
       {error && <p role="alert">{error}</p>}
       {!s.retro.hideAuthors && (
         <p className="retro-note" role="status">
-          Authors are shown: cards written from now on carry their author's name. Cards written
-          before stay anonymous.
+          Authors are shown: cards written while they're shown carry their author's name. Cards
+          written while authors were hidden stay anonymous.
         </p>
       )}
 
@@ -345,7 +345,12 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
         {RETRO_COLUMNS.map((col) => (
           <section key={col} className="retro-col" aria-labelledby={`col-${col}`}>
             <h4 id={`col-${col}`}>{COLUMN_NAMES[col]}</h4>
-            <NewCard column={col} onAdd={(text) => act("POST", "/cards", { column: col, text })} />
+            <NewCard
+              column={col}
+              onAdd={(text) =>
+                act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
+              }
+            />
             <ul className="retro-cards">
               {s.cards
                 .filter((c) => c.column === col)
@@ -384,7 +389,14 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
                 <span>{f}</span>
                 <button
                   type="button"
-                  onClick={() => act("POST", "/cards", { column: factColumn, text: f, fact: true })}
+                  onClick={() =>
+                    act("POST", "/cards", {
+                      column: factColumn,
+                      text: f,
+                      fact: true,
+                      named: !s.retro.hideAuthors,
+                    })
+                  }
                 >
                   Add as a card
                 </button>
@@ -620,7 +632,7 @@ function Actions({
                   owner={a.owner}
                   dueDate={a.dueDate}
                   label={a.text}
-                  disabled={busy}
+                  saved
                   onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
                 />
               ) : (
@@ -737,17 +749,26 @@ function ActionFields({
   owner,
   dueDate,
   label,
-  disabled,
+  saved,
   onChange,
 }: {
   people: RetroState["people"];
   owner: string | null;
   dueDate: string | null;
   label: string;
-  disabled?: boolean;
+  /** Changes go to the server: the date is sent when the field is left, not per keystroke. */
+  saved?: boolean;
   onChange: (change: { owner?: string | null; dueDate?: string | null }) => Promise<boolean>;
 }) {
   const id = useId();
+  const [due, setDue] = useState(dueDate ?? "");
+  // Follow changes from elsewhere (another lead, a reload).
+  useEffect(() => setDue(dueDate ?? ""), [dueDate]);
+  // An owner who has left the team still shows, rather than "No owner".
+  const options =
+    owner && !people.some((p) => p.username === owner)
+      ? [...people, { username: owner, name: `${owner} (not in the team)` }]
+      : people;
   return (
     <span className="retro-action-fields">
       <label htmlFor={`${id}-owner`} className="sr-only">
@@ -756,11 +777,10 @@ function ActionFields({
       <select
         id={`${id}-owner`}
         value={owner ?? ""}
-        disabled={disabled}
         onChange={(e) => void onChange({ owner: e.target.value || null })}
       >
         <option value="">No owner</option>
-        {people.map((p) => (
+        {options.map((p) => (
           <option key={p.username} value={p.username}>
             {p.name}
           </option>
@@ -772,9 +792,18 @@ function ActionFields({
       <input
         id={`${id}-due`}
         type="date"
-        value={dueDate ?? ""}
-        disabled={disabled}
-        onChange={(e) => void onChange({ dueDate: e.target.value || null })}
+        value={due}
+        onChange={(e) => {
+          setDue(e.target.value);
+          if (!saved) void onChange({ dueDate: e.target.value || null });
+        }}
+        onBlur={(e) => {
+          if (!saved) return;
+          // A half-typed date reads as empty: put the saved one back rather than clear it.
+          if (e.target.validity.badInput) return setDue(dueDate ?? "");
+          const next = e.target.value || null;
+          if (next !== dueDate) void onChange({ dueDate: next });
+        }}
       />
     </span>
   );
