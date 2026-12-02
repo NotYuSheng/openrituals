@@ -6,12 +6,16 @@ import {
   delivery,
   HOURS_PER_DAY,
   type Milestone,
+  readTeamSettings,
   SessionChangeSchema,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
   type SprintItem,
+  type StatusLabels,
   sessionSummary,
+  ticketOutcome,
+  wentPastDue,
   withSummary,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -85,7 +89,13 @@ class Refusal extends Error {
 
 const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
 
-const toTicket = (i: SprintItem, planned: boolean, inMilestone: boolean): SessionTicket => ({
+const toTicket = (
+  i: SprintItem,
+  planned: boolean,
+  inMilestone: boolean,
+  labels: StatusLabels,
+  today: string,
+): SessionTicket => ({
   ref: i.ref,
   title: i.title,
   webUrl: i.webUrl,
@@ -94,6 +104,9 @@ const toTicket = (i: SprintItem, planned: boolean, inMilestone: boolean): Sessio
   planned,
   inMilestone,
   estimate: i.timeEstimate,
+  spent: i.timeSpent,
+  outcome: ticketOutcome(i, labels),
+  pastDue: wentPastDue(i, today),
 });
 
 export function registerSessionRoutes(
@@ -142,14 +155,20 @@ export function registerSessionRoutes(
         : saved?.plannedRefs
           ? new Set(saved.plannedRefs)
           : null;
+    const { settings } = readTeamSettings(
+      await stored(d.availability.store.getSettings(team.group.id)),
+    );
+    const today = clock().toISOString().slice(0, 10);
+    const ticket = (i: SprintItem, planned: boolean, inMilestone: boolean) =>
+      toTicket(i, planned, inMilestone, settings.statusLabels, today);
     const tickets: SessionTicket[] = sprint.items.map((i) =>
-      toTicket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
+      ticket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
     );
     // Planned tickets taken out of the milestone are looked up, so "dropped" is honest.
     const missing = [...(plannedRefs ?? [])].filter((ref) => !tickets.some((t) => t.ref === ref));
     if (missing.length) {
       for (const i of await d.sprints.workItemsByRef(session, missing)) {
-        tickets.push(toTicket(i, true, false));
+        tickets.push(ticket(i, true, false));
       }
     }
     const unfinished = tickets.filter((t) => t.inMilestone && t.state === "open").map((t) => t.ref);
@@ -169,6 +188,10 @@ export function registerSessionRoutes(
       tickets,
       unfinished,
       exportedAt: saved?.exportedAt ?? null,
+      scheduledAt: saved?.scheduledAt ?? null,
+      goal: plan?.goal?.trim() ? plan.goal : null,
+      goalOutcome: saved?.goalOutcome ?? null,
+      goalNote: saved?.goalNote ?? "",
       lead: me.lead,
       canWrite: canWrite(session),
     };
@@ -243,13 +266,11 @@ export function registerSessionRoutes(
         }
         await findMilestone(d, session, group, body.nextMilestone);
       }
+      // Any ticket still in the milestone: unfinished ones, and done ones the review sends
+      // back (moving or backlogging a closed ticket reopens it).
       for (const ref of Object.keys(body.decisions ?? {})) {
-        if (!now.unfinished.includes(ref)) {
-          throw new Refusal(
-            400,
-            "invalid_request",
-            `${ref} isn't an unfinished ticket in ${m.title}`,
-          );
+        if (!now.tickets.some((t) => t.ref === ref && t.inMilestone)) {
+          throw new Refusal(400, "invalid_request", `${ref} isn't a ticket in ${m.title}`);
         }
       }
       await stored(
@@ -262,6 +283,9 @@ export function registerSessionRoutes(
             ...(body.decisions && { decisionChanges: body.decisions }),
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),
+            ...(body.scheduledAt !== undefined && { scheduledAt: body.scheduledAt }),
+            ...(body.goalOutcome !== undefined && { goalOutcome: body.goalOutcome }),
+            ...(body.goalNote !== undefined && { goalNote: body.goalNote }),
             ...(current !== undefined && {
               current,
               itemStartedAt: current >= 0 ? clock().toISOString() : null,
@@ -304,8 +328,14 @@ export function registerSessionRoutes(
       }
       const results: { ref: string; ok: boolean; error: string | null }[] = [];
       const open = new Set(now.unfinished);
+      const closedHere = new Set(
+        now.tickets.filter((t) => t.inMilestone && t.state === "closed").map((t) => t.ref),
+      );
       for (const [ref, decision] of Object.entries(now.decisions)) {
-        if (!open.has(ref)) continue; // already carried out, or done anyway
+        // Open tickets get any decision; closed ones only "move" or "backlog" (reopened).
+        // Anything else was already carried out, or is done anyway.
+        const reopen = closedHere.has(ref) && decision !== "close";
+        if (!open.has(ref) && !reopen) continue;
         const id = ids.get(ref);
         if (!id) {
           results.push({ ref, ok: false, error: "No GitLab work item ID; refresh and retry" });
@@ -321,7 +351,10 @@ export function registerSessionRoutes(
             id,
             decision === "close"
               ? { close: true }
-              : { milestoneId: decision === "move" ? now.nextMilestone : null },
+              : {
+                  milestoneId: decision === "move" ? now.nextMilestone : null,
+                  ...(reopen && { reopen: true }),
+                },
           );
           results.push({ ref, ok: true, error: null });
         } catch (err) {

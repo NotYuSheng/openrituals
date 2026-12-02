@@ -2,6 +2,7 @@ import {
   type AgendaItem,
   DEFAULT_AGENDA,
   type Decision,
+  type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
   type PlanItemInput,
@@ -213,6 +214,9 @@ export interface StoredSession {
   nextMilestone: string | null;
   exportedAt: string | null;
   plannedRefs: string[] | null;
+  scheduledAt: string | null;
+  goalOutcome: GoalOutcome | null;
+  goalNote: string;
 }
 
 /** Saved decisions with changes applied (null clears one). */
@@ -237,6 +241,9 @@ const NEW_SESSION: StoredSession = {
   nextMilestone: null,
   exportedAt: null,
   plannedRefs: null,
+  scheduledAt: null,
+  goalOutcome: null,
+  goalNote: "",
 };
 
 interface SessionRow {
@@ -248,6 +255,9 @@ interface SessionRow {
   next_milestone: string | null;
   exported_at: Date | null;
   planned_refs: string[] | null;
+  scheduled_at: Date | null;
+  goal_outcome: GoalOutcome | null;
+  goal_note: string;
 }
 
 const fromSessionRow = (r: SessionRow): StoredSession => ({
@@ -259,10 +269,13 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   nextMilestone: r.next_milestone,
   exportedAt: r.exported_at?.toISOString() ?? null,
   plannedRefs: r.planned_refs,
+  scheduledAt: r.scheduled_at?.toISOString() ?? null,
+  goalOutcome: r.goal_outcome,
+  goalNote: r.goal_note,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at, planned_refs`;
+  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -504,16 +517,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
       };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
-          notes, decisions, next_milestone, exported_at, planned_refs, updated_by)
+          notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
+          goal_outcome, goal_note, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
-          ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)}, ${by})
+          ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
+          ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
           next_milestone = excluded.next_milestone, exported_at = excluded.exported_at,
-          planned_refs = excluded.planned_refs,
+          planned_refs = excluded.planned_refs, scheduled_at = excluded.scheduled_at,
+          goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);

@@ -4,10 +4,16 @@ import {
   DECISION_NAMES,
   DECISIONS,
   type Decision,
+  GOAL_OUTCOME_NAMES,
+  GOAL_OUTCOMES,
+  type GoalOutcome,
+  HOURS_PER_DAY,
   type Milestone,
   MilestonesResponseSchema,
+  OUTCOME_NAMES,
   type SessionState,
   SessionStateSchema,
+  type SessionTicket,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
@@ -26,6 +32,48 @@ export function itemSecondsLeft(
 }
 
 export const leftText = (s: number) => (s >= 0 ? clockText(s) : `${clockText(-s)} over`);
+
+/** "Tue 8 Dec, 1:30 PM · 2 h" for when the session is held and how long the agenda runs. */
+export function scheduleText(scheduledAt: string | null, minutes: number, timeZone?: string) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const length = h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`;
+  if (!scheduledAt) return length;
+  const at = new Date(scheduledAt);
+  const opts = timeZone ? { timeZone } : {};
+  const day = at.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...opts,
+  });
+  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", ...opts });
+  return `${day}, ${time} · ${length}`;
+}
+
+/** Seconds as working days, one decimal: "2.5". */
+export const days = (sec: number) => `${Math.round((sec / (HOURS_PER_DAY * 3600)) * 10) / 10}`;
+
+/** The decision a row shows: a done ticket stays closed unless the review sends it back. */
+export const shownDecision = (s: Pick<SessionState, "decisions">, t: SessionTicket) =>
+  s.decisions[t.ref] ?? (t.state === "closed" ? "close" : null);
+
+/** Decisions that still change something in GitLab. */
+export function pendingDecisions(s: Pick<SessionState, "decisions" | "tickets">) {
+  return Object.entries(s.decisions).filter(([ref, d]) => {
+    const t = s.tickets.find((x) => x.ref === ref);
+    if (!t?.inMilestone) return false;
+    return t.state === "open" || d !== "close";
+  }).length;
+}
+
+/** A datetime-local value (local time) for an ISO time, and back. */
+const toLocalInput = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 /** Rituals → Session (#28): review, retro, refinement and planning from one agenda. */
 export function SessionSection({ group }: { group: string }) {
@@ -151,6 +199,16 @@ export function SessionSection({ group }: { group: string }) {
             ))}
           </select>
         </label>
+        {s?.lead && (
+          <button
+            type="button"
+            className="hl-report"
+            disabled={busy || !s.canWrite}
+            onClick={exportIt}
+          >
+            Export notes to milestone
+          </button>
+        )}
         <button
           type="button"
           className="hl-report"
@@ -160,6 +218,9 @@ export function SessionSection({ group }: { group: string }) {
           {present ? "Leave present mode" : "Present"}
         </button>
       </div>
+      {s && (
+        <Header s={s} busy={busy} onChange={change} status={status} exportedAt={s.exportedAt} />
+      )}
       {sessionError && <p role="alert">{sessionError}</p>}
       {!s && !sessionError && <p>Loading the session…</p>}
       {s && (
@@ -179,40 +240,15 @@ export function SessionSection({ group }: { group: string }) {
             )}
           </div>
           <Agenda s={s} busy={busy} present={present} onChange={change} />
-          <Delivery s={s} />
-          {!present && (
-            <>
-              <Decisions
-                s={s}
-                milestones={milestones}
-                busy={busy}
-                onChange={change}
-                onApply={apply}
-              />
-              <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />
-              {s.lead && (
-                <div className="su-post">
-                  <button
-                    type="button"
-                    className="av-primary"
-                    disabled={busy || !s.canWrite}
-                    onClick={exportIt}
-                  >
-                    Write the summary to the milestone
-                  </button>
-                  <span className="hl-muted" aria-live="polite">
-                    {status}
-                    {!status && s.exportedAt
-                      ? `Last written ${s.exportedAt.slice(0, 16).replace("T", " ")}.`
-                      : ""}
-                    {!s.canWrite
-                      ? " Writing needs OpenRituals to have write access to GitLab."
-                      : ""}
-                  </span>
-                </div>
-              )}
-            </>
-          )}
+          <Delivery
+            s={s}
+            milestones={milestones}
+            busy={busy}
+            present={present}
+            onChange={change}
+            onApply={apply}
+          />
+          {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
         </>
       )}
     </section>
@@ -356,107 +392,183 @@ function Agenda({
   );
 }
 
-function Delivery({ s }: { s: SessionState }) {
-  const d = s.delivery;
-  const delivered = s.tickets.filter((t) => t.planned && t.state === "closed");
-  const notDelivered = s.tickets.filter((t) => t.planned && t.state === "open" && t.inMilestone);
-  const added = s.tickets.filter((t) => !t.planned && t.inMilestone);
-  const dropped = s.tickets.filter((t) => t.planned && !t.inMilestone);
-  const list = (title: string, items: typeof s.tickets) =>
-    items.length > 0 && (
-      <div>
-        <h5 className="plan-sub">
-          {title} ({items.length})
-        </h5>
-        <ul className="hl-reasons">
-          {items.map((t) => (
-            <li key={t.ref}>
-              <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
-                {t.ref}
-              </a>{" "}
-              {t.title}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
+/** Title, when it's held, and how the last export went. */
+function Header({
+  s,
+  busy,
+  onChange,
+  status,
+  exportedAt,
+}: {
+  s: SessionState;
+  busy: boolean;
+  onChange: (body: unknown) => Promise<boolean>;
+  status: string;
+  exportedAt: string | null;
+}) {
+  const id = useId();
+  const total = s.agenda.reduce((t, a) => t + a.minutes, 0);
+  const [when, setWhen] = useState(toLocalInput(s.scheduledAt));
+  useEffect(() => setWhen(toLocalInput(s.scheduledAt)), [s.scheduledAt]);
   return (
-    <section className="plan-step" aria-labelledby="delivery-h">
-      <h4 id="delivery-h">Planned vs delivered</h4>
-      <p className="session-big">
-        <strong>
-          {d.delivered} of {d.planned}
-        </strong>{" "}
-        planned tickets delivered
-        {d.added ? `, plus ${d.addedDelivered} of ${d.added} added` : ""}
-      </p>
+    <div className="session-head">
+      <h4 className="session-title">{s.milestone.title} session</h4>
       <p className="hl-muted">
-        {d.basis === "plan"
-          ? "Planned: the plan written to GitLab."
-          : "Planned: the milestone's tickets (no plan was written)."}
+        {scheduleText(s.scheduledAt, total)} · review, retro, refinement and planning in one sitting
       </p>
-      {list("Delivered", delivered)}
-      {list("Not delivered", notDelivered)}
-      {list("Added during the sprint", added)}
-      {list("Taken out of the sprint", dropped)}
-    </section>
+      {s.lead && (
+        <div className="av-field session-when">
+          <label htmlFor={`${id}-when`}>When</label>
+          <input
+            id={`${id}-when`}
+            type="datetime-local"
+            value={when}
+            onChange={(e) => setWhen(e.target.value)}
+            onBlur={() => {
+              const next = when ? new Date(when).toISOString() : null;
+              if (next !== s.scheduledAt && !busy) void onChange({ scheduledAt: next });
+            }}
+          />
+        </div>
+      )}
+      <p className="hl-muted" aria-live="polite">
+        {status}
+        {!status && exportedAt
+          ? `Notes last exported ${exportedAt.slice(0, 16).replace("T", " ")}.`
+          : ""}
+        {s.lead && !s.canWrite
+          ? " Exporting needs OpenRituals to have write access to GitLab."
+          : ""}
+      </p>
+    </div>
   );
 }
 
-function Decisions({
+function Delivery({
   s,
   milestones,
   busy,
+  present,
   onChange,
   onApply,
 }: {
   s: SessionState;
   milestones: Milestone[];
   busy: boolean;
+  present: boolean;
   onChange: (body: unknown) => Promise<boolean>;
   onApply: () => void;
 }) {
   const id = useId();
-  if (!s.unfinished.length) return null;
-  const count = Object.keys(s.decisions).length;
+  const d = s.delivery;
+  const moving = Object.values(s.decisions).filter((x) => x === "move").length;
+  const pending = pendingDecisions(s);
+  const editable = s.lead && !present;
+  const tiles = [
+    { v: `${d.delivered} / ${d.planned}`, l: "committed tickets done" },
+    { v: `${days(d.plannedSpent)} d`, l: `logged of ${days(d.plannedEstimate)} d estimated` },
+    { v: String(moving), l: "moving to the next sprint" },
+    { v: String(d.pastDue), l: "went past due" },
+  ];
+  // Committed tickets first, then ones added during the sprint, then ones taken out.
+  const rows = [
+    ...s.tickets.filter((t) => t.planned && t.inMilestone),
+    ...s.tickets.filter((t) => !t.planned && t.inMilestone),
+    ...s.tickets.filter((t) => t.planned && !t.inMilestone),
+  ];
   return (
-    <section className="plan-step" aria-labelledby={`${id}-h`}>
-      <h4 id={`${id}-h`}>Unfinished tickets</h4>
-      <ul className="plan-items">
-        {s.unfinished.map((ref) => {
-          const t = s.tickets.find((x) => x.ref === ref);
-          return (
-            <li key={ref} className="plan-row">
-              <div className="plan-row-head">
-                <strong>{ref}</strong> <span>{t?.title}</span>
-              </div>
-              <div className="plan-row-fields">
-                <div className="av-field">
-                  <label htmlFor={`${id}-${ref}`}>Decision</label>
-                  <select
-                    id={`${id}-${ref}`}
-                    disabled={!s.lead || busy}
-                    value={s.decisions[ref] ?? ""}
-                    onChange={(e) =>
-                      onChange({
-                        decisions: { [ref]: (e.target.value || null) as Decision | null },
-                      })
-                    }
-                  >
-                    <option value="">Not decided</option>
-                    {DECISIONS.map((dd) => (
-                      <option key={dd} value={dd}>
-                        {DECISION_NAMES[dd]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </li>
-          );
-        })}
+    <section className="plan-step" aria-labelledby="delivery-h">
+      <h4 id="delivery-h">Planned vs delivered</h4>
+      <p className="hl-muted">
+        Built from GitLab.{" "}
+        {d.basis === "plan"
+          ? "Committed: the plan written to GitLab."
+          : "Committed: the milestone's tickets (no plan was written)."}
+      </p>
+      <ul className="session-tiles">
+        {tiles.map((t) => (
+          <li key={t.l}>
+            <strong>{t.v}</strong>
+            <span>{t.l}</span>
+          </li>
+        ))}
       </ul>
-      {s.lead && (
+      <Goal s={s} busy={busy} editable={editable} onChange={onChange} />
+      <div className="session-table-wrap">
+        <table className="session-table">
+          <caption className="sr-only">Committed tickets, their outcome and decision</caption>
+          <thead>
+            <tr>
+              <th scope="col">Ticket</th>
+              <th scope="col">Owner</th>
+              <th scope="col">Est / logged</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => {
+              const decision = shownDecision(s, t);
+              return (
+                <tr key={t.ref}>
+                  <td>
+                    <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
+                      {t.ref}
+                    </a>{" "}
+                    {t.title}
+                    {!t.planned && <span className="cap-tag">added</span>}
+                    {!t.inMilestone && <span className="cap-tag">taken out</span>}
+                    {t.pastDue && <span className="cap-tag is-late">past due</span>}
+                  </td>
+                  <td>{t.assignees.map((a) => a.name).join(", ") || "—"}</td>
+                  <td>
+                    {days(t.estimate)} / {days(t.spent)} d
+                  </td>
+                  <td>
+                    <span className={`session-outcome is-${t.outcome}`}>
+                      {OUTCOME_NAMES[t.outcome]}
+                    </span>
+                  </td>
+                  <td>
+                    {!t.inMilestone ? (
+                      <span className="hl-muted">—</span>
+                    ) : editable ? (
+                      <>
+                        <label htmlFor={`${id}-${t.ref}`} className="sr-only">
+                          Decision for {t.ref}
+                        </label>
+                        <select
+                          id={`${id}-${t.ref}`}
+                          disabled={busy}
+                          value={decision ?? ""}
+                          onChange={(e) => {
+                            const v = (e.target.value || null) as Decision | null;
+                            // Closing a done ticket is no change: clear the decision instead.
+                            const stored = t.state === "closed" && v === "close" ? null : v;
+                            void onChange({ decisions: { [t.ref]: stored } });
+                          }}
+                        >
+                          {t.state === "open" && <option value="">Not decided</option>}
+                          {DECISIONS.map((dd) => (
+                            <option key={dd} value={dd}>
+                              {decisionLabel(dd, t, s, milestones)}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    ) : (
+                      <span>
+                        {decision ? decisionLabel(decision, t, s, milestones) : "Not decided"}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {editable && (
         <div className="plan-row-fields">
           <div className="av-field">
             <label htmlFor={`${id}-next`}>Next sprint (for "move")</label>
@@ -480,15 +592,98 @@ function Decisions({
             <button
               type="button"
               className="av-primary"
-              disabled={busy || !count || !s.canWrite}
+              disabled={busy || !pending || !s.canWrite}
               onClick={onApply}
             >
-              Carry out {count} decision{count === 1 ? "" : "s"} in GitLab
+              Carry out {pending} decision{pending === 1 ? "" : "s"} in GitLab
             </button>
           </div>
         </div>
       )}
     </section>
+  );
+}
+
+/** "Move to Sprint 3" once the next sprint is chosen; reopening noted for done tickets. */
+function decisionLabel(
+  d: Decision,
+  t: SessionTicket,
+  s: Pick<SessionState, "nextMilestone">,
+  milestones: Milestone[],
+) {
+  const next = milestones.find((m) => m.id === s.nextMilestone)?.title;
+  const name = d === "move" && next ? `Move to ${next}` : DECISION_NAMES[d];
+  return t.state === "closed" && d !== "close" ? `Reopen: ${name.toLowerCase()}` : name;
+}
+
+/** The sprint goal and how it went (leads pick the outcome). */
+function Goal({
+  s,
+  busy,
+  editable,
+  onChange,
+}: {
+  s: SessionState;
+  busy: boolean;
+  editable: boolean;
+  onChange: (body: unknown) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [note, setNote] = useState(s.goalNote);
+  useEffect(() => setNote(s.goalNote), [s.goalNote]);
+  if (!s.goal) {
+    return (
+      <p className="session-goal hl-muted">
+        No sprint goal: it's set when a plan is written in Planning.
+      </p>
+    );
+  }
+  return (
+    <div className="session-goal">
+      <p>
+        <strong>Sprint goal:</strong> {s.goal}
+        {s.goalOutcome && (
+          <>
+            {" "}
+            · <strong>{GOAL_OUTCOME_NAMES[s.goalOutcome]}</strong>
+          </>
+        )}
+        {s.goalNote && !editable ? `. ${s.goalNote}` : ""}
+      </p>
+      {editable && (
+        <div className="plan-row-fields">
+          <div className="av-field">
+            <label htmlFor={`${id}-outcome`}>Goal</label>
+            <select
+              id={`${id}-outcome`}
+              disabled={busy}
+              value={s.goalOutcome ?? ""}
+              onChange={(e) =>
+                onChange({ goalOutcome: (e.target.value || null) as GoalOutcome | null })
+              }
+            >
+              <option value="">Not judged yet</option>
+              {GOAL_OUTCOMES.map((o) => (
+                <option key={o} value={o}>
+                  {GOAL_OUTCOME_NAMES[o][0]?.toUpperCase()}
+                  {GOAL_OUTCOME_NAMES[o].slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="av-field session-goal-note">
+            <label htmlFor={`${id}-note`}>What happened</label>
+            <input
+              id={`${id}-note`}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              onBlur={() => note !== s.goalNote && void onChange({ goalNote: note })}
+            />
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

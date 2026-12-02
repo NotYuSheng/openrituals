@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { PersonSchema } from "./sprints.js";
+import { PersonSchema, type SprintItem } from "./sprints.js";
+import { type StatusLabels, ticketStatus } from "./status.js";
 
 /**
  * Sprint session (#28): review, retro, refinement and planning run together from one timed
@@ -37,6 +38,48 @@ export const DECISION_NAMES: Record<Decision, string> = {
   backlog: "Back to backlog",
 };
 
+export const GOAL_OUTCOMES = ["met", "partly", "not_met"] as const;
+export const GoalOutcomeSchema = z.enum(GOAL_OUTCOMES).meta({ id: "GoalOutcome" });
+export type GoalOutcome = z.infer<typeof GoalOutcomeSchema>;
+export const GOAL_OUTCOME_NAMES: Record<GoalOutcome, string> = {
+  met: "met",
+  partly: "partly met",
+  not_met: "not met",
+};
+
+export const OUTCOMES = ["done", "partly", "not_started"] as const;
+export const OutcomeSchema = z.enum(OUTCOMES).meta({
+  id: "TicketOutcome",
+  description:
+    "done: closed; partly: open with time logged or a status label; not_started: neither",
+});
+export type Outcome = z.infer<typeof OutcomeSchema>;
+export const OUTCOME_NAMES: Record<Outcome, string> = {
+  done: "Done",
+  partly: "Partly",
+  not_started: "Not started",
+};
+
+/** How far a ticket got: closed is done; open with time logged or a status label is partly. */
+export function ticketOutcome(
+  item: Pick<SprintItem, "state" | "labels" | "timeSpent">,
+  labels: StatusLabels,
+): Outcome {
+  if (item.state === "closed") return "done";
+  if (item.timeSpent > 0) return "partly";
+  return ticketStatus(item, labels).status === "not_started" ? "not_started" : "partly";
+}
+
+/** Went past its due date: closed after it, or still open after it. */
+export function wentPastDue(
+  item: Pick<SprintItem, "state" | "dueDate" | "closedAt">,
+  today: string,
+): boolean {
+  if (!item.dueDate) return false;
+  if (item.state === "closed") return (item.closedAt ?? "").slice(0, 10) > item.dueDate;
+  return today > item.dueDate;
+}
+
 export const SessionTicketSchema = z
   .object({
     ref: z.string(),
@@ -47,6 +90,9 @@ export const SessionTicketSchema = z
     planned: z.boolean().meta({ description: "In the committed plan (or the milestone, if none)" }),
     inMilestone: z.boolean(),
     estimate: z.number().int().meta({ description: "Seconds" }),
+    spent: z.number().int().meta({ description: "Seconds logged" }),
+    outcome: OutcomeSchema,
+    pastDue: z.boolean().meta({ description: "Closed after its due date, or open past it" }),
   })
   .meta({ id: "SessionTicket" });
 export type SessionTicket = z.infer<typeof SessionTicketSchema>;
@@ -63,6 +109,8 @@ export const DeliverySchema = z
     dropped: z.number().int().meta({ description: "Planned, no longer in the milestone" }),
     plannedEstimate: z.number().int().meta({ description: "Seconds" }),
     deliveredEstimate: z.number().int().meta({ description: "Seconds" }),
+    plannedSpent: z.number().int().meta({ description: "Seconds logged on planned tickets" }),
+    pastDue: z.number().int().meta({ description: "Planned tickets that went past due" }),
   })
   .meta({ id: "Delivery" });
 export type Delivery = z.infer<typeof DeliverySchema>;
@@ -83,6 +131,12 @@ export const SessionStateSchema = z
       .array(z.string())
       .meta({ description: "Open tickets in the milestone, to decide on" }),
     exportedAt: z.iso.datetime({ offset: true }).nullable(),
+    scheduledAt: z.iso.datetime({ offset: true }).nullable().meta({
+      description: "When the session is held; its length is the agenda's total",
+    }),
+    goal: z.string().nullable().meta({ description: "The committed plan's sprint goal" }),
+    goalOutcome: GoalOutcomeSchema.nullable(),
+    goalNote: z.string(),
     lead: z.boolean(),
     canWrite: z.boolean(),
   })
@@ -100,6 +154,9 @@ export const SessionChangeSchema = z
     current: z.number().int().min(-1).max(19).optional().meta({
       description: "Start this agenda item now (its timer starts); -1 stops",
     }),
+    scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    goalOutcome: GoalOutcomeSchema.nullable().optional(),
+    goalNote: z.string().trim().max(500).optional(),
   })
   .meta({ id: "SessionChange" });
 
@@ -126,6 +183,8 @@ export function delivery(tickets: readonly SessionTicket[], basis: Delivery["bas
     deliveredEstimate: planned
       .filter((t) => done(t) && t.inMilestone)
       .reduce((s, t) => s + t.estimate, 0),
+    plannedSpent: planned.reduce((s, t) => s + t.spent, 0),
+    pastDue: planned.filter((t) => t.pastDue).length,
   };
 }
 
@@ -147,6 +206,9 @@ export function withSummary(description: string, summary: string): string {
 /** The session as Markdown, for the milestone's description. */
 export function sessionSummary(s: {
   milestone: { title: string };
+  goal?: string | null;
+  goalOutcome?: GoalOutcome | null;
+  goalNote?: string;
   delivery: Delivery;
   decisions: Readonly<Record<string, Decision>>;
   tickets: readonly SessionTicket[];
@@ -155,11 +217,17 @@ export function sessionSummary(s: {
 }): string {
   const d = s.delivery;
   const days = (sec: number) => Math.round((sec / (s.hoursPerDay * 3600)) * 10) / 10;
-  const lines = [
-    `## ${s.milestone.title}: sprint session`,
-    "",
-    `- Delivered **${d.delivered} of ${d.planned}** planned tickets (${days(d.deliveredEstimate)} of ${days(d.plannedEstimate)} days estimated)`,
-  ];
+  const safe = (text: string) => text.replace(/<!--|-->/g, "–");
+  const lines = [`## ${s.milestone.title}: sprint session`, ""];
+  if (s.goal?.trim()) {
+    const outcome = s.goalOutcome ? `: **${GOAL_OUTCOME_NAMES[s.goalOutcome]}**` : "";
+    const note = s.goalNote?.trim() ? `. ${safe(s.goalNote.trim())}` : "";
+    lines.push(`Sprint goal: ${safe(s.goal.trim())}${outcome}${note}`, "");
+  }
+  lines.push(
+    `- Delivered **${d.delivered} of ${d.planned}** planned tickets (${days(d.deliveredEstimate)} of ${days(d.plannedEstimate)} days estimated, ${days(d.plannedSpent)} days logged)`,
+  );
+  if (d.pastDue) lines.push(`- Went past due: ${d.pastDue}`);
   if (d.added) lines.push(`- Added during the sprint: ${d.added} (${d.addedDelivered} delivered)`);
   if (d.dropped) lines.push(`- Dropped from the sprint: ${d.dropped}`);
   const decided = Object.entries(s.decisions);

@@ -485,6 +485,19 @@ describe.skipIf(!url)("Postgres", () => {
     expect(first.agenda.length).toBeGreaterThan(0);
     const second = await store.saveSession(5, m, { decisions: { "my-team/core#1": "close" } }, 4);
     expect(second).toMatchObject({ notes: "Hello", decisions: { "my-team/core#1": "close" } });
+    expect(second).toMatchObject({ scheduledAt: null, goalOutcome: null, goalNote: "" });
+    const third = await store.saveSession(
+      5,
+      m,
+      { scheduledAt: "2026-12-08T13:30:00.000Z", goalOutcome: "partly", goalNote: "Staging" },
+      4,
+    );
+    expect(third).toMatchObject({
+      notes: "Hello",
+      scheduledAt: "2026-12-08T13:30:00.000Z",
+      goalOutcome: "partly",
+      goalNote: "Staging",
+    });
   });
 
   it("stores push subscriptions per browser and team", async () => {

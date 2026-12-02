@@ -274,10 +274,12 @@ export class GitLabSprintSource {
       assigneeIds?: string[];
       dates?: { startDate: string | null; dueDate: string | null };
       close?: boolean;
+      reopen?: boolean;
     },
   ): Promise<void> {
     const input: Record<string, unknown> = { id: workItemId };
     if (change.close) input.stateEvent = "CLOSE";
+    if (change.reopen) input.stateEvent = "REOPEN";
     if (change.milestoneId !== undefined)
       input.milestoneWidget = { milestoneId: change.milestoneId };
     if (change.assigneeIds) input.assigneesWidget = { assigneeIds: change.assigneeIds };
