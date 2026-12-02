@@ -240,6 +240,25 @@ function Board({ group, id }: { group: string; id: string }) {
             <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 5 })}>
               5 min timer
             </button>
+            <label className="retro-toggle">
+              <input
+                type="checkbox"
+                checked={s.retro.hideAuthors}
+                disabled={busy}
+                onChange={(e) => {
+                  const hide = e.target.checked;
+                  if (
+                    !hide &&
+                    !window.confirm(
+                      "Show authors? Everyone will see names on cards written from now on. Cards written while authors were hidden stay anonymous.",
+                    )
+                  )
+                    return;
+                  void act("PATCH", "", { hideAuthors: hide });
+                }}
+              />
+              Hide authors
+            </label>
             {left !== null && (
               <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 0 })}>
                 Stop timer
@@ -249,6 +268,12 @@ function Board({ group, id }: { group: string; id: string }) {
         )}
       </div>
       {error && <p role="alert">{error}</p>}
+      {!s.retro.hideAuthors && (
+        <p className="retro-note" role="status">
+          Authors are shown: cards written while they're shown carry their author's name. Cards
+          written while authors were hidden stay anonymous.
+        </p>
+      )}
 
       {s.retro.phase === "last_actions" && <LastActions s={s} />}
       {s.retro.phase === "write" && <Write s={s} act={act} />}
@@ -281,6 +306,7 @@ function LastActions({ s }: { s: RetroState }) {
             <li key={a.id}>
               {a.text}
               {a.owner ? ` (${a.owner})` : ""}
+              {a.dueDate && ` · ${dueText(a.dueDate)}`}
               {a.issue && (
                 <>
                   {" · "}
@@ -291,7 +317,9 @@ function LastActions({ s }: { s: RetroState }) {
                     {a.issue.state === "closed"
                       ? "done"
                       : a.issue.state === "open"
-                        ? "still open"
+                        ? overdue(a.dueDate, today())
+                          ? "overdue"
+                          : "still open"
                         : ""}
                   </strong>
                 </>
@@ -309,14 +337,20 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
   return (
     <>
       <p className="hl-muted">
-        Cards are anonymous. Others' cards appear when voting starts; {s.writers}{" "}
+        {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
+        cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
       <div className="retro-cols">
         {RETRO_COLUMNS.map((col) => (
           <section key={col} className="retro-col" aria-labelledby={`col-${col}`}>
             <h4 id={`col-${col}`}>{COLUMN_NAMES[col]}</h4>
-            <NewCard column={col} onAdd={(text) => act("POST", "/cards", { column: col, text })} />
+            <NewCard
+              column={col}
+              onAdd={(text) =>
+                act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
+              }
+            />
             <ul className="retro-cards">
               {s.cards
                 .filter((c) => c.column === col)
@@ -355,7 +389,14 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
                 <span>{f}</span>
                 <button
                   type="button"
-                  onClick={() => act("POST", "/cards", { column: factColumn, text: f, fact: true })}
+                  onClick={() =>
+                    act("POST", "/cards", {
+                      column: factColumn,
+                      text: f,
+                      fact: true,
+                      named: !s.retro.hideAuthors,
+                    })
+                  }
                 >
                   Add as a card
                 </button>
@@ -460,11 +501,13 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                 <li key={head.id} className="retro-card">
                   <span>{head.text}</span>
                   {head.fact && <span className="cap-tag">fact</span>}
+                  {head.author && <span className="retro-author">{head.author}</span>}
                   {children.length > 0 && (
                     <ul className="retro-children">
                       {children.map((c) => (
                         <li key={c.id}>
                           {c.text}
+                          {c.author && <span className="retro-author">{c.author}</span>}
                           {s.lead && voting && (
                             <button
                               type="button"
@@ -566,18 +609,39 @@ function Actions({
 }) {
   const id = useId();
   const [text, setText] = useState("");
+  const [owner, setOwner] = useState<string | null>(null);
+  const [dueDate, setDueDate] = useState<string | null>(null);
   const [project, setProject] = useState(`${group}/`);
   const proposing = s.retro.phase === "actions";
   return (
     <section className="plan-step" aria-labelledby={`${id}-h`}>
       <h4 id={`${id}-h`}>Actions</h4>
+      <p className="hl-muted">
+        Each action becomes a GitLab issue with an owner and a due date, and comes back at the next
+        retro.
+      </p>
       {s.actions.length === 0 && <p className="hl-muted">No actions yet.</p>}
       <ul className="hl-people">
         {s.actions.map((a) => (
           <li key={a.id} className="hl-person">
             <div className="hl-person-head">
               <strong>{a.text}</strong>
-              {a.owner && <span className="hl-muted">{a.owner}</span>}
+              {s.lead && a.status === "proposed" ? (
+                <ActionFields
+                  people={s.people}
+                  owner={a.owner}
+                  dueDate={a.dueDate}
+                  label={a.text}
+                  saved
+                  onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
+                />
+              ) : (
+                <span className="hl-muted">
+                  {[nameOf(s.people, a.owner), a.dueDate && dueText(a.dueDate)]
+                    .filter(Boolean)
+                    .join(" · ") || "No owner"}
+                </span>
+              )}
               {a.issue ? (
                 <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
                   {a.issue.ref}
@@ -610,6 +674,7 @@ function Actions({
           <label htmlFor={`${id}-project`}>Create issues in project</label>
           <input
             id={`${id}-project`}
+            className="retro-project"
             value={project}
             onChange={(e) => setProject(e.target.value)}
           />
@@ -622,11 +687,15 @@ function Actions({
       )}
       {proposing && (
         <form
-          className="retro-new"
+          className="retro-new retro-propose"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!text.trim()) return;
-            if (await act("POST", "/actions", { text: text.trim() })) setText("");
+            if (await act("POST", "/actions", { text: text.trim(), owner, dueDate })) {
+              setText("");
+              setOwner(null);
+              setDueDate(null);
+            }
           }}
         >
           <label htmlFor={`${id}-new`}>Propose an action</label>
@@ -636,9 +705,106 @@ function Actions({
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
+          <ActionFields
+            people={s.people}
+            owner={owner}
+            dueDate={dueDate}
+            label="the new action"
+            onChange={(change) => {
+              if (change.owner !== undefined) setOwner(change.owner);
+              if (change.dueDate !== undefined) setDueDate(change.dueDate);
+              return Promise.resolve(true);
+            }}
+          />
           <button type="submit">Propose</button>
         </form>
       )}
     </section>
+  );
+}
+
+const nameOf = (people: RetroState["people"], username: string | null) =>
+  username ? (people.find((p) => p.username === username)?.name ?? username) : null;
+
+/** Today's date in this browser, YYYY-MM-DD. */
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** "by 14 Dec" for a YYYY-MM-DD date. */
+export function dueText(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const when = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
+  return `by ${when.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}
+
+/** Past its due date (and still open). */
+export const overdue = (dueDate: string | null, onDay: string) =>
+  dueDate !== null && dueDate < onDay;
+
+/** Owner and due date of an action, as two labelled fields. */
+function ActionFields({
+  people,
+  owner,
+  dueDate,
+  label,
+  saved,
+  onChange,
+}: {
+  people: RetroState["people"];
+  owner: string | null;
+  dueDate: string | null;
+  label: string;
+  /** Changes go to the server: the date is sent when the field is left, not per keystroke. */
+  saved?: boolean;
+  onChange: (change: { owner?: string | null; dueDate?: string | null }) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [due, setDue] = useState(dueDate ?? "");
+  // Follow changes from elsewhere (another lead, a reload).
+  useEffect(() => setDue(dueDate ?? ""), [dueDate]);
+  // An owner who has left the team still shows, rather than "No owner".
+  const options =
+    owner && !people.some((p) => p.username === owner)
+      ? [...people, { username: owner, name: `${owner} (not in the team)` }]
+      : people;
+  return (
+    <span className="retro-action-fields">
+      <label htmlFor={`${id}-owner`} className="sr-only">
+        Owner of {label}
+      </label>
+      <select
+        id={`${id}-owner`}
+        value={owner ?? ""}
+        onChange={(e) => void onChange({ owner: e.target.value || null })}
+      >
+        <option value="">No owner</option>
+        {options.map((p) => (
+          <option key={p.username} value={p.username}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${id}-due`} className="sr-only">
+        Due date of {label}
+      </label>
+      <input
+        id={`${id}-due`}
+        type="date"
+        value={due}
+        onChange={(e) => {
+          setDue(e.target.value);
+          if (!saved) void onChange({ dueDate: e.target.value || null });
+        }}
+        onBlur={(e) => {
+          if (!saved) return;
+          // A half-typed date reads as empty: put the saved one back rather than clear it.
+          if (e.target.validity.badInput) return setDue(dueDate ?? "");
+          const next = e.target.value || null;
+          if (next !== dueDate) void onChange({ dueDate: next });
+        }}
+      />
+    </span>
   );
 }

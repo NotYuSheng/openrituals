@@ -9,6 +9,7 @@ const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
   hidden: false,
   mine: false,
   fact: false,
+  author: null,
   groupedUnder: null,
   votes: null,
   myVotes: 0,
@@ -38,5 +39,15 @@ describe("retro helpers", () => {
     ]);
     // Before counting, the order is as written.
     expect(grouped([card("x"), card("y")], "change").map((g) => g.votes)).toEqual([null, null]);
+  });
+});
+
+describe("action due dates", () => {
+  it("reads as 'by 14 Dec' and is overdue only after the day", async () => {
+    const { dueText, overdue } = await import("./Retro.js");
+    expect(dueText("2026-12-14")).toBe("by 14 Dec");
+    expect(overdue("2026-12-14", "2026-12-14")).toBe(false);
+    expect(overdue("2026-12-14", "2026-12-15")).toBe(true);
+    expect(overdue(null, "2026-12-15")).toBe(false);
   });
 });

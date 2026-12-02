@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  ActionChangeSchema,
   ApproveActionSchema,
   CardChangeSchema,
   NewActionSchema,
@@ -170,6 +171,19 @@ const approveRoute = createRoute({
   responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
 });
 
+const changeActionRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/retros/{id}/actions/{actionId}",
+  tags: ["rituals"],
+  summary: "Change a proposed action's text, owner or due date (Maintainers and Owners)",
+  request: {
+    params: actionParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: ActionChangeSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+});
+
 const deleteActionRoute = createRoute({
   method: "delete",
   path: "/api/v1/retros/{id}/actions/{actionId}",
@@ -243,6 +257,7 @@ export function registerRetroRoutes(
     return Promise.all(
       actions.slice(0, 30).map(async (a) => {
         let state: "open" | "closed" | null = null;
+        let dueDate = a.dueDate;
         if (a.issue && deps.gitlab) {
           try {
             const res = await deps.gitlab.fetch(
@@ -250,14 +265,16 @@ export function registerRetroRoutes(
               `/api/v4/projects/${a.issue.projectId}/issues/${a.issue.iid}`,
             );
             if (res.ok) {
-              const json = (await res.json()) as { state: string };
+              const json = (await res.json()) as { state: string; due_date?: string | null };
               state = json.state === "closed" ? "closed" : "open";
+              // Once the issue exists its due date lives in GitLab.
+              if (json.due_date !== undefined) dueDate = json.due_date;
             }
           } catch {
             // State unknown; the action still shows.
           }
         }
-        return present(a, state);
+        return present({ ...a, dueDate }, state);
       }),
     );
   }
@@ -279,6 +296,7 @@ export function registerRetroRoutes(
     text: a.text,
     owner: a.owner,
     cardId: a.cardId,
+    dueDate: a.dueDate,
     status: a.status,
     issue: a.issue ? { ref: a.issue.ref, url: a.issue.url, state } : null,
   });
@@ -298,6 +316,10 @@ export function registerRetroRoutes(
     const shown: RetroCard[] = cards.map((c) => {
       const mine = c.authorId === me.gitlabUserId;
       const hidden = writing && !mine;
+      const author =
+        !r.hideAuthors && c.named && !hidden
+          ? (team.members.find((m) => m.gitlabUserId === c.authorId)?.name ?? "Someone who left")
+          : null;
       return {
         id: c.id,
         column: c.column,
@@ -305,6 +327,7 @@ export function registerRetroRoutes(
         hidden,
         mine,
         fact: c.fact,
+        author,
         groupedUnder: c.groupedUnder,
         votes: counted
           ? votes.filter((v) => v.cardId === c.id).reduce((t, v) => t + v.votes, 0)
@@ -350,6 +373,7 @@ export function registerRetroRoutes(
         milestone: { id: r.milestoneId, title: r.milestoneTitle },
         phase: r.phase,
         timerEndsAt: r.timerEndsAt,
+        hideAuthors: r.hideAuthors,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -361,6 +385,8 @@ export function registerRetroRoutes(
       lastActions,
       facts,
       writers: new Set(cards.map((c) => c.authorId)).size,
+      // Only where owners are picked: anyone's name on screen while writing invites guessing.
+      people: counted ? team.members.map((m) => ({ username: m.username, name: m.name })) : [],
     };
   }
 
@@ -416,6 +442,7 @@ export function registerRetroRoutes(
             milestone: { id: r.milestoneId, title: r.milestoneTitle },
             phase: r.phase,
             timerEndsAt: r.timerEndsAt,
+            hideAuthors: r.hideAuthors,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -492,6 +519,7 @@ export function registerRetroRoutes(
         await stored(
           d.retros.update(r.id, {
             ...(body.phase && { phase: body.phase }),
+            ...(body.hideAuthors !== undefined && { hideAuthors: body.hideAuthors }),
             ...(timerEndsAt !== undefined
               ? { timerEndsAt }
               : body.phase && body.phase !== r.phase
@@ -516,7 +544,16 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, me, r }) => {
         inPhase(r, "write", "Adding cards");
-        await stored(d.retros.addCard(r.id, { ...card, authorId: me.gitlabUserId }));
+        // Named only if the writer saw names shown and they still are: a lead turning names on
+        // mid-sentence never puts a name on a card written as anonymous. Hiding them later
+        // hides it again.
+        await stored(
+          d.retros.addCard(r.id, {
+            ...card,
+            authorId: me.gitlabUserId,
+            named: card.named && !r.hideAuthors,
+          }),
+        );
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {
@@ -675,11 +712,13 @@ export function registerRetroRoutes(
         if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
           throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
         }
-        const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
-        // Claimed before GitLab is asked, so a double click or a second lead can't make two.
-        if (!a || !(await stored(d.retros.claimAction(r.id, actionId)))) {
+        // Claimed before GitLab is asked, so a double click or a second lead can't make two;
+        // read after the claim, so an edit just before it isn't lost (edits stop at the claim).
+        if (!(await stored(d.retros.claimAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
         }
+        const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
+        if (!a) throw new Refusal(404, "not_found", "No such proposed action");
         const gitlab = deps.gitlab;
         try {
           const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
@@ -693,6 +732,7 @@ export function registerRetroRoutes(
                 title: a.text,
                 description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
                 ...(owner && { assignee_ids: [owner.gitlabUserId] }),
+                ...(a.dueDate && { due_date: a.dueDate }),
               }),
             },
           );
@@ -715,6 +755,35 @@ export function registerRetroRoutes(
           // No issue recorded: hand the action back so it can be tried again.
           await d.retros.releaseAction(r.id, actionId).catch(() => undefined);
           throw err;
+        }
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(changeActionRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, actionId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        if (body.owner && !team.members.some((m) => m.username === body.owner)) {
+          throw new Refusal(400, "invalid_request", `${body.owner} isn't in ${team.group.path}`);
+        }
+        // Only while proposed: once its issue exists, GitLab is where it changes.
+        const edit = {
+          ...(body.text !== undefined && { text: body.text }),
+          ...(body.owner !== undefined && { owner: body.owner }),
+          ...(body.dueDate !== undefined && { dueDate: body.dueDate }),
+        };
+        if (!(await stored(d.retros.updateAction(r.id, actionId, edit)))) {
+          throw new Refusal(404, "not_found", "No such proposed action");
         }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);

@@ -406,13 +406,18 @@ describe.skipIf(!url)("Postgres", () => {
       text: "Pairing",
       authorId: 3,
       fact: false,
+      named: false,
     });
     const b = await store.addCard(r.id, {
       column: "change",
       text: "Long standups",
       authorId: 2,
       fact: true,
+      named: true,
     });
+    expect((await store.cards(r.id)).map((c) => c.named)).toEqual([false, true]);
+    expect((await store.update(r.id, { hideAuthors: false })).hideAuthors).toBe(false);
+    expect((await store.update(r.id, {})).hideAuthors).toBe(false); // kept when not given
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
     expect(await store.vote(r.id, a.id, 3, 2, 3)).toBe(true);
     expect(await store.vote(r.id, b.id, 3, 2, 3)).toBe(false); // 2 + 2 > 3
@@ -424,7 +429,15 @@ describe.skipIf(!url)("Postgres", () => {
       { cardId: a.id, userId: 2, votes: 3 },
       { cardId: a.id, userId: 3, votes: 1 },
     ]);
-    const act = await store.addAction(r.id, { text: "Time-box", owner: "alex", cardId: a.id }, 4);
+    const act = await store.addAction(
+      r.id,
+      { text: "Time-box", owner: "alex", cardId: a.id, dueDate: "2026-12-14" },
+      4,
+    );
+    expect(await store.updateAction(r.id, act.id, { dueDate: "2026-12-16", owner: null })).toBe(
+      true,
+    );
+    expect((await store.actions(r.id))[0]).toMatchObject({ dueDate: "2026-12-16", owner: null });
     expect(await store.claimAction(r.id, act.id)).toBe(true);
     expect(await store.claimAction(r.id, act.id)).toBe(false); // already claimed
     expect(
@@ -440,6 +453,7 @@ describe.skipIf(!url)("Postgres", () => {
       issue: { iid: 41 },
     });
     expect(await store.deleteAction(r.id, act.id)).toBe(false); // approved ones stay
+    expect(await store.updateAction(r.id, act.id, { dueDate: null })).toBe(false); // and stay put
     expect(await store.deleteCard(r.id, a.id)).toBe(true);
     expect((await store.cards(r.id))[0]?.groupedUnder).toBeNull();
     const next = await store.open(
