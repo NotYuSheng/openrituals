@@ -74,9 +74,11 @@ export function ticketOutcome(
 export function wentPastDue(
   item: Pick<SprintItem, "state" | "dueDate" | "closedAt">,
   today: string,
+  /** The team's date for a moment (UTC's by default). */
+  dayOf: (iso: string) => string = (iso) => iso.slice(0, 10),
 ): boolean {
   if (!item.dueDate) return false;
-  if (item.state === "closed") return (item.closedAt ?? "").slice(0, 10) > item.dueDate;
+  if (item.state === "closed") return item.closedAt ? dayOf(item.closedAt) > item.dueDate : false;
   return today > item.dueDate;
 }
 
@@ -127,9 +129,12 @@ export const SessionStateSchema = z
     decisions: z.record(z.string(), DecisionSchema).meta({ description: "By ticket reference" }),
     delivery: DeliverySchema,
     tickets: z.array(SessionTicketSchema),
-    unfinished: z
-      .array(z.string())
-      .meta({ description: "Open tickets in the milestone, to decide on" }),
+    unfinished: z.array(z.string()).meta({
+      description: "Open tickets in the milestone (done ones can be decided on too: sent back)",
+    }),
+    sendBack: z.array(z.string()).meta({
+      description: "Done tickets decided on while closed: carrying out reopens them",
+    }),
     exportedAt: z.iso.datetime({ offset: true }).nullable(),
     scheduledAt: z.iso.datetime({ offset: true }).nullable().meta({
       description: "When the session is held; its length is the agenda's total",

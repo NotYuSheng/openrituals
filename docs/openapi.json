@@ -2227,7 +2227,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Open tickets in the milestone, to decide on"
+            "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
+          },
+          "sendBack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Done tickets decided on while closed: carrying out reopens them"
           },
           "exportedAt": {
             "type": [
@@ -2276,6 +2283,7 @@
           "delivery",
           "tickets",
           "unfinished",
+          "sendBack",
           "exportedAt",
           "scheduledAt",
           "goal",
@@ -6216,6 +6224,18 @@
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6329,6 +6349,18 @@
             "required": true,
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
             "in": "query"
           }
         ],
@@ -6457,6 +6489,18 @@
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6573,6 +6617,18 @@
             "required": true,
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
             "in": "query"
           }
         ],

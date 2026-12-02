@@ -45,12 +45,16 @@ describe("session summary helpers", () => {
     const { pendingDecisions, shownDecision } = await import("./Session.js");
     const tickets = [t("a", "closed"), t("b", "open"), t("c", "closed"), t("d", "open", false)];
     const s = {
-      tickets,
-      decisions: { a: "close", b: "move", c: "backlog", d: "move" } as const,
+      tickets: [...tickets, t("e", "closed")],
+      decisions: { a: "close", b: "move", c: "backlog", d: "move", e: "move" } as const,
+      // c was sent back while done; e was decided while open, then closed by its owner.
+      sendBack: ["c"],
     };
-    expect(shownDecision({ decisions: {} }, t("x", "closed"))).toBe("close");
-    expect(shownDecision({ decisions: {} }, t("y", "open"))).toBeNull();
-    // a: closing a closed ticket changes nothing; d: no longer in the milestone.
+    expect(shownDecision({ decisions: {}, sendBack: [] }, t("x", "closed"))).toBe("close");
+    expect(shownDecision({ decisions: {}, sendBack: [] }, t("y", "open"))).toBeNull();
+    expect(shownDecision(s, t("c", "closed"))).toBe("backlog");
+    expect(shownDecision(s, t("e", "closed"))).toBe("close");
+    // a: closing a closed ticket changes nothing; d: no longer in the milestone; e: finished.
     expect(pendingDecisions(s)).toBe(2);
   });
 });

@@ -55,15 +55,22 @@ export function scheduleText(scheduledAt: string | null, minutes: number, timeZo
 export const days = (sec: number) => `${Math.round((sec / (HOURS_PER_DAY * 3600)) * 10) / 10}`;
 
 /** The decision a row shows: a done ticket stays closed unless the review sends it back. */
-export const shownDecision = (s: Pick<SessionState, "decisions">, t: SessionTicket) =>
-  s.decisions[t.ref] ?? (t.state === "closed" ? "close" : null);
+export const shownDecision = (
+  s: Pick<SessionState, "decisions" | "sendBack">,
+  t: SessionTicket,
+): Decision | null =>
+  t.state === "closed"
+    ? s.sendBack.includes(t.ref)
+      ? (s.decisions[t.ref] ?? "close")
+      : "close" // closed after it was decided on: finished, nothing to carry out
+    : (s.decisions[t.ref] ?? null);
 
 /** Decisions that still change something in GitLab. */
-export function pendingDecisions(s: Pick<SessionState, "decisions" | "tickets">) {
+export function pendingDecisions(s: Pick<SessionState, "decisions" | "tickets" | "sendBack">) {
   return Object.entries(s.decisions).filter(([ref, d]) => {
     const t = s.tickets.find((x) => x.ref === ref);
     if (!t?.inMilestone) return false;
-    return t.state === "open" || d !== "close";
+    return t.state === "open" || (d !== "close" && s.sendBack.includes(ref));
   }).length;
 }
 
@@ -99,7 +106,9 @@ export function SessionSection({ group }: { group: string }) {
       .catch((err: Error) => setError(err.message));
   }, [g]);
 
-  const q = `group=${g}&milestone=${encodeURIComponent(milestone)}`;
+  // The browser's time zone, so "went past due" uses the team's own dates.
+  const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const q = `group=${g}&milestone=${encodeURIComponent(milestone)}&timeZone=${tz}`;
   const reload = useCallback(() => {
     if (!milestone) return;
     const n = ++seq.current;
@@ -199,7 +208,7 @@ export function SessionSection({ group }: { group: string }) {
             ))}
           </select>
         </label>
-        {s?.lead && (
+        {s?.lead && !present && (
           <button
             type="button"
             className="hl-report"
@@ -423,10 +432,11 @@ function Header({
             id={`${id}-when`}
             type="datetime-local"
             value={when}
+            disabled={busy}
             onChange={(e) => setWhen(e.target.value)}
             onBlur={() => {
               const next = when ? new Date(when).toISOString() : null;
-              if (next !== s.scheduledAt && !busy) void onChange({ scheduledAt: next });
+              if (next !== s.scheduledAt) void onChange({ scheduledAt: next });
             }}
           />
         </div>
@@ -678,7 +688,12 @@ function Goal({
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              onBlur={() => note !== s.goalNote && void onChange({ goalNote: note })}
+              onBlur={() => {
+                // The server trims: compare trimmed, and show what was saved.
+                const next = note.trim();
+                setNote(next);
+                if (next !== s.goalNote) void onChange({ goalNote: next });
+              }}
             />
           </div>
         </div>

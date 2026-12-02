@@ -1994,6 +1994,48 @@ describe("sprint session API", () => {
         change: { milestoneId: "gid://gitlab/Milestone/2", reopen: true },
       },
     ]);
+    // Closing an already closed ticket isn't a decision.
+    expect((await patch(as, "jordan", { decisions: { "my-team/core#3": "close" } })).status).toBe(
+      400,
+    );
+  });
+
+  it("leaves a ticket closed after its decision alone, and shows only a committed goal", async () => {
+    const { as, writes, planning, milestones, clock, store } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+    } as never);
+    clock.t += 30_000;
+    // Decided while open; then Sam finishes it in GitLab before the decisions are carried out.
+    await patch(as, "jordan", {
+      nextMilestone: "gid://gitlab/Milestone/2",
+      decisions: { "my-team/core#1": "move" },
+    });
+    planning.closed = [1];
+    const applied = await (
+      await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"))
+    ).json();
+    expect(applied.results).toEqual([]);
+    expect(writes).toEqual([]);
+    // A draft plan's goal isn't the sprint goal.
+    await store.savePlan(5, "gid://gitlab/Milestone/1", { goal: "Draft goal", items: [] }, 4);
+    expect((await (await as("sam").get(S)).json()).goal).toBeNull();
+  });
+
+  it("dates 'past due' in the team's time zone", async () => {
+    const { as, planning } = await setup();
+    // core#1 is due 27 Nov; closed 28 Nov 10:00 UTC, which is 28 Nov in Singapore and London.
+    planning.closed = [1];
+    const at = async (tz: string) =>
+      (await (await as("sam").get(`${S}&timeZone=${encodeURIComponent(tz)}`)).json()).tickets.find(
+        (t: { ref: string }) => t.ref === "my-team/core#1",
+      ).pastDue;
+    expect(await at("Asia/Singapore")).toBe(true);
+    // 10:00 UTC on 28 Nov is still 27 Nov in Pago Pago (UTC-11): on time.
+    expect(await at("Pacific/Pago_Pago")).toBe(false);
+    expect((await as("sam").get(`${S}&timeZone=Mars%2FOlympus`)).status).toBe(400);
   });
 
   it("keeps both leads' decisions when they decide at the same time", async () => {
