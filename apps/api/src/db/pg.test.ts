@@ -485,6 +485,37 @@ describe.skipIf(!url)("Postgres", () => {
     expect(first.agenda.length).toBeGreaterThan(0);
     const second = await store.saveSession(5, m, { decisions: { "my-team/core#1": "close" } }, 4);
     expect(second).toMatchObject({ notes: "Hello", decisions: { "my-team/core#1": "close" } });
+    expect(second).toMatchObject({ scheduledAt: null, goalOutcome: null, goalNote: "" });
+    const third = await store.saveSession(
+      5,
+      m,
+      { scheduledAt: "2026-12-08T13:30:00.000Z", goalOutcome: "partly", goalNote: "Staging" },
+      4,
+    );
+    expect(third).toMatchObject({
+      notes: "Hello",
+      scheduledAt: "2026-12-08T13:30:00.000Z",
+      goalOutcome: "partly",
+      goalNote: "Staging",
+      sendBack: [],
+    });
+    const fourth = await store.saveSession(
+      5,
+      m,
+      {
+        decisionChanges: { "my-team/core#2": "move" },
+        sendBackChanges: { "my-team/core#2": true },
+      },
+      4,
+    );
+    expect(fourth.sendBack).toEqual(["my-team/core#2"]);
+    const fifth = await store.saveSession(
+      5,
+      m,
+      { sendBackChanges: { "my-team/core#2": false } },
+      4,
+    );
+    expect(fifth).toMatchObject({ sendBack: [], decisions: { "my-team/core#2": "move" } });
   });
 
   it("stores push subscriptions per browser and team", async () => {

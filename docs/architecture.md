@@ -179,10 +179,17 @@ Rituals → Sprint session runs review, retro, refinement and planning from one 
 (leads edit it and start each item; its timer shows the overrun). Planned vs delivered comes
 from GitLab, read fresh: "planned" is the plan written in Plan (#26), or the milestone's
 tickets when there was none; tickets added during the sprint and taken out of it are counted
-apart. Each unfinished ticket gets a decision (close, move to the next milestone, back to the
-backlog), carried out in GitLab per ticket. Notes, a present mode for a shared screen, and an
-export that writes the summary into the milestone's description between OpenRituals'
-markers, so the rest of the description is kept and a later export replaces the earlier one.
+apart. The lead sets when the session is held (its length is the agenda's total). Tiles
+show committed tickets done, time logged against estimates, tickets moving to the next
+sprint and tickets that went past due; the committed plan's goal gets an outcome (met,
+partly, not met) and a note. A table lists each committed ticket with its owner, estimate
+and time logged, and an outcome: done (closed), partly (open with time logged or a status
+label) or not started. Every ticket still in the milestone gets a decision (close, move to
+the next milestone, back to the backlog), carried out in GitLab per ticket; done tickets
+stay closed unless the review sends one back, which reopens it. Notes, a present mode for a
+shared screen, and an export that writes the summary (goal and outcome included) into the
+milestone's description between OpenRituals' markers, so the rest of the description is
+kept and a later export replaces the earlier one.
 
 ## Phones: install, offline, reminders
 

@@ -2227,7 +2227,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Open tickets in the milestone, to decide on"
+            "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
+          },
+          "sendBack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Done tickets decided on while closed: carrying out reopens them"
           },
           "exportedAt": {
             "type": [
@@ -2235,6 +2242,27 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "scheduledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the session is held; its length is the agenda's total"
+          },
+          "goal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The committed plan's sprint goal"
+          },
+          "goalOutcome": {
+            "$ref": "#/components/schemas/GoalOutcome"
+          },
+          "goalNote": {
+            "type": "string"
           },
           "lead": {
             "type": "boolean"
@@ -2255,7 +2283,12 @@
           "delivery",
           "tickets",
           "unfinished",
+          "sendBack",
           "exportedAt",
+          "scheduledAt",
+          "goal",
+          "goalOutcome",
+          "goalNote",
           "lead",
           "canWrite"
         ]
@@ -2330,6 +2363,14 @@
           "deliveredEstimate": {
             "type": "integer",
             "description": "Seconds"
+          },
+          "plannedSpent": {
+            "type": "integer",
+            "description": "Seconds logged on planned tickets"
+          },
+          "pastDue": {
+            "type": "integer",
+            "description": "Planned tickets that went past due"
           }
         },
         "required": [
@@ -2340,7 +2381,9 @@
           "addedDelivered",
           "dropped",
           "plannedEstimate",
-          "deliveredEstimate"
+          "deliveredEstimate",
+          "plannedSpent",
+          "pastDue"
         ]
       },
       "SessionTicket": {
@@ -2378,6 +2421,17 @@
           "estimate": {
             "type": "integer",
             "description": "Seconds"
+          },
+          "spent": {
+            "type": "integer",
+            "description": "Seconds logged"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/TicketOutcome"
+          },
+          "pastDue": {
+            "type": "boolean",
+            "description": "Closed after its due date, or open past it"
           }
         },
         "required": [
@@ -2388,7 +2442,31 @@
           "state",
           "planned",
           "inMilestone",
-          "estimate"
+          "estimate",
+          "spent",
+          "outcome",
+          "pastDue"
+        ]
+      },
+      "TicketOutcome": {
+        "type": "string",
+        "enum": [
+          "done",
+          "partly",
+          "not_started"
+        ],
+        "description": "done: closed; partly: open with time logged or a status label; not_started: neither"
+      },
+      "GoalOutcome": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "met",
+          "partly",
+          "not_met",
+          null
         ]
       },
       "SessionChange": {
@@ -2434,6 +2512,20 @@
             "minimum": -1,
             "maximum": 19,
             "description": "Start this agenda item now (its timer starts); -1 stops"
+          },
+          "scheduledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "goalOutcome": {
+            "$ref": "#/components/schemas/GoalOutcome"
+          },
+          "goalNote": {
+            "type": "string",
+            "maxLength": 500
           }
         }
       },
@@ -6132,6 +6224,18 @@
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6245,6 +6349,18 @@
             "required": true,
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
             "in": "query"
           }
         ],
@@ -6373,6 +6489,18 @@
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6489,6 +6617,18 @@
             "required": true,
             "description": "The milestone the session is for (global ID)",
             "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
             "in": "query"
           }
         ],

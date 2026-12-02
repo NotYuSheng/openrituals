@@ -6,12 +6,16 @@ import {
   delivery,
   HOURS_PER_DAY,
   type Milestone,
+  readTeamSettings,
   SessionChangeSchema,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
   type SprintItem,
+  type StatusLabels,
   sessionSummary,
+  ticketOutcome,
+  wentPastDue,
   withSummary,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -19,13 +23,27 @@ import type { Session } from "../auth/sessions.js";
 import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
+import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+
+const knownZone = (zone: string) => {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const query = z.object({
   group: groupParam,
   milestone: z.string().min(1).meta({
     description: "The milestone the session is for (global ID)",
     example: "gid://gitlab/Milestone/1",
+  }),
+  timeZone: z.string().max(64).refine(knownZone, "Unknown time zone").optional().meta({
+    description: "For dates such as 'went past due' (default UTC)",
+    example: "Asia/Singapore",
   }),
 });
 
@@ -85,7 +103,14 @@ class Refusal extends Error {
 
 const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
 
-const toTicket = (i: SprintItem, planned: boolean, inMilestone: boolean): SessionTicket => ({
+const toTicket = (
+  i: SprintItem,
+  planned: boolean,
+  inMilestone: boolean,
+  labels: StatusLabels,
+  today: string,
+  dayOf: (iso: string) => string,
+): SessionTicket => ({
   ref: i.ref,
   title: i.title,
   webUrl: i.webUrl,
@@ -94,6 +119,9 @@ const toTicket = (i: SprintItem, planned: boolean, inMilestone: boolean): Sessio
   planned,
   inMilestone,
   estimate: i.timeEstimate,
+  spent: i.timeSpent,
+  outcome: ticketOutcome(i, labels),
+  pastDue: wentPastDue(i, today, dayOf),
 });
 
 export function registerSessionRoutes(
@@ -127,6 +155,7 @@ export function registerSessionRoutes(
     me: Member,
     m: Milestone,
     fresh = false,
+    timeZone = "UTC",
   ) {
     const { data: sprint } = fresh
       ? await d.sprints.sprintFresh(session, team.group.path, m.id)
@@ -142,14 +171,22 @@ export function registerSessionRoutes(
         : saved?.plannedRefs
           ? new Set(saved.plannedRefs)
           : null;
+    const { settings } = readTeamSettings(
+      await stored(d.availability.store.getSettings(team.group.id)),
+    );
+    // Dates in the team's time zone, so "past due" doesn't flip around UTC midnight.
+    const dayOf = (iso: string) => localNow(timeZone, new Date(iso)).date;
+    const today = localNow(timeZone, clock()).date;
+    const ticket = (i: SprintItem, planned: boolean, inMilestone: boolean) =>
+      toTicket(i, planned, inMilestone, settings.statusLabels, today, dayOf);
     const tickets: SessionTicket[] = sprint.items.map((i) =>
-      toTicket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
+      ticket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
     );
     // Planned tickets taken out of the milestone are looked up, so "dropped" is honest.
     const missing = [...(plannedRefs ?? [])].filter((ref) => !tickets.some((t) => t.ref === ref));
     if (missing.length) {
       for (const i of await d.sprints.workItemsByRef(session, missing)) {
-        tickets.push(toTicket(i, true, false));
+        tickets.push(ticket(i, true, false));
       }
     }
     const unfinished = tickets.filter((t) => t.inMilestone && t.state === "open").map((t) => t.ref);
@@ -168,7 +205,13 @@ export function registerSessionRoutes(
       delivery: delivery(tickets, basis),
       tickets,
       unfinished,
+      sendBack: saved?.sendBack ?? [],
       exportedAt: saved?.exportedAt ?? null,
+      scheduledAt: saved?.scheduledAt ?? null,
+      // Only a committed plan's goal is the sprint goal; a draft's isn't.
+      goal: basis === "plan" && plan?.goal?.trim() ? plan.goal : null,
+      goalOutcome: saved?.goalOutcome ?? null,
+      goalNote: saved?.goalNote ?? "",
       lead: me.lead,
       canWrite: canWrite(session),
     };
@@ -203,11 +246,11 @@ export function registerSessionRoutes(
     const session = c.get("session");
     const d = ready();
     if (!session || !d) return c.json(unauthenticated, 401);
-    const { group, milestone } = c.req.valid("query");
+    const { group, milestone, timeZone } = c.req.valid("query");
     try {
       const { team, me } = await d.availability.directory.team(session, group);
       const m = await findMilestone(d, session, group, milestone);
-      return c.json(await load(d, session, team, me, m), 200);
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
@@ -217,13 +260,13 @@ export function registerSessionRoutes(
   app.openapi(changeRoute, async (c) => {
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
-    const { group, milestone } = c.req.valid("query");
+    const { group, milestone, timeZone } = c.req.valid("query");
     const body = c.req.valid("json");
     try {
       const ctx = await asLead(session, group, milestone);
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
-      const now = await load(d, session, team, me, m);
+      const now = await load(d, session, team, me, m, false, timeZone);
       const agenda = body.agenda ?? now.agenda;
       // A new agenda without a running item stops the timer: the old index may be gone.
       const current = body.current ?? (body.agenda ? -1 : undefined);
@@ -243,14 +286,17 @@ export function registerSessionRoutes(
         }
         await findMilestone(d, session, group, body.nextMilestone);
       }
-      for (const ref of Object.keys(body.decisions ?? {})) {
-        if (!now.unfinished.includes(ref)) {
-          throw new Refusal(
-            400,
-            "invalid_request",
-            `${ref} isn't an unfinished ticket in ${m.title}`,
-          );
+      // Any ticket still in the milestone: unfinished ones, and done ones the review sends
+      // back (moving or backlogging a closed ticket reopens it).
+      // Whether each decided ticket is sent back (decided while done), or simply decided.
+      const sendBackChanges: Record<string, boolean> = {};
+      for (const [ref, decision] of Object.entries(body.decisions ?? {})) {
+        const t = now.tickets.find((x) => x.ref === ref && x.inMilestone);
+        if (!t) throw new Refusal(400, "invalid_request", `${ref} isn't a ticket in ${m.title}`);
+        if (t.state === "closed" && decision === "close") {
+          throw new Refusal(400, "invalid_request", `${ref} is already closed`);
         }
+        sendBackChanges[ref] = t.state === "closed" && decision !== null;
       }
       await stored(
         d.availability.store.saveSession(
@@ -259,9 +305,12 @@ export function registerSessionRoutes(
           {
             // Only what changed: decisions as changes, merged with the saved ones under a lock.
             ...(body.agenda && { agenda: body.agenda }),
-            ...(body.decisions && { decisionChanges: body.decisions }),
+            ...(body.decisions && { decisionChanges: body.decisions, sendBackChanges }),
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),
+            ...(body.scheduledAt !== undefined && { scheduledAt: body.scheduledAt }),
+            ...(body.goalOutcome !== undefined && { goalOutcome: body.goalOutcome }),
+            ...(body.goalNote !== undefined && { goalNote: body.goalNote }),
             ...(current !== undefined && {
               current,
               itemStartedAt: current >= 0 ? clock().toISOString() : null,
@@ -270,7 +319,7 @@ export function registerSessionRoutes(
           me.gitlabUserId,
         ),
       );
-      return c.json(await load(d, session, team, me, m), 200);
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
@@ -280,12 +329,12 @@ export function registerSessionRoutes(
   app.openapi(applyRoute, async (c) => {
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
-    const { group, milestone } = c.req.valid("query");
+    const { group, milestone, timeZone } = c.req.valid("query");
     try {
       const ctx = await asLead(session, group, milestone, true);
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
-      const now = await load(d, session, team, me, m, true);
+      const now = await load(d, session, team, me, m, true, timeZone);
       const { data: sprint } = await d.sprints.sprint(session, team.group.path, m.id);
       const ids = new Map(sprint.items.map((i) => [i.ref, i.workItemId]));
       // Freeze "planned" before tickets move out, when there's no written plan to go by.
@@ -304,8 +353,16 @@ export function registerSessionRoutes(
       }
       const results: { ref: string; ok: boolean; error: string | null }[] = [];
       const open = new Set(now.unfinished);
+      const closedHere = new Set(
+        now.tickets.filter((t) => t.inMilestone && t.state === "closed").map((t) => t.ref),
+      );
       for (const [ref, decision] of Object.entries(now.decisions)) {
-        if (!open.has(ref)) continue; // already carried out, or done anyway
+        // Open tickets get any decision; closed ones only "move" or "backlog" (reopened).
+        // Anything else was already carried out, or is done anyway.
+        // Reopened only if the review sent it back while it was done: one closed after the
+        // decision was made is finished work, and stays as it is.
+        const reopen = closedHere.has(ref) && decision !== "close" && now.sendBack.includes(ref);
+        if (!open.has(ref) && !reopen) continue;
         const id = ids.get(ref);
         if (!id) {
           results.push({ ref, ok: false, error: "No GitLab work item ID; refresh and retry" });
@@ -321,7 +378,10 @@ export function registerSessionRoutes(
             id,
             decision === "close"
               ? { close: true }
-              : { milestoneId: decision === "move" ? now.nextMilestone : null },
+              : {
+                  milestoneId: decision === "move" ? now.nextMilestone : null,
+                  ...(reopen && { reopen: true }),
+                },
           );
           results.push({ ref, ok: true, error: null });
         } catch (err) {
@@ -339,12 +399,12 @@ export function registerSessionRoutes(
   app.openapi(exportRoute, async (c) => {
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
-    const { group, milestone } = c.req.valid("query");
+    const { group, milestone, timeZone } = c.req.valid("query");
     try {
       const ctx = await asLead(session, group, milestone, true);
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
-      const now = await load(d, session, team, me, m, true);
+      const now = await load(d, session, team, me, m, true, timeZone);
       const summary = sessionSummary({ ...now, hoursPerDay: HOURS_PER_DAY });
       await d.sprints.setMilestoneDescription(session, m, (current) =>
         withSummary(current, summary),
@@ -357,7 +417,7 @@ export function registerSessionRoutes(
           me.gitlabUserId,
         ),
       );
-      return c.json(await load(d, session, team, me, m), 200);
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

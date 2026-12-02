@@ -226,6 +226,8 @@ async function setup() {
     backlogCut: false,
     onWrite: async () => {},
     description: "Sprint notes by hand",
+    // Tickets (by iid) the sprint shows as closed, on 28 Nov.
+    closed: [] as number[],
   };
   const source = {
     milestones: async () => [...milestones],
@@ -250,7 +252,11 @@ async function setup() {
         { ...ticket(1, ["sam"], 16 * H, 4 * H), startDate: "2026-11-17", dueDate: "2026-11-27" },
         ticket(2, ["sam", "jordan"], 8 * H),
         ticket(3, ["contractor"], 8 * H),
-      ],
+      ].map((i) =>
+        planning.closed.includes(i.iid)
+          ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
+          : i,
+      ),
       truncated: false,
     }),
   } as unknown as GitLabSprintSource;
@@ -1916,6 +1922,120 @@ describe("sprint session API", () => {
       dropped: 1,
       added: 2,
     });
+  });
+
+  it("schedules the session, judges the goal, and shows each ticket's outcome", async () => {
+    const { as, store, planning } = await setup();
+    const m = "gid://gitlab/Milestone/1";
+    const saved = await store.savePlan(
+      5,
+      m,
+      {
+        goal: "Parser ready for review",
+        items: [
+          { ref: "my-team/core#1", assignees: ["sam"], startDate: null, dueDate: null },
+          { ref: "my-team/core#2", assignees: ["sam"], startDate: null, dueDate: null },
+        ],
+      },
+      4,
+    );
+    await store.markPlanCommitted(5, m, 4, null, saved.version);
+    planning.closed = [2];
+    expect((await patch(as, "sam", { goalOutcome: "met" })).status).toBe(403);
+    const s = await (
+      await patch(as, "jordan", {
+        scheduledAt: "2026-12-08T13:30:00.000Z",
+        goalOutcome: "partly",
+        goalNote: "Reviewed, not merged",
+      })
+    ).json();
+    expect(s).toMatchObject({
+      scheduledAt: "2026-12-08T13:30:00.000Z",
+      goal: "Parser ready for review",
+      goalOutcome: "partly",
+      goalNote: "Reviewed, not merged",
+    });
+    const byRef = Object.fromEntries(s.tickets.map((t: { ref: string }) => [t.ref, t])) as Record<
+      string,
+      { outcome: string; pastDue: boolean; spent: number }
+    >;
+    // core#1: open with 4 h logged, due 27 Nov (today is 23 Nov): partly, not yet past due.
+    expect(byRef["my-team/core#1"]).toMatchObject({
+      outcome: "partly",
+      pastDue: false,
+      spent: 4 * 3600,
+    });
+    expect(byRef["my-team/core#2"]).toMatchObject({ outcome: "done" });
+    expect(byRef["my-team/core#3"]).toMatchObject({ outcome: "not_started" });
+    expect(s.delivery).toMatchObject({ planned: 2, delivered: 1, plannedSpent: 4 * 3600 });
+    expect((await patch(as, "jordan", { goalOutcome: "brilliant" })).status).toBe(400);
+  });
+
+  it("reopens a done ticket the review sends back", async () => {
+    const { as, writes, planning, milestones, clock } = await setup();
+    planning.closed = [3];
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+    } as never);
+    clock.t += 30_000; // past the refresh throttle, so the new milestone is seen
+    await patch(as, "jordan", {
+      nextMilestone: "gid://gitlab/Milestone/2",
+      decisions: { "my-team/core#3": "move" },
+    });
+    const applied = await (
+      await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"))
+    ).json();
+    expect(applied.results).toEqual([{ ref: "my-team/core#3", ok: true, error: null }]);
+    expect(writes).toEqual([
+      {
+        id: "gid://gitlab/WorkItem/3",
+        change: { milestoneId: "gid://gitlab/Milestone/2", reopen: true },
+      },
+    ]);
+    // Closing an already closed ticket isn't a decision.
+    expect((await patch(as, "jordan", { decisions: { "my-team/core#3": "close" } })).status).toBe(
+      400,
+    );
+  });
+
+  it("leaves a ticket closed after its decision alone, and shows only a committed goal", async () => {
+    const { as, writes, planning, milestones, clock, store } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+    } as never);
+    clock.t += 30_000;
+    // Decided while open; then Sam finishes it in GitLab before the decisions are carried out.
+    await patch(as, "jordan", {
+      nextMilestone: "gid://gitlab/Milestone/2",
+      decisions: { "my-team/core#1": "move" },
+    });
+    planning.closed = [1];
+    const applied = await (
+      await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"))
+    ).json();
+    expect(applied.results).toEqual([]);
+    expect(writes).toEqual([]);
+    // A draft plan's goal isn't the sprint goal.
+    await store.savePlan(5, "gid://gitlab/Milestone/1", { goal: "Draft goal", items: [] }, 4);
+    expect((await (await as("sam").get(S)).json()).goal).toBeNull();
+  });
+
+  it("dates 'past due' in the team's time zone", async () => {
+    const { as, planning } = await setup();
+    // core#1 is due 27 Nov; closed 28 Nov 10:00 UTC, which is 28 Nov in Singapore and London.
+    planning.closed = [1];
+    const at = async (tz: string) =>
+      (await (await as("sam").get(`${S}&timeZone=${encodeURIComponent(tz)}`)).json()).tickets.find(
+        (t: { ref: string }) => t.ref === "my-team/core#1",
+      ).pastDue;
+    expect(await at("Asia/Singapore")).toBe(true);
+    // 10:00 UTC on 28 Nov is still 27 Nov in Pago Pago (UTC-11): on time.
+    expect(await at("Pacific/Pago_Pago")).toBe(false);
+    expect((await as("sam").get(`${S}&timeZone=Mars%2FOlympus`)).status).toBe(400);
   });
 
   it("keeps both leads' decisions when they decide at the same time", async () => {

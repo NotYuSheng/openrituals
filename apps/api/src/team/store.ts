@@ -2,6 +2,7 @@ import {
   type AgendaItem,
   DEFAULT_AGENDA,
   type Decision,
+  type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
   type PlanItemInput,
@@ -48,7 +49,7 @@ export interface AvailabilityStore {
   saveSession(
     groupId: number,
     milestoneId: string,
-    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
+    change: SessionChange,
     by: number,
   ): Promise<StoredSession>;
   getPlan(groupId: number, milestoneId: string): Promise<StoredPlan | null>;
@@ -204,6 +205,12 @@ const fromPushRow = (r: PushRow): StoredPush => ({
 const PUSH_COLUMNS = `id, gitlab_user_id, group_id, group_path, scope, endpoint, p256dh, auth,
   standup_time, time_zone, last_reminded_on::text as last_reminded_on`;
 
+/** A change to a session: decisions and send-backs as changes, merged under a lock. */
+export type SessionChange = Partial<StoredSession> & {
+  decisionChanges?: Record<string, Decision | null>;
+  sendBackChanges?: Record<string, boolean>;
+};
+
 export interface StoredSession {
   agenda: AgendaItem[];
   current: number;
@@ -213,6 +220,21 @@ export interface StoredSession {
   nextMilestone: string | null;
   exportedAt: string | null;
   plannedRefs: string[] | null;
+  scheduledAt: string | null;
+  goalOutcome: GoalOutcome | null;
+  goalNote: string;
+  /** Done tickets the review sent back (decided while closed): only these get reopened. */
+  sendBack: string[];
+}
+
+/** Saved send-backs with changes applied (true adds, false removes). */
+function mergeSendBack(saved: string[], changes: Record<string, boolean> | undefined) {
+  const out = new Set(saved);
+  for (const [ref, on] of Object.entries(changes ?? {})) {
+    if (on) out.add(ref);
+    else out.delete(ref);
+  }
+  return [...out];
 }
 
 /** Saved decisions with changes applied (null clears one). */
@@ -237,6 +259,10 @@ const NEW_SESSION: StoredSession = {
   nextMilestone: null,
   exportedAt: null,
   plannedRefs: null,
+  scheduledAt: null,
+  goalOutcome: null,
+  goalNote: "",
+  sendBack: [],
 };
 
 interface SessionRow {
@@ -248,6 +274,10 @@ interface SessionRow {
   next_milestone: string | null;
   exported_at: Date | null;
   planned_refs: string[] | null;
+  scheduled_at: Date | null;
+  goal_outcome: GoalOutcome | null;
+  goal_note: string;
+  send_back: string[];
 }
 
 const fromSessionRow = (r: SessionRow): StoredSession => ({
@@ -259,10 +289,14 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   nextMilestone: r.next_milestone,
   exportedAt: r.exported_at?.toISOString() ?? null,
   plannedRefs: r.planned_refs,
+  scheduledAt: r.scheduled_at?.toISOString() ?? null,
+  goalOutcome: r.goal_outcome,
+  goalNote: r.goal_note,
+  sendBack: r.send_back,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at, planned_refs`;
+  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -483,37 +517,38 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return row ? fromSessionRow(row) : null;
   }
 
-  async saveSession(
-    groupId: number,
-    milestoneId: string,
-    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
-    by: number,
-  ) {
+  async saveSession(groupId: number, milestoneId: string, change: SessionChange, by: number) {
     // Read, merge and write in one transaction, so two leads' changes don't undo each other.
     return this.sql.begin(async (tx) => {
       const q = tx as unknown as Sql;
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const { decisionChanges, ...rest } = change;
+      const { decisionChanges, sendBackChanges, ...rest } = change;
       const base = row ? fromSessionRow(row) : NEW_SESSION;
       const next = {
         ...base,
         ...rest,
         decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
+        sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
       };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
-          notes, decisions, next_milestone, exported_at, planned_refs, updated_by)
+          notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
+          goal_outcome, goal_note, send_back, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
-          ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)}, ${by})
+          ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
+          ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote},
+          ${q.json(next.sendBack as never)}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
           next_milestone = excluded.next_milestone, exported_at = excluded.exported_at,
-          planned_refs = excluded.planned_refs,
+          planned_refs = excluded.planned_refs, scheduled_at = excluded.scheduled_at,
+          goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
+          send_back = excluded.send_back,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);
@@ -923,18 +958,15 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const s = this.#sessions.get(`${groupId}\n${milestoneId}`);
     return s ? structuredClone(s) : null;
   }
-  async saveSession(
-    groupId: number,
-    milestoneId: string,
-    change: Partial<StoredSession> & { decisionChanges?: Record<string, Decision | null> },
-  ) {
+  async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
-    const { decisionChanges, ...rest } = structuredClone(change);
+    const { decisionChanges, sendBackChanges, ...rest } = structuredClone(change);
     const base = this.#sessions.get(key) ?? NEW_SESSION;
     const next = {
       ...base,
       ...rest,
       decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
+      sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
     };
     this.#sessions.set(key, next);
     return structuredClone(next);

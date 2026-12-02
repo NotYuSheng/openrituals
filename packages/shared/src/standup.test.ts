@@ -115,25 +115,44 @@ describe("session helpers", () => {
       planned: true,
       inMilestone: true,
       estimate: 8 * 3600,
+      spent: 4 * 3600,
+      outcome: "partly" as const,
+      pastDue: false,
       ...over,
     });
     const tickets = [
-      t("a", { state: "closed" }),
+      t("a", { state: "closed", pastDue: true }),
       t("b", {}),
       t("c", { planned: false, state: "closed" }),
       t("d", { inMilestone: false }),
     ];
     const d = delivery(tickets, "plan");
-    expect(d).toMatchObject({ planned: 3, delivered: 1, added: 1, addedDelivered: 1, dropped: 1 });
+    expect(d).toMatchObject({
+      planned: 3,
+      delivered: 1,
+      added: 1,
+      addedDelivered: 1,
+      dropped: 1,
+      plannedSpent: 3 * 4 * 3600,
+      pastDue: 1,
+    });
     const summary = sessionSummary({
       milestone: { title: "Sprint 2" },
+      goal: "Alerts reach the chat",
+      goalOutcome: "partly",
+      goalNote: "Staging only <!-- sneaky -->",
       delivery: d,
       decisions: { b: "move" },
       tickets,
       notes: "Ship it",
       hoursPerDay: 8,
     });
-    expect(summary).toContain("Delivered **1 of 3** planned tickets (1 of 3 days estimated)");
+    expect(summary).toContain(
+      "Delivered **1 of 3** planned tickets (1 of 3 days estimated, 1.5 days logged)",
+    );
+    expect(summary).toContain("Sprint goal: Alerts reach the chat: **partly met**. Staging only");
+    expect(summary).not.toContain("<!-- sneaky");
+    expect(summary).toContain("- Went past due: 1");
     expect(summary).toContain("- b b: move to next sprint");
     const once = withSummary("By hand", summary);
     const twice = withSummary(once, "Newer");
@@ -158,6 +177,9 @@ describe("session helpers", () => {
           planned: true,
           inMilestone: false,
           estimate: 0,
+          spent: 0,
+          outcome: "done",
+          pastDue: false,
         },
       ],
       "plan",
@@ -190,5 +212,25 @@ describe("session helpers", () => {
     expect(withSummary(once, "second")).toBe(
       "note <!-- /openrituals:session --> stray\n\n<!-- openrituals:session -->\nsecond\n<!-- /openrituals:session -->",
     );
+  });
+
+  it("says how far a ticket got, and whether it went past due", async () => {
+    const { ticketOutcome, wentPastDue } = await import("./session.js");
+    const { DEFAULT_STATUS_LABELS: L } = await import("./status.js");
+    const item = { state: "open" as const, labels: [] as string[], timeSpent: 0 };
+    expect(ticketOutcome({ ...item, state: "closed" }, L)).toBe("done");
+    expect(ticketOutcome(item, L)).toBe("not_started");
+    expect(ticketOutcome({ ...item, timeSpent: 60 }, L)).toBe("partly");
+    expect(ticketOutcome({ ...item, labels: [L.in_progress[0] as string] }, L)).toBe("partly");
+    const due = { state: "open" as const, dueDate: "2026-12-04", closedAt: null };
+    expect(wentPastDue(due, "2026-12-04")).toBe(false);
+    expect(wentPastDue(due, "2026-12-05")).toBe(true);
+    expect(wentPastDue({ ...due, state: "closed", closedAt: "2026-12-05T09:00:00Z" }, "x")).toBe(
+      true,
+    );
+    expect(wentPastDue({ ...due, state: "closed", closedAt: "2026-12-03T09:00:00Z" }, "x")).toBe(
+      false,
+    );
+    expect(wentPastDue({ ...due, dueDate: null }, "2027-01-01")).toBe(false);
   });
 });
