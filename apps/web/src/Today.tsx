@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
 import { LEVEL_LABEL } from "./healthLayout.js";
+import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
 
@@ -127,6 +128,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       )}
       {group && (!context || !feed) && !error && <p>Loading today…</p>}
       {feed && <TeamFeed feed={feed} />}
+      {group && <ReminderSetting group={group} />}
       {context?.integrations?.editable && (
         <ChatSetting
           group={group}

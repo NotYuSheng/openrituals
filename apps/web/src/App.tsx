@@ -1,7 +1,9 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { HealthPage } from "./Health.js";
+import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
+import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { RitualsPage } from "./Rituals.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
@@ -18,6 +20,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
 
 async function getJson(url: string) {
   const res = await fetch(url, { credentials: "same-origin" });
+  noteResponse(res);
   const body = await res.json().catch(() => null);
   const parsed = res.ok ? null : ErrorSchema.safeParse(body);
   return {
@@ -54,13 +57,15 @@ export function App() {
 
   const loadMe = useCallback(() => {
     getJson("/api/v1/me")
-      .then(({ status, body }) =>
+      .then(({ status, body }) => {
+        // Signed out (or the session ended elsewhere): keep nobody's data on the device.
+        if (status === 401) void clearOfflineData();
         setMe(
           status === 401
             ? { kind: "ok", value: null }
             : { kind: "ok", value: MeSchema.parse(body) },
-        ),
-      )
+        );
+      })
       .catch((err: unknown) => setMe({ kind: "error", message: String(err) }));
   }, []);
 
@@ -79,8 +84,16 @@ export function App() {
   }, [loadMe]);
 
   const signOut = async () => {
-    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
-    loadMe();
+    try {
+      await forgetPush();
+      await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // Offline or the API is down: the device is still cleared below.
+    } finally {
+      // Nothing of this person's stays on the device for the next one.
+      await clearOfflineData();
+      loadMe();
+    }
   };
 
   // Keep the query (e.g. a shared ?by=&filter= view) and hash through sign-in.
@@ -104,6 +117,7 @@ export function App() {
           <TopNav page={page} group={group} go={go} />
         )}
       </header>
+      <OfflineBanner />
 
       {signinError && (
         <p role="alert" style={{ color: "#8A3A0B" }}>
@@ -213,6 +227,7 @@ export function App() {
         <p style={{ color: "#59606B" }}>
           API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
           <a href="/docs">API docs</a>
+          <InstallHint />
         </p>
       )}
     </main>

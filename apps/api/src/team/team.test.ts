@@ -9,6 +9,7 @@ import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
 import { TeamDirectory } from "./directory.js";
 import { FetchIcsError } from "./fetch-ics.js";
+import { pushEndpointProblem, remindStandups } from "./push.js";
 import { MemoryRetroBus } from "./retro-bus.js";
 import { MemoryRetroStore } from "./retro-store.js";
 import { MemoryAvailabilityStore } from "./store.js";
@@ -160,6 +161,16 @@ async function setup() {
   const store = new MemoryAvailabilityStore();
   const clock = { t: 1_000_000 };
   const directory = new TeamDirectory(client, () => clock.t);
+  // Push messages the fake sender "sent"; endpoints containing "gone" are dead.
+  const pushed: { endpoint: string; payload: { title: string; url: string } }[] = [];
+  const pushSender = {
+    publicKey: "BPUBLICKEY-for-tests-0123456789",
+    send: async (sub: { endpoint: string }, payload: { title: string; url: string }) => {
+      if (sub.endpoint.includes("gone")) return "gone" as const;
+      pushed.push({ endpoint: sub.endpoint, payload });
+      return "sent" as const;
+    },
+  };
   // Chat messages the fake webhook received.
   const chat: { url: string; body: { text: string } }[] = [];
   const postWebhook = async (url: string, body: unknown) => {
@@ -253,6 +264,7 @@ async function setup() {
     gitlab: client,
     sprints,
     retros: { store: new MemoryRetroStore(), bus: new MemoryRetroBus() },
+    push: pushSender,
     availability: { directory, store, fetchIcs, postWebhook },
     auth: {
       oauth,
@@ -275,7 +287,20 @@ async function setup() {
         }),
     };
   };
-  return { gl, store, clock, as, app, feeds, milestones, chat, writes, planning };
+  return {
+    gl,
+    store,
+    clock,
+    as,
+    app,
+    feeds,
+    milestones,
+    chat,
+    writes,
+    planning,
+    pushed,
+    pushSender,
+  };
 }
 
 const RANGE = "group=my-team&from=2026-11-16&to=2026-11-29";
@@ -1854,5 +1879,127 @@ describe("sprint session API", () => {
       await patch(as, "jordan", { agenda: [{ id: "a", title: "Only item", minutes: 5 }] })
     ).json();
     expect(s).toMatchObject({ current: -1, itemStartedAt: null });
+  });
+});
+
+describe("push reminders", () => {
+  const P = "/api/v1/push/subscriptions?group=my-team";
+  const sub = (endpoint: string, standupTime = "09:00", timeZone = "Europe/London") => ({
+    subscription: { endpoint, keys: { p256dh: "BKEY", auth: "AUTH" } },
+    standupTime,
+    timeZone,
+  });
+
+  it("subscribes a browser to the team's standup reminder, and unsubscribes it", async () => {
+    const { as } = await setup();
+    const ep = "https://push.example.com/send/sam-1";
+    const res = await as("sam").send("POST", P, sub(ep));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      available: true,
+      subscribed: { standupTime: "09:00", timeZone: "Europe/London" },
+    });
+    const status = await (
+      await as("sam").get(`/api/v1/push?group=my-team&endpoint=${encodeURIComponent(ep)}`)
+    ).json();
+    expect(status.subscribed).toMatchObject({ standupTime: "09:00" });
+    expect((await as("sam").send("POST", P, sub(ep, "25:00"))).status).toBe(400);
+    expect((await as("sam").send("POST", P, sub(ep, "09:00", "Mars/Olympus"))).status).toBe(400);
+    expect((await as("sam").send("POST", P, sub("http://insecure.example/x"))).status).toBe(400);
+    // Endpoints the API would post to: never local or private addresses.
+    for (const bad of ["https://127.0.0.1/x", "https://localhost/x", "https://[::1]/x"]) {
+      expect((await as("sam").send("POST", P, sub(bad))).status).toBe(400);
+    }
+    await as("sam").send("DELETE", P, { endpoint: ep });
+    const after = await (
+      await as("sam").get(`/api/v1/push?group=my-team&endpoint=${encodeURIComponent(ep)}`)
+    ).json();
+    expect(after.subscribed).toBeNull();
+  });
+
+  it("reminds once a day after the chosen time, unless posted or off, and drops dead endpoints", async () => {
+    const { as, store, pushed, pushSender } = await setup();
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam"));
+    await as("alex").send("POST", P, sub("https://push.example.com/send/alex"));
+    await as("jordan").send("POST", P, sub("https://push.example.com/send/jordan"));
+    // Sam's old browser no longer exists; the push service says so when sent to.
+    await as("sam").send("POST", P, sub("https://push.example.com/gone/sam-old"));
+    // Alex is on leave today; Jordan already posted.
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(2),
+      startDate: "2026-11-23",
+      endDate: "2026-11-23",
+    });
+    await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      rag: "green",
+    });
+
+    // 08:30 in London: not yet.
+    expect(await remindStandups(store, pushSender, new Date("2026-11-23T08:30:00Z"))).toBe(0);
+    // 09:05: Sam only.
+    expect(await remindStandups(store, pushSender, new Date("2026-11-23T09:05:00Z"))).toBe(1);
+    expect(pushed).toEqual([
+      {
+        endpoint: "https://push.example.com/send/sam",
+        payload: expect.objectContaining({ title: "Standup due", url: "/today?group=my-team" }),
+      },
+    ]);
+    // Not again the same day.
+    expect(await remindStandups(store, pushSender, new Date("2026-11-23T11:00:00Z"))).toBe(0);
+    // The dead endpoint was dropped.
+    expect((await store.allPush()).map((x) => x.endpoint)).not.toContain(
+      "https://push.example.com/gone/sam-old",
+    );
+  });
+
+  it("forgets a browser's reminders in every team on sign-out", async () => {
+    const { as, store } = await setup();
+    const ep = "https://push.example.com/send/sam-shared";
+    await as("sam").send("POST", P, sub(ep));
+    await as("jordan").send("POST", P, sub(ep)); // the next person on the same device
+    expect((await as("sam").send("POST", "/api/v1/push/forget", { endpoint: ep })).status).toBe(
+      204,
+    );
+    expect((await store.allPush()).map((x) => x.gitlabUserId)).toEqual([4]);
+  });
+
+  it("claims each reminder once, gives it back when sending fails, drops people who left", async () => {
+    const { as, store, pushed, pushSender } = await setup();
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam"));
+    await as("alex").send("POST", P, sub("https://push.example.com/send/alex"));
+    const at = new Date("2026-11-23T09:05:00Z");
+    let fail = true;
+    const flaky = {
+      ...pushSender,
+      send: async (x: { endpoint: string }, payload: { title: string; url: string }) => {
+        if (fail && x.endpoint.endsWith("/alex")) throw new Error("push service down");
+        return pushSender.send(x, payload);
+      },
+    };
+    // Two runs at once (or two replicas): Sam is reminded once; Alex's send fails.
+    const runs = await Promise.all([
+      remindStandups(store, flaky, at),
+      remindStandups(store, flaky, at),
+    ]);
+    expect(runs.reduce((a, b) => a + b, 0)).toBe(1);
+    expect(pushed.map((x) => x.endpoint)).toEqual(["https://push.example.com/send/sam"]);
+    // Alex's claim was given back, so the next run tries again.
+    fail = false;
+    expect(await remindStandups(store, flaky, new Date("2026-11-23T09:06:00Z"))).toBe(1);
+    // Someone who left the team (or is signed out everywhere) is dropped, not reminded.
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam", "10:00"));
+    const left = async (x: { gitlabUserId: number }) =>
+      (x.gitlabUserId === 3 ? "gone" : "member") as "gone" | "member";
+    expect(await remindStandups(store, pushSender, new Date("2026-11-23T10:01:00Z"), left)).toBe(0);
+    expect((await store.allPush()).map((x) => x.gitlabUserId)).toEqual([2]);
+  });
+
+  it("only accepts public https push endpoints", () => {
+    expect(pushEndpointProblem("https://fcm.googleapis.com/fcm/send/abc")).toBeNull();
+    expect(pushEndpointProblem("http://push.example.com/x")).toMatch(/https/);
+    expect(pushEndpointProblem("https://10.0.0.5/x")).toMatch(/private/);
+    expect(pushEndpointProblem("https://[::ffff:127.0.0.1]/x")).toMatch(/private/);
+    expect(pushEndpointProblem("https://api.localhost/x")).toMatch(/local/);
+    expect(pushEndpointProblem("not a url")).toMatch(/URL/);
   });
 });
