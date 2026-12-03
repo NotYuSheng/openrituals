@@ -54,3 +54,33 @@ describe("calendar layout", () => {
     expect(withKind("time_off", "Alex: Exam")).toBe("Time off: Alex: Exam");
   });
 });
+
+describe("calendar entries as drafted", () => {
+  it("shortens starts and dues, and marks open ones past due", async () => {
+    const { entryView } = await import("./Calendar.js");
+    expect(
+      entryView(
+        { kind: "start", label: "Starts: Load-test harness", ref: "my-team/core#46" },
+        "2026-11-12",
+        "2026-11-29",
+      ),
+    ).toEqual({ style: "start", text: "▸ core#46 Load-test harness" });
+    expect(
+      entryView(
+        { kind: "due", label: "Due: Load-test harness", ref: "my-team/core#46" },
+        "2026-11-18",
+        "2026-11-29",
+      ),
+    ).toEqual({ style: "late", text: "core#46 due · open: Load-test harness" });
+    expect(
+      entryView(
+        { kind: "due", label: "Due: Clustering", ref: "my-team/app#108" },
+        "2026-12-04",
+        "2026-11-29",
+      ),
+    ).toEqual({ style: "due", text: "app#108 due: Clustering" });
+    expect(
+      entryView({ kind: "holiday", label: "Founders' Day", ref: null }, "2026-12-02", "2026-11-29"),
+    ).toEqual({ style: "holiday", text: "Holiday: Founders' Day" });
+  });
+});
