@@ -79,6 +79,15 @@ export function pendingDecisions(s: Pick<SessionState, "decisions" | "tickets" |
   }).length;
 }
 
+/** "3 Dec, 17:05" in the viewer's time zone. */
+export const exportedText = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 /** A datetime-local value (local time) for an ISO time, and back. */
 const toLocalInput = (iso: string | null) => {
   if (!iso) return "";
@@ -281,7 +290,7 @@ function AgendaNumber({ n, state }: { n: number; state: "past" | "now" | "next" 
       aria-hidden="true"
       className={cn(
         "flex size-[22px] flex-none items-center justify-center rounded-full text-xs font-bold",
-        state === "past" && "bg-ok text-white",
+        state === "past" && "bg-ok-soft text-ok-ink",
         state === "now" && "bg-primary text-white",
         state === "next" && "bg-muted text-ink-2",
       )}
@@ -347,8 +356,8 @@ function Agenda({
                     className={cn(row, "hover:bg-muted disabled:opacity-50")}
                     disabled={busy}
                     onClick={() => onChange({ current: i })}
+                    aria-label={`Start ${a.title}`}
                   >
-                    <span className="sr-only">Start </span>
                     {inner}
                   </button>
                 ) : (
@@ -400,28 +409,20 @@ function Agenda({
           ))}
         </ol>
       )}
-      <div
-        className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-muted px-2.5 pt-2.5 pb-1 text-ink-2"
-        aria-live="polite"
-      >
-        {item ? (
-          <>
-            <span>Now: {item.title}</span>
-            {left !== null && (
-              <span
-                role="timer"
-                className={cn(
-                  "font-bold tabular-nums",
-                  left < 0 && "text-destructive",
-                  present && "text-4xl",
-                )}
-              >
-                {leftText(left)}
-              </span>
+      <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-muted px-2.5 pt-2.5 pb-1 text-ink-2">
+        {/* Only the item is announced; the clock ticking every second is not. */}
+        <span aria-live="polite">{item ? `Now: ${item.title}` : "Not started"}</span>
+        {item && left !== null && (
+          <span
+            role="timer"
+            className={cn(
+              "font-bold tabular-nums",
+              left < 0 && "text-destructive",
+              present && "text-4xl",
             )}
-          </>
-        ) : (
-          <span>Not started</span>
+          >
+            {leftText(left)}
+          </span>
         )}
       </div>
       {canRun && (
@@ -494,13 +495,11 @@ function Header({
   const [when, setWhen] = useState(toLocalInput(s.scheduledAt));
   useEffect(() => setWhen(toLocalInput(s.scheduledAt)), [s.scheduledAt]);
   const message = [
-    status ||
-      (s.exportedAt ? `Notes last exported ${s.exportedAt.slice(0, 16).replace("T", " ")}.` : ""),
+    status || (s.exportedAt ? `Notes last exported ${exportedText(s.exportedAt)}.` : ""),
     s.lead && !s.canWrite ? "Exporting needs OpenRituals to have write access to GitLab." : "",
   ]
     .filter(Boolean)
     .join(" ");
-  if (!message && !(s.lead && !present)) return null;
   return (
     <div className="flex flex-wrap items-end gap-3">
       {s.lead && !present && (
@@ -522,7 +521,7 @@ function Header({
           />
         </div>
       )}
-      <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         {message}
       </p>
     </div>
@@ -839,6 +838,7 @@ function Notes({
 }) {
   const [notes, setNotes] = useState(s.notes);
   useEffect(() => setNotes(s.notes), [s.notes]);
+  const id = useId();
   return (
     <section aria-labelledby="notes-h" className={cn(CARD, "flex flex-col gap-2.5 px-5 py-4")}>
       <h4 id="notes-h" className="font-bold">
@@ -846,8 +846,11 @@ function Notes({
       </h4>
       {s.lead ? (
         <>
+          <Label htmlFor={`${id}-notes`} className="sr-only">
+            Session notes
+          </Label>
           <Textarea
-            aria-labelledby="notes-h"
+            id={`${id}-notes`}
             rows={4}
             maxLength={10000}
             className="min-h-24"
