@@ -398,7 +398,7 @@ export function PlanView({ group }: { group: string }) {
             />
           </div>
 
-          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(260px,320px)_1fr]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
             <section
               className="rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold"
               aria-labelledby="plan-ready-h"

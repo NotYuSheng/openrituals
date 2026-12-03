@@ -592,7 +592,7 @@ function Delivery({
             : "committed is the milestone's tickets (no plan was written)"}
         </span>
       </div>
-      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-2 min-[864px]:grid-cols-4">
         {tiles.map((t) => (
           <li key={t.l} className="flex flex-col gap-0.5 rounded-[10px] border border-border p-3">
             <strong className="text-[26px] leading-tight font-bold">{t.v}</strong>

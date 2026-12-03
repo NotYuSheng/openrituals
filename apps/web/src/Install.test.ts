@@ -50,4 +50,28 @@ describe("sync time from responses", () => {
     noteSync({ sync: { syncedAt: "2026-12-03T10:05:00Z" } }); // after stopping: not heard
     expect(seen).toEqual([null, "2026-12-03T09:58:00Z", null]);
   });
+
+  it("is kept when another status mounts for the same team, and reset for a new team", async () => {
+    const { noteSync, onSync, syncGroup } = await import("./sync.js");
+    syncGroup("my-team");
+    noteSync({ sync: { syncedAt: "2026-12-03T11:00:00Z" } });
+    syncGroup("my-team"); // the phone drawer's status mounting
+    const seen: (string | null)[] = [];
+    const stop = onSync((at) => seen.push(at));
+    syncGroup("other-team");
+    stop();
+    expect(seen).toEqual(["2026-12-03T11:00:00Z", null]);
+  });
+
+  it("ignores a late answer for the team that was switched away from", async () => {
+    const { noteSync, onSync, syncGroup } = await import("./sync.js");
+    syncGroup("core");
+    syncGroup("infra");
+    const seen: (string | null)[] = [];
+    const stop = onSync((at) => seen.push(at));
+    noteSync({ sync: { syncedAt: "2026-12-03T12:00:00Z" } }, "/api/v1/milestones?group=core");
+    noteSync({ sync: { syncedAt: "2026-12-03T12:01:00Z" } }, "/api/v1/milestones?group=infra");
+    stop();
+    expect(seen).toEqual([null, "2026-12-03T12:01:00Z"]);
+  });
 });

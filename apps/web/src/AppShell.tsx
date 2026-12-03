@@ -1,5 +1,22 @@
 import { GroupsResponseSchema, type Me } from "@openrituals/shared";
-import { ChevronDown, Inbox, LogOut, Settings } from "lucide-react";
+import {
+  CalendarDays,
+  ChartGantt,
+  ChevronDown,
+  ChevronsUpDown,
+  HeartPulse,
+  Inbox,
+  ListChecks,
+  LogOut,
+  type LucideIcon,
+  Menu,
+  MessagesSquare,
+  Presentation,
+  Settings,
+  StickyNote,
+  Sun,
+  Users,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,23 +30,23 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
-import {
-  PAGE_NAME,
-  type Page,
-  pageHref,
-  SECTION_HOME,
-  SECTIONS,
-  type Section,
-  sectionOf,
-} from "./nav.js";
-import { onSync, resetSync } from "./sync.js";
+import { PAGE_NAME, type Page, pageHref, SECTION_HOME, SECTIONS, sectionOf } from "./nav.js";
+import { onSync, syncGroup } from "./sync.js";
 
 /**
- * The app shell (#69, rebuilt on shadcn/ui in #78): top bar with the team switcher,
- * sections, sync status, inbox, settings and your avatar; the section's pages as tabs
- * underneath; on phones, a bottom tab bar. Styles follow the drafts' top bar.
+ * The app shell (#69, on shadcn/ui since #78, sidebar since #88): a left sidebar with every
+ * page, the team switcher, sync status and your menu; on phones, a slim top bar with a menu
+ * drawer and a bottom tab bar. Colours and type follow the design drafts.
  */
 
 type Go = (page: Page, group: string) => void;
@@ -43,6 +60,7 @@ export function PageLink({
   children,
   className,
   label,
+  marked = true,
 }: {
   to: Page;
   group: string;
@@ -51,11 +69,13 @@ export function PageLink({
   children: ReactNode;
   className?: string;
   label?: string;
+  /** False for a second link to the same page, so only one says "current page". */
+  marked?: boolean;
 }) {
   return (
     <a
       href={pageHref(to, group)}
-      aria-current={current ? "page" : undefined}
+      aria-current={current && marked ? "page" : undefined}
       aria-label={label}
       className={className}
       onClick={(e) => {
@@ -93,8 +113,101 @@ const Logo = () => (
   </svg>
 );
 
-/** A bar on wide screens; the brand, team and avatar on phones (one row). */
-export function TopBar({
+const PAGE_ICON: Record<Page, LucideIcon> = {
+  today: Sun,
+  roadmap: ChartGantt,
+  health: HeartPulse,
+  calendar: CalendarDays,
+  standup: MessagesSquare,
+  planning: ListChecks,
+  retro: StickyNote,
+  session: Presentation,
+  availability: Users,
+  settings: Settings,
+};
+
+/** Every page in one list: Today, then Sprint, Rituals and Team with their pages. */
+function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
+  // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
+  const uid = useId();
+  const item = (p: Page) => {
+    const Icon = PAGE_ICON[p];
+    const on = page === p;
+    return (
+      <li key={p}>
+        <PageLink
+          to={p}
+          group={group}
+          go={go}
+          current={on}
+          className={cn(
+            "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
+            // The current page: accent fill, bold text and a bar, not colour alone.
+            on &&
+              "bg-accent font-semibold text-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary hover:bg-accent",
+          )}
+        >
+          <Icon className="size-[18px] flex-none" aria-hidden="true" />
+          {PAGE_NAME[p]}
+        </PageLink>
+      </li>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col gap-0.5">{item("today")}</ul>
+      {SECTIONS.map((s) => (
+        <div key={s.id} className="flex flex-col gap-1">
+          <h2
+            id={`${uid}-${s.id}`}
+            className="px-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+          >
+            {s.name}
+          </h2>
+          <ul aria-labelledby={`${uid}-${s.id}`} className="flex flex-col gap-0.5">
+            {s.pages.map(item)}
+          </ul>
+        </div>
+      ))}
+      <ul className="flex flex-col gap-0.5">
+        <li>
+          <span
+            aria-disabled="true"
+            title="Comes with drafts to approve"
+            className="flex min-h-11 items-center gap-3 rounded-md px-3 text-muted-foreground"
+          >
+            <Inbox className="size-[18px] flex-none" aria-hidden="true" />
+            Inbox
+            <span className="ml-auto rounded border border-dashed border-input px-1.5 text-xs">
+              soon
+            </span>
+          </span>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+const Brand = ({ page, group, go }: { page: Page; group: string; go: Go }) => (
+  <PageLink
+    to="today"
+    group={group}
+    go={go}
+    current={page === "today"}
+    marked={false}
+    label="OpenRituals, go to Today"
+    className="inline-flex min-h-11 items-center gap-2.5 text-base font-bold text-primary no-underline"
+  >
+    <Logo />
+    <span className="text-foreground">OpenRituals</span>
+  </PageLink>
+);
+
+/**
+ * Wide screens (#88): one sidebar with every page, the team, sync status and you.
+ * Phones: a slim top bar with a menu button that opens the same list as a drawer.
+ */
+export function Sidebar({
   page,
   group,
   go,
@@ -109,104 +222,70 @@ export function TopBar({
   onGroup: (g: string) => void;
   onSignOut: () => void;
 }) {
-  const section = sectionOf(page);
+  const [open, setOpen] = useState(false);
+  // Widening past the phone layout leaves no drawer open over the sidebar.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => wide.matches && setOpen(false);
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   return (
-    <header className="border-b border-border bg-card">
-      <div className="mx-auto flex min-h-15 max-w-[1360px] items-center gap-2 px-4 sm:gap-3 sm:px-6">
-        <PageLink
-          to="today"
-          group={group}
-          go={go}
-          current={page === "today"}
-          className="inline-flex min-h-11 items-center gap-2.5 text-base font-bold text-primary no-underline"
-        >
-          <Logo />
-          <span className="text-foreground">OpenRituals</span>
-        </PageLink>
-        <TeamSwitcher group={group} onChange={onGroup} />
-        <nav aria-label="Sections" className="ml-2 hidden gap-1 sm:flex">
-          {SECTIONS.map((s) => (
-            <PageLink
-              key={s.id}
-              to={SECTION_HOME[s.id]}
-              group={group}
-              go={go}
-              current={section === s.id}
-              className={cn(
-                "inline-flex min-h-11 items-center rounded-md px-3 font-medium text-ink-2 no-underline hover:bg-muted",
-                section === s.id &&
-                  "bg-accent font-semibold text-accent-foreground hover:bg-accent",
-              )}
-            >
-              {s.name}
-            </PageLink>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-2">
-          <SyncStatus group={group} />
-          <span
-            role="img"
-            aria-label="Agent inbox: comes with drafts to approve"
-            title="Agent inbox: comes with drafts to approve"
-            className="hidden size-11 items-center justify-center rounded-md border border-dashed border-input bg-card text-muted-foreground sm:inline-flex"
-          >
-            <Inbox className="size-[18px]" aria-hidden="true" />
-          </span>
-          <PageLink
-            to="settings"
-            group={group}
-            go={go}
-            current={page === "settings"}
-            label="Settings"
-            className={cn(
-              "hidden size-11 items-center justify-center rounded-md border border-input bg-card text-ink-2 sm:inline-flex",
-              page === "settings" && "border-primary bg-accent",
-            )}
-          >
-            <Settings className="size-[18px]" aria-hidden="true" />
-          </PageLink>
-          <AvatarMenu me={me} onSignOut={onSignOut} />
+    <>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex">
+        <div className="flex flex-col gap-3 px-3 pt-3 pb-2">
+          <div className="px-1">
+            <Brand page={page} group={group} go={go} />
+          </div>
+          <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
-      </div>
-      {section && <PageTabs section={section} page={page} group={group} go={go} />}
-    </header>
-  );
-}
-
-function PageTabs({
-  section,
-  page,
-  group,
-  go,
-}: {
-  section: Section;
-  page: Page;
-  group: string;
-  go: Go;
-}) {
-  const s = SECTIONS.find((x) => x.id === section);
-  if (!s) return null;
-  return (
-    <nav
-      aria-label={`${s.name} pages`}
-      className="mx-auto flex max-w-[1360px] gap-1 overflow-x-auto px-4 sm:px-6"
-    >
-      {s.pages.map((p) => (
-        <PageLink
-          key={p}
-          to={p}
-          group={group}
-          go={go}
-          current={page === p}
-          className={cn(
-            "inline-flex min-h-11 items-center whitespace-nowrap border-b-2 border-transparent px-3 text-ink-2 no-underline",
-            page === p && "border-primary font-semibold text-accent-foreground",
-          )}
-        >
-          {PAGE_NAME[p]}
-        </PageLink>
-      ))}
-    </nav>
+        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+          <NavList page={page} group={group} go={go} />
+        </nav>
+        <div className="flex flex-col gap-2 border-t border-border p-3">
+          <SyncStatus group={group} />
+          <AvatarMenu me={me} onSignOut={onSignOut} wide />
+        </div>
+      </aside>
+      <header className="sticky top-0 z-30 border-b border-border bg-card md:hidden">
+        <div className="flex min-h-14 items-center gap-2 px-2">
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Menu">
+                <Menu aria-hidden="true" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-72 gap-0 bg-card p-0">
+              <SheetHeader className="px-4 pt-3 pb-2">
+                <SheetTitle className="flex min-h-11 items-center gap-2.5">
+                  <span className="text-primary">
+                    <Logo />
+                  </span>
+                  OpenRituals
+                </SheetTitle>
+                <SheetDescription className="sr-only">Every page of OpenRituals</SheetDescription>
+              </SheetHeader>
+              {/* Any link closes the drawer, the current page's too. */}
+              <nav
+                aria-label="Main"
+                className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+                onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
+              >
+                <NavList page={page} group={group} go={go} />
+              </nav>
+              <div className="border-t border-border p-3">
+                <SyncStatus group={group} />
+              </div>
+            </SheetContent>
+          </Sheet>
+          <span className="min-w-0 truncate font-semibold">{PAGE_NAME[page]}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <TeamSwitcher group={group} onChange={onGroup} />
+            <AvatarMenu me={me} onSignOut={onSignOut} />
+          </div>
+        </div>
+      </header>
+    </>
   );
 }
 
@@ -233,7 +312,7 @@ export function TabBar({ page, group, go }: { page: Page; group: string; go: Go 
   return (
     <nav
       aria-label="Main (phone)"
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] sm:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
     >
       {tab("today", "Today", page === "today")}
       {tab(SECTION_HOME.sprint, "Sprint", section === "sprint")}
@@ -253,7 +332,15 @@ export function TabBar({ page, group, go }: { page: Page; group: string; go: Go 
 }
 
 /** Your groups to pick from, or any group path typed in (empty clears the team). */
-function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string) => void }) {
+function TeamSwitcher({
+  group,
+  onChange,
+  wide = false,
+}: {
+  group: string;
+  onChange: (g: string) => void;
+  wide?: boolean;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [groups, setGroups] = useState<{ path: string; name: string }[] | null>(null);
@@ -281,10 +368,13 @@ function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="max-w-36 bg-secondary text-ink-2 sm:max-w-none">
+        <Button
+          variant="outline"
+          className={cn("bg-secondary text-ink-2", wide ? "w-full justify-between" : "max-w-36")}
+        >
           <span className="sr-only">Team: </span>
           <span className="truncate">{group || "Choose a team"}</span>
-          <ChevronDown aria-hidden="true" />
+          {wide ? <ChevronsUpDown aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80">
@@ -350,38 +440,67 @@ function SyncStatus({ group }: { group: string }) {
   const [at, setAt] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => onSync(setAt), []);
-  useEffect(() => {
-    if (group) resetSync();
-  }, [group]);
+  useEffect(() => syncGroup(group), [group]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
   if (!at) return null;
-  return (
-    <span className="hidden text-[13px] text-muted-foreground sm:inline">
-      Synced {agoText(at, now)}
-    </span>
-  );
+  return <span className="px-1 text-[13px] text-muted-foreground">Synced {agoText(at, now)}</span>;
 }
 
-function AvatarMenu({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+function AvatarMenu({
+  me,
+  onSignOut,
+  wide = false,
+}: {
+  me: Me;
+  onSignOut: () => void;
+  wide?: boolean;
+}) {
+  const avatar = (
+    <span
+      aria-hidden={wide || undefined}
+      className="inline-flex size-11 flex-none items-center justify-center overflow-hidden rounded-full bg-ink-2 font-bold text-white"
+    >
+      {me.avatarUrl ? (
+        <img src={me.avatarUrl} alt="" className="size-full object-cover" />
+      ) : (
+        me.name.slice(0, 1).toUpperCase()
+      )}
+    </span>
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Signed in as ${me.name}`}
-          className="inline-flex size-11 items-center justify-center overflow-hidden rounded-full bg-ink-2 font-bold text-white"
-        >
-          {me.avatarUrl ? (
-            <img src={me.avatarUrl} alt="" className="size-full object-cover" />
-          ) : (
-            me.name.slice(0, 1).toUpperCase()
-          )}
-        </button>
+        {wide ? (
+          <button
+            type="button"
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-md p-1 text-left hover:bg-muted"
+          >
+            {avatar}
+            <span className="min-w-0 flex-1">
+              <span className="sr-only">Signed in as </span>
+              <span className="block truncate text-sm font-semibold">{me.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">@{me.username}</span>
+            </span>
+            <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Signed in as ${me.name}`}
+            className="inline-flex rounded-full"
+          >
+            {avatar}
+          </button>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent
+        align={wide ? "start" : "end"}
+        side={wide ? "top" : "bottom"}
+        className="w-56"
+      >
         <DropdownMenuLabel>
           <span className="block font-semibold">{me.name}</span>
           <span className="block text-xs font-normal text-muted-foreground">@{me.username}</span>

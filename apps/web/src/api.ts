@@ -7,7 +7,7 @@ export async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Pro
   const res = await fetch(url, { credentials: "same-origin" });
   noteResponse(res);
   const body = await bodyOrThrow(res);
-  noteSync(body);
+  noteSync(body, url);
   return parse(body);
 }
 
