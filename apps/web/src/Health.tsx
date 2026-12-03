@@ -1,21 +1,46 @@
 import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
+  addDays,
   type HealthPerson,
   type HealthResponse,
   HealthResponseSchema,
+  type HealthTicket,
   type Milestone,
   MilestonesResponseSchema,
   type RagLevel,
   RagReportedSchema,
+  type RagRule,
+  type StandupFeed,
+  StandupFeedSchema,
+  TIME_OFF_LABELS,
   toDays,
 } from "@openrituals/shared";
+import { Check, Copy, Settings } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
-import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay, stripLabel } from "./healthLayout.js";
+import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
-import { Field, useModal } from "./ui.js";
+import { longDay } from "./Today.js";
+
+/**
+ * Sprint → Health (#21, rebuilt on the kit in #78): what people report next to what their
+ * tickets say, capacity, the days left, and what needs attention. As in the Health draft.
+ */
 
 type Load<T> =
   | { kind: "idle" }
@@ -25,29 +50,108 @@ type Load<T> =
 
 const fmt = (d: number) => String(Math.round(d * 10) / 10);
 
-/** Health (#21): the mid-sprint check on one screen. */
+/** Each level with a mark that differs in shape too, so colour isn't the only cue. */
+const LEVEL: Record<RagLevel, { ink: string; box: string; mark: React.ReactNode }> = {
+  green: {
+    ink: "text-ok",
+    box: "border border-border",
+    mark: <span aria-hidden="true" className="size-3.5 rounded-full bg-[#1f8a4c]" />,
+  },
+  amber: {
+    ink: "text-[#8f5f00]",
+    box: "border-2 border-[#d08a00] bg-[#fff8e6]",
+    mark: (
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 22 20H2z" fill="#D08A00" />
+      </svg>
+    ),
+  },
+  red: {
+    ink: "text-destructive",
+    box: "border-2 border-destructive bg-[#fdecea]",
+    mark: <span aria-hidden="true" className="size-3.5 rotate-45 bg-destructive" />,
+  },
+};
+
+/** Working days (Monday to Friday) from `from` to `to`, both included. */
+const weekdays = (from: string, to: string) => {
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (dow !== 0 && dow !== 6) n++;
+  }
+  return n;
+};
+
+/** "As of Sun 29 Nov · 6 working days left · sprint ends Mon 7 Dec". */
+export function asOfText(h: Pick<HealthResponse, "today" | "range">): string {
+  const parts = [`As of ${longDay(h.today)}`];
+  if (h.range && h.today <= h.range.to) {
+    const from = h.today > h.range.from ? h.today : h.range.from;
+    const left = weekdays(from, h.range.to);
+    parts.push(`${left} working day${left === 1 ? "" : "s"} left`);
+  }
+  if (h.range) parts.push(`sprint ends ${longDay(h.range.to)}`);
+  return parts.join(" · ");
+}
+
+/** A ticket's problem as a short tag, from its worst reason. */
+const TAG: Record<RagRule, { text: string; tone: string }> = {
+  blocked: { text: "Blocked", tone: "bg-warn-soft text-warn-ink" },
+  unfit: { text: "Won't fit", tone: "bg-warn-soft text-warn-ink" },
+  overdue: { text: "Overdue", tone: "bg-warn-soft text-warn-ink" },
+  status_conflict: { text: "Two statuses", tone: "bg-accent text-accent-foreground" },
+  overloaded: { text: "Overloaded", tone: "bg-muted text-ink-2" },
+};
+const ORDER: RagRule[] = ["blocked", "unfit", "overdue", "status_conflict", "overloaded"];
+export const problemTag = (t: Pick<HealthTicket, "reasons">) =>
+  TAG[ORDER.find((r) => t.reasons.some((x) => x.rule === r)) ?? "overdue"];
+
+/** What a remaining day holds for someone: work, time off (and which), a holiday, or off. */
+export function dayWhat(
+  d: StripDay,
+  timeOff: AvailabilityResponse["timeOff"],
+  gitlabUserId: number,
+): string {
+  if (d.holiday) return "Holiday";
+  if (d.usualOff) return "Not working";
+  const t = timeOff.find(
+    (x) => x.gitlabUserId === gitlabUserId && x.startDate <= d.date && x.endDate >= d.date,
+  );
+  if (t) return d.available > 0 ? `${TIME_OFF_LABELS[t.kind]} (half)` : TIME_OFF_LABELS[t.kind];
+  return d.available === 1 ? "Work" : d.available > 0 ? "Half day" : "Off";
+}
+
 export function HealthPage({ group, myId }: { group: string; myId: number }) {
   const [milestones, setMilestones] = useState<Load<Milestone[]>>({ kind: "idle" });
   const [milestone, setMilestone] = useState("");
   const [health, setHealth] = useState<Load<HealthResponse>>({ kind: "idle" });
-  // Keyed by the health it belongs to, so a strip is never drawn from another sprint's days.
+  // Keyed by the health it belongs to, so the days are never drawn from another sprint's.
   const [availability, setAvailability] = useState<{
     key: string;
     data: AvailabilityResponse | null;
   } | null>(null);
+  const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [reporting, setReporting] = useState<HealthPerson | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [editingSettings, setEditingSettings] = useState(false);
 
-  // Leads can change the team's thresholds and status labels.
+  // Leads can change the team's thresholds and status labels; the standup feed gives each
+  // person's last standup.
   useEffect(() => {
     if (!group) return;
     let live = true;
     setCanEdit(false);
+    setFeed(null);
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       Boolean((v as { editable?: unknown }).editable),
     )
       .then((e) => live && setCanEdit(e))
+      .catch(() => undefined);
+    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today: localToday() })}`, (v) =>
+      StandupFeedSchema.parse(v),
+    )
+      .then((v) => live && setFeed(v))
       .catch(() => undefined);
     return () => {
       live = false;
@@ -92,7 +196,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       .then(async (value) => {
         if (n !== seq.current) return;
         setHealth({ kind: "ok", value });
-        // The days-left strip needs each day's availability, from today to the due date.
+        // The remaining days need each day's availability, from today to the due date.
         const from = value.range && (today > value.range.from ? today : value.range.from);
         if (value.range && from && from <= value.range.to) {
           const a = await fetchParsed(
@@ -110,71 +214,92 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
   }, [group, milestone]);
   useEffect(load, [load]);
 
+  const h = health.kind === "ok" ? health.value : null;
+
   return (
-    <section aria-labelledby="health-h" style={{ marginTop: 32 }}>
-      <h2 id="health-h" style={{ fontSize: 20 }}>
-        Health
-      </h2>
-      {!group && <p>Choose a GitLab group above.</p>}
+    <section aria-labelledby="health-h" className="flex flex-col gap-5 py-6">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 id="health-h" className="text-2xl font-bold">
+            {h ? `${h.milestone.title} health` : "Health"}
+          </h2>
+          {h && <span className="text-ink-2">{asOfText(h)}</span>}
+        </div>
+        <div className="flex flex-wrap items-end gap-2 sm:ml-auto">
+          {milestones.kind === "ok" && milestones.value.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="health-milestone" className="text-muted-foreground">
+                Milestone
+              </Label>
+              <select
+                id="health-milestone"
+                value={milestone}
+                onChange={(e) => setMilestone(e.target.value)}
+                className="h-11 rounded-md border border-input bg-card px-3"
+              >
+                {milestones.value.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                    {m.state === "closed" ? " (closed)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {h && <CopySummary health={h} />}
+        </div>
+      </div>
+
+      {!group && <p>Choose a team with the switcher at the top.</p>}
       {milestones.kind === "loading" && <p>Loading milestones…</p>}
-      {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
+      {milestones.kind === "error" && (
+        <p role="alert" className="text-warn-ink">
+          {milestones.message}
+        </p>
+      )}
       {milestones.kind === "ok" && milestones.value.length === 0 && (
         <p>This group has no milestones yet.</p>
       )}
-      {milestones.kind === "ok" && milestones.value.length > 0 && (
-        <div className="av-field" style={{ maxWidth: 320 }}>
-          <label htmlFor="health-milestone">Milestone</label>
-          <select
-            id="health-milestone"
-            value={milestone}
-            onChange={(e) => setMilestone(e.target.value)}
-            style={{ minHeight: 44 }}
-          >
-            {milestones.value.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-                {m.state === "closed" ? " (closed)" : ""}
-              </option>
-            ))}
-          </select>
-        </div>
+      {health.kind === "loading" && <p>Checking the sprint…</p>}
+      {health.kind === "error" && (
+        <p role="alert" className="text-warn-ink">
+          {health.message}
+        </p>
       )}
 
-      {health.kind === "loading" && <p>Checking the sprint…</p>}
-      {health.kind === "error" && <p role="alert">{health.message}</p>}
-      {health.kind === "ok" && (
+      {h && (
         <>
-          <TeamBanner
-            health={health.value}
-            onSettings={canEdit ? () => setEditingSettings(true) : null}
-          />
+          <TeamLine health={h} />
           <People
-            health={health.value}
+            health={h}
             availability={
-              availability?.key === `${group}\n${health.value.milestone.id}`
-                ? availability.data
-                : null
+              availability?.key === `${group}\n${h.milestone.id}` ? availability.data : null
             }
+            feed={feed}
             myId={myId}
             onReport={setReporting}
           />
-          <NeedsAttention health={health.value} />
+          <NeedsAttention health={h} />
+          <Rules health={h} onSettings={canEdit ? () => setEditingSettings(true) : null} />
         </>
       )}
-      {editingSettings && health.kind === "ok" && (
-        <TeamSettingsDialog
-          group={group}
-          settings={health.value.settings}
-          onClose={(saved) => {
-            setEditingSettings(false);
-            if (saved) load();
-          }}
-        />
+      {editingSettings && h && (
+        // Team settings are rebuilt with the Settings screen; until then, their old look.
+        <div className="legacy">
+          <TeamSettingsDialog
+            group={group}
+            settings={h.settings}
+            onClose={(saved) => {
+              setEditingSettings(false);
+              if (saved) load();
+            }}
+          />
+        </div>
       )}
-      {reporting && health.kind === "ok" && (
+      {reporting && h && (
         <ReportDialog
           group={group}
-          milestone={health.value.milestone.id}
+          milestone={h.milestone.id}
           person={reporting}
           onClose={(saved) => {
             setReporting(null);
@@ -186,230 +311,406 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
   );
 }
 
-function Chip({ level, prefix }: { level: RagLevel; prefix?: string }) {
+function CopySummary({ health }: { health: HealthResponse }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(healthSummary(health));
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  };
   return (
-    <span className={`rag rag-${level}`}>
-      {prefix}
-      {LEVEL_LABEL[level]}
-    </span>
+    <div className="flex flex-col gap-1">
+      <Button type="button" variant="outline" onClick={copy}>
+        {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {state === "copied" ? "Copied" : "Copy summary for standup thread"}
+      </Button>
+      <span aria-live="polite" className="text-xs text-muted-foreground">
+        {state === "failed" ? "Couldn't copy; your browser blocked the clipboard." : ""}
+      </span>
+    </div>
   );
 }
 
-function TeamBanner({
+/** The team's level in one line, with its reasons. */
+function TeamLine({ health }: { health: HealthResponse }) {
+  const l = health.team.level;
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-ink-2">
+      <span className="font-semibold text-foreground">The team's tickets say</span>
+      <span className={cn("inline-flex items-center gap-1.5 font-bold", LEVEL[l].ink)}>
+        {LEVEL[l].mark}
+        {LEVEL_LABEL[l]}
+      </span>
+      <span>
+        {health.team.reasons.length
+          ? health.team.reasons.map((r) => r.message).join("; ")
+          : "Nothing past due, and the work fits the days left."}
+      </span>
+      {health.truncated && (
+        <span className="text-muted-foreground">
+          (This milestone has more tickets than OpenRituals reads.)
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** The date someone last posted a standup, from the record's days. */
+function lastStandup(feed: StandupFeed | null, gitlabUserId: number | null): string {
+  if (!feed || gitlabUserId === null) return "";
+  const mine = feed.entries
+    .filter((e) => e.gitlabUserId === gitlabUserId && !e.notWorking)
+    .map((e) => e.date)
+    .sort();
+  const last = mine.at(-1);
+  return last ? `last standup ${longDay(last).replace(/^\w+ /, "")}` : "no standup this week";
+}
+
+function People({
+  health,
+  availability,
+  feed,
+  myId,
+  onReport,
+}: {
+  health: HealthResponse;
+  availability: AvailabilityResponse | null;
+  feed: StandupFeed | null;
+  myId: number;
+  onReport: (p: HealthPerson) => void;
+}) {
+  const people = health.people.filter((p) => p.inGroup);
+  // One scale for every bar, so lengths compare across people.
+  const scale = Math.max(
+    1,
+    ...people.map((p) => Math.max(toDays(p.estimate), p.availableDays ?? 0, p.daysLeft ?? 0)),
+  );
+  const from =
+    health.range && (health.today > health.range.from ? health.today : health.range.from);
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] gap-4">
+      {people.map((p) => {
+        const strip: StripDay[] =
+          availability && health.range && from && p.gitlabUserId !== null
+            ? dayStrip(availability, p.gitlabUserId, from, health.range.to)
+            : [];
+        const working = strip.filter(
+          (d) => !(d.usualOff && !d.holiday) || d.date === health.range?.to,
+        );
+        const mismatch = p.reported && p.reported.level !== p.level;
+        return (
+          <section
+            key={p.username}
+            aria-label={p.name}
+            className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
+          >
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="inline-flex size-10 items-center justify-center overflow-hidden rounded-full bg-ink-2 font-bold text-white"
+              >
+                {p.avatarUrl ? (
+                  <img src={p.avatarUrl} alt="" className="size-full object-cover" />
+                ) : (
+                  p.name.slice(0, 1).toUpperCase()
+                )}
+              </span>
+              <div className="flex flex-col">
+                <h3 className="text-[17px] font-bold">{p.name}</h3>
+                <span className="text-muted-foreground">
+                  @{p.username}
+                  {feed ? ` · ${lastStandup(feed, p.gitlabUserId)}` : ""}
+                </span>
+              </div>
+              {p.gitlabUserId === myId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="ml-auto"
+                  onClick={() => onReport(p)}
+                >
+                  {p.reported ? "Change my report" : "Report my status"}
+                </Button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1.5 rounded-[10px] border border-border p-3">
+                <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  They reported
+                </span>
+                {p.reported ? (
+                  <span
+                    className={cn(
+                      "flex items-center gap-2 text-lg font-bold",
+                      LEVEL[p.reported.level].ink,
+                    )}
+                  >
+                    {LEVEL[p.reported.level].mark}
+                    {LEVEL_LABEL[p.reported.level]}
+                  </span>
+                ) : (
+                  <span className="text-lg font-bold text-muted-foreground">Not reported</span>
+                )}
+                <span className="text-xs text-muted-foreground">
+                  {p.reported?.note ? `“${p.reported.note}”` : "This sprint"}
+                </span>
+              </div>
+              <div
+                className={cn(
+                  "flex flex-col gap-1.5 rounded-[10px] p-3",
+                  p.level === "green" ? "border border-border" : LEVEL[p.level].box,
+                )}
+              >
+                <span className="text-xs font-semibold tracking-wide text-ink-2 uppercase">
+                  The tickets say
+                </span>
+                <span
+                  className={cn("flex items-center gap-2 text-lg font-bold", LEVEL[p.level].ink)}
+                >
+                  {LEVEL[p.level].mark}
+                  {LEVEL_LABEL[p.level]}
+                </span>
+                <span className="text-xs text-ink-2">
+                  {mismatch
+                    ? "Mismatch: worth a check-in"
+                    : p.reported
+                      ? "Matches the report"
+                      : "From dates and capacity"}
+                </span>
+              </div>
+            </div>
+
+            {p.reasons.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="font-semibold">Why {LEVEL_LABEL[p.level].toLowerCase()}</span>
+                <ul className="flex list-disc flex-col gap-1 pl-[18px] text-ink-2">
+                  {p.reasons.map((r) => (
+                    <li key={r.rule}>{r.message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {p.availableDays !== null && (
+              <div className="flex flex-col gap-2">
+                <span className="font-semibold">Capacity (working days)</span>
+                <div className="grid grid-cols-[130px_1fr_52px] items-center gap-x-2.5 gap-y-1.5 text-[13px]">
+                  <Bar
+                    label="Estimated work"
+                    days={toDays(p.estimate)}
+                    scale={scale}
+                    colour={
+                      toDays(p.estimate) > (p.availableDays ?? 0) ? "bg-warn" : "bg-[#6b7280]"
+                    }
+                  />
+                  <Bar
+                    label="Available (sprint)"
+                    days={p.availableDays}
+                    scale={scale}
+                    colour="bg-primary"
+                  />
+                  {p.daysLeft !== null && (
+                    <Bar
+                      label="Left from today"
+                      days={p.daysLeft}
+                      scale={scale}
+                      colour="bg-accent-foreground"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {working.length > 0 && availability && p.gitlabUserId !== null && (
+              <div className="flex flex-col gap-2">
+                <span className="font-semibold">Remaining days</span>
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
+                  {working.map((d) => {
+                    const last = d.date === health.range?.to;
+                    const what = last
+                      ? "Last day"
+                      : dayWhat(d, availability.timeOff, p.gitlabUserId as number);
+                    return (
+                      <li
+                        key={d.date}
+                        className={cn(
+                          "flex flex-col gap-0.5 rounded-lg px-1.5 py-2 text-center text-xs",
+                          last
+                            ? "bg-foreground text-white"
+                            : what === "Work"
+                              ? "border border-[#c9d8fb] bg-accent text-accent-foreground"
+                              : "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
+                        )}
+                      >
+                        <span className="font-bold">
+                          {d.weekday} {Number(d.date.slice(8))}
+                        </span>
+                        <span>{what}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A bar with its number in text; the scale is shared across people. */
+function Bar({
+  label,
+  days,
+  scale,
+  colour,
+}: {
+  label: string;
+  days: number;
+  scale: number;
+  colour: string;
+}) {
+  return (
+    <>
+      <span className="text-ink-2">{label}</span>
+      <span aria-hidden="true" className="h-3 rounded-md bg-[#f1f3f6]">
+        <span
+          className={cn("block h-3 rounded-md", colour)}
+          style={{ width: `${Math.min(100, (days / scale) * 100)}%` }}
+        />
+      </span>
+      <span className="text-right font-semibold">{fmt(days)} d</span>
+    </>
+  );
+}
+
+function NeedsAttention({ health }: { health: HealthResponse }) {
+  return (
+    <section
+      aria-labelledby="hl-needs-h"
+      className="overflow-hidden rounded-xl border border-border bg-card"
+    >
+      <div className="flex flex-wrap items-baseline gap-2 border-b border-border px-5 py-4">
+        <h3 id="hl-needs-h" className="text-base font-bold">
+          Needs attention
+        </h3>
+        <span className="text-muted-foreground">Checked against the team's rules every sync</span>
+      </div>
+      {health.tickets.length === 0 ? (
+        <p className="px-5 py-4 text-muted-foreground">
+          No open tickets are late, blocked or at risk.
+        </p>
+      ) : (
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-[13px]">
+            <thead>
+              <tr className="text-left text-xs tracking-wide text-muted-foreground uppercase">
+                <th scope="col" className="px-5 py-2.5 font-semibold">
+                  Ticket
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-semibold">
+                  Owner
+                </th>
+                <th scope="col" className="px-3 py-2.5 font-semibold">
+                  Problem
+                </th>
+                <th scope="col" className="px-5 py-2.5 font-semibold">
+                  Suggested fix
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {health.tickets.map((t) => {
+                const tag = problemTag(t);
+                return (
+                  <tr key={t.ref} className="border-t border-[#eef0f3] align-top">
+                    <th scope="row" className="px-5 py-2.5 text-left font-normal">
+                      <a
+                        href={t.webUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="font-mono text-xs text-primary no-underline hover:underline"
+                      >
+                        {t.ref}
+                      </a>
+                      <span className="block text-ink-2">{t.title}</span>
+                    </th>
+                    <td className="px-3 py-2.5">
+                      {t.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className={cn("rounded px-2 py-0.5 font-semibold", tag.tone)}>
+                        {tag.text}
+                      </span>{" "}
+                      <span className="text-ink-2">
+                        {t.reasons.map((r) => r.message).join("; ")}
+                      </span>
+                    </td>
+                    <td className="px-5 py-2.5 text-ink-2">{t.fix}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** How "the tickets say" is worked out, in the team's own thresholds. */
+function Rules({
   health,
   onSettings,
 }: {
   health: HealthResponse;
   onSettings: (() => void) | null;
 }) {
-  const [copied, setCopied] = useState("");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(healthSummary(health));
-      setCopied("Summary copied. Paste it into your standup thread.");
-    } catch {
-      setCopied("Couldn't copy; your browser blocked the clipboard.");
-    }
-  };
+  const r = health.settings.rag;
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
   return (
-    <div className={`hl-banner rag-edge-${health.team.level}`}>
-      <div>
-        <p className="hl-banner-title">
-          {health.milestone.title}: <Chip level={health.team.level} />
-        </p>
-        {health.team.reasons.length ? (
-          <ul className="hl-reasons">
-            {health.team.reasons.map((r) => (
-              <li key={r.rule}>{r.message}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="hl-muted">Nothing past due, and the work fits the days left.</p>
-        )}
-        {health.truncated && (
-          <p className="hl-muted">This milestone has more tickets than OpenRituals reads.</p>
+    <section
+      aria-labelledby="rules-h"
+      className="flex flex-col gap-2 rounded-xl border border-dashed border-[#b9c0ca] px-5 py-4 text-ink-2"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="rules-h" className="text-sm font-bold text-foreground">
+          How "the tickets say" is worked out
+        </h3>
+        {onSettings && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            onClick={onSettings}
+          >
+            <Settings aria-hidden="true" />
+            Team settings
+          </Button>
         )}
       </div>
-      <div className="hl-copy">
-        <span className="hl-copy-buttons">
-          {onSettings && (
-            <button type="button" onClick={onSettings}>
-              Team settings
-            </button>
-          )}
-          <button type="button" className="av-primary" onClick={copy}>
-            Copy summary
-          </button>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
+        <span>
+          <strong className="text-ok">Green</strong>: nothing past its due date, and the work left
+          fits the days left.
         </span>
-        <span aria-live="polite" className="hl-muted">
-          {copied}
+        <span>
+          <strong className="text-[#8f5f00]">Amber</strong>: {r.amberOverdueTickets} or more tickets
+          past their due date, or the work left is over {pct(r.amberLoad)} of the days left.
         </span>
-      </div>
-    </div>
-  );
-}
-
-function People({
-  health,
-  availability,
-  myId,
-  onReport,
-}: {
-  health: HealthResponse;
-  availability: AvailabilityResponse | null;
-  myId: number;
-  onReport: (p: HealthPerson) => void;
-}) {
-  const people = health.people.filter((p) => p.inGroup);
-  // One scale for every bar, so lengths compare across people.
-  const scale = Math.max(1, ...people.map((p) => Math.max(toDays(p.remaining), p.daysLeft ?? 0)));
-  const from =
-    health.range && (health.today > health.range.from ? health.today : health.range.from);
-  return (
-    <section aria-labelledby="hl-people-h">
-      <h3 id="hl-people-h" className="hl-h">
-        People
-      </h3>
-      <ul className="hl-people">
-        {people.map((p) => {
-          const strip: StripDay[] =
-            availability && health.range && from && p.gitlabUserId !== null
-              ? dayStrip(availability, p.gitlabUserId, from, health.range.to)
-              : [];
-          return (
-            <li key={p.username} className="hl-person">
-              <div className="hl-person-head">
-                <strong>{p.name}</strong>
-                <span className="hl-levels">
-                  {p.reported ? (
-                    <Chip level={p.reported.level} prefix="Says " />
-                  ) : (
-                    <span className="hl-muted">Not reported</span>
-                  )}
-                  <Chip level={p.level} prefix="Tickets say " />
-                </span>
-                {p.gitlabUserId === myId && (
-                  <button type="button" className="hl-report" onClick={() => onReport(p)}>
-                    {p.reported ? "Change my report" : "Report my status"}
-                  </button>
-                )}
-              </div>
-              {p.reported?.note && <p className="hl-note">“{p.reported.note}”</p>}
-              {p.reasons.length > 0 && (
-                <ul className="hl-reasons">
-                  {p.reasons.map((r) => (
-                    <li key={r.rule}>{r.message}</li>
-                  ))}
-                </ul>
-              )}
-              {p.daysLeft !== null && (
-                <CapacityBars work={toDays(p.remaining)} left={p.daysLeft} scale={scale} />
-              )}
-              {strip.length > 0 && <Strip days={strip} />}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/** Remaining work against days left, on a shared scale, with the numbers in text. */
-function CapacityBars({ work, left, scale }: { work: number; left: number; scale: number }) {
-  const pct = (d: number) => `${Math.min(100, (d / scale) * 100)}%`;
-  const over = work > left;
-  return (
-    <div className="hl-bars">
-      <div className="hl-bar-row">
-        <span className="hl-bar-label">Days left</span>
-        <span className="hl-track">
-          <span className="hl-fill hl-fill-left" style={{ width: pct(left) }} />
-        </span>
-        <span className="hl-bar-num">{fmt(left)}</span>
-      </div>
-      <div className="hl-bar-row">
-        <span className="hl-bar-label">Work left</span>
-        <span className="hl-track">
-          <span
-            className={`hl-fill ${over ? "hl-fill-over" : "hl-fill-work"}`}
-            style={{ width: pct(work) }}
-          />
-        </span>
-        <span className="hl-bar-num">
-          {fmt(work)}
-          {over && <span className="sr-only"> (more than the days left)</span>}
+        <span>
+          <strong className="text-destructive">Red</strong>: the work left is over {pct(r.redLoad)}{" "}
+          of the days left
+          {r.redUnfit ? ", a ticket can't be finished before it's due" : ""}
+          {r.redBlocked ? ", or a ticket is blocked" : ""}.
         </span>
       </div>
-    </div>
-  );
-}
-
-function Strip({ days }: { days: StripDay[] }) {
-  return (
-    <div className="hl-strip" role="img" aria-label={stripLabel(days)}>
-      {days.map((d) => (
-        <span
-          key={d.date}
-          title={`${d.weekday} ${Number(d.date.slice(8))}: ${
-            d.holiday ? "holiday" : d.available === 1 ? "working" : d.available ? "half day" : "off"
-          }`}
-          className={[
-            "hl-day",
-            d.available === 1 && "is-full",
-            d.available === 0.5 && "is-half",
-            d.holiday && "is-holiday",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {d.weekday[0]}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function NeedsAttention({ health }: { health: HealthResponse }) {
-  return (
-    <section aria-labelledby="hl-needs-h">
-      <h3 id="hl-needs-h" className="hl-h">
-        Needs attention
-      </h3>
-      {health.tickets.length === 0 ? (
-        <p className="hl-muted">No open tickets are late, blocked or at risk.</p>
-      ) : (
-        <div className="cap-scroll">
-          <table className="cap-table hl-table">
-            <thead>
-              <tr>
-                <th scope="col">Ticket</th>
-                <th scope="col">Who</th>
-                <th scope="col">Status</th>
-                <th scope="col">Why</th>
-                <th scope="col">Suggested fix</th>
-              </tr>
-            </thead>
-            <tbody>
-              {health.tickets.map((t) => (
-                <tr key={t.ref}>
-                  <th scope="row">
-                    <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
-                      {t.ref}
-                    </a>
-                    <span className="hl-ticket-title">{t.title}</span>
-                  </th>
-                  <td>{t.assignees.map((a) => a.name).join(", ") || "Unassigned"}</td>
-                  <td>
-                    <Chip level={t.level} />
-                  </td>
-                  <td>{t.reasons.map((r) => r.message).join("; ")}</td>
-                  <td>{t.fix}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </section>
   );
 }
@@ -426,12 +727,10 @@ function ReportDialog({
   onClose: (saved: boolean) => void;
 }) {
   const id = useId();
-  const close = useCallback(() => onClose(false), [onClose]);
   const [level, setLevel] = useState<RagLevel>(person.reported?.level ?? person.level);
   const [note, setNote] = useState(person.reported?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useModal(close, busy);
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -449,56 +748,68 @@ function ReportDialog({
     }
   };
   return (
-    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`}>How is your sprint going?</h3>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <p className="hl-muted">
-          The tickets say <strong>{LEVEL_LABEL[person.level]}</strong>
-          {person.reasons.length ? `: ${person.reasons.map((r) => r.message).join("; ")}` : ""}.
-        </p>
-        <fieldset>
-          <legend>Your status</legend>
-          {(["green", "amber", "red"] as const).map((l) => (
-            <label key={l} className="av-radio">
-              <input
-                type="radio"
-                name={`${id}-level`}
-                checked={level === l}
-                onChange={() => setLevel(l)}
-              />
-              {LEVEL_LABEL[l]}
-            </label>
-          ))}
-        </fieldset>
-        <Field label="Note (optional)">
-          {(fid) => (
-            <input
-              id={fid}
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+      <DialogContent>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>How is your sprint going?</DialogTitle>
+            <DialogDescription>
+              The tickets say <strong>{LEVEL_LABEL[person.level]}</strong>
+              {person.reasons.length ? `: ${person.reasons.map((r) => r.message).join("; ")}` : ""}.
+            </DialogDescription>
+          </DialogHeader>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-semibold">Your status</legend>
+            <RadioGroup
+              value={level}
+              onValueChange={(v) => setLevel(v as RagLevel)}
+              className="grid grid-cols-3 gap-2"
+            >
+              {(["green", "amber", "red"] as const).map((l) => (
+                <Label
+                  key={l}
+                  htmlFor={`${id}-${l}`}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] px-3",
+                    level === l ? LEVEL[l].box : "border border-input",
+                  )}
+                >
+                  <RadioGroupItem id={`${id}-${l}`} value={l} />
+                  <strong className={LEVEL[l].ink}>{LEVEL_LABEL[l]}</strong>
+                </Label>
+              ))}
+            </RadioGroup>
+          </fieldset>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-note`}>Note (optional)</Label>
+            <Input
+              id={`${id}-note`}
               value={note}
               maxLength={280}
               onChange={(e) => setNote(e.target.value)}
             />
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
           )}
-        </Field>
-        {error && (
-          <p role="alert" className="av-error">
-            {error}
-          </p>
-        )}
-        <div className="av-actions">
-          <button type="submit" className="av-primary" disabled={busy}>
-            Save
-          </button>
-          <button type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onClose(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

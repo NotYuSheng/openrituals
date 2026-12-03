@@ -143,3 +143,43 @@ describe("splitLabels", () => {
     ]);
   });
 });
+
+describe("health page texts", () => {
+  it("says when, how many days are left and when the sprint ends", async () => {
+    const { asOfText } = await import("./Health.js");
+    expect(
+      asOfText({
+        today: "2026-11-29",
+        range: { from: "2026-11-11", to: "2026-12-07" },
+      }),
+    ).toBe("As of Sun 29 Nov · 6 working days left · sprint ends Mon 7 Dec");
+    expect(asOfText({ today: "2026-11-29", range: null })).toBe("As of Sun 29 Nov");
+  });
+
+  it("tags a ticket by its worst problem", async () => {
+    const { problemTag } = await import("./Health.js");
+    const r = (rule: string) => ({ rule, level: "amber", message: "", refs: [] }) as never;
+    expect(problemTag({ reasons: [r("overdue"), r("blocked")] }).text).toBe("Blocked");
+    expect(problemTag({ reasons: [r("status_conflict")] }).text).toBe("Two statuses");
+  });
+
+  it("says what a remaining day holds", async () => {
+    const { dayWhat } = await import("./Health.js");
+    const day = (over: Record<string, unknown>) =>
+      ({
+        date: "2026-12-01",
+        weekday: "Tue",
+        available: 1,
+        holiday: false,
+        usualOff: false,
+        ...over,
+      }) as never;
+    const timeOff = [
+      { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
+    ] as never;
+    expect(dayWhat(day({ available: 0 }), timeOff, 2)).toBe("Exam");
+    expect(dayWhat(day({ available: 0.5 }), timeOff, 2)).toBe("Exam (half)");
+    expect(dayWhat(day({}), timeOff, 3)).toBe("Work");
+    expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3)).toBe("Holiday");
+  });
+});
