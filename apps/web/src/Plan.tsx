@@ -12,6 +12,7 @@ import {
   planChecks,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import { localToday } from "./Roadmap.js";
 
@@ -311,8 +312,11 @@ export function PlanView({ group }: { group: string }) {
   ];
 
   return (
-    <section aria-labelledby="plan-h" className="plan">
-      <div className="av-field" style={{ maxWidth: 320 }}>
+    <section aria-labelledby="plan-h" className="flex flex-col gap-4 py-6">
+      <div
+        className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3"
+        style={{ maxWidth: 320 }}
+      >
         <label htmlFor="plan-milestone">Milestone to plan</label>
         <select
           id="plan-milestone"
@@ -328,22 +332,41 @@ export function PlanView({ group }: { group: string }) {
           ))}
         </select>
       </div>
-      <h3 id="plan-h" className="plan-title">
+      <h3 id="plan-h" className="text-2xl font-bold">
         {data ? `Plan ${data.milestone.title}` : "Plan a sprint"}
       </h3>
       {planError && <p role="alert">{planError}</p>}
       {!data && !planError && <p>Loading the plan…</p>}
       {data && checks && (
         <>
-          <p className="hl-muted">{sprintText(data.milestone, data.workingDays)}</p>
-          <ol className="plan-steps" aria-label="Steps">
+          <p className="text-sm text-muted-foreground">
+            {sprintText(data.milestone, data.workingDays)}
+          </p>
+          <ol className="flex flex-wrap gap-2" aria-label="Steps">
             {steps.map((x, i) => (
               <li
                 key={x.label}
-                className={x.done ? "is-done" : i === current ? "is-now" : ""}
+                className={cn(
+                  "inline-flex min-h-9 items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-sm",
+                  x.done
+                    ? "border-border bg-card text-ink-2"
+                    : i === current
+                      ? "border-primary bg-accent font-semibold text-accent-foreground"
+                      : "border-dashed border-[#b9c0ca] text-muted-foreground",
+                )}
                 aria-current={i === current ? "step" : undefined}
               >
-                <span className="plan-step-n" aria-hidden="true">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-grid size-[26px] place-items-center rounded-full text-[13px]",
+                    x.done
+                      ? "bg-ok text-white"
+                      : i === current
+                        ? "bg-primary text-white"
+                        : "bg-muted text-ink-2",
+                  )}
+                >
                   {x.done ? "✓" : i + 1}
                 </span>
                 {x.label}
@@ -352,14 +375,18 @@ export function PlanView({ group }: { group: string }) {
             ))}
           </ol>
           {data.status === "committed" && (
-            <p className="su-offnote">
+            <p className="rounded-lg bg-[#dce6fc] px-3 py-2.5 text-sm text-accent-foreground">
               Written to GitLab {data.committedAt?.slice(0, 10)}
               {data.overrideReason ? `, going ahead because: ${data.overrideReason}` : ""}. Changes
               from here are a new draft.
             </p>
           )}
-          {!lead && <p className="hl-muted">Only Maintainers and Owners can change the plan.</p>}
-          <div className="av-field plan-goal">
+          {!lead && (
+            <p className="text-sm text-muted-foreground">
+              Only Maintainers and Owners can change the plan.
+            </p>
+          )}
+          <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold [&_input]:h-11 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-3">
             <label htmlFor="plan-goal">Sprint goal</label>
             <input
               id="plan-goal"
@@ -371,18 +398,24 @@ export function PlanView({ group }: { group: string }) {
             />
           </div>
 
-          <div className="plan-board">
-            <section className="plan-backlog" aria-labelledby="plan-ready-h">
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(260px,320px)_1fr]">
+            <section
+              className="rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold"
+              aria-labelledby="plan-ready-h"
+            >
               <h4 id="plan-ready-h">
-                Ready backlog <span className="hl-muted">refined, with estimates</span>
+                Ready backlog{" "}
+                <span className="text-sm text-muted-foreground">refined, with estimates</span>
               </h4>
               {data.backlogTruncated && (
-                <p className="hl-muted">
+                <p className="text-sm text-muted-foreground">
                   The backlog has more open tickets than are listed; planned ones always show.
                 </p>
               )}
-              {ready.length === 0 && <p className="hl-muted">Nothing estimated left to plan.</p>}
-              <ul className="plan-cards">
+              {ready.length === 0 && (
+                <p className="text-sm text-muted-foreground">Nothing estimated left to plan.</p>
+              )}
+              <ul className="mt-2 flex flex-col gap-2">
                 {ready.map((t) => (
                   <BacklogCard
                     key={t.ref}
@@ -394,11 +427,15 @@ export function PlanView({ group }: { group: string }) {
                   />
                 ))}
               </ul>
-              {lead && <p className="hl-muted">Drag a ticket onto a person to assign it.</p>}
+              {lead && (
+                <p className="text-sm text-muted-foreground">
+                  Drag a ticket onto a person to assign it.
+                </p>
+              )}
               {unrefined.length > 0 && (
-                <details className="plan-unrefined">
+                <details className="mt-3 [&_summary]:flex [&_summary]:min-h-11 [&_summary]:cursor-pointer [&_summary]:items-center">
                   <summary>Not estimated yet ({unrefined.length})</summary>
-                  <ul className="plan-cards">
+                  <ul className="mt-2 flex flex-col gap-2">
                     {unrefined.map((t) => (
                       <BacklogCard
                         key={t.ref}
@@ -414,7 +451,7 @@ export function PlanView({ group }: { group: string }) {
               )}
             </section>
 
-            <div className="plan-people">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
               {cards.map(({ key, person }) => {
                 const inTeam = (u: string) => people.some((p) => p.username === u);
                 // Tickets with nobody in the team on them go in the last column, so none is lost.
@@ -426,7 +463,7 @@ export function PlanView({ group }: { group: string }) {
                 return (
                   <section
                     key={key || "nobody"}
-                    className="plan-person"
+                    className="rounded-xl border border-border bg-card p-3"
                     aria-label={person ? person.name : "Not assigned to anyone in the team"}
                     onDragOver={(e) => lead && e.preventDefault()}
                     onDrop={(e) => {
@@ -435,8 +472,11 @@ export function PlanView({ group }: { group: string }) {
                       if (lead && ref) assign(ref, person?.username ?? null);
                     }}
                   >
-                    <div className="plan-person-head">
-                      <span className="plan-avatar" aria-hidden="true">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-[#0f766e] font-bold text-white"
+                        aria-hidden="true"
+                      >
                         {(person?.name ?? "?").slice(0, 1).toUpperCase()}
                       </span>
                       <div>
@@ -444,19 +484,26 @@ export function PlanView({ group }: { group: string }) {
                           {person ? person.name : "Not assigned to anyone in the team"}
                         </strong>
                         {person && (
-                          <span className="hl-muted plan-avail">{availabilityText(person)}</span>
+                          <span className="block text-[13px] text-muted-foreground">
+                            {availabilityText(person)}
+                          </span>
                         )}
                       </div>
                     </div>
                     {load && (
                       <>
                         <LoadBar load={load.load} limit={checks.limit} />
-                        <p className={load.over ? "cap-over plan-load" : "hl-muted plan-load"}>
+                        <p
+                          className={cn(
+                            "mt-1 mb-2 text-[13px]",
+                            load.over ? "font-bold text-warn-ink" : "text-muted-foreground",
+                          )}
+                        >
                           {loadText(load, checks.limit)}
                         </p>
                       </>
                     )}
-                    <ul className="plan-cards">
+                    <ul className="mt-2 flex flex-col gap-2">
                       {mine.map((item) => {
                         const t = tickets.get(item.ref);
                         const lastOfMine =
@@ -486,14 +533,19 @@ export function PlanView({ group }: { group: string }) {
             </div>
           </div>
 
-          <section className="plan-step" aria-labelledby="plan-order-h">
+          <section
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold [&_legend]:text-[15px] [&_legend]:font-bold"
+            aria-labelledby="plan-order-h"
+          >
             <h4 id="plan-order-h">Drop order</h4>
-            <p className="hl-muted">
+            <p className="text-sm text-muted-foreground">
               Most important first. If the sprint runs short, tickets marked "drop first" go, then
               the last ones here.
             </p>
-            {items.length === 0 && <p className="hl-muted">Plan some tickets first.</p>}
-            <ol className="plan-items">
+            {items.length === 0 && (
+              <p className="text-sm text-muted-foreground">Plan some tickets first.</p>
+            )}
+            <ol className="flex flex-col">
               {items.map((item, index) => (
                 <PlanRow
                   key={item.ref}
@@ -509,9 +561,12 @@ export function PlanView({ group }: { group: string }) {
             </ol>
           </section>
 
-          <section className="plan-step" aria-labelledby="plan-write-h">
+          <section
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold [&_legend]:text-[15px] [&_legend]:font-bold"
+            aria-labelledby="plan-write-h"
+          >
             <h4 id="plan-write-h">Before closing planning</h4>
-            <ul className="plan-checks">
+            <ul className="mb-3 flex flex-col">
               <Check ok={goal.trim() !== ""} text="Sprint goal set" />
               <Check
                 ok={checks.noAvailability.length === 0}
@@ -563,7 +618,7 @@ export function PlanView({ group }: { group: string }) {
               )}
             </ul>
             {lead && !checks.ok && (
-              <div className="av-field su-text">
+              <div className="flex flex-col gap-1 [&_label]:text-sm [&_label]:font-semibold [&_textarea]:min-h-16 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:p-2 [&_textarea]:text-sm">
                 <label htmlFor="plan-reason">Why go ahead anyway? (needed to write)</label>
                 <textarea
                   id="plan-reason"
@@ -576,12 +631,14 @@ export function PlanView({ group }: { group: string }) {
             )}
             {reviewing && (
               <>
-                <h5 className="plan-sub">What would change in GitLab</h5>
+                <h5 className="mt-3 mb-1.5 text-sm font-bold">What would change in GitLab</h5>
                 {changes.length === 0 ? (
-                  <p className="hl-muted">Nothing: GitLab already matches the plan.</p>
+                  <p className="text-sm text-muted-foreground">
+                    Nothing: GitLab already matches the plan.
+                  </p>
                 ) : (
-                  <div className="cap-scroll">
-                    <table className="cap-table hl-table">
+                  <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
+                    <table className="w-full border-collapse text-sm [&_td]:border-b [&_td]:border-[#eef0f3] [&_td]:px-3 [&_td]:py-2.5 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:border-[#eef0f3] [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-left [&_th]:align-top [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:text-muted-foreground">
                       <thead>
                         <tr>
                           <th scope="col">Ticket</th>
@@ -595,7 +652,9 @@ export function PlanView({ group }: { group: string }) {
                           <tr key={`${c.ref}:${c.kind}`}>
                             <th scope="row">
                               {c.ref}
-                              <span className="hl-ticket-title">{c.title}</span>
+                              <span className="block font-normal text-muted-foreground">
+                                {c.title}
+                              </span>
                             </th>
                             <td>{CHANGE_NAME[c.kind]}</td>
                             <td>{c.from}</td>
@@ -609,14 +668,14 @@ export function PlanView({ group }: { group: string }) {
               </>
             )}
             {lead && (
-              <div className="su-post">
+              <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-5 [&_button]:font-semibold [&_button:disabled]:opacity-50">
                 <button type="button" onClick={save} disabled={busy || !dirty}>
                   Save plan
                 </button>
                 {!reviewing ? (
                   <button
                     type="button"
-                    className="av-primary"
+                    className="!border-primary !bg-primary !text-white"
                     onClick={() => setReviewing(true)}
                     disabled={busy || changes.length === 0}
                   >
@@ -626,7 +685,7 @@ export function PlanView({ group }: { group: string }) {
                 ) : (
                   <button
                     type="button"
-                    className="av-primary"
+                    className="!border-primary !bg-primary !text-white"
                     onClick={write}
                     disabled={
                       busy ||
@@ -639,7 +698,7 @@ export function PlanView({ group }: { group: string }) {
                     Write {changes.length} change{changes.length === 1 ? "" : "s"} to GitLab
                   </button>
                 )}
-                <span aria-live="polite" className="hl-muted">
+                <span aria-live="polite" className="text-sm text-muted-foreground">
                   {status}
                   {dirty && !status && reviewing ? "Save the plan before writing it." : ""}
                   {!data.canWrite
@@ -649,7 +708,7 @@ export function PlanView({ group }: { group: string }) {
               </div>
             )}
             {results && (
-              <ul className="hl-reasons">
+              <ul className="list-disc pl-5 text-sm">
                 {results.map((r) => (
                   <li key={r.ref}>
                     {r.ref}: {r.ok ? "written" : `not written (${r.error})`}
@@ -673,23 +732,32 @@ const CHANGE_NAME = {
 
 /** Planned work against available days, with a mark at the limit. */
 function LoadBar({ load, limit }: { load: number | null; limit: number }) {
-  if (load === null) return <span className="plan-bar" aria-hidden="true" />;
+  if (load === null)
+    return <span className="relative block h-3 rounded-md bg-[#eef0f3]" aria-hidden="true" />;
   // The bar shows up to 150%; the limit mark sits at its share of that.
   const scale = 1.5;
   return (
-    <span className="plan-bar" aria-hidden="true">
+    <span className="relative block h-3 rounded-md bg-[#eef0f3]" aria-hidden="true">
       <span
-        className={`plan-fill ${load > limit ? "is-over" : ""}`}
+        className={cn(
+          "block h-full rounded-md",
+          load > limit
+            ? "bg-[repeating-linear-gradient(135deg,#8a3a0b_0_6px,#b85a1e_6px_12px)]"
+            : "bg-primary",
+        )}
         style={{ width: `${Math.min(100, (load / scale) * 100)}%` }}
       />
-      <span className="plan-limit" style={{ left: `${(limit / scale) * 100}%` }} />
+      <span
+        className="absolute -top-[3px] -bottom-[3px] w-0.5 bg-foreground"
+        style={{ left: `${(limit / scale) * 100}%` }}
+      />
     </span>
   );
 }
 
 function Check({ ok, text }: { ok: boolean; text: string }) {
   return (
-    <li className={ok ? "is-ok" : "is-warn"}>
+    <li className={cn("flex gap-2 py-1", ok ? "text-ok" : "font-semibold text-warn-ink")}>
       <span aria-hidden="true">{ok ? "✓" : "!"}</span>
       <span className="sr-only">{ok ? "Done: " : "To fix: "}</span>
       {text}
@@ -714,25 +782,33 @@ function BacklogCard({
   const id = useId();
   return (
     <li
-      className="plan-card"
+      className="flex cursor-grab flex-col gap-1 rounded-[10px] border border-input bg-card p-2.5 text-sm"
       draggable={lead}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", t.ref)}
     >
-      <div className="plan-card-head">
-        <span className="hl-muted">
+      <div className="flex justify-between gap-2 text-[13px]">
+        <span className="text-sm text-muted-foreground">
           {t.ref} · {t.type}
         </span>
-        <span className="plan-est">{est}</span>
+        <span className="font-semibold">{est}</span>
       </div>
       <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
         {t.title}
       </a>
-      <div className="plan-badges">
-        {t.carryOver && <span className="plan-badge">Carry-over</span>}
-        {t.inSprint && <span className="plan-badge">In this sprint</span>}
+      <div className="flex flex-wrap gap-1">
+        {t.carryOver && (
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-ink-2">
+            Carry-over
+          </span>
+        )}
+        {t.inSprint && (
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-ink-2">
+            In this sprint
+          </span>
+        )}
       </div>
       {lead && (
-        <div className="plan-assign">
+        <div className="[&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
           <label htmlFor={`${id}-for`} className="sr-only">
             Plan {t.ref} for
           </label>
@@ -782,25 +858,51 @@ function PlannedCard({
   const id = useId();
   const undated = !item.startDate || !item.dueDate;
   return (
-    <li className={`plan-card ${undated ? "is-missing" : ""}`}>
-      <div className="plan-card-head">
+    <li
+      className={cn(
+        "flex flex-col gap-1 rounded-[10px] bg-card p-2.5 text-sm",
+        undated ? "border-[1.5px] border-dashed border-warn bg-warn-soft" : "border border-input",
+      )}
+    >
+      <div className="flex justify-between gap-2 text-[13px]">
         <strong>{item.ref}</strong>
-        <span className="plan-est">{est}</span>
+        <span className="font-semibold">{est}</span>
       </div>
       <span>{ticket?.title}</span>
-      <div className="plan-badges">
-        {item.dropFirst && <span className="plan-badge is-drop">Drop first</span>}
-        {undated && <span className="plan-badge is-warn">Needs dates</span>}
-        {ticket?.carryOver && <span className="plan-badge">Carry-over</span>}
+      <div className="flex flex-wrap gap-1">
+        {item.dropFirst && (
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
+            Drop first
+          </span>
+        )}
+        {undated && (
+          <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">
+            Needs dates
+          </span>
+        )}
+        {ticket?.carryOver && (
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-ink-2">
+            Carry-over
+          </span>
+        )}
         {ticket && isSpike(ticket) && spikeCap !== null && (
-          <span className={`plan-badge ${overCap ? "is-warn" : ""}`}>
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-xs font-semibold",
+              overCap ? "bg-warn-soft text-warn-ink" : "bg-muted text-ink-2",
+            )}
+          >
             Spike · {spikeCap} d cap{overCap ? ": over" : ""}
           </span>
         )}
-        {ticket && !isSpike(ticket) && <span className="plan-badge is-type">{ticket.type}</span>}
+        {ticket && !isSpike(ticket) && (
+          <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">
+            {ticket.type}
+          </span>
+        )}
       </div>
-      <div className="plan-row-fields">
-        <div className="av-field">
+      <div className="grid grid-cols-2 gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3">
           <label htmlFor={`${id}-start`}>Start</label>
           <input
             id={`${id}-start`}
@@ -810,7 +912,7 @@ function PlannedCard({
             onChange={(e) => onChange({ startDate: e.target.value || null })}
           />
         </div>
-        <div className="av-field">
+        <div className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3">
           <label htmlFor={`${id}-due`}>Due</label>
           <input
             id={`${id}-due`}
@@ -822,7 +924,7 @@ function PlannedCard({
         </div>
       </div>
       {lead && (
-        <div className="plan-card-actions">
+        <div className="mt-1 flex flex-wrap gap-1.5 [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-2.5 [&_button]:text-sm [&_button[aria-pressed=true]]:border-foreground [&_button[aria-pressed=true]]:bg-foreground [&_button[aria-pressed=true]]:text-white">
           <label htmlFor={`${id}-who`} className="sr-only">
             Assignee of {item.ref}
           </label>
@@ -849,7 +951,9 @@ function PlannedCard({
           <button
             type="button"
             aria-pressed={item.dropFirst}
-            className={!item.dropFirst && suggestDropFirst ? "is-suggested" : ""}
+            className={cn(
+              !item.dropFirst && suggestDropFirst && "!border-dashed !border-foreground",
+            )}
             onClick={() => onChange({ dropFirst: !item.dropFirst })}
           >
             {item.dropFirst ? "Drop first ✓" : "Drop first"}
@@ -886,13 +990,17 @@ function PlanRow({
     .map((u) => people.find((p) => p.username === u)?.name ?? `${u} (outside the group)`)
     .join(" and ");
   return (
-    <li className="plan-row">
-      <div className="plan-row-head">
+    <li className="border-b border-[#eef0f3] py-2">
+      <div className="flex flex-wrap items-center gap-1.5 text-sm">
         <strong>{item.ref}</strong> <span>{ticket?.title}</span>
-        <span className="hl-muted"> · {names || "nobody"}</span>
-        {item.dropFirst && <span className="plan-badge is-drop">Drop first</span>}
+        <span className="text-sm text-muted-foreground"> · {names || "nobody"}</span>
+        {item.dropFirst && (
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
+            Drop first
+          </span>
+        )}
         {lead && (
-          <span className="plan-move">
+          <span className="ml-auto inline-flex gap-1 [&_button]:inline-flex [&_button]:size-11 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button:disabled]:opacity-40">
             <button
               type="button"
               disabled={first}

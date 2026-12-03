@@ -15,7 +15,7 @@ import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
 /** Pages rebuilt on the UI kit (#78); the rest render inside `.legacy`. */
-const REBUILT = new Set(["today", "roadmap", "health", "calendar", "availability"]);
+const REBUILT = new Set(["today", "roadmap", "health", "calendar", "availability", "planning"]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -114,9 +114,13 @@ export function App() {
   // Today and Standup are one page: one copy, so they never show different data or repeat
   // element IDs. Calendar is mounted only while open, so it's fresh after Availability edits.
   const instanceOf = (p: Page): string => (p === "standup" ? "today" : p);
-  const titled = (title: string, body: ReactNode) => (
-    <section aria-label={title} style={{ marginTop: 24 }}>
-      <h2 style={{ fontSize: 20 }}>{title}</h2>
+  // A page heading for screens without one of their own; rebuilt screens show their own
+  // title (e.g. "Plan Sprint 3"), so the wrapper's is for screen readers only.
+  const titled = (title: string, body: ReactNode, rebuilt = false) => (
+    <section aria-label={title} style={{ marginTop: rebuilt ? 0 : 24 }}>
+      <h2 className={rebuilt ? "sr-only" : undefined} style={{ fontSize: 20 }}>
+        {title}
+      </h2>
       {body}
     </section>
   );
@@ -134,7 +138,7 @@ export function App() {
       case "calendar":
         return <CalendarPage key={`${reload}:${group}`} group={group} />;
       case "planning":
-        return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
+        return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />, true);
       case "retro":
         return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
       case "session":
