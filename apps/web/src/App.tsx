@@ -24,6 +24,7 @@ const REBUILT = new Set([
   "planning",
   "retro",
   "session",
+  "settings",
 ]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
@@ -270,7 +271,7 @@ export function App() {
           )}
 
           {meta.kind === "ok" && (
-            <p className="legacy text-muted-foreground">
+            <p className="legacy mt-8 text-muted-foreground">
               API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
               <a href="/docs">API docs</a>
               <InstallHint />

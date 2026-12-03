@@ -5,9 +5,19 @@ import {
   TeamSettingsSchema,
   TICKET_STATUSES,
 } from "@openrituals/shared";
-import { useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { send } from "./api.js";
-import { Field, useModal } from "./ui.js";
 
 /** "a, b , c" → ["a", "b", "c"]: labels can contain spaces but not commas. */
 export const splitLabels = (text: string) =>
@@ -43,7 +53,6 @@ export function TeamSettingsDialog({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useModal(close, busy);
 
   const num = (key: "amberOverdueTickets" | "amberLoad" | "redLoad") => (v: string) =>
     setRag({ ...rag, [key]: Number(v) });
@@ -77,20 +86,51 @@ export function TeamSettingsDialog({
     }
   };
 
+  const field = (label: string, input: (id: string) => ReactNode) => {
+    const fid = `${id}-${label.replace(/\W+/g, "-")}`;
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={fid} className="leading-snug">
+          {label}
+        </Label>
+        {input(fid)}
+      </div>
+    );
+  };
+  const check = (label: string, checked: boolean, on: (v: boolean) => void) => {
+    const fid = `${id}-${label.replace(/\W+/g, "-")}`;
+    return (
+      <div className="flex min-h-11 items-center gap-3">
+        <Checkbox id={fid} checked={checked} onCheckedChange={(v) => on(v === true)} />
+        <Label htmlFor={fid} className="font-normal">
+          {label}
+        </Label>
+      </div>
+    );
+  };
+  const GROUP = "flex flex-col gap-3 rounded-lg border border-border p-4";
+  const LEGEND = "px-1 text-sm font-semibold";
+
   return (
-    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`}>Team settings</h3>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
       >
-        <fieldset className="ts-group">
-          <legend>When the tickets say amber or red</legend>
-          <Field label="Amber once this many tickets are past due">
-            {(fid) => (
-              <input
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Team settings</DialogTitle>
+          </DialogHeader>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>When the tickets say amber or red</legend>
+            {field("Amber once this many tickets are past due", (fid) => (
+              <Input
                 id={fid}
                 type="number"
                 min={1}
@@ -100,11 +140,9 @@ export function TeamSettingsDialog({
                 value={rag.amberOverdueTickets}
                 onChange={(e) => num("amberOverdueTickets")(e.target.value)}
               />
-            )}
-          </Field>
-          <Field label="Amber when work left is over (× days left)">
-            {(fid) => (
-              <input
+            ))}
+            {field("Amber when work left is over (× days left)", (fid) => (
+              <Input
                 id={fid}
                 type="number"
                 min={0.1}
@@ -114,11 +152,9 @@ export function TeamSettingsDialog({
                 value={rag.amberLoad}
                 onChange={(e) => num("amberLoad")(e.target.value)}
               />
-            )}
-          </Field>
-          <Field label="Red when work left is over (× days left)">
-            {(fid) => (
-              <input
+            ))}
+            {field("Red when work left is over (× days left)", (fid) => (
+              <Input
                 id={fid}
                 type="number"
                 min={0.1}
@@ -128,30 +164,18 @@ export function TeamSettingsDialog({
                 value={rag.redLoad}
                 onChange={(e) => num("redLoad")(e.target.value)}
               />
+            ))}
+            {check("Red when a ticket can't be finished before it's due", rag.redUnfit, (v) =>
+              setRag({ ...rag, redUnfit: v }),
             )}
-          </Field>
-          <label className="av-check">
-            <input
-              type="checkbox"
-              checked={rag.redUnfit}
-              onChange={(e) => setRag({ ...rag, redUnfit: e.target.checked })}
-            />
-            Red when a ticket can't be finished before it's due
-          </label>
-          <label className="av-check">
-            <input
-              type="checkbox"
-              checked={rag.redBlocked}
-              onChange={(e) => setRag({ ...rag, redBlocked: e.target.checked })}
-            />
-            Red when a ticket is blocked
-          </label>
-        </fieldset>
-        <fieldset className="ts-group">
-          <legend>Planning</legend>
-          <Field label="Warn when someone is planned past this share of their days (%)">
-            {(fid) => (
-              <input
+            {check("Red when a ticket is blocked", rag.redBlocked, (v) =>
+              setRag({ ...rag, redBlocked: v }),
+            )}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Planning</legend>
+            {field("Warn when someone is planned past this share of their days (%)", (fid) => (
+              <Input
                 id={fid}
                 type="number"
                 min={10}
@@ -159,11 +183,9 @@ export function TeamSettingsDialog({
                 value={limitPct}
                 onChange={(e) => setLimitPct(e.target.value)}
               />
-            )}
-          </Field>
-          <Field label="Longest a spike may be estimated at (days; blank for no cap)">
-            {(fid) => (
-              <input
+            ))}
+            {field("Longest a spike may be estimated at (days; blank for no cap)", (fid) => (
+              <Input
                 id={fid}
                 type="number"
                 min={0.5}
@@ -172,40 +194,40 @@ export function TeamSettingsDialog({
                 value={spikeCap}
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
-            )}
-          </Field>
-        </fieldset>
-        <fieldset className="ts-group">
-          <legend>Status labels (comma-separated, any case)</legend>
-          {TICKET_STATUSES.map((s) => (
-            <Field key={s} label={STATUS_NAMES[s]}>
-              {(fid) => (
-                <input
-                  id={fid}
-                  value={labels[s]}
-                  onChange={(e) => setLabels({ ...labels, [s]: e.target.value })}
-                />
-              )}
-            </Field>
-          ))}
-          <p className="hl-muted">
-            GitLab Free lets a ticket carry two of these at once; Health flags tickets that do.
-          </p>
-        </fieldset>
-        {error && (
-          <p role="alert" className="av-error">
-            {error}
-          </p>
-        )}
-        <div className="av-actions">
-          <button type="submit" className="av-primary" disabled={busy}>
-            Save
-          </button>
-          <button type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
+            ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Status labels (comma-separated, any case)</legend>
+            {TICKET_STATUSES.map((s) => (
+              <div key={s}>
+                {field(STATUS_NAMES[s], (fid) => (
+                  <Input
+                    id={fid}
+                    value={labels[s]}
+                    onChange={(e) => setLabels({ ...labels, [s]: e.target.value })}
+                  />
+                ))}
+              </div>
+            ))}
+            <p className="text-sm text-muted-foreground">
+              GitLab Free lets a ticket carry two of these at once; Health flags tickets that do.
+            </p>
+          </fieldset>
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
