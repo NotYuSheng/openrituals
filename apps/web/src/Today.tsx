@@ -1,5 +1,7 @@
 import {
+  type AvailabilityResponse,
   AvailabilityResponseSchema,
+  addDays,
   type HealthPerson,
   HealthResponseSchema,
   type Milestone,
@@ -10,52 +12,142 @@ import {
   type Standup,
   type StandupFeed,
   StandupFeedSchema,
+  type StandupMark,
   type StandupPosted,
   StandupPostedSchema,
   type TeamIntegrations,
   TeamIntegrationsSchema,
 } from "@openrituals/shared";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Info } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
-import { LEVEL_LABEL } from "./healthLayout.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
+
+/**
+ * Today and Rituals → Standup (#24, rebuilt on the kit in #78): post your update, and see
+ * the team's. Follows the Standup and phone Today drafts.
+ */
 
 interface Context {
   milestone: Milestone | null;
   items: SprintItem[];
   suggestion: HealthPerson | null;
-  off: string | null;
+  availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
 }
 
-/** Today (#24): post your standup, and see the team's. */
+/** "Tue 1 Dec". */
+export const longDay = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+
+/** "day 15 of 19": the sprint's working days (Monday to Friday) up to a date. */
+export function sprintDay(m: Pick<Milestone, "startDate" | "dueDate">, date: string) {
+  if (!m.startDate || !m.dueDate || date < m.startDate || date > m.dueDate) return null;
+  let n = 0;
+  let total = 0;
+  for (let d = m.startDate; d <= m.dueDate; d = addDays(d, 1)) {
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    total++;
+    if (d <= date) n++;
+  }
+  return { n, total };
+}
+
+const AVATARS = ["#0F766E", "#7C3AED", "#3B4350", "#2557D6", "#B45309", "#BE185D"];
+const avatarColour = (id: number) => AVATARS[id % AVATARS.length];
+
+function Avatar({ id, name, size = 32 }: { id: number; name: string; size?: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white"
+      style={{ width: size, height: size, background: avatarColour(id), fontSize: size * 0.4 }}
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: string }> = {
+  green: {
+    name: "Green",
+    hint: "My dates hold",
+    ink: "text-ok",
+    on: "border-2 border-ok bg-ok-soft",
+  },
+  amber: {
+    name: "Amber",
+    hint: "One will slip, or I'm unsure",
+    ink: "text-[#8f5f00]",
+    on: "border-2 border-[#d08a00] bg-[#fff8e6]",
+  },
+  red: {
+    name: "Red",
+    hint: "A commitment won't make it",
+    ink: "text-destructive",
+    on: "border-2 border-destructive bg-[#fdecea]",
+  },
+};
+
 export function TodayPage({ group, myId }: { group: string; myId: number }) {
+  // Re-read the date every minute, so a page left open overnight moves on with it.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const today = localToday();
+  // A day being looked back at, or null to follow today. You post for today only.
+  const [viewing, setViewing] = useState<string | null>(null);
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [context, setContext] = useState<Context | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const feedSeq = useRef(0);
 
+  // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
-    const n = seq.current;
+    const n = ++feedSeq.current;
     fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
       StandupFeedSchema.parse(v),
     )
-      .then((v) => n === seq.current && setFeed(v))
-      .catch((err: Error) => n === seq.current && setError(err.message));
+      .then((v) => {
+        if (n !== feedSeq.current) return;
+        setFeed(v);
+        setError(null);
+      })
+      .catch((err: Error) => n === feedSeq.current && setError(err.message));
   }, [group, today]);
+
+  useEffect(() => {
+    // Another team or day: nothing of the last one's feed may reach the form.
+    setFeed(null);
+    setViewing(null);
+    if (group) loadFeed();
+  }, [group, loadFeed]);
 
   useEffect(() => {
     if (!group) return;
     const n = ++seq.current;
-    setFeed(null);
     setContext(null);
     setError(null);
-    loadFeed();
-    // What the form needs: the sprint, your tickets in it, what the tickets say, and whether
-    // you're working today. Each part is optional; the form works without it.
+    // What the form needs: the sprint, your tickets in it, what the tickets say, and who is
+    // working today. Each part is optional; the form works without it.
     (async () => {
       try {
         const g = encodeURIComponent(group);
@@ -88,47 +180,109 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           milestone,
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
           suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
-          off: availability ? offReason(availability, myId, today) : null,
+          availability,
           integrations,
         });
       } catch (err) {
-        // The form still works without its context; say what went wrong.
         if (n === seq.current) {
           setError((err as Error).message);
           setContext({
             milestone: null,
             items: [],
             suggestion: null,
-            off: null,
+            availability: null,
             integrations: null,
           });
         }
       }
     })();
-  }, [group, today, myId, loadFeed]);
+  }, [group, today, myId]);
 
+  const day = viewing && viewing < today ? viewing : today;
+  const oldest = feed?.days[0] ?? today;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
+  const me = feed?.people.find((p) => p.gitlabUserId === myId);
+  const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
+
+  if (!group) {
+    return (
+      <section className="py-6">
+        <h2 className="text-2xl font-bold">Standup</h2>
+        <p className="mt-2 text-muted-foreground">Choose a team with the switcher at the top.</p>
+      </section>
+    );
+  }
 
   return (
-    <section aria-labelledby="today-h" style={{ marginTop: 32 }}>
-      <h2 id="today-h" style={{ fontSize: 20 }}>
-        Today
-      </h2>
-      {!group && <p>Choose a GitLab group above.</p>}
-      {error && <p role="alert">{error}</p>}
-      {group && context && feed && (
-        <StandupForm
-          key={`${group}:${today}`}
-          group={group}
-          today={today}
-          context={context}
-          existing={mine}
-          onPosted={loadFeed}
-        />
+    // On phones, room at the bottom for the post bar above the tab bar.
+    <section aria-labelledby="today-h" className="flex flex-col gap-4 pt-6 pb-44 sm:pb-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Previous day"
+          disabled={day <= oldest}
+          onClick={() => setViewing(addDays(day, -1))}
+        >
+          <ChevronLeft />
+        </Button>
+        <h2 id="today-h" className="text-2xl font-bold">
+          Standup · {longDay(day)}
+        </h2>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Next day"
+          disabled={day >= today}
+          onClick={() => {
+            const next = addDays(day, 1);
+            setViewing(next >= today ? null : next);
+          }}
+        >
+          <ChevronRight />
+        </Button>
+        {context?.milestone && sd && (
+          <span className="text-muted-foreground">
+            {context.milestone.title} · day {sd.n} of {sd.total}
+          </span>
+        )}
+        {day !== today && (
+          <Button variant="link" onClick={() => setViewing(null)}>
+            Back to today
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-warn-ink">
+          {error}
+        </p>
       )}
-      {group && (!context || !feed) && !error && <p>Loading today…</p>}
-      {feed && <TeamFeed feed={feed} />}
-      {group && <ReminderSetting group={group} />}
+      {(!context || !feed) && !error && <p>Loading today…</p>}
+      <div className="flex flex-wrap items-start gap-4">
+        {/* Kept mounted while looking back, so a draft survives a look at yesterday. */}
+        {context && feed && (
+          <StandupForm
+            key={`${group}:${today}`}
+            hidden={day !== today}
+            group={group}
+            today={today}
+            name={me?.name ?? null}
+            myId={myId}
+            context={context}
+            existing={mine}
+            onPosted={loadFeed}
+          />
+        )}
+        {day !== today && (
+          <p className="min-w-0 flex-[999_1_560px] rounded-xl border border-border bg-card p-5 text-muted-foreground">
+            Updates are posted for today. This shows what the team posted on {longDay(day)}.
+          </p>
+        )}
+        {feed && <TeamToday feed={feed} day={day} availability={context?.availability ?? null} />}
+      </div>
+      <div className="legacy">
+        <ReminderSetting group={group} />
+      </div>
       {context?.integrations?.editable && (
         <ChatSetting
           group={group}
@@ -149,22 +303,57 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
   );
 }
 
+function CheckRow({
+  checked,
+  onChange,
+  disabled,
+  children,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    // The whole row is the target: 44 px tall, as AGENTS.md asks.
+    <div className="flex min-h-11 items-center gap-2">
+      <Checkbox
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(v) => onChange(v === true)}
+      />
+      <Label htmlFor={id} className="min-h-11 font-normal text-ink-2">
+        {children}
+      </Label>
+    </div>
+  );
+}
+
 function StandupForm({
+  hidden,
   group,
   today,
+  name,
+  myId,
   context,
   existing,
   onPosted,
 }: {
+  hidden: boolean;
   group: string;
   today: string;
+  name: string | null;
+  myId: number;
   context: Context;
   existing: Standup | null;
   onPosted: () => void;
 }) {
   const id = useId();
+  const off = context.availability ? offReason(context.availability, myId, today) : null;
   const suggested = context.suggestion?.level ?? null;
-  const [notWorking, setNotWorking] = useState(existing?.notWorking ?? context.off !== null);
+  const [notWorking, setNotWorking] = useState(existing?.notWorking ?? off !== null);
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   const [done, setDone] = useState(existing?.done ?? "");
   const [next, setNext] = useState(existing?.next ?? "");
@@ -227,18 +416,27 @@ function StandupForm({
 
   return (
     <form
-      className="su-form"
       aria-labelledby={`${id}-h`}
+      hidden={hidden}
+      className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-xl border border-border bg-card p-5"
       onSubmit={(e) => {
         e.preventDefault();
         void post();
       }}
     >
-      <h3 id={`${id}-h`} className="hl-h">
-        Your standup{context.milestone ? ` · ${context.milestone.title}` : ""}
-      </h3>
+      <div className="flex flex-wrap items-center gap-2.5">
+        {name && <Avatar id={myId} name={name} />}
+        <h3 id={`${id}-h`} className="text-[17px] font-bold">
+          {name ? `Your update, ${name}` : "Your update"}
+        </h3>
+        <div className="ml-auto">
+          <CheckRow checked={notWorking} onChange={setNotWorking}>
+            Not working today (leave / exam)
+          </CheckRow>
+        </div>
+      </div>
       {existing && (
-        <p className="hl-muted">
+        <p className="text-sm text-muted-foreground">
           Posted at{" "}
           {new Date(existing.updatedAt).toLocaleTimeString("en-GB", {
             hour: "2-digit",
@@ -247,118 +445,187 @@ function StandupForm({
           ; you can change it until the end of the day.
         </p>
       )}
-      {context.off && (
-        <p className="su-offnote">
-          You're not working today: {context.off}. Nothing to post, and it won't count as missed.
+      {off && (
+        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2">
+          You're not working today: {off}. Nothing to post, and it won't count as missed.
         </p>
       )}
-      <label className="av-check">
-        <input
-          type="checkbox"
-          checked={notWorking}
-          onChange={(e) => setNotWorking(e.target.checked)}
-        />
-        Not working today
-      </label>
 
       {!notWorking && (
         <>
-          <fieldset className="su-tickets">
-            <legend>Tickets you touched</legend>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-semibold">
+              Tickets you touched{" "}
+              <span className="font-normal text-muted-foreground">
+                (from GitLab: tap to include)
+              </span>
+            </legend>
             {choices.length === 0 && (
-              <p className="hl-muted">
+              <p className="text-sm text-muted-foreground">
                 {context.milestone
                   ? "No open tickets of yours in this sprint."
                   : "No active sprint."}
               </p>
             )}
-            {choices.map((i) => (
-              <label key={i.ref} className="av-check">
-                <input
-                  type="checkbox"
-                  checked={tickets.includes(i.ref)}
-                  onChange={(e) =>
-                    setTickets(
-                      e.target.checked ? [...tickets, i.ref] : tickets.filter((t) => t !== i.ref),
-                    )
-                  }
-                />
-                <span>
-                  <strong>{i.ref}</strong> {i.title}
-                </span>
-              </label>
-            ))}
+            <div className="flex flex-wrap gap-2">
+              {choices.map((i) => {
+                const on = tickets.includes(i.ref);
+                return (
+                  <button
+                    key={i.ref}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>
+                      setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
+                    }
+                    className={cn(
+                      "flex min-h-11 flex-col rounded-[10px] px-3 py-1.5 text-left",
+                      on ? "border-2 border-primary bg-accent" : "border border-input bg-card",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "font-mono text-xs",
+                        on ? "text-accent-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {i.ref}
+                    </span>
+                    <span className="text-[13px]">{i.title}</span>
+                  </button>
+                );
+              })}
+            </div>
             {context.items.length > 0 && (
-              <button type="button" className="su-link" onClick={() => setShowAll(!showAll)}>
+              <Button
+                type="button"
+                variant="link"
+                className="self-start px-0"
+                onClick={() => setShowAll(!showAll)}
+              >
                 {showAll ? "Only my tickets" : "Show everyone's tickets"}
-              </button>
+              </Button>
             )}
           </fieldset>
-          <TextArea label="Done" value={done} onChange={setDone} />
-          <TextArea label="Next" value={next} onChange={setNext} />
-          <TextArea label="Blockers" value={blockers} onChange={setBlockers} />
-          <fieldset className="su-rag">
-            <legend>Will your due dates hold?</legend>
+
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+            <Field label="Done since last update" value={done} onChange={setDone} />
+            <Field label="Doing next" value={next} onChange={setNext} />
+            <Field label="Blockers" value={blockers} onChange={setBlockers} placeholder="None" />
+          </div>
+
+          <fieldset className="flex flex-col gap-2.5">
+            <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
+            <RadioGroup
+              value={rag ?? ""}
+              onValueChange={(v) => setRag(v as RagLevel)}
+              className="grid grid-cols-3 gap-2"
+            >
+              {(["green", "amber", "red"] as const).map((l) => (
+                <Label
+                  key={l}
+                  htmlFor={`${id}-${l}`}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] px-3 py-2.5 font-normal",
+                    rag === l ? RAG[l].on : "border border-input bg-card",
+                  )}
+                >
+                  <RadioGroupItem id={`${id}-${l}`} value={l} className="mt-0.5" />
+                  <span>
+                    <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
+                    {l === suggested && <span className="sr-only"> (suggested)</span>}
+                    <span className="hidden text-xs text-muted-foreground sm:block">
+                      {RAG[l].hint}
+                    </span>
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
             {context.suggestion && (
-              <p className="hl-muted">
-                The tickets say <strong>{LEVEL_LABEL[context.suggestion.level]}</strong>
-                {context.suggestion.reasons.length
-                  ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
-                  : ""}
-                .
+              <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+                <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
+                  {context.suggestion.reasons.length
+                    ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
+                    : ""}
+                  .
+                  {context.suggestion.level !== "green" &&
+                    " Amber is welcome; it gives the team time to adjust."}
+                </span>
               </p>
             )}
-            {(["green", "amber", "red"] as const).map((l) => (
-              <label key={l} className="av-radio">
-                <input
-                  type="radio"
-                  name={`${id}-rag`}
-                  checked={rag === l}
-                  onChange={() => setRag(l)}
-                />
-                {LEVEL_LABEL[l]}
-                {l === suggested && <span className="hl-muted"> (suggested)</span>}
-              </label>
-            ))}
           </fieldset>
         </>
       )}
-      <fieldset className="su-share">
-        <legend>Also share it (optional)</legend>
-        <label className="av-check">
-          <input
-            type="checkbox"
-            checked={toChat && chatReady}
-            disabled={!chatReady}
-            onChange={(e) => setToChat(e.target.checked)}
-          />
-          Post to the team's chat
+
+      {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
+      <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 sm:static sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:border-0 sm:border-t sm:border-[#eef0f3] sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0">
+        <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
+          Also post to team chat
           {!chatReady && (
-            <span className="hl-muted"> (a lead can add the chat's webhook below)</span>
+            <span className="hidden text-muted-foreground sm:inline">
+              {" "}
+              (a lead can add the chat's webhook)
+            </span>
           )}
-        </label>
-        <label className="av-check">
-          <input
-            type="checkbox"
-            checked={toTickets && commentsReady}
-            disabled={!commentsReady || notWorking}
-            onChange={(e) => setToTickets(e.target.checked)}
-          />
-          Comment on the picked tickets in GitLab
+        </CheckRow>
+        <CheckRow
+          checked={toTickets && commentsReady}
+          disabled={!commentsReady || notWorking}
+          onChange={setToTickets}
+        >
+          Add as a comment on the tickets I picked
           {!commentsReady && (
-            <span className="hl-muted"> (needs OpenRituals to have write access to GitLab)</span>
+            <span className="hidden text-muted-foreground sm:inline">
+              {" "}
+              (needs write access to GitLab)
+            </span>
           )}
-        </label>
-      </fieldset>
-      <div className="su-post">
-        <button type="submit" className="av-primary" disabled={busy || (!notWorking && !rag)}>
-          {existing ? "Update standup" : "Post standup"}
-        </button>
-        <span aria-live="polite" className="hl-muted">
+        </CheckRow>
+        <Button
+          type="submit"
+          size="lg"
+          className="sm:ml-auto"
+          disabled={busy || (!notWorking && !rag)}
+        >
+          {existing ? "Update" : "Post update"}
+        </Button>
+        <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">
           {status}
         </span>
       </div>
     </form>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="font-semibold">
+        {label}
+      </Label>
+      <Textarea
+        id={id}
+        value={value}
+        maxLength={2000}
+        rows={4}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="bg-card text-sm"
+      />
+    </div>
   );
 }
 
@@ -375,6 +642,152 @@ export function postedMessage(p: StandupPosted): string {
   if (ok.length) parts.push(`Commented on ${ok.join(", ")}.`);
   for (const c of bad) parts.push(`No comment on ${c.ref}: ${c.error}.`);
   return parts.join(" ");
+}
+
+/** The record's marks as small squares; words for screen readers. */
+const DOT: Record<StandupMark, string> = {
+  posted: "bg-primary",
+  missed: "border-[1.5px] border-[#8a94a3]",
+  not_working: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
+  off: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
+  due: "border-[1.5px] border-dashed border-[#8a94a3]",
+  upcoming: "bg-muted",
+};
+
+/** A person's tag for the day: their RAG and time, or why there's no update. */
+export function dayTag(
+  entry: Standup | undefined,
+  mark: StandupMark | undefined,
+  off: string | null,
+): { text: string; tone: "amber" | "red" | "green" | "plain" | "accent" } {
+  if (entry?.notWorking) return { text: "Not working", tone: "plain" };
+  if (entry?.rag) {
+    const t = new Date(entry.updatedAt).toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return { text: `${RAG[entry.rag].name} · ${t}`, tone: entry.rag };
+  }
+  if (entry) return { text: "Posted", tone: "accent" };
+  if (mark === "off") return { text: off ? `Off: ${off}` : "Off", tone: "plain" };
+  if (mark === "missed") return { text: "Missed", tone: "plain" };
+  return { text: "Not posted", tone: "accent" };
+}
+
+const TONE = {
+  amber: "bg-[#fff8e6] text-amber-ink",
+  red: "bg-[#fdecea] text-destructive",
+  green: "bg-ok-soft text-ok-ink",
+  plain: "bg-muted text-ink-2",
+  accent: "bg-accent text-accent-foreground",
+};
+
+function TeamToday({
+  feed,
+  day,
+  availability,
+}: {
+  feed: StandupFeed;
+  day: string;
+  availability: AvailabilityResponse | null;
+}) {
+  const col = feed.days.indexOf(day);
+  const isToday = day === feed.today;
+  return (
+    <aside aria-labelledby="su-team-h" className="flex min-w-0 flex-[1_1_380px] flex-col gap-3">
+      <h3 id="su-team-h" className="text-base font-bold">
+        Team {isToday ? "today" : `on ${longDay(day)}`}
+      </h3>
+      {feed.people.map((p) => {
+        const entry = feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day);
+        const mark = col >= 0 ? p.marks[col] : undefined;
+        // offReason speaks to you; on someone else's card it's "not a working day".
+        const off =
+          availability && isToday
+            ? (offReason(availability, p.gitlabUserId, day)?.replace(
+                "not one of your working days",
+                "not a working day",
+              ) ?? null)
+            : null;
+        const tag = dayTag(entry, mark, off);
+        const lines = entry
+          ? [
+              entry.done && `Done: ${entry.done}`,
+              entry.next && `Next: ${entry.next}`,
+              entry.blockers && `Blockers: ${entry.blockers}`,
+            ].filter(Boolean)
+          : [];
+        return (
+          <article
+            key={p.gitlabUserId}
+            aria-label={p.name}
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3.5"
+          >
+            <div className="flex items-center gap-2.5">
+              <Avatar id={p.gitlabUserId} name={p.name} size={28} />
+              <span className="font-bold">{p.name}</span>
+              <span
+                className={cn(
+                  "ml-auto rounded-full px-2 py-0.5 text-xs font-semibold",
+                  TONE[tag.tone],
+                )}
+              >
+                {tag.text}
+              </span>
+            </div>
+            {entry?.tickets.length ? (
+              <span className="font-mono text-xs text-accent-foreground">
+                {entry.tickets.join(", ")}
+              </span>
+            ) : null}
+            <span className="whitespace-pre-line text-ink-2">
+              {lines.length
+                ? lines.join("\n")
+                : mark === "off" || entry?.notWorking
+                  ? isToday
+                    ? "No update expected today."
+                    : "No update expected."
+                  : mark === "missed"
+                    ? "No update posted."
+                    : "No update yet."}
+            </span>
+            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="mr-1">Last {feed.days.length} days</span>
+              {p.marks.map((m, i) => (
+                <span
+                  key={feed.days[i]}
+                  title={`${dayLabel(feed.days[i] ?? "")}: ${MARK[m].label}`}
+                  className={cn("size-3.5 rounded", DOT[m])}
+                >
+                  <span className="sr-only">
+                    {dayLabel(feed.days[i] ?? "")}: {MARK[m].label}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </article>
+        );
+      })}
+      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.posted)} />
+          Posted
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.missed)} />
+          Missed
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.off)} />
+          Off (no update expected)
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.due)} />
+          Not posted yet
+        </span>
+      </div>
+    </aside>
+  );
 }
 
 /** For leads: the chat's incoming webhook (a secret: anyone with it can post). */
@@ -404,140 +817,48 @@ function ChatSetting({
     }
   };
   return (
-    <section aria-labelledby={`${id}-h`} className="hc">
-      <h3 id={`${id}-h`}>Team chat</h3>
-      <p className="hc-empty">
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+    >
+      <h3 id={`${id}-h`} className="text-base font-bold">
+        Team chat
+      </h3>
+      <p className="text-sm text-muted-foreground">
         An incoming webhook address (Slack, Mattermost, Rocket.Chat and others that take Slack's
         format). Only Maintainers and Owners see it.
       </p>
       <form
-        className="cal-created-row"
+        className="flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void save(url.trim() || null);
         }}
       >
-        <label htmlFor={`${id}-url`} className="sr-only">
+        <Label htmlFor={`${id}-url`} className="sr-only">
           Chat webhook address
-        </label>
-        <input
+        </Label>
+        <Input
           id={`${id}-url`}
           type="url"
           inputMode="url"
           placeholder="https://chat.example.com/hooks/…"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
+          className="max-w-xl flex-1 bg-card"
         />
-        <button type="submit">Save</button>
+        <Button type="submit" variant="outline">
+          Save
+        </Button>
         {current && (
-          <button type="button" onClick={() => save(null)}>
+          <Button type="button" variant="outline" onClick={() => save(null)}>
             Remove
-          </button>
+          </Button>
         )}
       </form>
-      <p className="hc-status" aria-live="polite">
+      <p aria-live="polite" className="text-sm text-muted-foreground">
         {status}
       </p>
-    </section>
-  );
-}
-
-function TextArea({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="av-field su-text">
-      <label htmlFor={id}>{label}</label>
-      <textarea
-        id={id}
-        value={value}
-        maxLength={2000}
-        rows={2}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
-}
-
-function TeamFeed({ feed }: { feed: StandupFeed }) {
-  const byId = new Map(feed.people.map((p) => [p.gitlabUserId, p]));
-  const todays = feed.entries.filter((e) => e.date === feed.today);
-  return (
-    <section aria-labelledby="su-team-h">
-      <h3 id="su-team-h" className="hl-h">
-        Team
-      </h3>
-      <div className="cap-scroll">
-        <table className="cap-table su-record">
-          <caption className="sr-only">Standups over the last five working days</caption>
-          <thead>
-            <tr>
-              <th scope="col">Person</th>
-              {feed.days.map((d) => (
-                <th key={d} scope="col">
-                  {dayLabel(d)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {feed.people.map((p) => (
-              <tr key={p.gitlabUserId}>
-                <th scope="row">{p.name}</th>
-                {p.marks.map((m, i) => (
-                  <td key={feed.days[i]} className={`su-mark su-${m}`}>
-                    <span aria-hidden="true">{MARK[m].symbol}</span>
-                    <span className="sr-only">{MARK[m].label}</span>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className="av-legend" aria-label="Legend">
-        {(["posted", "missed", "not_working", "off", "due"] as const).map((m) => (
-          <li key={m}>
-            <span className={`av-swatch su-${m}`}>{MARK[m].symbol}</span>
-            {MARK[m].label}
-          </li>
-        ))}
-      </ul>
-      {todays.length === 0 && <p className="hl-muted">No standups posted today yet.</p>}
-      <ul className="hl-people">
-        {todays.map((e) => (
-          <li key={e.gitlabUserId} className="hl-person">
-            <div className="hl-person-head">
-              <strong>{byId.get(e.gitlabUserId)?.name ?? "Someone"}</strong>
-              {e.rag && <span className={`rag rag-${e.rag}`}>{LEVEL_LABEL[e.rag]}</span>}
-              {e.notWorking && <span className="hl-muted">Not working today</span>}
-            </div>
-            {e.tickets.length > 0 && <p className="su-refs">{e.tickets.join(", ")}</p>}
-            {e.done && (
-              <p>
-                <strong>Done:</strong> {e.done}
-              </p>
-            )}
-            {e.next && (
-              <p>
-                <strong>Next:</strong> {e.next}
-              </p>
-            )}
-            {e.blockers && (
-              <p>
-                <strong>Blockers:</strong> {e.blockers}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }

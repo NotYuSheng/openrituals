@@ -134,3 +134,36 @@ describe("postedMessage", () => {
     );
   });
 });
+
+describe("standup page texts", () => {
+  it("names the day and counts the sprint's working days", async () => {
+    const { longDay, sprintDay } = await import("./Today.js");
+    expect(longDay("2026-12-01")).toBe("Tue 1 Dec");
+    const sprint = { startDate: "2026-11-09", dueDate: "2026-12-04" };
+    expect(sprintDay(sprint, "2026-12-01")).toEqual({ n: 17, total: 20 });
+    expect(sprintDay(sprint, "2026-12-05")).toBeNull();
+    expect(sprintDay({ startDate: null, dueDate: null }, "2026-12-01")).toBeNull();
+  });
+
+  it("tags each person's day: RAG and time, not working, off with a reason, or not posted", async () => {
+    const { dayTag } = await import("./Today.js");
+    const entry = {
+      gitlabUserId: 1,
+      date: "2026-12-01",
+      milestone: null,
+      tickets: [],
+      done: "",
+      next: "",
+      blockers: "",
+      rag: "amber" as const,
+      notWorking: false,
+      updatedAt: "2026-12-01T08:10:00",
+    };
+    expect(dayTag(entry, "posted", null)).toEqual({ text: "Amber · 08:10", tone: "amber" });
+    expect(dayTag({ ...entry, rag: null, notWorking: true }, "posted", null).text).toBe(
+      "Not working",
+    );
+    expect(dayTag(undefined, "off", "exam")).toEqual({ text: "Off: exam", tone: "plain" });
+    expect(dayTag(undefined, "due", null)).toEqual({ text: "Not posted", tone: "accent" });
+  });
+});
