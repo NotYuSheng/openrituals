@@ -36,7 +36,8 @@ export function TeamSettingsDialog({
       ) as Record<keyof StatusLabels, string>,
   );
   // Planning: load limit as a percentage; spike cap in days, blank for none.
-  const [limitPct, setLimitPct] = useState(String(Math.round(settings.planning.loadLimit * 100)));
+  const savedPct = String(Math.round(settings.planning.loadLimit * 1000) / 10);
+  const [limitPct, setLimitPct] = useState(savedPct);
   const [spikeCap, setSpikeCap] = useState(
     settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
   );
@@ -48,6 +49,12 @@ export function TeamSettingsDialog({
     setRag({ ...rag, [key]: Number(v) });
 
   const save = async () => {
+    const pctValue = Number(limitPct);
+    const limitChanged = limitPct.trim() !== savedPct;
+    if (limitChanged && (!limitPct.trim() || pctValue < 10 || pctValue > 200)) {
+      setError("The load limit must be between 10% and 200%");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -58,7 +65,8 @@ export function TeamSettingsDialog({
         rag,
         statusLabels,
         planning: {
-          loadLimit: Number(limitPct) / 100,
+          // Only when changed, so saving other settings never rounds the stored limit.
+          ...(limitChanged && { loadLimit: pctValue / 100 }),
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
       }).then((v) => TeamSettingsSchema.parse((v as { settings: unknown }).settings));

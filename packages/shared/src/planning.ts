@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TimeOffKindSchema } from "./availability.js";
+import { PortionSchema, TimeOffKindSchema } from "./availability.js";
 import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
 
 /**
@@ -80,7 +80,14 @@ export const PlanLoadSchema = z
     daysPerWeek: z.number().meta({ description: "Working days in their pattern" }),
     patternSet: z.boolean().meta({ description: "Their working pattern has been entered" }),
     timeOff: z
-      .array(z.object({ kind: TimeOffKindSchema, startDate: z.iso.date(), endDate: z.iso.date() }))
+      .array(
+        z.object({
+          kind: TimeOffKindSchema,
+          startDate: z.iso.date(),
+          endDate: z.iso.date(),
+          portion: PortionSchema,
+        }),
+      )
       .meta({ description: "Time off in the sprint" }),
   })
   .meta({ id: "PlanLoad" });

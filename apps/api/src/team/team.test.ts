@@ -245,20 +245,33 @@ async function setup() {
       await planning.onWrite();
       writes.push({ id, change });
     },
-    sprint: async (_s: Session, group: string) => ({
-      group,
-      milestone: sprint2,
-      items: [
-        { ...ticket(1, ["sam"], 16 * H, 4 * H), startDate: "2026-11-17", dueDate: "2026-11-27" },
-        ticket(2, ["sam", "jordan"], 8 * H),
-        ticket(3, ["contractor"], 8 * H),
-      ].map((i) =>
-        planning.closed.includes(i.iid)
-          ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
-          : i,
-      ),
-      truncated: false,
-    }),
+    sprint: async (_s: Session, group: string, milestoneId?: string) =>
+      // Sprint 1 (added by some tests) left core#9 open.
+      milestoneId === "gid://gitlab/Milestone/0"
+        ? {
+            group,
+            milestone: { ...sprint2, id: milestoneId, title: "Sprint 1" },
+            items: [ticket(9, ["alex"], 8 * H)],
+            truncated: false,
+          }
+        : {
+            group,
+            milestone: sprint2,
+            items: [
+              {
+                ...ticket(1, ["sam"], 16 * H, 4 * H),
+                startDate: "2026-11-17",
+                dueDate: "2026-11-27",
+              },
+              ticket(2, ["sam", "jordan"], 8 * H),
+              ticket(3, ["contractor"], 8 * H),
+            ].map((i) =>
+              planning.closed.includes(i.iid)
+                ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
+                : i,
+            ),
+            truncated: false,
+          },
   } as unknown as GitLabSprintSource;
   const sprints = new SprintService(
     source,
@@ -1351,12 +1364,14 @@ describe("planning API", () => {
     expect(alex).toMatchObject({
       daysPerWeek: 5,
       patternSet: false,
-      timeOff: [{ kind: "exam", startDate: "2026-11-25", endDate: "2026-11-27" }],
+      timeOff: [{ kind: "exam", startDate: "2026-11-25", endDate: "2026-11-27", portion: "full" }],
     });
     const carry = Object.fromEntries(
       body.candidates.map((c: { ref: string; carryOver: boolean }) => [c.ref, c.carryOver]),
     );
     expect(carry["my-team/core#3"]).toBe(true);
+    // Left open in Sprint 1 and not moved: offered for planning, as a carry-over.
+    expect(carry["my-team/core#9"]).toBe(true);
     expect(carry["my-team/core#7"]).toBe(false);
     expect(body.checks.spikeCapDays).toBe(2);
     // Drop-first marks are saved and count per person.

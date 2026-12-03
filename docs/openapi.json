@@ -2143,12 +2143,16 @@
                 "endDate": {
                   "type": "string",
                   "format": "date"
+                },
+                "portion": {
+                  "$ref": "#/components/schemas/TimeOffPortion"
                 }
               },
               "required": [
                 "kind",
                 "startDate",
-                "endDate"
+                "endDate",
+                "portion"
               ]
             },
             "description": "Time off in the sprint"

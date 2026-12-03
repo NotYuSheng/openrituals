@@ -14,6 +14,7 @@ import {
   planChecks,
   planTicket,
   readTeamSettings,
+  type SprintItem,
   sprintCapacity,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -85,18 +86,29 @@ async function carriedOver(
   session: Session,
   team: Team,
   milestone: { id: string; startDate: string | null },
-): Promise<Set<string>> {
+): Promise<{ refs: Set<string>; open: SprintItem[] }> {
   const refs = new Set<string>();
+  const open: SprintItem[] = [];
   const start = milestone.startDate;
-  if (!start) return refs;
+  if (!start) return { refs, open };
+  // Only the team's own milestones: a parent group's release isn't the last sprint.
+  const own = (m: { webUrl: string | null }) => {
+    if (!m.webUrl) return true;
+    const path = /\/groups\/(.+)\/-\/milestones\/\d+$/.exec(new URL(m.webUrl).pathname)?.[1];
+    return !path || path.toLowerCase() === team.group.path.toLowerCase();
+  };
   try {
     const all = (await deps.sprints.milestones(session, team.group.path)).data;
     const previous = all
-      .filter((m) => m.id !== milestone.id && m.dueDate && m.dueDate < start)
+      .filter((m) => m.id !== milestone.id && m.dueDate && m.dueDate < start && own(m))
       .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""))[0];
-    if (!previous) return refs;
+    if (!previous) return { refs, open };
     const { data } = await deps.sprints.sprint(session, team.group.path, previous.id);
-    for (const i of data.items) if (i.state === "open") refs.add(i.ref);
+    for (const i of data.items) {
+      if (i.state !== "open") continue;
+      refs.add(i.ref);
+      open.push(i);
+    }
     const s = await stored(deps.availability.store.getSession(team.group.id, previous.id));
     if (s?.nextMilestone === milestone.id) {
       for (const [ref, d] of Object.entries(s.decisions)) if (d === "move") refs.add(ref);
@@ -104,7 +116,7 @@ async function carriedOver(
   } catch {
     // A help, not a must: planning works without it.
   }
-  return refs;
+  return { refs, open };
 }
 
 /** Everything a plan is worked out from, read as the person. */
@@ -123,8 +135,10 @@ async function loadPlanning(
   const carried = await carriedOver(deps, session, team, sprint.milestone);
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.has(i.ref)));
+    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref)));
   for (const i of sprint.items) if (i.state === "open") add(i, true);
+  // Tickets left open in the previous sprint can be planned too (they're carry-overs).
+  for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
   for (const i of backlog.items) if (!tickets.has(i.ref)) add(i, false);
   const capacity = sprintCapacity(input);
   const { startDate: from, dueDate: to } = input.sprint.milestone;
@@ -138,8 +152,10 @@ async function loadPlanning(
         username: p.username,
         name: p.name,
         availableDays: p.availableDays,
-        daysPerWeek: pattern.filter((d) => d > 0).length,
-        patternSet: member?.patternSet ?? false,
+        // Half days count as half: Friday mornings make 4.5 days a week.
+        daysPerWeek: pattern.reduce<number>((a, d) => a + d, 0),
+        // Without sprint dates no patterns are read, so there's nothing to say about them.
+        patternSet: from && to ? (member?.patternSet ?? false) : true,
         // Time off in the sprint, clipped to it, for "exams 16–18 Dec".
         timeOff: input.timeOff
           .filter((t) => t.gitlabUserId === member?.gitlabUserId)
@@ -147,6 +163,7 @@ async function loadPlanning(
             kind: t.kind,
             startDate: from && t.startDate < from ? from : t.startDate,
             endDate: to && t.endDate > to ? to : t.endDate,
+            portion: t.portion,
           })),
       };
     });

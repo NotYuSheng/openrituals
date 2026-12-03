@@ -67,10 +67,15 @@ export function availabilityText(p: Pick<PlanLoad, "availableDays" | "daysPerWee
   if (p.availableDays === null) return "no sprint dates";
   const parts = [`${p.availableDays} working day${p.availableDays === 1 ? "" : "s"}`];
   if (p.daysPerWeek < 5) parts.push(`${p.daysPerWeek} day${p.daysPerWeek === 1 ? "" : "s"} a week`);
-  for (const t of p.timeOff)
-    parts.push(`${OFF_NAMES[t.kind]} ${rangeText(t.startDate, t.endDate)}`);
+  for (const t of p.timeOff) {
+    const half = t.portion === "am" ? " (morning)" : t.portion === "pm" ? " (afternoon)" : "";
+    parts.push(`${OFF_NAMES[t.kind]} ${rangeText(t.startDate, t.endDate)}${half}`);
+  }
   return parts.join(" · ");
 }
+
+/** Rounded up to a tenth, ignoring float noise (9.3 − 9 is 0.3, not 0.4). */
+const upToTenth = (x: number) => Math.ceil(Math.round(x * 1000) / 100) / 10;
 
 /** "7 of 9 d committed (78%) · under the 80% line", or how much to move out when over. */
 export function loadText(
@@ -82,10 +87,10 @@ export function loadText(
   const head = `${p.plannedDays} of ${p.availableDays} d committed (${pct(p.load)})`;
   if (p.load <= limit) return `${head} · under the ${pct(limit)} line`;
   if (p.load > 1) {
-    const out = Math.ceil((p.plannedDays - p.availableDays) * 10) / 10;
+    const out = upToTenth(p.plannedDays - p.availableDays);
     return `${head} · over capacity: move ${out} d out`;
   }
-  const out = Math.ceil((p.plannedDays - p.availableDays * limit) * 10) / 10;
+  const out = upToTenth(p.plannedDays - p.availableDays * limit);
   return `${head} · over the ${pct(limit)} line: move ${out} d out`;
 }
 
@@ -323,13 +328,13 @@ export function PlanView({ group }: { group: string }) {
           ))}
         </select>
       </div>
+      <h3 id="plan-h" className="plan-title">
+        {data ? `Plan ${data.milestone.title}` : "Plan a sprint"}
+      </h3>
       {planError && <p role="alert">{planError}</p>}
       {!data && !planError && <p>Loading the plan…</p>}
       {data && checks && (
         <>
-          <h3 id="plan-h" className="plan-title">
-            Plan {data.milestone.title}
-          </h3>
           <p className="hl-muted">{sprintText(data.milestone, data.workingDays)}</p>
           <ol className="plan-steps" aria-label="Steps">
             {steps.map((x, i) => (
@@ -411,8 +416,10 @@ export function PlanView({ group }: { group: string }) {
 
             <div className="plan-people">
               {cards.map(({ key, person }) => {
+                const inTeam = (u: string) => people.some((p) => p.username === u);
+                // Tickets with nobody in the team on them go in the last column, so none is lost.
                 const mine = items.filter((i) =>
-                  person ? i.assignees.includes(person.username) : i.assignees.length === 0,
+                  person ? i.assignees.includes(person.username) : !i.assignees.some(inTeam),
                 );
                 if (!person && mine.length === 0) return null;
                 const load = person && checks.people.find((x) => x.username === person.username);
@@ -420,7 +427,7 @@ export function PlanView({ group }: { group: string }) {
                   <section
                     key={key || "nobody"}
                     className="plan-person"
-                    aria-label={person ? person.name : "Not assigned yet"}
+                    aria-label={person ? person.name : "Not assigned to anyone in the team"}
                     onDragOver={(e) => lead && e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
@@ -433,7 +440,9 @@ export function PlanView({ group }: { group: string }) {
                         {(person?.name ?? "?").slice(0, 1).toUpperCase()}
                       </span>
                       <div>
-                        <strong>{person ? person.name : "Not assigned yet"}</strong>
+                        <strong>
+                          {person ? person.name : "Not assigned to anyone in the team"}
+                        </strong>
                         {person && (
                           <span className="hl-muted plan-avail">{availabilityText(person)}</span>
                         )}
@@ -516,7 +525,15 @@ export function PlanView({ group }: { group: string }) {
                 checks.people
                   .filter((p) => p.over)
                   .map((p) => (
-                    <Check key={p.username} ok={false} text={`${p.name} over capacity`} />
+                    <Check
+                      key={p.username}
+                      ok={false}
+                      text={
+                        (p.load ?? 0) > 1
+                          ? `${p.name} over capacity`
+                          : `${p.name} over the ${pct(checks.limit)} line`
+                      }
+                    />
                   ))
               ) : (
                 <Check ok text={`Everyone under the ${pct(checks.limit)} line`} />
@@ -818,6 +835,10 @@ function PlannedCard({
             }}
           >
             {item.assignees.length > 1 && <option value="-">{item.assignees.join(" and ")}</option>}
+            {item.assignees.length === 1 &&
+              !people.some((p) => p.username === item.assignees[0]) && (
+                <option value={item.assignees[0]}>{item.assignees[0]} (outside the group)</option>
+              )}
             <option value="">Nobody</option>
             {people.map((p) => (
               <option key={p.username} value={p.username}>
