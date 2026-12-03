@@ -1,9 +1,55 @@
-import { type Meta, type TeamSettings, TeamSettingsSchema } from "@openrituals/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Meta,
+  STATUS_NAMES,
+  type TeamSettings,
+  TeamSettingsSchema,
+  TICKET_STATUSES,
+} from "@openrituals/shared";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { fetchParsed } from "./api.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
 
-/** Team → Settings: the GitLab connection, and the team's settings for leads. */
+const CARD = "flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4";
+const CHIP = "rounded bg-muted px-2 py-0.5 font-mono text-xs text-ink-2";
+
+/** One "name: value" row of a card's list. */
+function Row({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{name}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  );
+}
+
+/** "80%" from 0.8. */
+const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
+const onOff = (on: boolean) => (on ? "on" : "off");
+
+/** The team's rules as shown on Settings, in plain words. */
+export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
+  return [
+    { name: "Planning load limit", value: pct(s.planning.loadLimit) },
+    {
+      name: "Spike timebox",
+      value:
+        s.planning.spikeCapDays === null
+          ? "none"
+          : `${s.planning.spikeCapDays} day${s.planning.spikeCapDays === 1 ? "" : "s"}`,
+    },
+    {
+      name: "Amber when past due",
+      value: `${s.rag.amberOverdueTickets} or more tickets`,
+    },
+    { name: "Amber when work left is over", value: `${s.rag.amberLoad} × days left` },
+    { name: "Red when work left is over", value: `${s.rag.redLoad} × days left` },
+    { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
+    { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
+  ];
+}
+
+/** Team → Settings (rebuilt on the kit in #78): the GitLab connection and the team's rules. */
 export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
   const [settings, setSettings] = useState<{ value: TeamSettings; editable: boolean } | null>(null);
   const [editing, setEditing] = useState(false);
@@ -22,55 +68,109 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
       .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group]);
   useEffect(load, [load]);
-  const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+  const pending = (
+    <>
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {!group && <p className="text-muted-foreground">Choose a team with the team switcher.</p>}
+      {group && !settings && !error && <p className="text-muted-foreground">Loading…</p>}
+    </>
+  );
+
   return (
-    <section aria-labelledby="settings-h" style={{ marginTop: 24 }}>
-      <h2 id="settings-h" style={{ fontSize: 20 }}>
+    <section aria-labelledby="settings-h" className="flex flex-col gap-4 pt-2">
+      <h2 id="settings-h" className="text-[26px] font-bold">
         Settings
       </h2>
-      <div className="settings-grid">
-        <section className="settings-card" aria-labelledby="gl-h">
-          <h3 id="gl-h">GitLab connection</h3>
-          <dl>
-            <dt>Instance</dt>
-            <dd>
-              <code>{meta.gitlabUrl ?? "not configured"}</code>
-            </dd>
-            <dt>Sign-in</dt>
-            <dd>{meta.signIn.gitlab ? "OAuth app · working" : "not configured"}</dd>
-            <dt>Group</dt>
-            <dd>{group || "none chosen"}</dd>
-            <dt>OpenRituals</dt>
-            <dd>{meta.version}</dd>
+      {pending}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+        <section aria-labelledby="gl-h" className={CARD}>
+          <h3 id="gl-h" className="font-bold">
+            GitLab connection
+          </h3>
+          <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2">
+            <Row name="Instance">
+              <span className="font-mono text-xs">{meta.gitlabUrl ?? "not configured"}</span>
+            </Row>
+            <Row name="Sign-in">
+              {meta.signIn.gitlab ? (
+                <>
+                  OAuth app · <span className="font-semibold text-ok">working</span>
+                </>
+              ) : (
+                "not configured"
+              )}
+            </Row>
+            {/* Fixed until edition detection (#4) gives the API a field to show here. */}
+            <Row name="Edition">
+              Not detected yet{" "}
+              <span className="text-muted-foreground">· Free features are used</span>
+            </Row>
+            <Row name="Group">{group || "none chosen"}</Row>
+            <Row name="OpenRituals">{meta.version}</Row>
           </dl>
         </section>
-        <section className="settings-card" aria-labelledby="rules-h">
-          <h3 id="rules-h">Team rules</h3>
-          {error && <p role="alert">{error}</p>}
-          {!group && <p className="hl-muted">Choose a team with the switcher at the top.</p>}
-          {group && !settings && !error && <p>Loading…</p>}
+
+        <section aria-labelledby="st-h" className={CARD}>
+          <h3 id="st-h" className="font-bold">
+            Status labels
+          </h3>
+          <p className="text-[13px] text-muted-foreground">
+            On Free, <code className="font-mono">status::</code> labels are ordinary labels, so
+            GitLab won't stop a ticket having two. OpenRituals treats them as one status and Health
+            flags tickets that have two.
+          </p>
+          {settings && (
+            <dl className="flex flex-col gap-2">
+              {TICKET_STATUSES.map((s) => (
+                <div key={s} className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <dt className="w-24 flex-none text-ink-2">{STATUS_NAMES[s]}</dt>
+                  <dd className="flex min-w-0 flex-wrap gap-1.5">
+                    {s === "done" && <span className={CHIP}>closed</span>}
+                    {settings.value.statusLabels[s].map((l) => (
+                      <span key={l} className={CHIP}>
+                        {l}
+                      </span>
+                    ))}
+                    {s !== "done" && !settings.value.statusLabels[s].length && (
+                      <span className="text-muted-foreground">none</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+
+        <section aria-labelledby="rules-h" className={CARD}>
+          <h3 id="rules-h" className="font-bold">
+            Team rules
+          </h3>
           {settings && (
             <>
-              <dl>
-                <dt>Planning load limit</dt>
-                <dd>{pct(settings.value.planning.loadLimit)}</dd>
-                <dt>Spike cap</dt>
-                <dd>
-                  {settings.value.planning.spikeCapDays === null
-                    ? "none"
-                    : `${settings.value.planning.spikeCapDays} days`}
-                </dd>
-                <dt>Amber when past due</dt>
-                <dd>{settings.value.rag.amberOverdueTickets} or more tickets</dd>
-                <dt>Status labels</dt>
-                <dd>{Object.values(settings.value.statusLabels).flat().slice(0, 6).join(", ")}</dd>
+              <dl className="flex flex-col">
+                {ruleRows(settings.value).map((r) => (
+                  <div
+                    key={r.name}
+                    className="flex items-baseline justify-between gap-3 border-b border-muted py-1.5 last:border-0"
+                  >
+                    <dt className="text-ink-2">{r.name}</dt>
+                    <dd className="font-semibold whitespace-nowrap tabular-nums">{r.value}</dd>
+                  </div>
+                ))}
               </dl>
               {settings.editable ? (
-                <button type="button" className="av-primary" onClick={() => setEditing(true)}>
+                <Button variant="outline" className="self-start" onClick={() => setEditing(true)}>
                   Edit team settings
-                </button>
+                </Button>
               ) : (
-                <p className="hl-muted">Maintainers and Owners can change these.</p>
+                <p className="text-sm text-muted-foreground">
+                  Maintainers and Owners can change these.
+                </p>
               )}
             </>
           )}
