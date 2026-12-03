@@ -316,17 +316,14 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
         </>
       )}
       {editingSettings && h && (
-        // Team settings are rebuilt with the Settings screen; until then, their old look.
-        <div className="legacy">
-          <TeamSettingsDialog
-            group={group}
-            settings={h.settings}
-            onClose={(saved) => {
-              setEditingSettings(false);
-              if (saved) load();
-            }}
-          />
-        </div>
+        <TeamSettingsDialog
+          group={group}
+          settings={h.settings}
+          onClose={(saved) => {
+            setEditingSettings(false);
+            if (saved) load();
+          }}
+        />
       )}
       {reporting && h && (
         <ReportDialog

@@ -114,6 +114,8 @@ export function TeamSettingsDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
       <DialogContent
+        // A stray click outside must not throw away edits: Escape or Cancel closes.
+        onInteractOutside={(e) => e.preventDefault()}
         aria-describedby={undefined}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
       >

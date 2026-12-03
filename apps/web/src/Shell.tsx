@@ -24,7 +24,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** "80%" from 0.8. */
-const pct = (n: number) => `${Math.round(n * 100)}%`;
+const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const onOff = (on: boolean) => (on ? "on" : "off");
 
 /** The team's rules as shown on Settings, in plain words. */
@@ -33,7 +33,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Planning load limit", value: pct(s.planning.loadLimit) },
     {
       name: "Spike timebox",
-      value: s.planning.spikeCapDays === null ? "none" : `${s.planning.spikeCapDays} days`,
+      value:
+        s.planning.spikeCapDays === null
+          ? "none"
+          : `${s.planning.spikeCapDays} day${s.planning.spikeCapDays === 1 ? "" : "s"}`,
     },
     {
       name: "Amber when past due",
@@ -83,7 +86,8 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
       <h2 id="settings-h" className="text-[26px] font-bold">
         Settings
       </h2>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
+      {pending}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
         <section aria-labelledby="gl-h" className={CARD}>
           <h3 id="gl-h" className="font-bold">
             GitLab connection
@@ -101,6 +105,7 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
                 "not configured"
               )}
             </Row>
+            {/* Fixed until edition detection (#4) gives the API a field to show here. */}
             <Row name="Edition">
               Not detected yet{" "}
               <span className="text-muted-foreground">· Free features are used</span>
@@ -119,7 +124,6 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
             GitLab won't stop a ticket having two. OpenRituals treats them as one status and Health
             flags tickets that have two.
           </p>
-          {pending}
           {settings && (
             <dl className="flex flex-col gap-2">
               {TICKET_STATUSES.map((s) => (
@@ -146,7 +150,6 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
           <h3 id="rules-h" className="font-bold">
             Team rules
           </h3>
-          {pending}
           {settings && (
             <>
               <dl className="flex flex-col">
