@@ -28,7 +28,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
-import { pageHref } from "./nav.js";
+import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
@@ -437,13 +437,24 @@ function StandupForm({
             minute: "2-digit",
           })}
           ; you can change it until the end of the day.
+          {existing.notWorking &&
+            " You marked today as not working; posting an update replaces that."}
         </p>
       )}
       {off && (
         <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2 [&_a]:text-primary [&_a]:underline">
           <strong className="font-semibold">You're away today:</strong> {off}, as set in{" "}
-          <a href={pageHref("availability", group)}>Availability</a>. There's no need to post, and
-          it won't count as missed. Working anyway? Post as usual.
+          <a
+            href={pageHref("availability", group)}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage("availability", group);
+            }}
+          >
+            Availability
+          </a>
+          . There's no need to post, and it won't count as missed. Working anyway? Post as usual.
         </p>
       )}
 
@@ -478,7 +489,7 @@ function StandupForm({
                   onClick={() =>
                     setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
                   }
-                  className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left"
+                  className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
                 >
                   <span
                     className={cn(
@@ -490,19 +501,21 @@ function StandupForm({
                   </span>
                   <span className="text-[13px]">{i.title}</span>
                 </button>
-                <a
-                  href={i.webUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  aria-label={`Open ${i.ref} in GitLab`}
-                  title="Open in GitLab"
-                  className={cn(
-                    "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary",
-                    on ? "border-primary/30" : "border-input",
-                  )}
-                >
-                  <ExternalLink className="size-4" aria-hidden="true" />
-                </a>
+                {i.webUrl && (
+                  <a
+                    href={i.webUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={`Open ${i.ref} in GitLab`}
+                    title="Open in GitLab"
+                    className={cn(
+                      "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
+                      on ? "border-primary/30" : "border-input",
+                    )}
+                  >
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                  </a>
+                )}
               </div>
             );
           })}
@@ -617,7 +630,7 @@ function StandupForm({
 }
 
 /** Prompts in the empty standup fields: what to write, with an example. */
-export const STANDUP_HINTS = {
+const STANDUP_HINTS = {
   done: "What you finished or moved forward. E.g. Merged the login fix (core#12); load test ran.",
   next: "What you'll work on before the next update. E.g. Review Sam's MR, then start core#15.",
   blockers:

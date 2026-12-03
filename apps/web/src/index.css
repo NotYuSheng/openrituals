@@ -105,3 +105,12 @@
     cursor: default;
   }
 }
+
+/*
+ * Chrome doesn't match :focus-visible on date and time fields (focus sits in their inner parts, which only :focus-within sees), so
+ * the kit's focus-visible ring never shows on them. Unlayered, so it beats `outline-none`.
+ */
+input:is([type="date"], [type="time"], [type="datetime-local"]):focus-within {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
