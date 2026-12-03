@@ -206,7 +206,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
               role="radio"
               aria-checked={view === v}
               className={cn(
-                "min-h-11 border border-input bg-card px-3 font-medium text-ink-2 first:rounded-l-lg last:rounded-r-lg not-first:-ml-px",
+                "relative min-h-11 border border-input bg-card px-3 font-medium text-ink-2 first:rounded-l-lg focus-visible:z-20 last:rounded-r-lg not-first:-ml-px",
                 view === v &&
                   "relative z-10 border-primary bg-accent font-semibold text-accent-foreground shadow-[inset_0_0_0_1px_var(--primary)]",
               )}

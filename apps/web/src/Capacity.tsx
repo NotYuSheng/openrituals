@@ -87,7 +87,7 @@ export function CapacitySection({
         </p>
       )}
       <div className="relative overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-sm tabular-nums [&_td]:border-t [&_td]:border-muted [&_td]:px-2 [&_td]:py-2 [&_td]:text-right [&_th]:border-t [&_th]:border-muted [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:font-medium [&_thead_th]:border-0 [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:tracking-wider [&_thead_th]:text-muted-foreground [&_thead_th]:uppercase [&_thead_th:not(:first-child)]:text-right [&_tfoot]:font-semibold">
+        <table className="w-full min-w-[560px] border-collapse whitespace-nowrap text-sm tabular-nums [&_td]:border-t [&_td]:border-muted [&_td]:px-2 [&_td]:py-2 [&_td]:text-right [&_th]:border-t [&_th]:border-muted [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:font-medium [&_thead_th]:border-0 [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:tracking-wider [&_thead_th]:text-muted-foreground [&_thead_th]:uppercase [&_thead_th:not(:first-child)]:text-right [&_tfoot]:font-semibold">
           <caption className="sr-only">
             Days available and work per person for {data.milestone.title}, in days of{" "}
             {data.hoursPerDay} hours

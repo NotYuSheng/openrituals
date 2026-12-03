@@ -208,7 +208,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
     return (
       <section className="py-6">
         <h2 className="text-2xl font-bold">Standup</h2>
-        <p className="mt-2 text-muted-foreground">Choose a team with the switcher at the top.</p>
+        <p className="mt-2 text-muted-foreground">Choose a team with the team switcher.</p>
       </section>
     );
   }

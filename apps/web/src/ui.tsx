@@ -12,7 +12,7 @@ export function Field({
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id} className="leading-snug">
+      <Label htmlFor={id} className="leading-snug font-semibold">
         {label}
       </Label>
       {children(id)}

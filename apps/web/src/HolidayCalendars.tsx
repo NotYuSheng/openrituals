@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -264,8 +265,8 @@ function ImportDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent
-        aria-describedby={undefined}
         onInteractOutside={(e) => e.preventDefault()}
+        showCloseButton={!busy}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
       >
         <form
@@ -278,10 +279,10 @@ function ImportDialog({
           <DialogHeader>
             <DialogTitle>Import public holidays</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
+          <DialogDescription>
             Holidays apply to everyone in {group} and every group below it, and come off their
             available days.
-          </p>
+          </DialogDescription>
           <Field label="Name">
             {(fid) => (
               <Input
@@ -300,18 +301,20 @@ function ImportDialog({
               onValueChange={(v) => setSource(v as "url" | "file")}
               className="gap-0"
             >
-              <div className="flex min-h-11 items-center gap-3">
+              {/* The whole 44 px row is the label, so any of it can be tapped. */}
+              <Label
+                htmlFor={`${id}-url`}
+                className="flex min-h-11 cursor-pointer items-center gap-3 font-normal"
+              >
                 <RadioGroupItem id={`${id}-url`} value="url" />
-                <Label htmlFor={`${id}-url`} className="font-normal">
-                  An address (https)
-                </Label>
-              </div>
-              <div className="flex min-h-11 items-center gap-3">
-                <RadioGroupItem id={`${id}-file`} value="file" />
-                <Label htmlFor={`${id}-file`} className="font-normal">
-                  A file
-                </Label>
-              </div>
+                An address (https)
+              </Label>
+              <Label
+                htmlFor={`${id}-file`}
+                className="flex min-h-11 cursor-pointer items-center gap-3 font-normal"
+              >
+                <RadioGroupItem id={`${id}-file`} value="file" />A file
+              </Label>
             </RadioGroup>
           </fieldset>
           {source === "url" ? (
