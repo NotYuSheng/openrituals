@@ -9,3 +9,6 @@ coverage/
 # Local Compose overrides (machine-specific ports, hosts); never committed.
 compose.override.yaml
 .local/
+
+# Editor settings (personal; e.g. VS Code window colours).
+.vscode/
