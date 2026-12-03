@@ -280,9 +280,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         )}
         {feed && <TeamToday feed={feed} day={day} availability={context?.availability ?? null} />}
       </div>
-      <div className="legacy">
-        <ReminderSetting group={group} />
-      </div>
+      <ReminderSetting group={group} />
       {context?.integrations?.editable && (
         <ChatSetting
           group={group}

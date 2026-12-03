@@ -17,6 +17,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
 import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
@@ -197,14 +198,18 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
         {fixed ? (fixed === "plan" ? "Planning" : "Roadmap") : "Sprint"}
       </h2>
       {group && !fixed && (
-        <div className="rm-segmented" role="radiogroup" aria-label="View">
+        <div className="ml-auto inline-flex" role="radiogroup" aria-label="View">
           {(["roadmap", "plan"] as const).map((v) => (
             <button
               key={v}
               type="button"
               role="radio"
               aria-checked={view === v}
-              className={view === v ? "is-on" : ""}
+              className={cn(
+                "min-h-11 border border-input bg-card px-3 font-medium text-ink-2 first:rounded-l-lg last:rounded-r-lg not-first:-ml-px",
+                view === v &&
+                  "relative z-10 border-primary bg-accent font-semibold text-accent-foreground shadow-[inset_0_0_0_1px_var(--primary)]",
+              )}
               onClick={() => chooseView(v)}
             >
               {v === "roadmap" ? "Roadmap" : "Plan"}
@@ -363,14 +368,12 @@ function RoadmapPage({
             statusLabels={statusLabels}
             capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
           />
-          <div className="legacy">
-            <CapacitySection
-              group={group}
-              milestone={sprint.value.sprint.milestone.id}
-              syncedAt={sprint.value.sync.syncedAt}
-              onData={setCapacity}
-            />
-          </div>
+          <CapacitySection
+            group={group}
+            milestone={sprint.value.sprint.milestone.id}
+            syncedAt={sprint.value.sync.syncedAt}
+            onData={setCapacity}
+          />
         </>
       )}
     </div>

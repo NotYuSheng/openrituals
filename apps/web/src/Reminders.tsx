@@ -1,5 +1,8 @@
 import { type PushStatus, PushStatusSchema } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { fetchParsed, send } from "./api.js";
 import { isIosBrowser } from "./Install.js";
 
@@ -55,7 +58,7 @@ export function ReminderSetting({ group }: { group: string }) {
     (navigator as { standalone?: boolean }).standalone === true;
   if (isIosBrowser(navigator.userAgent, standalone)) {
     return (
-      <p className="hl-muted">
+      <p className="text-sm text-muted-foreground">
         To get standup reminders on an iPhone or iPad, install the app first (Share, then Add to
         Home Screen).
       </p>
@@ -121,30 +124,34 @@ export function ReminderSetting({ group }: { group: string }) {
 
   const on = Boolean(status.subscribed);
   return (
-    <section className="hc" aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`}>Reminders</h3>
-      <div className="plan-row-fields">
-        <div className="av-field">
-          <label htmlFor={`${id}-time`}>Remind me to post my standup at</label>
-          <input
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+    >
+      <h3 id={`${id}-h`} className="text-base font-bold">
+        Reminders
+      </h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-time`}>Remind me to post my standup at</Label>
+          <Input
             id={`${id}-time`}
             type="time"
+            className="w-36 bg-card"
             value={time}
             onChange={(e) => setTime(e.target.value)}
           />
         </div>
-        <div className="su-post">
-          <button type="button" className="av-primary" disabled={busy} onClick={turnOn}>
-            {on ? "Change reminder" : "Turn on reminders"}
-          </button>
-          {on && (
-            <button type="button" disabled={busy} onClick={turnOff}>
-              Turn off
-            </button>
-          )}
-        </div>
+        <Button disabled={busy} onClick={turnOn}>
+          {on ? "Change reminder" : "Turn on reminders"}
+        </Button>
+        {on && (
+          <Button variant="outline" disabled={busy} onClick={turnOff}>
+            Turn off
+          </Button>
+        )}
       </div>
-      <p className="hc-status" aria-live="polite">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         {message ||
           (on ? `On, at ${status.subscribed?.standupTime} (${status.subscribed?.timeZone}).` : "")}
       </p>

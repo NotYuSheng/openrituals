@@ -22,7 +22,7 @@ export function OfflineBanner() {
       ? ` from ${new Date(savedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
       : "";
   return (
-    <p role="status" className="offline-banner">
+    <p role="status" className="mt-3 rounded-lg bg-amber-soft px-3 py-2.5 text-sm text-amber-ink">
       You're offline. Showing what was last loaded{when}; changes need a connection.
     </p>
   );
@@ -57,7 +57,7 @@ export function InstallHint() {
         {" · "}
         <button
           type="button"
-          className="su-link"
+          className="min-h-11 text-primary underline underline-offset-2"
           onClick={async () => {
             await prompt.prompt();
             setPrompt(null);

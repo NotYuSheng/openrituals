@@ -6,8 +6,19 @@ import {
   MAX_ICS_BYTES,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
-import { Field, useModal } from "./ui.js";
+import { Field } from "./ui.js";
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -104,18 +115,27 @@ export function HolidayCalendars({
   };
 
   return (
-    <section className="hc" aria-labelledby="hc-h">
-      <div className="hc-head">
-        <h3 id="hc-h">Public holidays</h3>
+    <section
+      aria-labelledby="hc-h"
+      className="mt-4 flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 id="hc-h" className="text-base font-bold">
+          Public holidays
+        </h3>
         {lead && (
-          <button type="button" className="av-primary" onClick={() => setImporting(true)}>
+          <Button className="ml-auto" onClick={() => setImporting(true)}>
             Import holidays
-          </button>
+          </Button>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
       {calendars && !calendars.length && (
-        <p className="hc-empty">
+        <p className="text-sm text-muted-foreground">
           No holiday calendars yet.{" "}
           {lead
             ? "Import one from an .ics address or file; it applies to this group and every group below it."
@@ -123,12 +143,15 @@ export function HolidayCalendars({
         </p>
       )}
       {calendars && calendars.length > 0 && (
-        <ul className="hc-list">
+        <ul className="flex flex-col">
           {calendars.map((c) => (
-            <li key={c.id}>
-              <div>
-                <strong>{c.name}</strong>
-                <span className="hc-meta">
+            <li
+              key={c.id}
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-muted py-2 first:border-0"
+            >
+              <div className="flex min-w-0 flex-col">
+                <strong className="font-semibold">{c.name}</strong>
+                <span className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
                   {c.holidays} day{c.holidays === 1 ? "" : "s"}
                   {c.firstDate &&
                     c.lastDate &&
@@ -148,30 +171,29 @@ export function HolidayCalendars({
                 </span>
               </div>
               {c.editable && (
-                <div className="hc-actions">
+                <div className="flex flex-wrap gap-2">
                   {c.source === "url" && (
-                    <button type="button" disabled={busyId === c.id} onClick={() => refresh(c)}>
+                    <Button variant="outline" disabled={busyId === c.id} onClick={() => refresh(c)}>
                       Refresh<span className="sr-only"> {c.name}</span>
-                    </button>
+                    </Button>
                   )}
                   {confirming === c.id ? (
                     <>
-                      <button
-                        type="button"
-                        className="av-danger"
+                      <Button
+                        variant="destructive"
                         disabled={busyId === c.id}
                         onClick={() => remove(c)}
                       >
                         Remove {c.name} and its holidays
-                      </button>
-                      <button type="button" onClick={() => setConfirming(null)}>
+                      </Button>
+                      <Button variant="outline" onClick={() => setConfirming(null)}>
                         Keep
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => setConfirming(c.id)}>
+                    <Button variant="outline" onClick={() => setConfirming(c.id)}>
                       Remove<span className="sr-only"> {c.name}</span>
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -179,7 +201,7 @@ export function HolidayCalendars({
           ))}
         </ul>
       )}
-      <p className="hc-status" aria-live="polite">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         {status}
       </p>
       {importing && (
@@ -210,7 +232,6 @@ function ImportDialog({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useModal(close, busy);
 
   const submit = async () => {
     setBusy(true);
@@ -241,92 +262,101 @@ function ImportDialog({
   };
 
   return (
-    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`}>Import public holidays</h3>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
+    <Dialog open onOpenChange={(open) => !open && !busy && close()}>
+      <DialogContent
+        aria-describedby={undefined}
+        onInteractOutside={(e) => e.preventDefault()}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
       >
-        <p className="hc-help">
-          Holidays apply to everyone in {group} and every group below it, and come off their
-          available days.
-        </p>
-        <Field label="Name">
-          {(fid) => (
-            <input
-              id={fid}
-              value={name}
-              required
-              maxLength={100}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Field>
-        <fieldset>
-          <legend>From</legend>
-          <label className="av-radio">
-            <input
-              type="radio"
-              name={`${id}-src`}
-              checked={source === "url"}
-              onChange={() => setSource("url")}
-            />
-            An address (https)
-          </label>
-          <label className="av-radio">
-            <input
-              type="radio"
-              name={`${id}-src`}
-              checked={source === "file"}
-              onChange={() => setSource("file")}
-            />
-            A file
-          </label>
-        </fieldset>
-        {source === "url" ? (
-          <Field label="Calendar address">
-            {(fid) => (
-              <input
-                id={fid}
-                type="url"
-                required
-                inputMode="url"
-                placeholder="https://example.com/holidays.ics"
-                pattern="https://.*"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : (
-          <Field label=".ics file">
-            {(fid) => (
-              <input
-                id={fid}
-                type="file"
-                required
-                accept=".ics,text/calendar"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            )}
-          </Field>
-        )}
-        {error && (
-          <p role="alert" className="av-error">
-            {error}
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Import public holidays</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Holidays apply to everyone in {group} and every group below it, and come off their
+            available days.
           </p>
-        )}
-        <div className="av-actions">
-          <button type="submit" className="av-primary" disabled={busy}>
-            {busy ? "Importing…" : "Import"}
-          </button>
-          <button type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
+          <Field label="Name">
+            {(fid) => (
+              <Input
+                id={fid}
+                value={name}
+                required
+                maxLength={100}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 text-sm font-medium">From</legend>
+            <RadioGroup
+              value={source}
+              onValueChange={(v) => setSource(v as "url" | "file")}
+              className="gap-0"
+            >
+              <div className="flex min-h-11 items-center gap-3">
+                <RadioGroupItem id={`${id}-url`} value="url" />
+                <Label htmlFor={`${id}-url`} className="font-normal">
+                  An address (https)
+                </Label>
+              </div>
+              <div className="flex min-h-11 items-center gap-3">
+                <RadioGroupItem id={`${id}-file`} value="file" />
+                <Label htmlFor={`${id}-file`} className="font-normal">
+                  A file
+                </Label>
+              </div>
+            </RadioGroup>
+          </fieldset>
+          {source === "url" ? (
+            <Field label="Calendar address">
+              {(fid) => (
+                <Input
+                  id={fid}
+                  type="url"
+                  required
+                  inputMode="url"
+                  placeholder="https://example.com/holidays.ics"
+                  pattern="https://.*"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+              )}
+            </Field>
+          ) : (
+            <Field label=".ics file">
+              {(fid) => (
+                <Input
+                  id={fid}
+                  type="file"
+                  required
+                  accept=".ics,text/calendar"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                />
+              )}
+            </Field>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Importing…" : "Import"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,15 +1,6 @@
 import { addDays, type CalendarEvent, type CalendarKind } from "@openrituals/shared";
 import { startOfWeek } from "./availabilityLayout.js";
 
-/** Short codes, so a kind never depends on colour alone. */
-export const KIND_MARK: Record<CalendarKind, string> = {
-  sprint: "◆",
-  start: "▶",
-  due: "●",
-  time_off: "–",
-  holiday: "H",
-};
-
 export const KIND_NAME: Record<CalendarKind, string> = {
   sprint: "Sprint",
   start: "Starts",

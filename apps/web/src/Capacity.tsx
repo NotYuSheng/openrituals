@@ -63,20 +63,31 @@ export function CapacitySection({
     // onData is a callback from the page; a new one mustn't refetch.
   }, [group, milestone, syncedAt]);
 
-  if (error) return <p role="alert">Capacity: {error}</p>;
-  if (!data || data.milestone.id !== milestone) return <p>Loading capacity…</p>;
+  if (error)
+    return (
+      <p role="alert" className="mt-4 text-warn-ink">
+        Capacity: {error}
+      </p>
+    );
+  if (!data || data.milestone.id !== milestone)
+    return <p className="mt-4 text-muted-foreground">Loading capacity…</p>;
   const people = data.people.filter((p) => p.inGroup || p.items > 0);
 
   return (
-    <section aria-labelledby="cap-h" className="cap">
-      <h3 id="cap-h">Capacity</h3>
+    <section
+      aria-labelledby="cap-h"
+      className="mt-4 flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+    >
+      <h3 id="cap-h" className="text-base font-bold">
+        Capacity
+      </h3>
       {!data.range && (
-        <p className="cap-note">
+        <p className="text-sm text-muted-foreground">
           Available days need a milestone with a start and due date, at most 186 days apart.
         </p>
       )}
-      <div className="cap-scroll">
-        <table className="cap-table">
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse text-sm tabular-nums [&_td]:border-t [&_td]:border-muted [&_td]:px-2 [&_td]:py-2 [&_td]:text-right [&_th]:border-t [&_th]:border-muted [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:font-medium [&_thead_th]:border-0 [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:tracking-wider [&_thead_th]:text-muted-foreground [&_thead_th]:uppercase [&_thead_th:not(:first-child)]:text-right [&_tfoot]:font-semibold">
           <caption className="sr-only">
             Days available and work per person for {data.milestone.title}, in days of{" "}
             {data.hoursPerDay} hours
@@ -99,14 +110,20 @@ export function CapacitySection({
                 <tr key={p.username}>
                   <th scope="row">
                     {p.name}
-                    {!p.inGroup && <span className="cap-tag">not in group</span>}
+                    {!p.inGroup && (
+                      <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-ink-2">
+                        not in group
+                      </span>
+                    )}
                   </th>
                   <td>{p.availableDays === null ? "–" : fmt(p.availableDays)}</td>
                   <td>{p.daysLeft === null ? "–" : fmt(p.daysLeft)}</td>
                   <td>{fmt(toDays(p.estimate))}</td>
                   <td>{fmt(toDays(p.spent))}</td>
                   <td>{fmt(toDays(p.remaining))}</td>
-                  <td className={note?.over ? "cap-over" : undefined}>{note?.text ?? "–"}</td>
+                  <td className={note?.over ? "font-bold text-warn-ink" : undefined}>
+                    {note?.text ?? "–"}
+                  </td>
                 </tr>
               );
             })}
@@ -135,7 +152,7 @@ export function CapacitySection({
           </tfoot>
         </table>
       </div>
-      <p className="cap-note">
+      <p className="text-sm text-muted-foreground">
         Days of {data.hoursPerDay} hours, from GitLab time tracking. Available days are working days
         less time off and public holidays; a ticket with several assignees counts a share for each.
       </p>

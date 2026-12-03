@@ -1,5 +1,6 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Sidebar, TabBar } from "./AppShell.js";
 import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
@@ -13,19 +14,6 @@ import { SettingsPage } from "./Shell.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
-
-/** Pages rebuilt on the UI kit (#78); the rest render inside `.legacy`. */
-const REBUILT = new Set([
-  "today",
-  "roadmap",
-  "health",
-  "calendar",
-  "availability",
-  "planning",
-  "retro",
-  "session",
-  "settings",
-]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -120,17 +108,17 @@ export function App() {
   );
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
-  const needGroup = <p>Choose a team with the switcher at the top.</p>;
+  const needGroup = (
+    <p className="mt-6 text-muted-foreground">Choose a team with the team switcher.</p>
+  );
   // Today and Standup are one page: one copy, so they never show different data or repeat
   // element IDs. Calendar is mounted only while open, so it's fresh after Availability edits.
   const instanceOf = (p: Page): string => (p === "standup" ? "today" : p);
-  // A page heading for screens without one of their own; rebuilt screens show their own
-  // title (e.g. "Plan Sprint 3"), so the wrapper's is for screen readers only.
-  const titled = (title: string, body: ReactNode, rebuilt = false) => (
-    <section aria-label={title} style={{ marginTop: rebuilt ? 0 : 24 }}>
-      <h2 className={rebuilt ? "sr-only" : undefined} style={{ fontSize: 20 }}>
-        {title}
-      </h2>
+  // A page-level heading for screen readers; the screens show their own title
+  // (e.g. "Plan Sprint 3").
+  const titled = (title: string, body: ReactNode) => (
+    <section aria-label={title}>
+      <h2 className="sr-only">{title}</h2>
       {body}
     </section>
   );
@@ -148,14 +136,13 @@ export function App() {
       case "calendar":
         return <CalendarPage key={`${reload}:${group}`} group={group} />;
       case "planning":
-        return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />, true);
+        return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
       case "retro":
-        return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />, true);
+        return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
       case "session":
         return titled(
           "Sprint session",
           <SessionSection key={`${reload}:${group}`} group={group} />,
-          true,
         );
       case "settings":
         return meta.kind === "ok" ? (
@@ -201,26 +188,31 @@ export function App() {
           tabIndex={-1}
           className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-12"
         >
-          <div className="legacy">
-            <OfflineBanner />
-          </div>
+          <OfflineBanner />
 
           {signinError && (
-            <p role="alert" style={{ color: "#8A3A0B" }}>
+            <p role="alert" className="mt-3 text-warn-ink">
               {SIGNIN_ERRORS[signinError] ?? `Sign-in failed (${signinError}).`}
             </p>
           )}
 
-          {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
+          {meta.kind === "error" && (
+            <p role="alert" className="mt-3 text-warn-ink">
+              API not reachable: {meta.message}
+            </p>
+          )}
 
           {meta.kind === "ok" && me.kind === "error" && (
-            <section aria-label="Sign-in status" className="legacy">
-              <p role="alert" style={{ color: "#8A3A0B" }}>
+            <section
+              aria-label="Sign-in status"
+              className="mt-3 flex flex-wrap items-center gap-3 [&_a]:text-primary [&_a]:underline"
+            >
+              <p role="alert" className="w-full text-warn-ink">
                 Couldn't check your sign-in: {me.message}
               </p>
-              <button type="button" onClick={loadMe} style={{ minHeight: 44, padding: "0 16px" }}>
+              <Button variant="outline" onClick={loadMe}>
                 Try again
-              </button>{" "}
+              </Button>
               {meta.value.signIn.gitlab && (
                 <a href={`/auth/login?returnTo=${returnTo}`}>Sign in with GitLab again</a>
               )}
@@ -234,44 +226,30 @@ export function App() {
               .filter((instance) => instance !== "calendar" || page === "calendar")
               .map((instance) => (
                 <div key={instance} hidden={instanceOf(page) !== instance}>
-                  {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
-                  {REBUILT.has(instance) ? (
-                    pageFor(instance, signedIn.gitlabUserId)
-                  ) : (
-                    <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
-                  )}
+                  {pageFor(instance, signedIn.gitlabUserId)}
                 </div>
               ))}
 
           {meta.kind === "ok" && me.kind === "ok" && !me.value && (
-            <section aria-label="Sign in" className="legacy">
+            <section aria-label="Sign in" className="mt-6">
               {meta.value.signIn.gitlab ? (
                 <a
                   href={`/auth/login?returnTo=${returnTo}`}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    minHeight: 44,
-                    padding: "0 20px",
-                    borderRadius: 8,
-                    background: "#2557D6",
-                    color: "#FFFFFF",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
+                  className="inline-flex min-h-11 items-center rounded-lg bg-primary px-5 font-semibold text-primary-foreground no-underline"
                 >
                   Sign in with GitLab
                 </a>
               ) : (
                 <p>
-                  GitLab sign-in isn't configured yet. See <code>docs/setup-gitlab-oauth.md</code>.
+                  GitLab sign-in isn't configured yet. See{" "}
+                  <code className="font-mono text-sm">docs/setup-gitlab-oauth.md</code>.
                 </p>
               )}
             </section>
           )}
 
           {meta.kind === "ok" && (
-            <p className="legacy mt-8 text-muted-foreground">
+            <p className="mt-8 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
               API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
               <a href="/docs">API docs</a>
               <InstallHint />

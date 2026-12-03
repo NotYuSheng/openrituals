@@ -268,12 +268,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
           </aside>
         </div>
       )}
-      {d && (
-        // Holiday calendars are rebuilt with the Settings screen; until then, their old look.
-        <div className="legacy">
-          <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />
-        </div>
-      )}
+      {d && <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />}
 
       {editing?.kind === "time-off" && d && (
         <TimeOffDialog
