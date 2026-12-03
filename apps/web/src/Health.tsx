@@ -282,7 +282,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
         </div>
       </div>
 
-      {!group && <p>Choose a team with the switcher at the top.</p>}
+      {!group && <p>Choose a team with the team switcher.</p>}
       {milestones.kind === "loading" && <p>Loading milestones…</p>}
       {milestones.kind === "error" && (
         <p role="alert" className="text-warn-ink">

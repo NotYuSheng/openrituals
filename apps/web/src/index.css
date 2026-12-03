@@ -1,11 +1,9 @@
 /*
  * OpenRituals theme (#78): Tailwind CSS + shadcn/ui, with tokens taken from the design drafts.
  *
- * Layers, lowest first: Tailwind's theme and base (reset), then `legacy` (the old stylesheet,
- * while screens move over), then shadcn components and utilities. Utilities always beat the
- * old rules, so a rebuilt screen is never bent by them.
+ * Every screen is built from Tailwind utilities and the shadcn/ui components in
+ * src/components/ui; there is no other stylesheet.
  */
-@layer theme, base, legacy, components, utilities;
 
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -13,7 +11,6 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/700.css";
-@import "./styles.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
 
@@ -97,97 +94,14 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-}
-
-/*
- * Screens not rebuilt yet sit in `.legacy`. Tailwind's reset removes heading sizes, list
- * bullets and form-control borders; this gives them back there, so old screens look as
- * before until they move over.
- */
-@layer legacy {
-  /* Old rules sized boxes without border-box, and its images and icons sat on the baseline. */
-  :where(.legacy),
-  :where(.legacy) *,
-  :where(.legacy) ::before,
-  :where(.legacy) ::after {
-    box-sizing: content-box;
+  /* A clear focus ring on everything, kit or not (the old stylesheet's, kept). */
+  :focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
   }
-  :where(.legacy) :where(img) {
-    max-width: none;
-    height: revert-layer;
-  }
-  :where(.legacy) :where(svg) {
-    vertical-align: baseline;
-  }
-  /* Tailwind's reset fades placeholders below 4.5:1; keep them readable. */
-  :where(.legacy) ::placeholder {
-    color: var(--muted-foreground);
-    opacity: 1;
-  }
-  :where(.legacy) :where(h1) {
-    font-size: 2em;
-    font-weight: 700;
-    margin: 0.67em 0;
-  }
-  :where(.legacy) :where(h2) {
-    font-size: 1.5em;
-    font-weight: 700;
-    margin: 0.83em 0;
-  }
-  :where(.legacy) :where(h3) {
-    font-size: 1.17em;
-    font-weight: 700;
-    margin: 1em 0;
-  }
-  :where(.legacy) :where(h4) {
-    font-weight: 700;
-    margin: 1.33em 0;
-  }
-  :where(.legacy) :where(h5) {
-    font-size: 0.83em;
-    font-weight: 700;
-    margin: 1.67em 0;
-  }
-  :where(.legacy) :where(p) {
-    margin: 1em 0;
-  }
-  :where(.legacy) :where(ul, ol) {
-    padding-left: 40px;
-    margin: 1em 0;
-  }
-  :where(.legacy) :where(ul) {
-    list-style: disc;
-  }
-  :where(.legacy) :where(ol) {
-    list-style: decimal;
-  }
-  :where(.legacy) :where(fieldset) {
-    border: 2px groove #c0c0c0;
-    padding: 0.35em 0.75em 0.625em;
-    margin: 0 2px;
-  }
-  :where(.legacy) :where(button, select) {
-    border: 1px solid #767676;
-    border-radius: 3px;
-    background: #efefef;
-    padding: 1px 6px;
-  }
-  :where(.legacy) :where(input:not([type="checkbox"], [type="radio"]), textarea) {
-    border: 1px solid #767676;
-    border-radius: 2px;
-    background: #fff;
-    padding: 1px 2px;
-  }
-  :where(.legacy) :where(table) {
-    border-collapse: separate;
-  }
-  :where(.legacy) :where(strong, b) {
-    font-weight: 700;
-  }
-  :where(.legacy) :where(a) {
-    text-decoration: underline;
-  }
-  :where(.legacy) :where(img, svg) {
-    display: inline;
+  /* Zero specificity, so a component's own disabled look wins. */
+  :where(button:disabled) {
+    opacity: 0.6;
+    cursor: default;
   }
 }

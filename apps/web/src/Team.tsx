@@ -14,7 +14,7 @@ import {
   type WorkingPattern,
 } from "@openrituals/shared";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -42,6 +42,7 @@ import {
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
+import { Field } from "./ui.js";
 
 /**
  * Team → Availability (#17, rebuilt on the kit in #78): who is around, day by day; working
@@ -211,7 +212,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
         </div>
       </div>
 
-      {!group && <p>Choose a team with the switcher at the top.</p>}
+      {!group && <p>Choose a team with the team switcher.</p>}
       {data.kind === "loading" && <p>Loading availability…</p>}
       {data.kind === "error" && (
         <p role="alert" className="text-warn-ink">
@@ -268,12 +269,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
           </aside>
         </div>
       )}
-      {d && (
-        // Holiday calendars are rebuilt with the Settings screen; until then, their old look.
-        <div className="legacy">
-          <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />
-        </div>
-      )}
+      {d && <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />}
 
       {editing?.kind === "time-off" && d && (
         <TimeOffDialog
@@ -540,18 +536,6 @@ function Patterns({
         </table>
       </div>
     </section>
-  );
-}
-
-function Field({ label, children }: { label: ReactNode; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id} className="font-semibold">
-        {label}
-      </Label>
-      {children(id)}
-    </div>
   );
 }
 

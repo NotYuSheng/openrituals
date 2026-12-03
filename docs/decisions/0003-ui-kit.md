@@ -30,8 +30,8 @@ dialogs and date pickers by hand).
 - It's the UI code AI tools write most reliably, which keeps later work consistent.
 - Licences: shadcn/ui, Radix, Tailwind and Fontsource packages are MIT (fonts OFL-1.1),
   class-variance-authority is Apache-2.0, lucide-react is ISC: all compatible with AGPL-3.0.
-- While screens move over, the old stylesheet sits in a `legacy` CSS layer (its variables
-  prefixed `--l-`) and old screens render inside `.legacy`; both go once the last screen
-  has moved.
+- Every screen has moved over (#78): the old stylesheet and its `legacy` CSS layer are
+  gone. Styles come only from Tailwind utilities, the theme tokens in `src/index.css` and the
+  components in `src/components/ui`.
 - After `shadcn add`, check `package.json`: the CLI may add an npm package named `cn`
   instead of using `@/lib/utils`.
