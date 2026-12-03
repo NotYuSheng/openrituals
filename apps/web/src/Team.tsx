@@ -13,12 +13,25 @@ import {
   type TimeOffKind,
   type WorkingPattern,
 } from "@openrituals/shared";
+import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import {
   buildGrid,
   type Cell,
-  HOLIDAY_CODE,
   impactText,
   KIND_CODE,
   patternSummary,
@@ -26,10 +39,14 @@ import {
   type Row,
   startOfWeek,
 } from "./availabilityLayout.js";
-import { CalendarView } from "./Calendar.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
+import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
-import { Field, useModal } from "./ui.js";
+
+/**
+ * Team → Availability (#17, rebuilt on the kit in #78): who is around, day by day; working
+ * patterns; time off with its effect on capacity. As in the Availability draft.
+ */
 
 type Load<T> =
   | { kind: "idle" }
@@ -44,39 +61,60 @@ type Editing =
   | { kind: "time-off"; person: TeamMember; entry: TimeOff | null; date: string }
   | { kind: "pattern"; person: TeamMember };
 
-/** Team → Availability (#17): who is around, day by day. */
-export function TeamPage({
-  group,
-  view: fixed,
-}: {
-  group: string;
-  /** A page in the shell fixes the view; standalone it can still be switched. */
-  view?: "availability" | "calendar";
-}) {
+/** Cell looks from the draft; each kind also shows its letter code. */
+const CELL: Record<TimeOffKind | "holiday" | "work" | "none", string> = {
+  work: "bg-[#dce6fc] text-accent-foreground",
+  none: "border border-dashed border-input bg-[#f6f7f9] text-muted-foreground",
+  holiday: "bg-ink-2 text-white",
+  leave:
+    "border border-[#8a94a3] bg-[repeating-linear-gradient(135deg,#c9ced6_0_5px,#eef0f3_5px_10px)] text-foreground",
+  exam: "bg-[#6d28d9] text-white",
+  study: "border border-[#b9a2f0] bg-[#ede4ff] text-[#4c1d95]",
+  training: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
+  in_lieu:
+    "border border-[#8a94a3] bg-[repeating-linear-gradient(45deg,#c9ced6_0_5px,#eef0f3_5px_10px)] text-foreground",
+  other: "border border-input bg-muted text-ink-2",
+};
+
+const cellLook = (c: Cell) =>
+  c.holidays.length ? CELL.holiday : c.kind ? CELL[c.kind] : c.usual === 0 ? CELL.none : CELL.work;
+
+const longDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/** Upcoming time off and holidays from today, one line each: "16–18 Dec · Alex: Exam". */
+export function comingUp(data: AvailabilityResponse, today: string) {
+  const names = new Map(data.people.map((p) => [p.gitlabUserId, p.name]));
+  const items = [
+    ...data.timeOff
+      .filter((t) => t.endDate >= today)
+      .map((t) => ({
+        start: t.startDate,
+        when: rangeText(t.startDate, t.endDate),
+        what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${TIME_OFF_LABELS[t.kind]}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
+      })),
+    ...data.holidays
+      .filter((h) => h.date >= today)
+      .map((h) => ({
+        start: h.date,
+        when: rangeText(h.date, h.date),
+        what: `Public holiday: ${h.name}`,
+      })),
+  ];
+  return items.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 8);
+}
+
+export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const today = localToday();
   const [from, setFrom] = useState(() => startOfWeek(today));
   const to = addDays(from, WEEKS * 7 - 1);
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
-  // Weeks of availability, or the month calendar (#22); kept in ?view= so links carry it.
-  const [view, setView] = useState<"availability" | "calendar">(
-    () =>
-      fixed ??
-      (new URLSearchParams(window.location.search).get("view") === "calendar"
-        ? "calendar"
-        : "availability"),
-  );
-  const chooseView = (v: "availability" | "calendar") => {
-    setView(v);
-    const q = new URLSearchParams(window.location.search);
-    if (v === "calendar") q.set("view", "calendar");
-    else q.delete("view");
-    window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
-  };
-  // The shell switches between Availability and Calendar on one copy of this page.
-  useEffect(() => {
-    if (fixed) setView(fixed);
-  }, [fixed]);
   const seq = useRef(0);
 
   const load = useCallback(() => {
@@ -101,61 +139,48 @@ export function TeamPage({
   latestLoad.current = load;
   const reloadCurrent = useCallback(() => latestLoad.current(), []);
 
-  const me =
-    data.kind === "ok"
-      ? data.value.people.find((p) => p.gitlabUserId === data.value.me.gitlabUserId)
-      : undefined;
+  const d = data.kind === "ok" ? data.value : null;
+  const me = d?.people.find((p) => p.gitlabUserId === d.me.gitlabUserId);
 
   return (
-    <section aria-labelledby="team-h" style={{ marginTop: 32 }}>
-      <h2 id="team-h" style={{ fontSize: 20 }}>
-        {fixed ? (fixed === "calendar" ? "Calendar" : "Availability") : "Team"}
-      </h2>
-      {!group && <p>Choose a GitLab group above.</p>}
-      {group && !fixed && (
-        <div className="rm-segmented" role="radiogroup" aria-label="View">
-          {(["availability", "calendar"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={view === v}
-              className={view === v ? "is-on" : ""}
-              onClick={() => chooseView(v)}
-            >
-              {v === "availability" ? "Availability" : "Calendar"}
-            </button>
-          ))}
-        </div>
-      )}
-      {group && view === "calendar" && (
-        <CalendarView group={group} people={data.kind === "ok" ? data.value.people : []} />
-      )}
-
-      {group && view === "availability" && (
-        <div className="av-controls">
-          <div className="av-range" role="group" aria-label="Weeks shown">
-            <button
-              type="button"
-              aria-label="Previous week"
-              onClick={() => setFrom(addDays(from, -7))}
-            >
-              ← Previous
-            </button>
-            <button type="button" onClick={() => setFrom(startOfWeek(today))}>
-              This week
-            </button>
-            <button type="button" aria-label="Next week" onClick={() => setFrom(addDays(from, 7))}>
-              Next →
-            </button>
-          </div>
-          <span className="av-range-label">
-            {longDate(from)} – {longDate(to)}
+    <section aria-labelledby="team-h" className="flex flex-col gap-4 py-6">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 id="team-h" className="text-2xl font-bold">
+            Team availability
+          </h2>
+          <span className="text-ink-2">
+            {longDate(from)} – {longDate(to)} · capacity feeds Planning and Health
           </span>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Previous week"
+            onClick={() => setFrom(addDays(from, -7))}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button variant="outline" onClick={() => setFrom(startOfWeek(today))}>
+            This week
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Next week"
+            onClick={() => setFrom(addDays(from, 7))}
+          >
+            <ChevronRight />
+          </Button>
+          <Button variant="outline" asChild>
+            <a href="#hc-h">
+              <CalendarDays aria-hidden="true" />
+              Public holidays
+            </a>
+          </Button>
           {me && (
-            <button
-              type="button"
-              className="av-primary"
+            <Button
               onClick={() =>
                 setEditing({
                   kind: "time-off",
@@ -165,37 +190,76 @@ export function TeamPage({
                 })
               }
             >
+              <Plus aria-hidden="true" />
               Add time off
-            </button>
+            </Button>
           )}
+        </div>
+      </div>
+
+      {!group && <p>Choose a team with the switcher at the top.</p>}
+      {data.kind === "loading" && <p>Loading availability…</p>}
+      {data.kind === "error" && (
+        <p role="alert" className="text-warn-ink">
+          {data.message}
+        </p>
+      )}
+      {d && (
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="flex min-w-0 flex-[999_1_720px] flex-col gap-4">
+            <AvailabilityGrid
+              data={d}
+              today={today}
+              onCell={(row, cell) =>
+                setEditing({
+                  kind: "time-off",
+                  person: row.person,
+                  entry: cell.entries[0] ?? null,
+                  date: cell.date,
+                })
+              }
+            />
+            <Legend />
+            <Patterns
+              data={d}
+              today={today}
+              onEdit={(person) => setEditing({ kind: "pattern", person })}
+            />
+          </div>
+          <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+            <section
+              aria-labelledby="up-h"
+              className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4"
+            >
+              <h3 id="up-h" className="text-base font-bold">
+                Coming up
+              </h3>
+              {comingUp(d, today).length === 0 ? (
+                <p className="text-muted-foreground">No time off or holidays in these weeks.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {comingUp(d, today).map((u) => (
+                    <li key={`${u.start}:${u.what}`} className="flex items-baseline gap-2.5">
+                      <span className="w-24 shrink-0 font-semibold">{u.when}</span>
+                      <span className="text-ink-2">{u.what}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </aside>
+        </div>
+      )}
+      {d && (
+        // Holiday calendars are rebuilt with the Settings screen; until then, their old look.
+        <div className="legacy">
+          <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />
         </div>
       )}
 
-      {view === "availability" && data.kind === "loading" && <p>Loading availability…</p>}
-      {view === "availability" && data.kind === "error" && <p role="alert">{data.message}</p>}
-      {view === "availability" && data.kind === "ok" && (
-        <>
-          <AvailabilityGrid
-            data={data.value}
-            today={today}
-            onCell={(row, cell) =>
-              setEditing({
-                kind: "time-off",
-                person: row.person,
-                entry: cell.entries[0] ?? null,
-                date: cell.date,
-              })
-            }
-            onPattern={(row) => setEditing({ kind: "pattern", person: row.person })}
-          />
-          <Legend />
-          <HolidayCalendars group={group} lead={data.value.me.lead} onChange={reloadCurrent} />
-        </>
-      )}
-
-      {editing?.kind === "time-off" && data.kind === "ok" && (
+      {editing?.kind === "time-off" && d && (
         <TimeOffDialog
-          data={data.value}
+          data={d}
           group={group}
           person={editing.person}
           entry={editing.entry}
@@ -221,60 +285,60 @@ export function TeamPage({
   );
 }
 
-const longDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-
 function AvailabilityGrid({
   data,
   today,
   onCell,
-  onPattern,
 }: {
   data: AvailabilityResponse;
   today: string;
   onCell: (row: Row, cell: Cell) => void;
-  onPattern: (row: Row) => void;
 }) {
   const grid = buildGrid(data, today);
   if (!grid.rows.length) return <p>No one in this group yet.</p>;
+  // Working days only, as drafted; a gap marks each new week.
+  const cols = grid.days.map((d, i) => ({ d, i })).filter(({ d }) => !d.isWeekend);
+  const weekStart = (i: number) => i > 0 && grid.days[i]?.weekday === "Mon";
   return (
-    <div className="av-scroll">
-      <table className="av-grid">
+    <section
+      aria-label="Availability grid"
+      className="relative overflow-x-auto rounded-xl border border-border bg-card"
+    >
+      <table className="w-full min-w-[860px] border-separate border-spacing-y-0">
         <caption className="sr-only">
           Availability of {data.group.name} from {longDate(data.from)} to {longDate(data.to)}. Each
           cell shows time off by code; the legend follows the table.
         </caption>
         <thead>
           <tr>
-            <th scope="col" className="av-person">
+            <th
+              scope="col"
+              className="w-44 px-3.5 py-2.5 text-left align-bottom text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            >
               Person
             </th>
-            {grid.days.map((d) => (
+            {cols.map(({ d, i }) => (
               <th
                 key={d.date}
                 scope="col"
-                className={[
-                  "av-day",
-                  d.isWeekend && "is-weekend",
-                  d.isToday && "is-today",
-                  d.holiday && "is-holiday",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
                 {...(d.isToday && { "aria-current": "date" as const })}
                 {...(d.holiday && { title: d.holiday })}
+                className={cn(
+                  "py-2 text-center text-[11px] leading-tight font-normal",
+                  d.holiday ? "font-bold text-foreground" : "text-ink-2",
+                  d.isToday && "font-bold text-primary",
+                  weekStart(i) && "pl-1.5",
+                )}
               >
-                <span>{d.weekday.slice(0, 2)}</span>
-                <span>{d.dayOfMonth}</span>
+                <div>{d.weekday.slice(0, 1)}</div>
+                <div className="font-bold">{d.dayOfMonth}</div>
                 {d.holiday && <span className="sr-only">, public holiday: {d.holiday}</span>}
               </th>
             ))}
-            <th scope="col" className="av-total">
+            <th
+              scope="col"
+              className="w-24 px-3.5 py-2.5 text-right align-bottom text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            >
               Days
             </th>
           </tr>
@@ -282,88 +346,184 @@ function AvailabilityGrid({
         <tbody>
           {grid.rows.map((row) => (
             <tr key={row.person.gitlabUserId}>
-              <th scope="row" className="av-person">
-                <span className="av-name">
+              <th scope="row" className="border-t border-[#eef0f3] px-3.5 py-2.5 text-left">
+                <span className="block font-bold">
                   {row.person.name}
-                  {row.person.lead && <span className="av-tag">lead</span>}
-                </span>
-                {row.canEdit ? (
-                  <button type="button" className="av-pattern" onClick={() => onPattern(row)}>
-                    {patternSummary(row.person.pattern)}
-                    <span className="sr-only">, change working days for {row.person.name}</span>
-                  </button>
-                ) : (
-                  <span className="av-pattern">{patternSummary(row.person.pattern)}</span>
-                )}
-              </th>
-              {row.cells.map((cell) => (
-                <td
-                  key={cell.date}
-                  className={[
-                    "av-cell",
-                    cell.holidays.length ? "k-holiday" : cell.kind && `k-${cell.kind}`,
-                    cell.usual === 0 && !cell.kind && !cell.holidays.length && "is-off",
-                    cell.code.includes("½") && "is-half",
-                    cell.date === today && "is-today",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  {row.canEdit ? (
-                    <button
-                      type="button"
-                      title={cell.label}
-                      aria-label={cell.label}
-                      onClick={() => onCell(row, cell)}
-                    >
-                      {cell.code}
-                    </button>
-                  ) : (
-                    <span title={cell.label} aria-label={cell.label} role="img">
-                      {cell.code}
-                    </span>
+                  {row.person.lead && (
+                    <span className="ml-1 font-normal text-muted-foreground">(lead)</span>
                   )}
-                </td>
-              ))}
-              <td className="av-total">
-                <strong>{row.available}</strong>
-                <span className="av-of"> / {row.usual}</span>
+                </span>
+                <span className="block text-xs font-normal text-muted-foreground">
+                  {patternSummary(row.person.pattern)}
+                </span>
+              </th>
+              {cols.map(({ i }) => {
+                const cell = row.cells[i] as Cell;
+                const look = cn(
+                  "flex h-9 w-full items-center justify-center rounded-md text-[11px] font-bold",
+                  cellLook(cell),
+                  cell.date === today && "ring-2 ring-primary ring-offset-1",
+                );
+                return (
+                  <td
+                    key={cell.date}
+                    className={cn(
+                      "border-t border-[#eef0f3] px-[1.5px] py-2",
+                      weekStart(i) && "pl-1.5",
+                    )}
+                  >
+                    {row.canEdit ? (
+                      <button
+                        type="button"
+                        title={cell.label}
+                        aria-label={cell.label}
+                        onClick={() => onCell(row, cell)}
+                        className={cn(look, "min-w-6 cursor-pointer")}
+                      >
+                        {cell.code}
+                      </button>
+                    ) : (
+                      <span role="img" title={cell.label} aria-label={cell.label} className={look}>
+                        {cell.code}
+                      </span>
+                    )}
+                  </td>
+                );
+              })}
+              <td className="border-t border-[#eef0f3] px-3.5 text-right">
+                <strong className="text-lg">{row.available} d</strong>
+                <span className="block text-xs text-muted-foreground">of {row.usual}</span>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
 function Legend() {
+  const item = (look: string, code: string, label: string) => (
+    <li key={label} className="flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex h-[18px] w-[26px] items-center justify-center rounded text-[10px] font-bold",
+          look,
+        )}
+      >
+        {code}
+      </span>
+      {label}
+    </li>
+  );
   return (
-    <ul className="av-legend" aria-label="Legend">
-      {TIME_OFF_KINDS.map((k) => (
-        <li key={k}>
-          <span className={`av-swatch k-${k}`}>{KIND_CODE[k]}</span>
-          {TIME_OFF_LABELS[k]}
-        </li>
-      ))}
-      <li>
-        <span className="av-swatch k-holiday">{HOLIDAY_CODE}</span>Public holiday
-      </li>
-      <li>
-        <span className="av-swatch is-half k-leave">L½</span>Half day
-      </li>
-      <li>
-        <span className="av-swatch k-leave">L+</span>More than one entry
-      </li>
-      <li>
-        <span className="av-swatch is-off">–</span>Not a working day
-      </li>
-      <li>
-        Days column: <strong>&nbsp;available&nbsp;</strong> / usual days in these weeks
-      </li>
+    <ul aria-label="Legend" className="flex flex-wrap gap-3.5 text-xs text-ink-2">
+      {item(CELL.work, "", "Working")}
+      {item(CELL.none, "", "Not a working day")}
+      {TIME_OFF_KINDS.map((k) => item(CELL[k], KIND_CODE[k], TIME_OFF_LABELS[k]))}
+      {item(CELL.holiday, "H", "Public holiday")}
+      {item(CELL.leave, "L½", "Half day")}
+      {item(CELL.leave, "L+", "More than one entry")}
     </ul>
   );
 }
+
+/** Working patterns: the usual week per person, changed by those allowed to. */
+function Patterns({
+  data,
+  today,
+  onEdit,
+}: {
+  data: AvailabilityResponse;
+  today: string;
+  onEdit: (person: TeamMember) => void;
+}) {
+  const rows = buildGrid(data, today).rows;
+  const mark = (v: number) => (v === 1 ? "Works" : v === 0.5 ? "Half" : "Off");
+  return (
+    <section
+      aria-labelledby="pat-h"
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 id="pat-h" className="text-base font-bold">
+          Working patterns
+        </h3>
+        <span className="text-muted-foreground">The usual week. Time off is entered on top.</span>
+      </div>
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse">
+          <thead>
+            <tr className="text-left text-xs tracking-wide text-muted-foreground uppercase">
+              <th scope="col" className="px-2 py-1.5 font-semibold">
+                Person
+              </th>
+              {["Mon", "Tue", "Wed", "Thu", "Fri"].map((d) => (
+                <th key={d} scope="col" className="px-2 py-1.5 font-semibold">
+                  {d}
+                </th>
+              ))}
+              <th scope="col" className="px-2 py-1.5 font-semibold">
+                Week
+              </th>
+              <th scope="col" className="sr-only">
+                Change
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.person.gitlabUserId} className="border-t border-[#eef0f3]">
+                <th scope="row" className="px-2 py-2 text-left font-semibold">
+                  {r.person.name}
+                </th>
+                {r.person.pattern.slice(0, 5).map((v, i) => (
+                  <td
+                    key={i}
+                    className={cn(
+                      "px-2 py-2",
+                      v === 0 ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {mark(v)}
+                  </td>
+                ))}
+                <td className="px-2 py-2 text-ink-2">{patternSummary(r.person.pattern)}</td>
+                <td className="px-2 py-1 text-right">
+                  {r.canEdit && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onEdit(r.person)}
+                    >
+                      Change<span className="sr-only"> working days for {r.person.name}</span>
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Field({ label, children }: { label: ReactNode; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="font-semibold">
+        {label}
+      </Label>
+      {children(id)}
+    </div>
+  );
+}
+
+const SELECT = "h-11 rounded-md border border-input bg-card px-3";
 
 function TimeOffDialog({
   data,
@@ -382,7 +542,6 @@ function TimeOffDialog({
   onClose: (changed: boolean) => void;
   onSwitch: (entry: TimeOff | null) => void;
 }) {
-  const close = useCallback(() => onClose(false), [onClose]);
   const id = useId();
   const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
   const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? "leave");
@@ -393,7 +552,6 @@ function TimeOffDialog({
   const [note, setNote] = useState(entry?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useModal(close, busy);
 
   // Re-seed the form when switching between entries on the same day.
   useEffect(() => {
@@ -487,162 +645,198 @@ function TimeOffDialog({
   };
 
   return (
-    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <h3 id={`${id}-h`}>{entry ? "Change time off" : "Add time off"}</h3>
-
-        {sameDay.length > 1 && (
-          <div className="av-switch" role="group" aria-label="Entries on this day">
-            {sameDay.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                aria-pressed={t.id === entry?.id}
-                onClick={() => onSwitch(t)}
-              >
-                {TIME_OFF_LABELS[t.kind]}{" "}
-                {t.startDate === t.endDate ? "" : `(${t.startDate} – ${t.endDate})`}
-              </button>
-            ))}
-            <button type="button" aria-pressed={!entry} onClick={() => onSwitch(null)}>
-              New entry
-            </button>
-          </div>
-        )}
-
-        <Field label="Person">
-          {(fid) => (
-            <select
-              id={fid}
-              value={personId}
-              onChange={(e) => setPersonId(Number(e.target.value))}
-              disabled={editable.length < 2}
-            >
-              {editable.map((p) => (
-                <option key={p.gitlabUserId} value={p.gitlabUserId}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-
-        <Field label="Type">
-          {(fid) => (
-            <select id={fid} value={kind} onChange={(e) => setKind(e.target.value as TimeOffKind)}>
-              {TIME_OFF_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {TIME_OFF_LABELS[k]}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-
-        <div className="av-dates">
-          <Field label="From">
-            {(fid) => (
-              <input
-                id={fid}
-                type="date"
-                required
-                value={startDate}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="To">
-            {(fid) => (
-              <input
-                id={fid}
-                type="date"
-                required
-                value={endDate}
-                min={startDate}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            )}
-          </Field>
-        </div>
-
-        <fieldset>
-          <legend>Each day</legend>
-          {(["full", "am", "pm"] as const).map((p) => (
-            <label key={p} className="av-radio">
-              <input
-                type="radio"
-                name={`${id}-portion`}
-                checked={portion === p}
-                onChange={() => setPortion(p)}
-              />
-              {p === "full" ? "All day" : p === "am" ? "Morning only" : "Afternoon only"}
-            </label>
-          ))}
-        </fieldset>
-
-        <label className="av-check">
-          <input
-            type="checkbox"
-            checked={reachable}
-            onChange={(e) => setReachable(e.target.checked)}
-          />
-          Reachable (e.g. working from home), but not doing sprint work
-        </label>
-
-        <Field
-          label={
-            <>
-              Note <small>(seen by the team)</small>
-            </>
-          }
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
         >
-          {(fid) => (
-            <input
-              id={fid}
-              value={note}
-              maxLength={500}
-              onChange={(e) => setNote(e.target.value)}
-            />
+          <DialogHeader>
+            <DialogTitle>{entry ? "Change time off" : "Add time off"}</DialogTitle>
+          </DialogHeader>
+
+          {sameDay.length > 1 && (
+            <div role="group" aria-label="Entries on this day" className="flex flex-wrap gap-2">
+              {sameDay.map((t) => (
+                <Button
+                  key={t.id}
+                  type="button"
+                  variant={t.id === entry?.id ? "default" : "outline"}
+                  aria-pressed={t.id === entry?.id}
+                  onClick={() => onSwitch(t)}
+                >
+                  {TIME_OFF_LABELS[t.kind]}{" "}
+                  {t.startDate === t.endDate ? "" : `(${t.startDate} – ${t.endDate})`}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                variant={entry ? "outline" : "default"}
+                aria-pressed={!entry}
+                onClick={() => onSwitch(null)}
+              >
+                New entry
+              </Button>
+            </div>
           )}
-        </Field>
 
-        <p className="av-impact" aria-live="polite">
-          {impact
-            ? `${impactText(impact, range)}${checking ? " Checking dates outside these weeks…" : ""}`
-            : "Choose a valid date range to see the effect on capacity."}
-        </p>
+          <Field label="Who">
+            {(fid) => (
+              <select
+                id={fid}
+                value={personId}
+                onChange={(e) => setPersonId(Number(e.target.value))}
+                disabled={editable.length < 2}
+                className={SELECT}
+              >
+                {editable.map((p) => (
+                  <option key={p.gitlabUserId} value={p.gitlabUserId}>
+                    {p.name}
+                    {p.gitlabUserId === data.me.gitlabUserId ? " (me)" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
 
-        {error && (
-          <p role="alert" className="av-error">
-            {error}
-          </p>
-        )}
-
-        <div className="av-actions">
-          <button type="submit" className="av-primary" disabled={busy || !impact}>
-            {busy ? "Saving…" : "Save"}
-          </button>
-          <button type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-          {entry && (
-            <button
-              type="button"
-              className="av-danger"
-              onClick={() => void remove()}
-              disabled={busy}
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 font-semibold">Type</legend>
+            <RadioGroup
+              value={kind}
+              onValueChange={(v) => setKind(v as TimeOffKind)}
+              className="grid grid-cols-2 gap-1.5"
             >
-              Remove
-            </button>
+              {TIME_OFF_KINDS.map((k) => (
+                <Label
+                  key={k}
+                  htmlFor={`${id}-${k}`}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2.5 font-normal",
+                    kind === k ? "border-2 border-primary bg-accent" : "border border-input",
+                  )}
+                >
+                  <RadioGroupItem id={`${id}-${k}`} value={k} />
+                  {TIME_OFF_LABELS[k]}
+                </Label>
+              ))}
+            </RadioGroup>
+          </fieldset>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="From">
+              {(fid) => (
+                <Input
+                  id={fid}
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="To">
+              {(fid) => (
+                <Input
+                  id={fid}
+                  type="date"
+                  required
+                  value={endDate}
+                  min={startDate}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 font-semibold">Each day</legend>
+            <RadioGroup
+              value={portion}
+              onValueChange={(v) => setPortion(v as Portion)}
+              className="flex flex-wrap gap-x-4"
+            >
+              {(["full", "am", "pm"] as const).map((p) => (
+                <Label
+                  key={p}
+                  htmlFor={`${id}-p-${p}`}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 font-normal"
+                >
+                  <RadioGroupItem id={`${id}-p-${p}`} value={p} />
+                  {p === "full" ? "All day" : p === "am" ? "Morning only" : "Afternoon only"}
+                </Label>
+              ))}
+            </RadioGroup>
+          </fieldset>
+
+          <div className="flex min-h-11 items-center gap-2">
+            <Checkbox
+              id={`${id}-reach`}
+              checked={reachable}
+              onCheckedChange={(v) => setReachable(v === true)}
+            />
+            <Label htmlFor={`${id}-reach`} className="min-h-11 font-normal text-ink-2">
+              Reachable (e.g. working from home), but not doing sprint work
+            </Label>
+          </div>
+
+          <Field
+            label={
+              <>
+                Note <span className="font-normal text-muted-foreground">(seen by the team)</span>
+              </>
+            }
+          >
+            {(fid) => (
+              <Input
+                id={fid}
+                value={note}
+                maxLength={500}
+                placeholder="e.g. final paper"
+                onChange={(e) => setNote(e.target.value)}
+              />
+            )}
+          </Field>
+
+          <p
+            aria-live="polite"
+            className="rounded-lg bg-secondary px-3 py-2.5 text-[13px] text-ink-2"
+          >
+            {impact
+              ? `${impactText(impact, range)}${checking ? " Checking dates outside these weeks…" : ""}`
+              : "Choose a valid date range to see the effect on capacity."}
+          </p>
+
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
           )}
-        </div>
-      </form>
-    </dialog>
+
+          <DialogFooter className="gap-2">
+            {entry && (
+              <Button
+                type="button"
+                variant="outline"
+                className="border-destructive text-destructive sm:mr-auto"
+                onClick={() => void remove()}
+                disabled={busy}
+              >
+                Remove
+              </Button>
+            )}
+            <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !impact}>
+              {busy ? "Saving…" : entry ? "Save" : "Add"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -657,12 +851,9 @@ function PatternDialog({
   person: TeamMember;
   onClose: (changed: boolean) => void;
 }) {
-  const close = useCallback(() => onClose(false), [onClose]);
-  const id = useId();
   const [days, setDays] = useState<WorkingPattern>(person.pattern);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useModal(close, busy);
 
   const save = async () => {
     setBusy(true);
@@ -681,52 +872,58 @@ function PatternDialog({
   };
 
   return (
-    <dialog ref={ref} className="av-dialog" aria-labelledby={`${id}-h`}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <h3 id={`${id}-h`}>Working days: {person.name}</h3>
-        <div className="av-week">
-          {WEEKDAYS.map((name, i) => (
-            <Field key={name} label={name}>
-              {(fid) => (
-                <select
-                  id={fid}
-                  value={String(days[i])}
-                  onChange={(e) => {
-                    const next = [...days] as WorkingPattern;
-                    next[i] = Number(e.target.value) as WorkingPattern[number];
-                    setDays(next);
-                  }}
-                >
-                  <option value="1">Works</option>
-                  <option value="0.5">Half day</option>
-                  <option value="0">Off</option>
-                </select>
-              )}
-            </Field>
-          ))}
-        </div>
-        <p className="av-impact" aria-live="polite">
-          {patternSummary(days)}
-        </p>
-        {error && (
-          <p role="alert" className="av-error">
-            {error}
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+      <DialogContent className="sm:max-w-lg">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Working days: {person.name}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {WEEKDAYS.map((name, i) => (
+              <Field key={name} label={name}>
+                {(fid) => (
+                  <select
+                    id={fid}
+                    value={String(days[i])}
+                    className={SELECT}
+                    onChange={(e) => {
+                      const next = [...days] as WorkingPattern;
+                      next[i] = Number(e.target.value) as WorkingPattern[number];
+                      setDays(next);
+                    }}
+                  >
+                    <option value="1">Works</option>
+                    <option value="0.5">Half day</option>
+                    <option value="0">Off</option>
+                  </select>
+                )}
+              </Field>
+            ))}
+          </div>
+          <p aria-live="polite" className="text-sm text-ink-2">
+            {patternSummary(days)}
           </p>
-        )}
-        <div className="av-actions">
-          <button type="submit" className="av-primary" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
-          </button>
-          <button type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

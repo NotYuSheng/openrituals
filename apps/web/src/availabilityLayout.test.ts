@@ -192,3 +192,44 @@ describe("helpers", () => {
     expect(patternSummary([1, 1, 1, 1, 1, 0, 0])).toBe("5 days a week (Mon–Fri)");
   });
 });
+
+describe("coming up", () => {
+  it("lists time off and holidays from today, in date order", async () => {
+    const { comingUp } = await import("./Team.js");
+    const items = comingUp(
+      {
+        people: [{ gitlabUserId: 2, name: "Alex" }],
+        timeOff: [
+          {
+            gitlabUserId: 2,
+            kind: "exam",
+            startDate: "2026-12-16",
+            endDate: "2026-12-18",
+            portion: "full",
+          },
+          {
+            gitlabUserId: 2,
+            kind: "leave",
+            startDate: "2026-11-01",
+            endDate: "2026-11-02",
+            portion: "full",
+          },
+          {
+            gitlabUserId: 2,
+            kind: "leave",
+            startDate: "2026-12-04",
+            endDate: "2026-12-04",
+            portion: "am",
+          },
+        ],
+        holidays: [{ date: "2026-12-25", name: "Christmas Day" }],
+      } as never,
+      "2026-12-03",
+    );
+    expect(items.map((i) => `${i.when} ${i.what}`)).toEqual([
+      "4 Dec Alex: Leave (morning)",
+      "16–18 Dec Alex: Exam",
+      "25 Dec Public holiday: Christmas Day",
+    ]);
+  });
+});
