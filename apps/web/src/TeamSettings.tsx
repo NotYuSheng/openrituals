@@ -35,6 +35,12 @@ export function TeamSettingsDialog({
         TICKET_STATUSES.map((s) => [s, settings.statusLabels[s].join(", ")]),
       ) as Record<keyof StatusLabels, string>,
   );
+  // Planning: load limit as a percentage; spike cap in days, blank for none.
+  const savedPct = String(Math.round(settings.planning.loadLimit * 1000) / 10);
+  const [limitPct, setLimitPct] = useState(savedPct);
+  const [spikeCap, setSpikeCap] = useState(
+    settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useModal(close, busy);
@@ -43,6 +49,12 @@ export function TeamSettingsDialog({
     setRag({ ...rag, [key]: Number(v) });
 
   const save = async () => {
+    const pctValue = Number(limitPct);
+    const limitChanged = limitPct.trim() !== savedPct;
+    if (limitChanged && (!limitPct.trim() || pctValue < 10 || pctValue > 200)) {
+      setError("The load limit must be between 10% and 200%");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -52,6 +64,11 @@ export function TeamSettingsDialog({
       await send("PATCH", `/api/v1/team-settings?group=${encodeURIComponent(group)}`, {
         rag,
         statusLabels,
+        planning: {
+          // Only when changed, so saving other settings never rounds the stored limit.
+          ...(limitChanged && { loadLimit: pctValue / 100 }),
+          spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
+        },
       }).then((v) => TeamSettingsSchema.parse((v as { settings: unknown }).settings));
       onClose(true);
     } catch (err) {
@@ -129,6 +146,34 @@ export function TeamSettingsDialog({
             />
             Red when a ticket is blocked
           </label>
+        </fieldset>
+        <fieldset className="ts-group">
+          <legend>Planning</legend>
+          <Field label="Warn when someone is planned past this share of their days (%)">
+            {(fid) => (
+              <input
+                id={fid}
+                type="number"
+                min={10}
+                max={200}
+                value={limitPct}
+                onChange={(e) => setLimitPct(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Longest a spike may be estimated at (days; blank for no cap)">
+            {(fid) => (
+              <input
+                id={fid}
+                type="number"
+                min={0.5}
+                max={30}
+                step={0.5}
+                value={spikeCap}
+                onChange={(e) => setSpikeCap(e.target.value)}
+              />
+            )}
+          </Field>
         </fieldset>
         <fieldset className="ts-group">
           <legend>Status labels (comma-separated, any case)</legend>

@@ -245,20 +245,33 @@ async function setup() {
       await planning.onWrite();
       writes.push({ id, change });
     },
-    sprint: async (_s: Session, group: string) => ({
-      group,
-      milestone: sprint2,
-      items: [
-        { ...ticket(1, ["sam"], 16 * H, 4 * H), startDate: "2026-11-17", dueDate: "2026-11-27" },
-        ticket(2, ["sam", "jordan"], 8 * H),
-        ticket(3, ["contractor"], 8 * H),
-      ].map((i) =>
-        planning.closed.includes(i.iid)
-          ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
-          : i,
-      ),
-      truncated: false,
-    }),
+    sprint: async (_s: Session, group: string, milestoneId?: string) =>
+      // Sprint 1 (added by some tests) left core#9 open.
+      milestoneId === "gid://gitlab/Milestone/0"
+        ? {
+            group,
+            milestone: { ...sprint2, id: milestoneId, title: "Sprint 1" },
+            items: [ticket(9, ["alex"], 8 * H)],
+            truncated: false,
+          }
+        : {
+            group,
+            milestone: sprint2,
+            items: [
+              {
+                ...ticket(1, ["sam"], 16 * H, 4 * H),
+                startDate: "2026-11-17",
+                dueDate: "2026-11-27",
+              },
+              ticket(2, ["sam", "jordan"], 8 * H),
+              ticket(3, ["contractor"], 8 * H),
+            ].map((i) =>
+              planning.closed.includes(i.iid)
+                ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
+                : i,
+            ),
+            truncated: false,
+          },
   } as unknown as GitLabSprintSource;
   const sprints = new SprintService(
     source,
@@ -1316,6 +1329,69 @@ describe("planning API", () => {
     expect(body.items).toHaveLength(3);
     expect(body.changes).toEqual([]);
     expect(body).toMatchObject({ status: "draft", canWrite: false, checks: { limit: 0.8 } });
+  });
+
+  it("gives what the board needs: working days, availability, carry-overs, drop-first, spikes", async () => {
+    const { as, store, milestones, clock } = await setup();
+    // Sprint 1 ended before Sprint 2; its session moved core#3 here.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/0",
+      title: "Sprint 1",
+      startDate: "2026-11-02",
+      dueDate: "2026-11-13",
+    } as never);
+    clock.t += 30_000;
+    await store.saveSession(
+      5,
+      "gid://gitlab/Milestone/0",
+      { nextMilestone: "gid://gitlab/Milestone/1", decisions: { "my-team/core#3": "move" } },
+      4,
+    );
+    await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(2),
+      startDate: "2026-11-25",
+      endDate: "2026-11-30",
+    });
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { spikeCapDays: 2 },
+    });
+    const body = await (await as("sam").get(plans)).json();
+    // 16–27 Nov: ten weekdays.
+    expect(body.workingDays).toBe(10);
+    const alex = body.checks.people.find((p: { username: string }) => p.username === "alex");
+    // Clipped to the sprint.
+    expect(alex).toMatchObject({
+      daysPerWeek: 5,
+      patternSet: false,
+      timeOff: [{ kind: "exam", startDate: "2026-11-25", endDate: "2026-11-27", portion: "full" }],
+    });
+    const carry = Object.fromEntries(
+      body.candidates.map((c: { ref: string; carryOver: boolean }) => [c.ref, c.carryOver]),
+    );
+    expect(carry["my-team/core#3"]).toBe(true);
+    // Left open in Sprint 1 and not moved: offered for planning, as a carry-over.
+    expect(carry["my-team/core#9"]).toBe(true);
+    expect(carry["my-team/core#7"]).toBe(false);
+    expect(body.checks.spikeCapDays).toBe(2);
+    // Drop-first marks are saved and count per person.
+    const saved = await (
+      await as("jordan").send("PUT", plans, {
+        goal: "x",
+        items: [
+          {
+            ref: "my-team/core#1",
+            assignees: ["sam"],
+            startDate: null,
+            dueDate: null,
+            dropFirst: true,
+          },
+          { ref: "my-team/core#2", assignees: ["alex"], startDate: null, dueDate: null },
+        ],
+      })
+    ).json();
+    expect(saved.items.map((i: { dropFirst: boolean }) => i.dropFirst)).toEqual([true, false]);
+    expect(saved.checks.noDropFirst).toEqual(["alex"]);
   });
 
   it("previews every change, and only leads save or write", async () => {
