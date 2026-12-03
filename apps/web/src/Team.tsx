@@ -69,11 +69,10 @@ const CELL: Record<TimeOffKind | "holiday" | "work" | "none", string> = {
   leave:
     "border border-[#8a94a3] bg-[repeating-linear-gradient(135deg,#c9ced6_0_5px,#eef0f3_5px_10px)] text-foreground",
   exam: "bg-[#6d28d9] text-white",
-  study: "border border-[#b9a2f0] bg-[#ede4ff] text-[#4c1d95]",
+  study: "border border-[#8b6fd6] bg-[#d6c6f8] text-[#3b1680]",
   training: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
-  in_lieu:
-    "border border-[#8a94a3] bg-[repeating-linear-gradient(45deg,#c9ced6_0_5px,#eef0f3_5px_10px)] text-foreground",
-  other: "border border-input bg-muted text-ink-2",
+  in_lieu: "border border-[#59606b] bg-[#9aa1ab] text-foreground",
+  other: "border border-[#8a94a3] bg-[#cfd4db] text-foreground",
 };
 
 const cellLook = (c: Cell) =>
@@ -94,13 +93,16 @@ export function comingUp(data: AvailabilityResponse, today: string) {
     ...data.timeOff
       .filter((t) => t.endDate >= today)
       .map((t) => ({
+        id: `t:${t.id}`,
         start: t.startDate,
         when: rangeText(t.startDate, t.endDate),
         what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${TIME_OFF_LABELS[t.kind]}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
       })),
-    ...data.holidays
+    // The same holiday can come from the group's and a parent group's calendars: once each.
+    ...[...new Map(data.holidays.map((h) => [`${h.date}:${h.name}`, h])).values()]
       .filter((h) => h.date >= today)
       .map((h) => ({
+        id: `h:${h.date}:${h.name}`,
         start: h.date,
         when: rangeText(h.date, h.date),
         what: `Public holiday: ${h.name}`,
@@ -115,6 +117,8 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const to = addDays(from, WEEKS * 7 - 1);
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
+  // "Coming up" is from today, whatever weeks the grid shows: its own window.
+  const [upcoming, setUpcoming] = useState<AvailabilityResponse | null>(null);
   const seq = useRef(0);
 
   const load = useCallback(() => {
@@ -134,6 +138,14 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
     setData({ kind: "idle" });
   }, [group]);
   useEffect(load, [load]);
+  const loadUpcoming = useCallback(() => {
+    if (!group) return;
+    const q = new URLSearchParams({ group, from: today, to: addDays(today, 8 * 7) });
+    fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
+      .then(setUpcoming)
+      .catch(() => setUpcoming(null));
+  }, [group, today]);
+  useEffect(loadUpcoming, [loadUpcoming]);
   // Children finishing a save after the weeks changed must reload the weeks shown now.
   const latestLoad = useRef(load);
   latestLoad.current = load;
@@ -173,12 +185,14 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
           >
             <ChevronRight />
           </Button>
-          <Button variant="outline" asChild>
-            <a href="#hc-h">
-              <CalendarDays aria-hidden="true" />
-              Public holidays
-            </a>
-          </Button>
+          {d && (
+            <Button variant="outline" asChild>
+              <a href="#hc-h">
+                <CalendarDays aria-hidden="true" />
+                Public holidays
+              </a>
+            </Button>
+          )}
           {me && (
             <Button
               onClick={() =>
@@ -234,12 +248,16 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
               <h3 id="up-h" className="text-base font-bold">
                 Coming up
               </h3>
-              {comingUp(d, today).length === 0 ? (
-                <p className="text-muted-foreground">No time off or holidays in these weeks.</p>
+              {!upcoming ? (
+                <p className="text-muted-foreground">Loading…</p>
+              ) : comingUp(upcoming, today).length === 0 ? (
+                <p className="text-muted-foreground">
+                  No time off or holidays in the next 8 weeks.
+                </p>
               ) : (
                 <ul className="flex flex-col gap-2">
-                  {comingUp(d, today).map((u) => (
-                    <li key={`${u.start}:${u.what}`} className="flex items-baseline gap-2.5">
+                  {comingUp(upcoming, today).map((u) => (
+                    <li key={u.id} className="flex items-baseline gap-2.5">
                       <span className="w-24 shrink-0 font-semibold">{u.when}</span>
                       <span className="text-ink-2">{u.what}</span>
                     </li>
@@ -266,7 +284,10 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
           date={editing.date}
           onClose={(changed) => {
             setEditing(null);
-            if (changed) load();
+            if (changed) {
+              load();
+              loadUpcoming();
+            }
           }}
           onSwitch={(entry) => setEditing({ ...editing, entry })}
         />
@@ -296,15 +317,19 @@ function AvailabilityGrid({
 }) {
   const grid = buildGrid(data, today);
   if (!grid.rows.length) return <p>No one in this group yet.</p>;
-  // Working days only, as drafted; a gap marks each new week.
-  const cols = grid.days.map((d, i) => ({ d, i })).filter(({ d }) => !d.isWeekend);
+  // Working days only, as drafted; a gap marks each new week. Weekends show when someone
+  // works them or has time off then, so nothing booked is hidden.
+  const weekendUsed = grid.rows.some((r) =>
+    r.cells.some((c, i) => grid.days[i]?.isWeekend && (c.usual > 0 || c.entries.length > 0)),
+  );
+  const cols = grid.days.map((d, i) => ({ d, i })).filter(({ d }) => weekendUsed || !d.isWeekend);
   const weekStart = (i: number) => i > 0 && grid.days[i]?.weekday === "Mon";
   return (
     <section
       aria-label="Availability grid"
       className="relative overflow-x-auto rounded-xl border border-border bg-card"
     >
-      <table className="w-full min-w-[860px] border-separate border-spacing-y-0">
+      <table className="w-full min-w-[1150px] border-separate border-spacing-y-0">
         <caption className="sr-only">
           Availability of {data.group.name} from {longDate(data.from)} to {longDate(data.to)}. Each
           cell shows time off by code; the legend follows the table.
@@ -330,8 +355,11 @@ function AvailabilityGrid({
                   weekStart(i) && "pl-1.5",
                 )}
               >
-                <div>{d.weekday.slice(0, 1)}</div>
-                <div className="font-bold">{d.dayOfMonth}</div>
+                <div aria-hidden="true">{d.weekday.slice(0, 1)}</div>
+                <div aria-hidden="true" className="font-bold">
+                  {d.dayOfMonth}
+                </div>
+                <span className="sr-only">{longDate(d.date)}</span>
                 {d.holiday && <span className="sr-only">, public holiday: {d.holiday}</span>}
               </th>
             ))}
@@ -360,7 +388,7 @@ function AvailabilityGrid({
               {cols.map(({ i }) => {
                 const cell = row.cells[i] as Cell;
                 const look = cn(
-                  "flex h-9 w-full items-center justify-center rounded-md text-[11px] font-bold",
+                  "flex h-11 w-full min-w-11 items-center justify-center rounded-md text-[11px] font-bold",
                   cellLook(cell),
                   cell.date === today && "ring-2 ring-primary ring-offset-1",
                 );
@@ -378,7 +406,7 @@ function AvailabilityGrid({
                         title={cell.label}
                         aria-label={cell.label}
                         onClick={() => onCell(row, cell)}
-                        className={cn(look, "min-w-6 cursor-pointer")}
+                        className={cn(look, "cursor-pointer")}
                       >
                         {cell.code}
                       </button>
@@ -429,6 +457,8 @@ function Legend() {
   );
 }
 
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 /** Working patterns: the usual week per person, changed by those allowed to. */
 function Patterns({
   data,
@@ -441,6 +471,8 @@ function Patterns({
 }) {
   const rows = buildGrid(data, today).rows;
   const mark = (v: number) => (v === 1 ? "Works" : v === 0.5 ? "Half" : "Off");
+  // Saturday and Sunday only when someone works them.
+  const shown = rows.some((r) => r.person.pattern[5] || r.person.pattern[6]) ? 7 : 5;
   return (
     <section
       aria-labelledby="pat-h"
@@ -459,7 +491,7 @@ function Patterns({
               <th scope="col" className="px-2 py-1.5 font-semibold">
                 Person
               </th>
-              {["Mon", "Tue", "Wed", "Thu", "Fri"].map((d) => (
+              {DAYS.slice(0, shown).map((d) => (
                 <th key={d} scope="col" className="px-2 py-1.5 font-semibold">
                   {d}
                 </th>
@@ -478,7 +510,7 @@ function Patterns({
                 <th scope="row" className="px-2 py-2 text-left font-semibold">
                   {r.person.name}
                 </th>
-                {r.person.pattern.slice(0, 5).map((v, i) => (
+                {r.person.pattern.slice(0, shown).map((v, i) => (
                   <td
                     key={i}
                     className={cn(
@@ -646,7 +678,10 @@ function TimeOffDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+      >
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -873,7 +908,7 @@ function PatternDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-lg">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {

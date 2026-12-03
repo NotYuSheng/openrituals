@@ -222,7 +222,11 @@ describe("coming up", () => {
             portion: "am",
           },
         ],
-        holidays: [{ date: "2026-12-25", name: "Christmas Day" }],
+        // From the group's calendar and its parent's: listed once.
+        holidays: [
+          { date: "2026-12-25", name: "Christmas Day" },
+          { date: "2026-12-25", name: "Christmas Day" },
+        ],
       } as never,
       "2026-12-03",
     );
