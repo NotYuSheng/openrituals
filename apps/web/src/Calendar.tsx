@@ -130,15 +130,17 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
     const v = entryView(e, date, today);
     const text = (
       <>
-        <span
-          aria-hidden="true"
-          className="mt-1 size-2 shrink-0 rounded-full"
-          style={{ background: e.person ? colour(e.person.username) : "#ffffff" }}
-        />
+        {e.person && (
+          <span
+            aria-hidden="true"
+            className="mt-1 size-2 shrink-0 rounded-full"
+            style={{ background: colour(e.person.username) }}
+          />
+        )}
         <span className="line-clamp-2">
-          {(e.kind === "time_off" || e.kind === "sprint") && (
-            <span className="sr-only">{KIND_NAME[e.kind]}: </span>
-          )}
+          {/* Time off says so in words, not by its hatching alone. */}
+          {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
+          {e.kind === "sprint" && <span className="sr-only">{KIND_NAME[e.kind]}: </span>}
           {v.text}
         </span>
       </>
@@ -187,11 +189,14 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
         >
           <ChevronRight />
         </Button>
-        {month !== today.slice(0, 7) && (
-          <Button variant="link" onClick={() => setMonth(today.slice(0, 7))}>
-            This month
-          </Button>
-        )}
+        {/* Always there (disabled on this month), so pressing it never drops focus. */}
+        <Button
+          variant="link"
+          disabled={month === today.slice(0, 7)}
+          onClick={() => setMonth(today.slice(0, 7))}
+        >
+          This month
+        </Button>
         <Button variant="outline" onClick={() => setSubscribing(true)}>
           <CalendarPlus aria-hidden="true" />
           Subscribe (.ics)
@@ -415,7 +420,8 @@ function Feeds({ group, onClose }: { group: string; onClose: () => void }) {
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    // While a new address is on screen (shown only once), the dialog closes by its button only.
+    <Dialog open onOpenChange={(open) => !open && !created && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Subscribe in your calendar</DialogTitle>
@@ -449,6 +455,9 @@ function Feeds({ group, onClose }: { group: string; onClose: () => void }) {
                 Copy
               </Button>
             </div>
+            <Button type="button" className="self-start" onClick={onClose}>
+              Done, I've saved it
+            </Button>
           </div>
         )}
         {feeds && feeds.length > 0 && (

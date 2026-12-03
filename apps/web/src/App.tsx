@@ -197,7 +197,8 @@ export function App() {
         )}
 
         {signedIn &&
-          // Pages are mounted on first visit and kept, so switching back keeps their state.
+          // Pages are mounted on first visit and kept, so switching back keeps their state
+          // (except Calendar, which reloads each visit so it reflects Availability edits).
           [...new Set([...visited].map(instanceOf))]
             .filter((instance) => instance !== "calendar" || page === "calendar")
             .map((instance) => (
