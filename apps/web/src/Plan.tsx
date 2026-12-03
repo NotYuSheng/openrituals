@@ -434,7 +434,15 @@ export function PlanView({ group }: { group: string }) {
               )}
               {unrefined.length > 0 && (
                 <details className="mt-3 [&_summary]:flex [&_summary]:min-h-11 [&_summary]:cursor-pointer [&_summary]:items-center">
-                  <summary>Not estimated yet ({unrefined.length})</summary>
+                  <summary className="group">
+                    <span
+                      aria-hidden="true"
+                      className="mr-1.5 inline-block transition-transform [[open]>summary_&]:rotate-90"
+                    >
+                      ▸
+                    </span>
+                    Not estimated yet ({unrefined.length})
+                  </summary>
                   <ul className="mt-2 flex flex-col gap-2">
                     {unrefined.map((t) => (
                       <BacklogCard
@@ -668,7 +676,8 @@ export function PlanView({ group }: { group: string }) {
               </>
             )}
             {lead && (
-              <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-5 [&_button]:font-semibold [&_button:disabled]:opacity-50">
+              // On phones the write row stays on screen above the tab bar, buttons full width.
+              <div className="flex flex-wrap items-center gap-3 max-sm:sticky max-sm:bottom-[76px] max-sm:z-[2] max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:py-2.5 max-sm:[&_button]:flex-1 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-5 [&_button]:font-semibold [&_button:disabled]:opacity-50">
                 <button type="button" onClick={save} disabled={busy || !dirty}>
                   Save plan
                 </button>
@@ -782,7 +791,10 @@ function BacklogCard({
   const id = useId();
   return (
     <li
-      className="flex cursor-grab flex-col gap-1 rounded-[10px] border border-input bg-card p-2.5 text-sm"
+      className={cn(
+        "flex flex-col gap-1 rounded-[10px] border border-input bg-card p-2.5 text-sm",
+        lead && "cursor-grab",
+      )}
       draggable={lead}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", t.ref)}
     >
@@ -792,7 +804,12 @@ function BacklogCard({
         </span>
         <span className="font-semibold">{est}</span>
       </div>
-      <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
+      <a
+        href={t.webUrl}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="text-primary underline underline-offset-2"
+      >
         {t.title}
       </a>
       <div className="flex flex-wrap gap-1">
