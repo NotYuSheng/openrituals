@@ -200,7 +200,9 @@ export function createApp(deps: AppDeps) {
       const message =
         err instanceof GitLabError
           ? `GitLab returned ${err.status}`
-          : "GitLab could not be reached";
+          : err instanceof z.ZodError
+            ? "GitLab returned an unexpected response"
+            : "GitLab could not be reached";
       return c.json({ error: "gitlab_unavailable", message }, 502);
     }
   });

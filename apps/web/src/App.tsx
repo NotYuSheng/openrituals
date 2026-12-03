@@ -1,5 +1,5 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { HealthPage } from "./Health.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
@@ -106,28 +106,48 @@ export function App() {
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
   const needGroup = <p>Choose a team with the switcher at the top.</p>;
-  const pageFor = (p: Page, myId: number) => {
-    if (!group && p !== "today" && p !== "settings") return needGroup;
-    switch (p) {
+  // Today and Standup are one page, as are Availability and Calendar: one copy each, so
+  // they never show different data or repeat element IDs.
+  const instanceOf = (p: Page): string =>
+    p === "standup" ? "today" : p === "calendar" ? "availability" : p;
+  const titled = (title: string, body: ReactNode) => (
+    <section aria-label={title} style={{ marginTop: 24 }}>
+      <h2 style={{ fontSize: 20 }}>{title}</h2>
+      {body}
+    </section>
+  );
+  const pageFor = (instance: string, myId: number) => {
+    if (!group && instance !== "today" && instance !== "settings") return needGroup;
+    switch (instance) {
       case "today":
-      case "standup":
         return <TodayPage key={reload} group={group} myId={myId} />;
       case "roadmap":
         return <SprintPanel key={reload} group={group} view="roadmap" />;
       case "health":
         return <HealthPage key={reload} group={group} myId={myId} />;
-      case "calendar":
-        return <TeamPage key={reload} group={group} view="calendar" />;
-      case "planning":
-        return <PlanView key={`${reload}:${group}`} group={group} />;
-      case "retro":
-        return <RetroSection key={`${reload}:${group}`} group={group} />;
-      case "session":
-        return <SessionSection key={`${reload}:${group}`} group={group} />;
       case "availability":
-        return <TeamPage key={reload} group={group} view="availability" />;
+        return (
+          <TeamPage
+            key={reload}
+            group={group}
+            view={page === "calendar" ? "calendar" : "availability"}
+          />
+        );
+      case "planning":
+        return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
+      case "retro":
+        return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
+      case "session":
+        return titled(
+          "Sprint session",
+          <SessionSection key={`${reload}:${group}`} group={group} />,
+        );
       case "settings":
-        return meta.kind === "ok" ? <SettingsPage group={group} meta={meta.value} /> : null;
+        return meta.kind === "ok" ? (
+          <SettingsPage key={`${reload}:${group}`} group={group} meta={meta.value} />
+        ) : null;
+      default:
+        return null;
     }
   };
 
@@ -176,9 +196,9 @@ export function App() {
 
         {signedIn &&
           // Pages are mounted on first visit and kept, so switching back keeps their state.
-          [...visited].map((p) => (
-            <div key={p} hidden={page !== p}>
-              {pageFor(p, signedIn.gitlabUserId)}
+          [...new Set([...visited].map(instanceOf))].map((instance) => (
+            <div key={instance} hidden={instanceOf(page) !== instance}>
+              {pageFor(instance, signedIn.gitlabUserId)}
             </div>
           ))}
 

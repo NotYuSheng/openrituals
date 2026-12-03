@@ -2960,8 +2960,10 @@ td.av-total {
   color: var(--muted);
 }
 
-.tabbar-off {
-  opacity: 0.55;
+.tabbar-off .tabbar-mark {
+  /* Not built yet: a dashed mark instead of faded text, so the label keeps its contrast. */
+  border-top: 2px dashed #8a94a3;
+  height: 0;
 }
 
 .settings-grid {

@@ -73,6 +73,10 @@ export function TeamPage({
     else q.delete("view");
     window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
   };
+  // The shell switches between Availability and Calendar on one copy of this page.
+  useEffect(() => {
+    if (fixed) setView(fixed);
+  }, [fixed]);
   const seq = useRef(0);
 
   const load = useCallback(() => {

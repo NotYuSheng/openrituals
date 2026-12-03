@@ -35,3 +35,19 @@ describe("sync status", () => {
     expect(agoText("2026-11-30T10:00:00Z", now)).toBe("3 days ago");
   });
 });
+
+describe("sync time from responses", () => {
+  it("is noted from bodies that carry it, and reset for another team", async () => {
+    const { noteSync, onSync, resetSync } = await import("./sync.js");
+    const seen: (string | null)[] = [];
+    const stop = onSync((at) => seen.push(at));
+    noteSync({ milestones: [], sync: { syncedAt: "2026-12-03T09:58:00Z" } });
+    noteSync({ nothing: true });
+    noteSync(null);
+    noteSync({ sync: { syncedAt: "2026-12-03T09:58:00Z" } }); // same time: no news
+    resetSync();
+    stop();
+    noteSync({ sync: { syncedAt: "2026-12-03T10:05:00Z" } }); // after stopping: not heard
+    expect(seen).toEqual([null, "2026-12-03T09:58:00Z", null]);
+  });
+});

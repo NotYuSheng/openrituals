@@ -2,7 +2,6 @@ import {
   GroupsResponseSchema,
   type Me,
   type Meta,
-  MilestonesResponseSchema,
   type TeamSettings,
   TeamSettingsSchema,
 } from "@openrituals/shared";
@@ -17,6 +16,7 @@ import {
   type Section,
   sectionOf,
 } from "./nav.js";
+import { onSync, resetSync } from "./sync.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
 
 /**
@@ -255,6 +255,7 @@ export function TabBar({ page, group, go }: { page: Page; group: string; go: Go 
 function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string) => void }) {
   const id = useId();
   const [groups, setGroups] = useState<{ path: string; name: string }[] | null>(null);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(group);
   useEffect(() => setTyped(group), [group]);
@@ -264,13 +265,15 @@ function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string
   );
   useEffect(() => {
     if (!open || groups) return;
+    setGroupsError(null);
     fetchParsed("/api/v1/groups", (v) => GroupsResponseSchema.parse(v))
       .then((v) => setGroups(v.groups))
-      .catch(() => setGroups([]));
+      // Shown, and asked again the next time the menu opens.
+      .catch((err: Error) => setGroupsError(err.message));
   }, [open, groups]);
   const pick = (g: string) => {
     setOpen(false);
-    if (g) onChange(g);
+    onChange(g); // an empty path clears the team
   };
   return (
     <div className="shell-switch" ref={ref}>
@@ -278,14 +281,18 @@ function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-menu`}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open && groupsError) setGroupsError(null);
+          setOpen(!open);
+        }}
       >
         <span className="sr-only">Team: </span>
         {group || "Choose a team"} <span aria-hidden="true">▾</span>
       </button>
       {open && (
         <div id={`${id}-menu`} className="shell-menu">
-          {groups === null && <p className="hl-muted">Loading your groups…</p>}
+          {groups === null && !groupsError && <p className="hl-muted">Loading your groups…</p>}
+          {groupsError && <p role="alert">Couldn't list your groups: {groupsError}</p>}
           {groups && groups.length > 0 && (
             <ul aria-label="Your groups">
               {groups.map((g) => (
@@ -325,26 +332,13 @@ function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string
   );
 }
 
-/** How fresh the team's GitLab data is: the cached milestones' sync time. */
+/** How fresh the team's GitLab data is, as the pages last read it. */
 function SyncStatus({ group }: { group: string }) {
   const [at, setAt] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+  useEffect(() => onSync(setAt), []);
   useEffect(() => {
-    setAt(null);
-    if (!group) return;
-    let live = true;
-    const load = () =>
-      fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
-        MilestonesResponseSchema.parse(v),
-      )
-        .then((v) => live && setAt(v.sync.syncedAt))
-        .catch(() => undefined);
-    void load();
-    const t = setInterval(load, 5 * 60_000);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
+    if (group) resetSync();
   }, [group]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -396,14 +390,18 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
   const [settings, setSettings] = useState<{ value: TeamSettings; editable: boolean } | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
   const load = useCallback(() => {
+    const n = ++seq.current;
+    setSettings(null);
+    setError(null);
     if (!group) return;
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) => {
       const o = v as { settings: unknown; editable?: unknown };
       return { value: TeamSettingsSchema.parse(o.settings), editable: Boolean(o.editable) };
     })
-      .then(setSettings)
-      .catch((err: Error) => setError(err.message));
+      .then((v) => n === seq.current && setSettings(v))
+      .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group]);
   useEffect(load, [load]);
   const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -431,7 +429,8 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
         <section className="settings-card" aria-labelledby="rules-h">
           <h3 id="rules-h">Team rules</h3>
           {error && <p role="alert">{error}</p>}
-          {!settings && !error && <p>Loading…</p>}
+          {!group && <p className="hl-muted">Choose a team with the switcher at the top.</p>}
+          {group && !settings && !error && <p>Loading…</p>}
           {settings && (
             <>
               <dl>
