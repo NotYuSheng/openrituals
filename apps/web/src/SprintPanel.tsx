@@ -2,7 +2,6 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   type CapacityResponse,
-  CapacityResponseSchema,
   DEFAULT_STATUS_LABELS,
   type MilestonesResponse,
   MilestonesResponseSchema,
@@ -279,6 +278,7 @@ function RoadmapPage({
   statusLabels: StatusLabels;
 }) {
   const id = useId();
+  const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
   const s = sprint.kind === "ok" ? sprint.value.sprint : null;
   const span = s ? sprintSpan(s.milestone.startDate, s.milestone.dueDate) : null;
   const closed = s ? s.items.filter((i) => i.state === "closed").length : 0;
@@ -356,12 +356,19 @@ function RoadmapPage({
               This milestone has more tickets than OpenRituals loads (5,000); totals are incomplete.
             </p>
           )}
-          <RoadmapSection group={group} sprint={sprint.value.sprint} statusLabels={statusLabels} />
+          <RoadmapSection
+            group={group}
+            sprint={sprint.value.sprint}
+            syncedAt={sprint.value.sync.syncedAt}
+            statusLabels={statusLabels}
+            capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
+          />
           <div className="legacy">
             <CapacitySection
               group={group}
               milestone={sprint.value.sprint.milestone.id}
               syncedAt={sprint.value.sync.syncedAt}
+              onData={setCapacity}
             />
           </div>
         </>
@@ -383,13 +390,25 @@ export function laneTimeOff(
   for (const t of data.timeOff) {
     const person = data.people.find((p) => p.gitlabUserId === t.gitlabUserId);
     if (!person || t.endDate < first || t.startDate > last) continue;
-    const start = col(t.startDate < first ? first : t.startDate);
-    const end = col(t.endDate > last ? last : t.endDate) + 1;
+    const from = t.startDate < first ? first : t.startDate;
+    const to = t.endDate > last ? last : t.endDate;
+    const half = t.portion === "am" ? " (morning)" : t.portion === "pm" ? " (afternoon)" : "";
     const key = `@${person.username}`;
-    out.set(key, [
-      ...(out.get(key) ?? []),
-      { startCol: start, endCol: end, label: TIME_OFF_LABELS[t.kind] },
-    ]);
+    const lane = out.get(key) ?? [];
+    const startCol = col(from);
+    const endCol = col(to) + 1;
+    // Overlapping entries go on the next row down, so none hides another.
+    let row = 1;
+    while (lane.some((o) => o.row === row && o.startCol < endCol && startCol < o.endCol)) row++;
+    lane.push({
+      id: t.id,
+      startCol,
+      endCol,
+      row,
+      label: `${TIME_OFF_LABELS[t.kind]}${half}`,
+      dates: from === to ? from : `${from} to ${to}`,
+    });
+    out.set(key, lane);
   }
   return out;
 }
@@ -416,18 +435,23 @@ export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">
 function RoadmapSection({
   group,
   sprint,
+  syncedAt,
   statusLabels,
+  capacity,
 }: {
   group: string;
   sprint: Parameters<typeof Roadmap>[0]["sprint"];
+  /** A refresh from GitLab reloads time off too. */
+  syncedAt: string;
   statusLabels: StatusLabels;
+  /** From the capacity table below, loaded once for both. */
+  capacity: CapacityResponse | null;
 }) {
   const [view, setView] = useState(() => readViewParams(window.location.search));
   // As drafted: leave on, closed tickets off.
   const [showLeave, setShowLeave] = useState(true);
   const [showClosed, setShowClosed] = useState(false);
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
-  const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
   const update = (next: Partial<typeof view>) => {
     const merged = { ...view, ...next };
     setView(merged);
@@ -444,18 +468,22 @@ function RoadmapSection({
     ? full
     : {
         ...full,
+        // Hides closed tickets only: an open ticket with the Done label still shows.
         lanes: full.lanes
-          .map((l) => ({ ...l, bars: l.bars.filter((b) => b.status !== "done") }))
+          .map((l) => ({ ...l, bars: l.bars.filter((b) => b.item.state !== "closed") }))
           .filter((l) => l.bars.length > 0),
       };
+  const hiddenClosed = showClosed
+    ? 0
+    : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0);
   const from = full.days[0]?.date;
   const to = full.days.at(-1)?.date;
 
-  // Time off and capacity for the lanes; both are extras, so a failure just leaves them out.
+  // Time off for the lanes: an extra, so a failure just leaves it out.
+  // syncedAt is a dependency only so a refresh from GitLab reloads it too.
   useEffect(() => {
     let live = true;
     setAvailability(null);
-    setCapacity(null);
     if (from && to) {
       fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
         AvailabilityResponseSchema.parse(v),
@@ -463,16 +491,10 @@ function RoadmapSection({
         .then((v) => live && setAvailability(v))
         .catch(() => undefined);
     }
-    fetchParsed(
-      `/api/v1/capacity?${new URLSearchParams({ group, milestone: sprint.milestone.id, today })}`,
-      (v) => CapacityResponseSchema.parse(v),
-    )
-      .then((v) => live && setCapacity(v))
-      .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [group, sprint.milestone.id, from, to, today]);
+  }, [group, from, to, syncedAt]);
 
   const person = view.groupBy === "person";
   return (
@@ -495,12 +517,18 @@ function RoadmapSection({
         groupBy={view.groupBy}
         filter={view.filter}
         layout={layout}
+        hiddenClosed={hiddenClosed}
         offByLane={
           person && showLeave && availability ? laneTimeOff(full, availability) : undefined
         }
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
-      <RoadmapList layout={layout} milestoneTitle={sprint.milestone.title} filter={view.filter} />
+      <RoadmapList
+        layout={layout}
+        milestoneTitle={sprint.milestone.title}
+        filter={view.filter}
+        hiddenClosed={hiddenClosed}
+      />
       <div className="flex flex-wrap items-start gap-3">
         <CopyMermaid
           text={toMermaid(

@@ -15,20 +15,40 @@ describe("roadmap lane extras", () => {
   const days = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map(
     (date) => ({ date, weekend: false, today: false, monthStart: false }),
   );
-  it("puts time off on the person's lane, clipped to the chart", async () => {
+  it("puts time off on the person's lane, clipped, stacked and with half days named", async () => {
     const { laneTimeOff } = await import("./SprintPanel.js");
+    const t = (
+      id: string,
+      uid: number,
+      kind: string,
+      startDate: string,
+      endDate: string,
+      portion = "full",
+    ) => ({
+      id,
+      gitlabUserId: uid,
+      kind,
+      startDate,
+      endDate,
+      portion,
+    });
     const off = laneTimeOff(
       { days },
       {
         people: [{ gitlabUserId: 2, username: "alex" }] as never,
         timeOff: [
-          { gitlabUserId: 2, kind: "exam", startDate: "2026-12-02", endDate: "2026-12-09" },
-          { gitlabUserId: 2, kind: "leave", startDate: "2026-11-01", endDate: "2026-11-02" },
-          { gitlabUserId: 9, kind: "leave", startDate: "2026-12-01", endDate: "2026-12-01" },
+          t("a", 2, "exam", "2026-12-02", "2026-12-09"),
+          t("b", 2, "leave", "2026-11-01", "2026-11-02"),
+          t("c", 9, "leave", "2026-12-01", "2026-12-01"),
+          t("d", 2, "leave", "2026-12-03", "2026-12-03", "am"),
         ] as never,
       },
     );
-    expect(off.get("@alex")).toEqual([{ startCol: 3, endCol: 6, label: "Exam" }]);
+    expect(off.get("@alex")).toEqual([
+      { id: "a", startCol: 3, endCol: 6, row: 1, label: "Exam", dates: "2026-12-02 to 2026-12-04" },
+      // Overlaps the exam: the next row down.
+      { id: "d", startCol: 4, endCol: 5, row: 2, label: "Leave (morning)", dates: "2026-12-03" },
+    ]);
     expect(off.size).toBe(1);
   });
 

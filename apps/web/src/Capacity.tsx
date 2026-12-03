@@ -35,11 +35,14 @@ export function CapacitySection({
   group,
   milestone,
   syncedAt,
+  onData,
 }: {
   group: string;
   milestone: string;
   /** Reloads when the sprint is refreshed from GitLab. */
   syncedAt: string;
+  /** Hands the loaded capacity to the page, so it isn't fetched twice. */
+  onData?: (data: CapacityResponse) => void;
 }) {
   const [data, setData] = useState<CapacityResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +54,13 @@ export function CapacitySection({
     setError(null);
     const q = new URLSearchParams({ group, milestone, today: localToday() });
     fetchParsed(`/api/v1/capacity?${q}`, (v) => CapacityResponseSchema.parse(v))
-      .then((v) => n === seq.current && setData(v))
+      .then((v) => {
+        if (n !== seq.current) return;
+        setData(v);
+        onData?.(v);
+      })
       .catch((err: Error) => n === seq.current && setError(err.message));
+    // onData is a callback from the page; a new one mustn't refetch.
   }, [group, milestone, syncedAt]);
 
   if (error) return <p role="alert">Capacity: {error}</p>;

@@ -54,9 +54,14 @@ const TAIL =
 
 /** Time off drawn on a lane: 1-based grid columns [startCol, endCol). */
 export interface LaneOff {
+  id: string;
   startCol: number;
   endCol: number;
+  /** 1-based row in the lane header: overlapping entries stack. */
+  row: number;
   label: string;
+  /** For screen readers: "2026-12-02" or "2026-12-02 to 2026-12-04". */
+  dates: string;
 }
 
 /** A lane's capacity line ("10 d available · ~15 d estimated · 2 d logged"). */
@@ -107,6 +112,12 @@ export function barText(bar: Bar, hoursPerDay = 8): string {
   return "";
 }
 
+const ESTIMATED_START = {
+  borderLeftWidth: 3,
+  borderLeftStyle: "dotted",
+  borderLeftColor: "#173a8f",
+} as const;
+
 const cols = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });
 
 export function Roadmap({
@@ -117,6 +128,7 @@ export function Roadmap({
   layout,
   offByLane,
   capacityByLane,
+  hiddenClosed = 0,
 }: {
   sprint: Sprint;
   today?: string;
@@ -128,6 +140,8 @@ export function Roadmap({
   offByLane?: ReadonlyMap<string, LaneOff[]> | undefined;
   /** Capacity line per lane key (person lanes). */
   capacityByLane?: ReadonlyMap<string, LaneCapacity> | undefined;
+  /** Closed tickets left off the chart by the toggle. */
+  hiddenClosed?: number;
 }) {
   const r = layout ?? buildRoadmap(sprint, today, { groupBy, filter });
   const n = r.days.length;
@@ -194,7 +208,11 @@ export function Roadmap({
                 key={d.date}
                 className={cn(
                   "row-start-2 py-1 text-center text-[11px] leading-tight",
-                  d.today ? "font-bold text-primary" : d.weekend ? "text-[#8a94a3]" : "text-ink-2",
+                  d.today
+                    ? "font-bold text-primary"
+                    : d.weekend
+                      ? "text-muted-foreground"
+                      : "text-ink-2",
                 )}
                 style={{ gridColumn: i + 1 }}
               >
@@ -221,7 +239,7 @@ export function Roadmap({
           )}
         </div>
 
-        <EmptyNotes layout={r} filter={filter} />
+        <EmptyNotes layout={r} filter={filter} hiddenClosed={hiddenClosed} />
 
         {r.lanes.map((lane) => {
           const off = offByLane?.get(lane.key) ?? [];
@@ -259,15 +277,16 @@ export function Roadmap({
                 <div className="grid flex-1 items-center py-1.5" style={cols(n)}>
                   {off.map((o) => (
                     <div
-                      key={`${o.startCol}-${o.label}`}
-                      title={o.label}
+                      key={o.id}
+                      title={`${o.label}: ${o.dates}`}
                       className={cn(
-                        "row-start-1 mx-0.5 flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap",
+                        "mx-0.5 my-px flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap",
                         HATCH,
                       )}
-                      style={{ gridColumn: `${o.startCol} / ${o.endCol}` }}
+                      style={{ gridColumn: `${o.startCol} / ${o.endCol}`, gridRow: o.row }}
                     >
                       {o.label}
+                      <span className="sr-only">, {o.dates}</span>
                     </div>
                   ))}
                 </div>
@@ -325,13 +344,15 @@ export function Roadmap({
                           className={cn(
                             "row-start-1 flex h-[26px] items-center overflow-hidden rounded-md px-2 text-xs font-semibold whitespace-nowrap",
                             BAR[bar.status],
-                            bar.startEstimated &&
-                              "border-l-[3px] border-l-accent-foreground border-dotted",
                             bar.clippedStart && "rounded-l-none",
                             bar.clippedEnd && "rounded-r-none",
                             bar.tail && "rounded-r-none",
                           )}
-                          style={{ gridColumn: `${bar.startCol} / ${bar.endCol}` }}
+                          style={{
+                            gridColumn: `${bar.startCol} / ${bar.endCol}`,
+                            // Estimated start: a dotted left edge only, the rest as its status.
+                            ...(bar.startEstimated && ESTIMATED_START),
+                          }}
                         >
                           {bar.offRange === "before" ? "◂" : bar.offRange === "after" ? "▸" : text}
                         </div>
@@ -355,16 +376,16 @@ export function Roadmap({
             <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
             Past due date → today
           </span>
-          <span className="flex items-center gap-1.5">
-            <i className={cn("inline-block h-3 w-6 rounded-sm", HATCH)} />
-            Leave and exams
-          </span>
+          {offByLane && (
+            <span className="flex items-center gap-1.5">
+              <i className={cn("inline-block h-3 w-6 rounded-sm", HATCH)} />
+              Leave and exams
+            </span>
+          )}
           <span className="flex items-center gap-1.5">
             <i
-              className={cn(
-                "inline-block h-3 w-6 rounded-sm border-l-[3px] border-dotted border-l-accent-foreground",
-                BAR.review,
-              )}
+              className={cn("inline-block h-3 w-6 rounded-sm", BAR.review)}
+              style={ESTIMATED_START}
             />
             No start date (estimated start)
           </span>
@@ -459,20 +480,51 @@ export function GroupByControl({
   );
 }
 
+/**
+ * Tickets missing planning details: those with no due date can't be placed on the timeline;
+ * the rest are on it but lack a start date or an assignee.
+ */
 export function Tray({ items }: { items: TrayItem[] }) {
+  return (
+    <>
+      <TrayGroup
+        id="tray-h"
+        title="Can't be placed on the timeline"
+        hint="These tickets are on the milestone but have no due date."
+        items={items.filter((t) => t.missing.includes("due date"))}
+      />
+      <TrayGroup
+        id="tray-more-h"
+        title="Missing a start date or assignee"
+        hint="On the timeline, but GitLab doesn't say when they start or who has them."
+        items={items.filter((t) => !t.missing.includes("due date"))}
+      />
+    </>
+  );
+}
+
+function TrayGroup({
+  id,
+  title,
+  hint,
+  items,
+}: {
+  id: string;
+  title: string;
+  hint: string;
+  items: TrayItem[];
+}) {
   if (items.length === 0) return null;
   return (
     <section
-      aria-labelledby="tray-h"
+      aria-labelledby={id}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <h3 id="tray-h" className="text-base font-bold">
-          Can't be placed on the timeline
+        <h3 id={id} className="text-base font-bold">
+          {title}
         </h3>
-        <span className="text-muted-foreground">
-          These tickets are on the milestone but have no start date, due date or assignee.
-        </span>
+        <span className="text-muted-foreground">{hint}</span>
       </div>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         {items.map(({ item, missing }) => (
@@ -545,17 +597,19 @@ export function RoadmapList({
   layout,
   milestoneTitle,
   filter = "all",
+  hiddenClosed = 0,
 }: {
   layout: RoadmapLayout;
   milestoneTitle: string;
   filter?: Filter;
+  hiddenClosed?: number;
 }) {
   const n = layout.days.length;
   const pct = (col: number) => `${((col - 1) / n) * 100}%`;
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
     <section aria-label={`Roadmap for ${milestoneTitle}`} className="flex flex-col gap-2 sm:hidden">
-      <EmptyNotes layout={layout} filter={filter} />
+      <EmptyNotes layout={layout} filter={filter} hiddenClosed={hiddenClosed} />
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
@@ -633,14 +687,24 @@ export function RoadmapList({
 }
 
 /** Empty-state and "see the tray" notes, shared by the chart and the phone list. */
-function EmptyNotes({ layout, filter }: { layout: RoadmapLayout; filter: Filter }) {
+function EmptyNotes({
+  layout,
+  filter,
+  hiddenClosed,
+}: {
+  layout: RoadmapLayout;
+  filter: Filter;
+  hiddenClosed: number;
+}) {
   return (
     <>
       {layout.lanes.length === 0 && (
         <p className="relative px-4 py-3 text-muted-foreground">
-          {filter === "all"
-            ? "No tickets with dates in this milestone yet."
-            : "No tickets on the timeline match this filter."}
+          {hiddenClosed > 0
+            ? `All ${hiddenClosed} ticket${hiddenClosed === 1 ? " here is" : "s here are"} closed; turn on Closed tickets to see ${hiddenClosed === 1 ? "it" : "them"}.`
+            : filter === "all"
+              ? "No tickets with dates in this milestone yet."
+              : "No tickets on the timeline match this filter."}
         </p>
       )}
       {filter === "need_dates" && layout.unplacedCount > 0 && (
