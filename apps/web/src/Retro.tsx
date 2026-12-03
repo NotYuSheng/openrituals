@@ -709,6 +709,7 @@ function Actions({
                 <span className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    className="min-h-11 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground"
                     disabled={busy || !s.canWrite}
                     onClick={() =>
                       act("POST", `/actions/${a.id}/approve`, { project: project.trim() })
@@ -716,7 +717,11 @@ function Actions({
                   >
                     Approve: create the issue
                   </button>
-                  <button type="button" onClick={() => act("DELETE", `/actions/${a.id}`)}>
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
+                    onClick={() => act("DELETE", `/actions/${a.id}`)}
+                  >
                     Drop
                   </button>
                 </span>

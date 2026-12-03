@@ -630,15 +630,18 @@ function Delivery({
               return (
                 <tr key={t.ref} className="border-t border-muted">
                   <td className="p-2">
+                    {/* Ref and title are one link, so the target is 44 px tall. */}
                     <a
                       href={t.webUrl}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="font-mono text-xs"
+                      className="inline-flex min-h-11 items-center gap-1.5 no-underline!"
                     >
-                      {t.ref}
-                    </a>{" "}
-                    {t.title}
+                      <span className="shrink-0 font-mono text-xs whitespace-nowrap underline">
+                        {t.ref}
+                      </span>
+                      <span className="text-foreground">{t.title}</span>
+                    </a>
                     {!t.planned && <Tag>added</Tag>}
                     {!t.inMilestone && <Tag>taken out</Tag>}
                     {t.pastDue && <Tag late>past due</Tag>}
