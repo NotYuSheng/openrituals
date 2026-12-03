@@ -23,6 +23,7 @@ const REBUILT = new Set([
   "availability",
   "planning",
   "retro",
+  "session",
 ]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
@@ -153,6 +154,7 @@ export function App() {
         return titled(
           "Sprint session",
           <SessionSection key={`${reload}:${group}`} group={group} />,
+          true,
         );
       case "settings":
         return meta.kind === "ok" ? (

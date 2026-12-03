@@ -16,6 +16,11 @@ import {
   type SessionTicket,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
@@ -95,6 +100,7 @@ export function SessionSection({ group }: { group: string }) {
   const [present, setPresent] = useState(false);
   const [now, setNow] = useState(Date.now());
   const seq = useRef(0);
+  const id = useId();
   const g = encodeURIComponent(group);
 
   useEffect(() => {
@@ -189,78 +195,99 @@ export function SessionSection({ group }: { group: string }) {
   if (!milestones) return <p>Loading milestones…</p>;
   if (!milestones.length) return <p>This group has no milestones yet.</p>;
 
-  const left = s ? itemSecondsLeft(s, now) : null;
-  const item = s?.agenda[s.current];
-
   return (
-    <section aria-labelledby="session-h" className={present ? "session is-present" : "session"}>
-      <h3 id="session-h" className="hl-h">
-        Sprint session
-      </h3>
-      <div className="av-controls">
-        <label className="cal-person">
-          <span>Milestone</span>
-          <select value={milestone} onChange={(e) => setMilestone(e.target.value)}>
-            {milestones.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        {s?.lead && !present && (
-          <button
-            type="button"
-            className="hl-report"
-            disabled={busy || !s.canWrite}
-            onClick={exportIt}
-          >
-            Export notes to milestone
-          </button>
-        )}
-        <button
-          type="button"
-          className="hl-report"
-          aria-pressed={present}
-          onClick={() => setPresent(!present)}
-        >
-          {present ? "Leave present mode" : "Present"}
-        </button>
+    <section
+      aria-labelledby="session-h"
+      className={cn("flex flex-col gap-4 [&_a]:text-primary [&_a]:underline", present && "text-lg")}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 id="session-h" className={cn("text-[26px] font-bold", present && "text-4xl")}>
+            {s ? `${s.milestone.title} session` : "Sprint session"}
+          </h3>
+          {s && (
+            <span className="text-ink-2">
+              {scheduleText(s.scheduledAt, agendaMinutes(s))} · review, retro, refinement and
+              planning in one sitting
+            </span>
+          )}
+        </div>
+        <div className="ml-auto flex flex-wrap items-end gap-2">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-milestone`} className="text-xs text-muted-foreground">
+              Milestone
+            </Label>
+            <select
+              id={`${id}-milestone`}
+              className={SELECT}
+              value={milestone}
+              onChange={(e) => setMilestone(e.target.value)}
+            >
+              {milestones.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          {s?.lead && !present && (
+            <Button variant="outline" disabled={busy || !s.canWrite} onClick={exportIt}>
+              Export notes to milestone
+            </Button>
+          )}
+          <Button aria-pressed={present} onClick={() => setPresent(!present)}>
+            {present ? "Leave present mode" : "Present"}
+          </Button>
+        </div>
       </div>
-      {s && (
-        <Header s={s} busy={busy} onChange={change} status={status} exportedAt={s.exportedAt} />
+      {s && <Header s={s} busy={busy} status={status} present={present} onChange={change} />}
+      {sessionError && (
+        <p role="alert" className="text-destructive">
+          {sessionError}
+        </p>
       )}
-      {sessionError && <p role="alert">{sessionError}</p>}
       {!s && !sessionError && <p>Loading the session…</p>}
       {s && (
-        <>
-          <div className="session-now" aria-live="polite">
-            {item ? (
-              <>
-                <span className="session-item">{item.title}</span>
-                {left !== null && (
-                  <span className={`retro-timer ${left < 0 ? "is-up" : ""}`} role="timer">
-                    {leftText(left)}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="hl-muted">Not started</span>
-            )}
+        <div className="flex flex-wrap items-start gap-4">
+          <Agenda s={s} busy={busy} present={present} now={now} onChange={change} />
+          <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
+            <Delivery
+              s={s}
+              milestones={milestones}
+              busy={busy}
+              present={present}
+              onChange={change}
+              onApply={apply}
+            />
+            {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>
-          <Agenda s={s} busy={busy} present={present} onChange={change} />
-          <Delivery
-            s={s}
-            milestones={milestones}
-            busy={busy}
-            present={present}
-            onChange={change}
-            onApply={apply}
-          />
-          {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
-        </>
+        </div>
       )}
     </section>
+  );
+}
+
+const agendaMinutes = (s: Pick<SessionState, "agenda">) =>
+  s.agenda.reduce((t, a) => t + a.minutes, 0);
+
+/** A native select in the kit's look: 44 px tall, the input border. */
+const SELECT = "h-11 rounded-md border border-input bg-card px-2 text-sm";
+const CARD = "rounded-xl border border-border bg-card";
+
+/** Done items get a tick on green, the running one blue, the rest grey (as drafted). */
+function AgendaNumber({ n, state }: { n: number; state: "past" | "now" | "next" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-[22px] flex-none items-center justify-center rounded-full text-xs font-bold",
+        state === "past" && "bg-ok text-white",
+        state === "now" && "bg-primary text-white",
+        state === "next" && "bg-muted text-ink-2",
+      )}
+    >
+      {state === "past" ? "✓" : n}
+    </span>
   );
 }
 
@@ -268,61 +295,92 @@ function Agenda({
   s,
   busy,
   present,
+  now,
   onChange,
 }: {
   s: SessionState;
   busy: boolean;
   present: boolean;
+  now: number;
   onChange: (body: unknown) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<AgendaItem[]>(s.agenda);
 
-  const total = s.agenda.reduce((t, a) => t + a.minutes, 0);
+  const total = agendaMinutes(s);
+  const item = s.agenda[s.current];
+  const left = itemSecondsLeft(s, now);
   // Leads can run the agenda while presenting; editing it waits until they stop.
   const canRun = s.lead;
   return (
-    <section className="plan-step" aria-labelledby="agenda-h">
-      <h4 id="agenda-h">Agenda · {total} min</h4>
+    <section
+      aria-labelledby="agenda-h"
+      className={cn(CARD, "flex min-w-0 flex-[1_1_280px] flex-col gap-1 p-3")}
+    >
+      <h4 id="agenda-h" className="flex justify-between px-2.5 py-1 font-bold">
+        Agenda <span className="font-normal text-muted-foreground">{total} min</span>
+      </h4>
       {!editing && (
-        <ol className="session-agenda">
-          {s.agenda.map((a, i) => (
-            <li
-              key={a.id}
-              className={i === s.current ? "is-now" : i < s.current ? "is-past" : ""}
-              aria-current={i === s.current ? "step" : undefined}
-            >
-              <span>{a.title}</span>
-              <span className="hl-muted">{a.minutes} min</span>
-              {canRun && i !== s.current && (
-                <button type="button" disabled={busy} onClick={() => onChange({ current: i })}>
-                  Start<span className="sr-only"> {a.title}</span>
-                </button>
-              )}
-            </li>
-          ))}
+        <ol className="flex flex-col gap-1">
+          {s.agenda.map((a, i) => {
+            const state = i === s.current ? "now" : i < s.current ? "past" : "next";
+            const row = cn(
+              "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left",
+              state === "now" && "bg-accent font-semibold",
+              state === "past" && "text-muted-foreground",
+            );
+            const inner = (
+              <>
+                <AgendaNumber n={i + 1} state={state} />
+                <span className="flex-1">
+                  {a.title}
+                  {state === "past" && <span className="sr-only"> (done)</span>}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">{a.minutes} min</span>
+              </>
+            );
+            return (
+              <li key={a.id} aria-current={state === "now" ? "step" : undefined}>
+                {canRun && state !== "now" ? (
+                  <button
+                    type="button"
+                    className={cn(row, "hover:bg-muted disabled:opacity-50")}
+                    disabled={busy}
+                    onClick={() => onChange({ current: i })}
+                  >
+                    <span className="sr-only">Start </span>
+                    {inner}
+                  </button>
+                ) : (
+                  <div className={row}>{inner}</div>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
       {editing && (
-        <ol className="session-agenda">
+        <ol className="flex flex-col gap-2 px-1">
           {draft.map((a, i) => (
-            <li key={a.id}>
-              <label className="sr-only" htmlFor={`ag-t-${a.id}`}>
+            <li key={a.id} className="flex flex-wrap items-center gap-2">
+              <Label className="sr-only" htmlFor={`ag-t-${a.id}`}>
                 Item {i + 1}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={`ag-t-${a.id}`}
+                className="min-w-0 flex-[1_1_140px]"
                 value={a.title}
                 maxLength={100}
                 onChange={(e) =>
                   setDraft(draft.map((x) => (x.id === a.id ? { ...x, title: e.target.value } : x)))
                 }
               />
-              <label className="sr-only" htmlFor={`ag-m-${a.id}`}>
+              <Label className="sr-only" htmlFor={`ag-m-${a.id}`}>
                 Minutes for item {i + 1}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={`ag-m-${a.id}`}
+                className="w-20"
                 type="number"
                 min={1}
                 max={240}
@@ -335,57 +393,74 @@ function Agenda({
                   )
                 }
               />
-              <button type="button" onClick={() => setDraft(draft.filter((x) => x.id !== a.id))}>
+              <Button variant="ghost" onClick={() => setDraft(draft.filter((x) => x.id !== a.id))}>
                 Remove<span className="sr-only"> {a.title}</span>
-              </button>
+              </Button>
             </li>
           ))}
         </ol>
       )}
+      <div
+        className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-muted px-2.5 pt-2.5 pb-1 text-ink-2"
+        aria-live="polite"
+      >
+        {item ? (
+          <>
+            <span>Now: {item.title}</span>
+            {left !== null && (
+              <span
+                role="timer"
+                className={cn(
+                  "font-bold tabular-nums",
+                  left < 0 && "text-destructive",
+                  present && "text-4xl",
+                )}
+              >
+                {leftText(left)}
+              </span>
+            )}
+          </>
+        ) : (
+          <span>Not started</span>
+        )}
+      </div>
       {canRun && (
-        <div className="hc-actions">
+        <div className="flex flex-wrap gap-2 px-1 pt-2">
           {!editing && s.current >= 0 && s.current < s.agenda.length - 1 && (
-            <button
-              type="button"
-              className="av-primary"
-              disabled={busy}
-              onClick={() => onChange({ current: s.current + 1 })}
-            >
+            <Button disabled={busy} onClick={() => onChange({ current: s.current + 1 })}>
               Next: {s.agenda[s.current + 1]?.title}
-            </button>
+            </Button>
           )}
           {!editing && s.current >= 0 && (
-            <button type="button" disabled={busy} onClick={() => onChange({ current: -1 })}>
+            <Button variant="outline" disabled={busy} onClick={() => onChange({ current: -1 })}>
               Stop
-            </button>
+            </Button>
           )}
           {editing ? (
             <>
-              <button
-                type="button"
+              <Button
+                variant="outline"
                 onClick={() =>
                   setDraft([...draft, { id: `item-${Date.now()}`, title: "New item", minutes: 10 }])
                 }
               >
                 Add item
-              </button>
-              <button
-                type="button"
-                className="av-primary"
+              </Button>
+              <Button
                 disabled={busy}
                 onClick={async () => {
                   if (await onChange({ agenda: draft, current: -1 })) setEditing(false);
                 }}
               >
                 Save agenda
-              </button>
-              <button type="button" onClick={() => setEditing(false)}>
+              </Button>
+              <Button variant="ghost" onClick={() => setEditing(false)}>
                 Cancel
-              </button>
+              </Button>
             </>
           ) : present ? null : (
-            <button
-              type="button"
+            <Button
+              variant="outline"
               onClick={() => {
                 // Start from the agenda as saved now; later saves elsewhere don't reset it.
                 setDraft(s.agenda);
@@ -393,7 +468,7 @@ function Agenda({
               }}
             >
               Edit agenda
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -401,36 +476,42 @@ function Agenda({
   );
 }
 
-/** Title, when it's held, and how the last export went. */
+/** When it's held (leads can change it) and how the last export went. */
 function Header({
   s,
   busy,
-  onChange,
   status,
-  exportedAt,
+  present,
+  onChange,
 }: {
   s: SessionState;
   busy: boolean;
-  onChange: (body: unknown) => Promise<boolean>;
   status: string;
-  exportedAt: string | null;
+  present: boolean;
+  onChange: (body: unknown) => Promise<boolean>;
 }) {
   const id = useId();
-  const total = s.agenda.reduce((t, a) => t + a.minutes, 0);
   const [when, setWhen] = useState(toLocalInput(s.scheduledAt));
   useEffect(() => setWhen(toLocalInput(s.scheduledAt)), [s.scheduledAt]);
+  const message = [
+    status ||
+      (s.exportedAt ? `Notes last exported ${s.exportedAt.slice(0, 16).replace("T", " ")}.` : ""),
+    s.lead && !s.canWrite ? "Exporting needs OpenRituals to have write access to GitLab." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!message && !(s.lead && !present)) return null;
   return (
-    <div className="session-head">
-      <h4 className="session-title">{s.milestone.title} session</h4>
-      <p className="hl-muted">
-        {scheduleText(s.scheduledAt, total)} · review, retro, refinement and planning in one sitting
-      </p>
-      {s.lead && (
-        <div className="av-field session-when">
-          <label htmlFor={`${id}-when`}>When</label>
-          <input
+    <div className="flex flex-wrap items-end gap-3">
+      {s.lead && !present && (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${id}-when`} className="text-xs text-muted-foreground">
+            When
+          </Label>
+          <Input
             id={`${id}-when`}
             type="datetime-local"
+            className="w-auto"
             value={when}
             disabled={busy}
             onChange={(e) => setWhen(e.target.value)}
@@ -441,16 +522,29 @@ function Header({
           />
         </div>
       )}
-      <p className="hl-muted" aria-live="polite">
-        {status}
-        {!status && exportedAt
-          ? `Notes last exported ${exportedAt.slice(0, 16).replace("T", " ")}.`
-          : ""}
-        {s.lead && !s.canWrite
-          ? " Exporting needs OpenRituals to have write access to GitLab."
-          : ""}
+      <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
+        {message}
       </p>
     </div>
+  );
+}
+
+const OUTCOME_LOOK: Record<SessionTicket["outcome"], string> = {
+  done: "bg-ok-soft text-ok-ink",
+  partly: "bg-amber-soft text-amber-ink",
+  not_started: "bg-muted text-ink-2",
+};
+
+function Tag({ late, children }: { late?: boolean; children: string }) {
+  return (
+    <span
+      className={cn(
+        "ml-1.5 rounded px-1.5 py-0.5 text-xs whitespace-nowrap",
+        late ? "bg-warn-soft text-warn-ink" : "bg-muted text-ink-2",
+      )}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -487,61 +581,88 @@ function Delivery({
     ...s.tickets.filter((t) => t.planned && !t.inMilestone),
   ];
   return (
-    <section className="plan-step" aria-labelledby="delivery-h">
-      <h4 id="delivery-h">Planned vs delivered</h4>
-      <p className="hl-muted">
-        Built from GitLab.{" "}
-        {d.basis === "plan"
-          ? "Committed: the plan written to GitLab."
-          : "Committed: the milestone's tickets (no plan was written)."}
-      </p>
-      <ul className="session-tiles">
+    <section aria-labelledby="delivery-h" className={cn(CARD, "flex flex-col gap-4 p-5")}>
+      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <h4 id="delivery-h" className="text-xl font-bold">
+          Planned vs delivered
+        </h4>
+        <span className="text-muted-foreground">
+          built from GitLab;{" "}
+          {d.basis === "plan"
+            ? "committed is the plan written to GitLab"
+            : "committed is the milestone's tickets (no plan was written)"}
+        </span>
+      </div>
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tiles.map((t) => (
-          <li key={t.l}>
-            <strong>{t.v}</strong>
-            <span>{t.l}</span>
+          <li key={t.l} className="flex flex-col gap-0.5 rounded-[10px] border border-border p-3">
+            <strong className="text-[26px] leading-tight font-bold">{t.v}</strong>
+            <span className="text-ink-2">{t.l}</span>
           </li>
         ))}
       </ul>
       <Goal s={s} busy={busy} editable={editable} onChange={onChange} />
-      <div className="session-table-wrap">
-        <table className="session-table">
+      {/* Positioned, so hidden labels inside the scrolled table can't widen the page. */}
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[720px] border-collapse">
           <caption className="sr-only">Committed tickets, their outcome and decision</caption>
           <thead>
-            <tr>
-              <th scope="col">Ticket</th>
-              <th scope="col">Owner</th>
-              <th scope="col">Est / logged</th>
-              <th scope="col">Outcome</th>
-              <th scope="col">Decision</th>
+            <tr className="text-left text-xs tracking-wider text-muted-foreground uppercase">
+              <th scope="col" className="p-2 font-semibold">
+                Ticket
+              </th>
+              <th scope="col" className="p-2 font-semibold">
+                Owner
+              </th>
+              <th scope="col" className="p-2 font-semibold">
+                Est / logged
+              </th>
+              <th scope="col" className="p-2 font-semibold">
+                Outcome
+              </th>
+              <th scope="col" className="p-2 font-semibold">
+                Decision
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((t) => {
               const decision = shownDecision(s, t);
               return (
-                <tr key={t.ref}>
-                  <td>
-                    <a href={t.webUrl} target="_blank" rel="noreferrer noopener">
+                <tr key={t.ref} className="border-t border-muted">
+                  <td className="p-2">
+                    <a
+                      href={t.webUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="font-mono text-xs"
+                    >
                       {t.ref}
                     </a>{" "}
                     {t.title}
-                    {!t.planned && <span className="cap-tag">added</span>}
-                    {!t.inMilestone && <span className="cap-tag">taken out</span>}
-                    {t.pastDue && <span className="cap-tag is-late">past due</span>}
+                    {!t.planned && <Tag>added</Tag>}
+                    {!t.inMilestone && <Tag>taken out</Tag>}
+                    {t.pastDue && <Tag late>past due</Tag>}
                   </td>
-                  <td>{t.assignees.map((a) => a.name).join(", ") || "—"}</td>
-                  <td>
+                  <td className="p-2 text-ink-2">
+                    {t.assignees.map((a) => a.name).join(", ") || "—"}
+                  </td>
+                  <td className="p-2 text-ink-2 tabular-nums">
                     {days(t.estimate)} / {days(t.spent)} d
                   </td>
-                  <td>
-                    <span className={`session-outcome is-${t.outcome}`}>
+                  <td className="p-2">
+                    <span
+                      className={cn(
+                        "rounded px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
+                        OUTCOME_LOOK[t.outcome],
+                      )}
+                    >
                       {OUTCOME_NAMES[t.outcome]}
                     </span>
                   </td>
-                  <td>
+                  <td className="p-2">
                     {!t.inMilestone ? (
-                      <span className="hl-muted">—</span>
+                      <span className="text-muted-foreground">—</span>
                     ) : editable ? (
                       <>
                         <label htmlFor={`${id}-${t.ref}`} className="sr-only">
@@ -549,6 +670,7 @@ function Delivery({
                         </label>
                         <select
                           id={`${id}-${t.ref}`}
+                          className={cn(SELECT, "w-full min-w-[200px]")}
                           disabled={busy}
                           value={decision ?? ""}
                           onChange={(e) => {
@@ -579,11 +701,12 @@ function Delivery({
         </table>
       </div>
       {editable && (
-        <div className="plan-row-fields">
-          <div className="av-field">
-            <label htmlFor={`${id}-next`}>Next sprint (for "move")</label>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-next`}>Next sprint (for "move")</Label>
             <select
               id={`${id}-next`}
+              className={SELECT}
               disabled={busy}
               value={s.nextMilestone ?? ""}
               onChange={(e) => onChange({ nextMilestone: e.target.value || null })}
@@ -598,16 +721,9 @@ function Delivery({
                 ))}
             </select>
           </div>
-          <div className="su-post">
-            <button
-              type="button"
-              className="av-primary"
-              disabled={busy || !pending || !s.canWrite}
-              onClick={onApply}
-            >
-              Carry out {pending} decision{pending === 1 ? "" : "s"} in GitLab
-            </button>
-          </div>
+          <Button disabled={busy || !pending || !s.canWrite} onClick={onApply}>
+            Carry out {pending} decision{pending === 1 ? "" : "s"} in GitLab
+          </Button>
         </div>
       )}
     </section>
@@ -626,6 +742,14 @@ function decisionLabel(
   return t.state === "closed" && d !== "close" ? `Reopen: ${name.toLowerCase()}` : name;
 }
 
+/** The goal banner takes the outcome's colour: green met, amber partly, orange not met. */
+const GOAL_LOOK: Record<GoalOutcome | "none", string> = {
+  met: "border-ok bg-ok-soft text-ok-ink",
+  partly: "border-[#e0b44c] bg-[#fff8e6] text-amber-ink",
+  not_met: "border-warn bg-warn-soft text-warn-ink",
+  none: "border-border bg-muted text-foreground",
+};
+
 /** The sprint goal and how it went (leads pick the outcome). */
 function Goal({
   s,
@@ -643,29 +767,30 @@ function Goal({
   useEffect(() => setNote(s.goalNote), [s.goalNote]);
   if (!s.goal) {
     return (
-      <p className="session-goal hl-muted">
+      <p className="rounded-[10px] bg-muted px-3.5 py-3 text-muted-foreground">
         No sprint goal: it's set when a plan is written in Planning.
       </p>
     );
   }
   return (
-    <div className="session-goal">
+    <div
+      className={cn(
+        "flex flex-col gap-3 rounded-[10px] border px-3.5 py-3",
+        GOAL_LOOK[s.goalOutcome ?? "none"],
+      )}
+    >
       <p>
-        <strong>Sprint goal:</strong> {s.goal}
-        {s.goalOutcome && (
-          <>
-            {" "}
-            · <strong>{GOAL_OUTCOME_NAMES[s.goalOutcome]}</strong>
-          </>
-        )}
-        {s.goalNote && !editable ? `. ${s.goalNote}` : ""}
+        <strong>Sprint goal{s.goalOutcome ? `: ${GOAL_OUTCOME_NAMES[s.goalOutcome]}` : ""}.</strong>{" "}
+        {s.goal}
+        {s.goalNote && !editable ? `${/[.!?]$/.test(s.goal) ? "" : "."} ${s.goalNote}` : ""}
       </p>
       {editable && (
-        <div className="plan-row-fields">
-          <div className="av-field">
-            <label htmlFor={`${id}-outcome`}>Goal</label>
+        <div className="flex flex-wrap items-end gap-3 text-foreground">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-outcome`}>Goal</Label>
             <select
               id={`${id}-outcome`}
+              className={SELECT}
               disabled={busy}
               value={s.goalOutcome ?? ""}
               onChange={(e) =>
@@ -681,10 +806,11 @@ function Goal({
               ))}
             </select>
           </div>
-          <div className="av-field session-goal-note">
-            <label htmlFor={`${id}-note`}>What happened</label>
-            <input
+          <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1">
+            <Label htmlFor={`${id}-note`}>What happened</Label>
+            <Input
               id={`${id}-note`}
+              className="bg-card"
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -714,32 +840,32 @@ function Notes({
   const [notes, setNotes] = useState(s.notes);
   useEffect(() => setNotes(s.notes), [s.notes]);
   return (
-    <section className="plan-step" aria-labelledby="notes-h">
-      <h4 id="notes-h">Notes</h4>
+    <section aria-labelledby="notes-h" className={cn(CARD, "flex flex-col gap-2.5 px-5 py-4")}>
+      <h4 id="notes-h" className="font-bold">
+        Decisions and notes
+      </h4>
       {s.lead ? (
         <>
-          <label htmlFor="session-notes" className="sr-only">
-            Session notes
-          </label>
-          <textarea
-            id="session-notes"
-            rows={5}
+          <Textarea
+            aria-labelledby="notes-h"
+            rows={4}
             maxLength={10000}
+            className="min-h-24"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-          <div className="su-post">
-            <button
-              type="button"
+          <div>
+            <Button
+              variant="outline"
               disabled={busy || notes === s.notes}
               onClick={() => onSave(notes)}
             >
               Save notes
-            </button>
+            </Button>
           </div>
         </>
       ) : (
-        <p className="session-notes">{s.notes || "No notes yet."}</p>
+        <p className="whitespace-pre-wrap">{s.notes || "No notes yet."}</p>
       )}
     </section>
   );
