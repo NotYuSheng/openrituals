@@ -142,7 +142,7 @@ function StartRetro({
       </select>
       <button
         type="button"
-        className="min-h-11 rounded-md border border-input bg-card px-3.5 font-semibold text-ink-2"
+        className="min-h-11 rounded-md border border-input bg-card !px-3.5 font-semibold text-ink-2"
         onClick={() => onStart(chosen)}
       >
         Start
@@ -205,14 +205,14 @@ function Board({ group, id }: { group: string; id: string }) {
 
   return (
     <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
-      <ol className="my-3 flex flex-wrap gap-1.5 text-sm" aria-label="Phases">
+      <ol className="flex flex-wrap gap-1.5 text-sm" aria-label="Phases">
         {RETRO_PHASES.map((p, i) => (
           <li
             key={p}
             className={cn(
               "rounded-full border px-2.5 py-1",
               i === phaseIndex
-                ? "border-primary bg-primary font-bold text-white"
+                ? "border-primary bg-primary font-bold text-primary-foreground"
                 : i < phaseIndex
                   ? "border-border bg-card text-foreground"
                   : "border-border bg-card text-muted-foreground",
@@ -223,7 +223,7 @@ function Board({ group, id }: { group: string; id: string }) {
           </li>
         ))}
       </ol>
-      <div className="mb-2 flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+      <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {left !== null && (
           <span
             className={cn("text-xl font-bold tabular-nums", left === 0 && "text-warn-ink")}
@@ -234,7 +234,7 @@ function Board({ group, id }: { group: string; id: string }) {
           </span>
         )}
         {s.lead && (
-          <span className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+          <span className="flex flex-wrap gap-2">
             {phaseIndex > 0 && (
               <button type="button" onClick={() => go(RETRO_PHASES[phaseIndex - 1] as RetroPhase)}>
                 ← {PHASE_NAMES[RETRO_PHASES[phaseIndex - 1] as RetroPhase]}
@@ -243,7 +243,7 @@ function Board({ group, id }: { group: string; id: string }) {
             {phaseIndex < RETRO_PHASES.length - 1 && (
               <button
                 type="button"
-                className="!border-primary !bg-primary !text-white"
+                className="!border-primary !bg-primary !text-primary-foreground"
                 onClick={() => go(RETRO_PHASES[phaseIndex + 1] as RetroPhase)}
               >
                 {PHASE_NAMES[RETRO_PHASES[phaseIndex + 1] as RetroPhase]} →
@@ -281,10 +281,7 @@ function Board({ group, id }: { group: string; id: string }) {
       </div>
       {error && <p role="alert">{error}</p>}
       {!s.retro.hideAuthors && (
-        <p
-          className="my-2 rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground"
-          role="status"
-        >
+        <p className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground" role="status">
           Authors are shown: cards written while they're shown carry their author's name. Cards
           written while authors were hidden stay anonymous.
         </p>
@@ -361,7 +358,7 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
         cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
           <section
             key={col}
@@ -384,7 +381,7 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
                   ) : (
                     <li
                       key={c.id}
-                      className="rounded-lg border border-border bg-[repeating-linear-gradient(135deg,#f6f7f9_0_6px,#fff_6px_12px)] p-2.5 text-sm text-muted-foreground italic"
+                      className="rounded-lg border border-border bg-[repeating-linear-gradient(135deg,var(--background)_0_6px,var(--card)_6px_12px)] p-2.5 text-sm text-muted-foreground italic"
                     >
                       Someone's card
                     </li>
@@ -417,7 +414,7 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
             {s.facts.map((f) => (
               <li
                 key={f}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eef0f3] py-1 text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-muted py-1 text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
               >
                 <span>{f}</span>
                 <button
@@ -479,7 +476,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(card.text);
   return (
-    <li className="rounded-lg border border-[#9db6f2] bg-card p-2.5 text-sm">
+    <li className="rounded-lg border border-primary/40 bg-card p-2.5 text-sm">
       {editing ? (
         <form
           className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
@@ -531,7 +528,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
           {s.votesLeft} of 3 votes left. Totals show when voting ends.
         </p>
       )}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
           <section
             key={col}
@@ -543,7 +540,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
               {grouped(s.cards, col).map(({ head, children, votes }) => (
                 <li
                   key={head.id}
-                  className="rounded-lg border border-border bg-[#f6f7f9] p-2.5 text-sm"
+                  className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
                   <span>{head.text}</span>
                   {head.fact && (
@@ -709,7 +706,7 @@ function Actions({
                 <span className="text-sm text-muted-foreground">proposed</span>
               )}
               {s.lead && a.status === "proposed" && (
-                <span className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+                <span className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy || !s.canWrite}
@@ -877,8 +874,10 @@ const COLUMN_LOOK: Record<RetroColumn, { ink: string; hint: string }> = {
 
 function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
   return (
-    <h4 id={id} className="flex items-baseline gap-2">
-      <span className={`text-[15px] font-bold ${COLUMN_LOOK[col].ink}`}>{COLUMN_NAMES[col]}</span>
+    <h4 className="flex items-baseline gap-2">
+      <span id={id} className={`text-[15px] font-bold ${COLUMN_LOOK[col].ink}`}>
+        {COLUMN_NAMES[col]}
+      </span>
       <span className="text-xs font-normal text-muted-foreground">{COLUMN_LOOK[col].hint}</span>
     </h4>
   );
