@@ -105,25 +105,39 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
 };
 
 export function TodayPage({ group, myId }: { group: string; myId: number }) {
+  // Re-read the date every minute, so a page left open overnight moves on with it.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const today = localToday();
-  // The day whose updates are shown; you post for today only.
-  const [day, setDay] = useState(today);
+  // A day being looked back at, or null to follow today. You post for today only.
+  const [viewing, setViewing] = useState<string | null>(null);
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [context, setContext] = useState<Context | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const feedSeq = useRef(0);
 
+  // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
     const n = ++feedSeq.current;
-    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today: day })}`, (v) =>
+    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
       StandupFeedSchema.parse(v),
     )
-      .then((v) => n === feedSeq.current && setFeed(v))
+      .then((v) => {
+        if (n !== feedSeq.current) return;
+        setFeed(v);
+        setError(null);
+      })
       .catch((err: Error) => n === feedSeq.current && setError(err.message));
-  }, [group, day]);
+  }, [group, today]);
 
   useEffect(() => {
+    // Another team or day: nothing of the last one's feed may reach the form.
+    setFeed(null);
+    setViewing(null);
     if (group) loadFeed();
   }, [group, loadFeed]);
 
@@ -184,18 +198,31 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
     })();
   }, [group, today, myId]);
 
+  const day = viewing && viewing < today ? viewing : today;
+  const oldest = feed?.days[0] ?? today;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
 
+  if (!group) {
+    return (
+      <section className="py-6">
+        <h2 className="text-2xl font-bold">Standup</h2>
+        <p className="mt-2 text-muted-foreground">Choose a team with the switcher at the top.</p>
+      </section>
+    );
+  }
+
   return (
-    <section aria-labelledby="today-h" className="flex flex-col gap-4 py-6">
+    // On phones, room at the bottom for the post bar above the tab bar.
+    <section aria-labelledby="today-h" className="flex flex-col gap-4 pt-6 pb-44 sm:pb-6">
       <div className="flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
           size="icon"
           aria-label="Previous day"
-          onClick={() => setDay(addDays(day, -1))}
+          disabled={day <= oldest}
+          onClick={() => setViewing(addDays(day, -1))}
         >
           <ChevronLeft />
         </Button>
@@ -207,18 +234,20 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           size="icon"
           aria-label="Next day"
           disabled={day >= today}
-          onClick={() => setDay(addDays(day, 1))}
+          onClick={() => {
+            const next = addDays(day, 1);
+            setViewing(next >= today ? null : next);
+          }}
         >
           <ChevronRight />
         </Button>
-        {context?.milestone && (
+        {context?.milestone && sd && (
           <span className="text-muted-foreground">
-            {context.milestone.title}
-            {sd ? ` · day ${sd.n} of ${sd.total}` : ""}
+            {context.milestone.title} · day {sd.n} of {sd.total}
           </span>
         )}
         {day !== today && (
-          <Button variant="link" onClick={() => setDay(today)}>
+          <Button variant="link" onClick={() => setViewing(null)}>
             Back to today
           </Button>
         )}
@@ -230,12 +259,14 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
       <div className="flex flex-wrap items-start gap-4">
-        {context && feed && day === today && (
+        {/* Kept mounted while looking back, so a draft survives a look at yesterday. */}
+        {context && feed && (
           <StandupForm
             key={`${group}:${today}`}
+            hidden={day !== today}
             group={group}
             today={today}
-            name={me?.name ?? "you"}
+            name={me?.name ?? null}
             myId={myId}
             context={context}
             existing={mine}
@@ -247,7 +278,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             Updates are posted for today. This shows what the team posted on {longDay(day)}.
           </p>
         )}
-        {feed && <TeamToday feed={feed} availability={context?.availability ?? null} />}
+        {feed && <TeamToday feed={feed} day={day} availability={context?.availability ?? null} />}
       </div>
       <div className="legacy">
         <ReminderSetting group={group} />
@@ -301,6 +332,7 @@ function CheckRow({
 }
 
 function StandupForm({
+  hidden,
   group,
   today,
   name,
@@ -309,9 +341,10 @@ function StandupForm({
   existing,
   onPosted,
 }: {
+  hidden: boolean;
   group: string;
   today: string;
-  name: string;
+  name: string | null;
   myId: number;
   context: Context;
   existing: Standup | null;
@@ -384,16 +417,17 @@ function StandupForm({
   return (
     <form
       aria-labelledby={`${id}-h`}
-      className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-xl border border-border bg-card p-5 pb-52 sm:pb-5"
+      hidden={hidden}
+      className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-xl border border-border bg-card p-5"
       onSubmit={(e) => {
         e.preventDefault();
         void post();
       }}
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        <Avatar id={myId} name={name} />
+        {name && <Avatar id={myId} name={name} />}
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
-          Your update, {name}
+          {name ? `Your update, ${name}` : "Your update"}
         </h3>
         <div className="ml-auto">
           <CheckRow checked={notWorking} onChange={setNotWorking}>
@@ -650,26 +684,27 @@ const TONE = {
 
 function TeamToday({
   feed,
+  day,
   availability,
 }: {
   feed: StandupFeed;
+  day: string;
   availability: AvailabilityResponse | null;
 }) {
-  const last = feed.days.length - 1;
+  const col = feed.days.indexOf(day);
+  const isToday = day === feed.today;
   return (
     <aside aria-labelledby="su-team-h" className="flex min-w-0 flex-[1_1_380px] flex-col gap-3">
       <h3 id="su-team-h" className="text-base font-bold">
-        Team {feed.today === localToday() ? "today" : `on ${longDay(feed.today)}`}
+        Team {isToday ? "today" : `on ${longDay(day)}`}
       </h3>
       {feed.people.map((p) => {
-        const entry = feed.entries.find(
-          (e) => e.gitlabUserId === p.gitlabUserId && e.date === feed.today,
-        );
-        const mark = p.marks[last];
+        const entry = feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day);
+        const mark = col >= 0 ? p.marks[col] : undefined;
         // offReason speaks to you; on someone else's card it's "not a working day".
         const off =
-          availability && feed.today === localToday()
-            ? (offReason(availability, p.gitlabUserId, feed.today)?.replace(
+          availability && isToday
+            ? (offReason(availability, p.gitlabUserId, day)?.replace(
                 "not one of your working days",
                 "not a working day",
               ) ?? null)
@@ -709,8 +744,12 @@ function TeamToday({
               {lines.length
                 ? lines.join("\n")
                 : mark === "off" || entry?.notWorking
-                  ? "No update expected today."
-                  : "No update yet."}
+                  ? isToday
+                    ? "No update expected today."
+                    : "No update expected."
+                  : mark === "missed"
+                    ? "No update posted."
+                    : "No update yet."}
             </span>
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <span className="mr-1">Last {feed.days.length} days</span>
