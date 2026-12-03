@@ -97,6 +97,16 @@ export function setGroupInUrl(group: string) {
   );
 }
 
+/**
+ * Opens a page in place from anywhere (no reload, so forms elsewhere keep their drafts):
+ * usePage follows popstate, so this is the same as its `go`.
+ */
+export function openPage(page: Page, group: string) {
+  window.history.pushState(null, "", pageHref(page, group));
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.scrollTo(0, 0);
+}
+
 /** The current page, following back/forward; `go` navigates without a reload. */
 export function usePage(): [Page, (page: Page, group: string) => void] {
   const [page, setPage] = useState<Page>(() =>

@@ -144,8 +144,9 @@ month back and six months ahead, and never include time-off notes.
 The Today page (`/today`) is the standup: pick the tickets you touched; done, next and
 blockers; and "will your due dates hold?", with the rules engine's answer suggested. One per
 person, team and day (`PUT /api/v1/standups/mine`), and its answer becomes your reported RAG
-for the sprint in Health. "Not working today" is a valid post; days someone doesn't work
-(time off, holidays, their pattern) are marked off, never missed. `GET /api/v1/standups`
+for the sprint in Health. Days someone doesn't work (time off, holidays, their pattern, all
+from Availability) are marked off, never missed; on those days the form says so but still
+takes a post from anyone working anyway (#92). Older posts marked "not working" still show. `GET /api/v1/standups`
 gives the team's updates and a posted / missed / off record for the team's last five working
 days.
 

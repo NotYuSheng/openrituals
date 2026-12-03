@@ -18,7 +18,7 @@ import {
   type TeamIntegrations,
   TeamIntegrationsSchema,
 } from "@openrituals/shared";
-import { ChevronLeft, ChevronRight, Info } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +28,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
@@ -351,7 +352,6 @@ function StandupForm({
   const id = useId();
   const off = context.availability ? offReason(context.availability, myId, today) : null;
   const suggested = context.suggestion?.level ?? null;
-  const [notWorking, setNotWorking] = useState(existing?.notWorking ?? off !== null);
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   const [done, setDone] = useState(existing?.done ?? "");
   const [next, setNext] = useState(existing?.next ?? "");
@@ -391,11 +391,12 @@ function StandupForm({
             done,
             next,
             blockers,
-            rag: notWorking ? null : rag,
-            notWorking,
+            rag,
+            // Being away comes from Availability now; posting means you worked.
+            notWorking: false,
             share: {
               chat: toChat && chatReady,
-              comment: toTickets && commentsReady && !notWorking,
+              comment: toTickets && commentsReady,
             },
           },
         ),
@@ -427,11 +428,6 @@ function StandupForm({
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
           {name ? `Your update, ${name}` : "Your update"}
         </h3>
-        <div className="ml-auto">
-          <CheckRow checked={notWorking} onChange={setNotWorking}>
-            Not working today (leave / exam)
-          </CheckRow>
-        </div>
       </div>
       {existing && (
         <p className="text-sm text-muted-foreground">
@@ -441,121 +437,162 @@ function StandupForm({
             minute: "2-digit",
           })}
           ; you can change it until the end of the day.
+          {existing.notWorking &&
+            " You marked today as not working; posting an update replaces that."}
         </p>
       )}
       {off && (
-        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2">
-          You're not working today: {off}. Nothing to post, and it won't count as missed.
+        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2 [&_a]:text-primary [&_a]:underline">
+          <strong className="font-semibold">You're away today:</strong> {off}, as set in{" "}
+          <a
+            href={pageHref("availability", group)}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage("availability", group);
+            }}
+          >
+            Availability
+          </a>
+          . There's no need to post, and it won't count as missed. Working anyway? Post as usual.
         </p>
       )}
 
-      {!notWorking && (
-        <>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 font-semibold">
-              Tickets you touched{" "}
-              <span className="font-normal text-muted-foreground">
-                (from GitLab: tap to include)
-              </span>
-            </legend>
-            {choices.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                {context.milestone
-                  ? "No open tickets of yours in this sprint."
-                  : "No active sprint."}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {choices.map((i) => {
-                const on = tickets.includes(i.ref);
-                return (
-                  <button
-                    key={i.ref}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() =>
-                      setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
-                    }
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 font-semibold">
+          Tickets you touched{" "}
+          <span className="font-normal text-muted-foreground">
+            (from GitLab: tap to include, or open one in GitLab)
+          </span>
+        </legend>
+        {choices.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {context.milestone ? "No open tickets of yours in this sprint." : "No active sprint."}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {choices.map((i) => {
+            const on = tickets.includes(i.ref);
+            // The ticket toggles; the icon next to it opens the issue in GitLab (a sibling
+            // link, so the two never nest).
+            return (
+              <div
+                key={i.ref}
+                className={cn(
+                  "flex items-stretch overflow-hidden rounded-[10px]",
+                  on ? "border-2 border-primary bg-accent" : "border border-input bg-card",
+                )}
+              >
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
+                  }
+                  className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
+                >
+                  <span
                     className={cn(
-                      "flex min-h-11 flex-col rounded-[10px] px-3 py-1.5 text-left",
-                      on ? "border-2 border-primary bg-accent" : "border border-input bg-card",
+                      "font-mono text-xs",
+                      on ? "text-accent-foreground" : "text-muted-foreground",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "font-mono text-xs",
-                        on ? "text-accent-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      {i.ref}
-                    </span>
-                    <span className="text-[13px]">{i.title}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {context.items.length > 0 && (
-              <Button
-                type="button"
-                variant="link"
-                className="self-start px-0"
-                onClick={() => setShowAll(!showAll)}
-              >
-                {showAll ? "Only my tickets" : "Show everyone's tickets"}
-              </Button>
-            )}
-          </fieldset>
-
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
-            <Field label="Done since last update" value={done} onChange={setDone} />
-            <Field label="Doing next" value={next} onChange={setNext} />
-            <Field label="Blockers" value={blockers} onChange={setBlockers} placeholder="None" />
-          </div>
-
-          <fieldset className="flex flex-col gap-2.5">
-            <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
-            <RadioGroup
-              value={rag ?? ""}
-              onValueChange={(v) => setRag(v as RagLevel)}
-              className="grid grid-cols-3 gap-2"
-            >
-              {(["green", "amber", "red"] as const).map((l) => (
-                <Label
-                  key={l}
-                  htmlFor={`${id}-${l}`}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] px-3 py-2.5 font-normal",
-                    rag === l ? RAG[l].on : "border border-input bg-card",
-                  )}
-                >
-                  <RadioGroupItem id={`${id}-${l}`} value={l} className="mt-0.5" />
-                  <span>
-                    <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
-                    {l === suggested && <span className="sr-only"> (suggested)</span>}
-                    <span className="hidden text-xs text-muted-foreground sm:block">
-                      {RAG[l].hint}
-                    </span>
+                    {i.ref}
                   </span>
-                </Label>
-              ))}
-            </RadioGroup>
-            {context.suggestion && (
-              <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
-                <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
-                  {context.suggestion.reasons.length
-                    ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
-                    : ""}
-                  .
-                  {context.suggestion.level !== "green" &&
-                    " Amber is welcome; it gives the team time to adjust."}
-                </span>
-              </p>
-            )}
-          </fieldset>
-        </>
-      )}
+                  <span className="text-[13px]">{i.title}</span>
+                </button>
+                {i.webUrl && (
+                  <a
+                    href={i.webUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={`Open ${i.ref} in GitLab`}
+                    title="Open in GitLab"
+                    className={cn(
+                      "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
+                      on ? "border-primary/30" : "border-input",
+                    )}
+                  >
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {context.items.length > 0 && (
+          <Button
+            type="button"
+            variant="link"
+            className="self-start px-0"
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? "Only my tickets" : "Show everyone's tickets"}
+          </Button>
+        )}
+      </fieldset>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+        <Field
+          label="Done since last update"
+          value={done}
+          onChange={setDone}
+          placeholder={STANDUP_HINTS.done}
+        />
+        <Field
+          label="Doing next"
+          value={next}
+          onChange={setNext}
+          placeholder={STANDUP_HINTS.next}
+        />
+        <Field
+          label="Blockers"
+          value={blockers}
+          onChange={setBlockers}
+          placeholder={STANDUP_HINTS.blockers}
+        />
+      </div>
+
+      <fieldset className="flex flex-col gap-2.5">
+        <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
+        <RadioGroup
+          value={rag ?? ""}
+          onValueChange={(v) => setRag(v as RagLevel)}
+          className="grid grid-cols-3 gap-2"
+        >
+          {(["green", "amber", "red"] as const).map((l) => (
+            <Label
+              key={l}
+              htmlFor={`${id}-${l}`}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] px-3 py-2.5 font-normal",
+                rag === l ? RAG[l].on : "border border-input bg-card",
+              )}
+            >
+              <RadioGroupItem id={`${id}-${l}`} value={l} className="mt-0.5" />
+              <span>
+                <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
+                {l === suggested && <span className="sr-only"> (suggested)</span>}
+                <span className="hidden text-xs text-muted-foreground sm:block">{RAG[l].hint}</span>
+              </span>
+            </Label>
+          ))}
+        </RadioGroup>
+        {context.suggestion && (
+          <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
+              {context.suggestion.reasons.length
+                ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
+                : ""}
+              .
+              {context.suggestion.level !== "green" &&
+                " Amber is welcome; it gives the team time to adjust."}
+            </span>
+          </p>
+        )}
+      </fieldset>
 
       {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
       <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
@@ -570,7 +607,7 @@ function StandupForm({
         </CheckRow>
         <CheckRow
           checked={toTickets && commentsReady}
-          disabled={!commentsReady || notWorking}
+          disabled={!commentsReady}
           onChange={setToTickets}
         >
           Add as a comment on the tickets I picked
@@ -581,12 +618,7 @@ function StandupForm({
             </span>
           )}
         </CheckRow>
-        <Button
-          type="submit"
-          size="lg"
-          className="sm:ml-auto"
-          disabled={busy || (!notWorking && !rag)}
-        >
+        <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
           {existing ? "Update" : "Post update"}
         </Button>
         <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">
@@ -596,6 +628,14 @@ function StandupForm({
     </form>
   );
 }
+
+/** Prompts in the empty standup fields: what to write, with an example. */
+const STANDUP_HINTS = {
+  done: "What you finished or moved forward. E.g. Merged the login fix (core#12); load test ran.",
+  next: "What you'll work on before the next update. E.g. Review Sam's MR, then start core#15.",
+  blockers:
+    "Anything stopping you, and who could help. E.g. Waiting on staging access from Alex. Leave empty if nothing.",
+} as const;
 
 function Field({
   label,
