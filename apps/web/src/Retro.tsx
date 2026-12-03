@@ -14,6 +14,7 @@ import {
   RetroStateSchema,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 
 /** Seconds left on a timer, or null when there's none. */
@@ -85,12 +86,12 @@ export function RetroSection({ group }: { group: string }) {
   if (!retros) return <p>Loading retros…</p>;
   return (
     <section aria-labelledby="retro-h">
-      <h3 id="retro-h" className="hl-h">
+      <h3 id="retro-h" className="mt-6 text-2xl font-bold">
         Retro
       </h3>
-      <div className="av-controls">
+      <div className="my-3 flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {retros.length > 0 && (
-          <label className="cal-person">
+          <label className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <span>Retro</span>
             <select value={open ?? ""} onChange={(e) => setOpen(e.target.value)}>
               {retros.map((r) => (
@@ -104,7 +105,7 @@ export function RetroSection({ group }: { group: string }) {
         {lead && <StartRetro milestones={milestones} retros={retros} onStart={start} />}
       </div>
       {retros.length === 0 && (
-        <p className="hl-muted">
+        <p className="text-sm text-muted-foreground">
           No retros yet.
           {lead ? " Start one for a sprint." : " A Maintainer or Owner can start one."}
         </p>
@@ -130,7 +131,7 @@ function StartRetro({
   const chosen = fresh.some((m) => m.id === pick) ? pick : (fresh[0]?.id ?? "");
   if (!fresh.length) return null;
   return (
-    <span className="cal-person">
+    <span className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
       <label htmlFor={id}>New retro for</label>
       <select id={id} value={chosen} onChange={(e) => setPick(e.target.value)}>
         {fresh.map((m) => (
@@ -139,7 +140,11 @@ function StartRetro({
           </option>
         ))}
       </select>
-      <button type="button" className="hl-report" onClick={() => onStart(chosen)}>
+      <button
+        type="button"
+        className="min-h-11 rounded-md border border-input bg-card !px-3.5 font-semibold text-ink-2"
+        onClick={() => onStart(chosen)}
+      >
         Start
       </button>
     </span>
@@ -199,22 +204,29 @@ function Board({ group, id }: { group: string; id: string }) {
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (
-    <div className="retro">
-      <ol className="retro-phases" aria-label="Phases">
+    <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
+      <ol className="flex flex-wrap gap-1.5 text-sm" aria-label="Phases">
         {RETRO_PHASES.map((p, i) => (
           <li
             key={p}
-            className={i === phaseIndex ? "is-now" : i < phaseIndex ? "is-past" : ""}
+            className={cn(
+              "rounded-full border px-2.5 py-1",
+              i === phaseIndex
+                ? "border-primary bg-primary font-bold text-primary-foreground"
+                : i < phaseIndex
+                  ? "border-border bg-card text-foreground"
+                  : "border-border bg-card text-muted-foreground",
+            )}
             aria-current={i === phaseIndex ? "step" : undefined}
           >
             {PHASE_NAMES[p]}
           </li>
         ))}
       </ol>
-      <div className="retro-bar">
+      <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {left !== null && (
           <span
-            className={`retro-timer ${left === 0 ? "is-up" : ""}`}
+            className={cn("text-xl font-bold tabular-nums", left === 0 && "text-warn-ink")}
             role="timer"
             aria-label="Time left"
           >
@@ -222,7 +234,7 @@ function Board({ group, id }: { group: string; id: string }) {
           </span>
         )}
         {s.lead && (
-          <span className="hc-actions">
+          <span className="flex flex-wrap gap-2">
             {phaseIndex > 0 && (
               <button type="button" onClick={() => go(RETRO_PHASES[phaseIndex - 1] as RetroPhase)}>
                 ← {PHASE_NAMES[RETRO_PHASES[phaseIndex - 1] as RetroPhase]}
@@ -231,7 +243,7 @@ function Board({ group, id }: { group: string; id: string }) {
             {phaseIndex < RETRO_PHASES.length - 1 && (
               <button
                 type="button"
-                className="av-primary"
+                className="!border-primary !bg-primary !text-primary-foreground"
                 onClick={() => go(RETRO_PHASES[phaseIndex + 1] as RetroPhase)}
               >
                 {PHASE_NAMES[RETRO_PHASES[phaseIndex + 1] as RetroPhase]} →
@@ -240,7 +252,7 @@ function Board({ group, id }: { group: string; id: string }) {
             <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 5 })}>
               5 min timer
             </button>
-            <label className="retro-toggle">
+            <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm [&_input]:size-5">
               <input
                 type="checkbox"
                 checked={s.retro.hideAuthors}
@@ -269,7 +281,7 @@ function Board({ group, id }: { group: string; id: string }) {
       </div>
       {error && <p role="alert">{error}</p>}
       {!s.retro.hideAuthors && (
-        <p className="retro-note" role="status">
+        <p className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground" role="status">
           Authors are shown: cards written while they're shown carry their author's name. Cards
           written while authors were hidden stay anonymous.
         </p>
@@ -296,12 +308,17 @@ type Act = (
 
 function LastActions({ s }: { s: RetroState }) {
   return (
-    <section className="plan-step" aria-labelledby="ra-last-h">
+    <section
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
+      aria-labelledby="ra-last-h"
+    >
       <h4 id="ra-last-h">Actions from the last retro</h4>
       {s.lastActions.length === 0 ? (
-        <p className="hl-muted">None: this is the team's first retro, or it agreed no actions.</p>
+        <p className="text-sm text-muted-foreground">
+          None: this is the team's first retro, or it agreed no actions.
+        </p>
       ) : (
-        <ul className="hl-reasons">
+        <ul className="list-disc pl-5 text-sm">
           {s.lastActions.map((a) => (
             <li key={a.id}>
               {a.text}
@@ -336,29 +353,36 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
   const [factColumn, setFactColumn] = useState<RetroColumn>("change");
   return (
     <>
-      <p className="hl-muted">
+      <p className="text-sm text-muted-foreground">
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
         cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
-      <div className="retro-cols">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
-          <section key={col} className="retro-col" aria-labelledby={`col-${col}`}>
-            <h4 id={`col-${col}`}>{COLUMN_NAMES[col]}</h4>
+          <section
+            key={col}
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
+            aria-labelledby={`col-${col}`}
+          >
+            <ColumnHead id={`col-${col}`} col={col} />
             <NewCard
               column={col}
               onAdd={(text) =>
                 act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
               }
             />
-            <ul className="retro-cards">
+            <ul className="mt-2 grid gap-2">
               {s.cards
                 .filter((c) => c.column === col)
                 .map((c) =>
                   c.mine ? (
                     <MyCard key={c.id} card={c} act={act} />
                   ) : (
-                    <li key={c.id} className="retro-card is-hidden">
+                    <li
+                      key={c.id}
+                      className="rounded-lg border border-border bg-[repeating-linear-gradient(135deg,var(--background)_0_6px,var(--card)_6px_12px)] p-2.5 text-sm text-muted-foreground italic"
+                    >
                       Someone's card
                     </li>
                   ),
@@ -368,9 +392,12 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
         ))}
       </div>
       {s.facts.length > 0 && (
-        <section className="plan-step" aria-labelledby="facts-h">
+        <section
+          className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
+          aria-labelledby="facts-h"
+        >
           <h4 id="facts-h">From this sprint's data</h4>
-          <label className="cal-person">
+          <label className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <span>Add to</span>
             <select
               value={factColumn}
@@ -383,9 +410,12 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
               ))}
             </select>
           </label>
-          <ul className="plan-pick">
+          <ul className="flex flex-col">
             {s.facts.map((f) => (
-              <li key={f} className="retro-fact">
+              <li
+                key={f}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-muted py-1 text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
+              >
                 <span>{f}</span>
                 <button
                   type="button"
@@ -420,7 +450,7 @@ function NewCard({
   const [text, setText] = useState("");
   return (
     <form
-      className="retro-new"
+      className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!text.trim()) return;
@@ -446,10 +476,10 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(card.text);
   return (
-    <li className="retro-card is-mine">
+    <li className="rounded-lg border border-primary/40 bg-card p-2.5 text-sm">
       {editing ? (
         <form
-          className="retro-new"
+          className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
           onSubmit={async (e) => {
             e.preventDefault();
             if (await act("PATCH", `/cards/${card.id}`, { text })) setEditing(false);
@@ -470,8 +500,12 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
       ) : (
         <>
           <span>{card.text}</span>
-          {card.fact && <span className="cap-tag">fact</span>}
-          <span className="retro-card-actions">
+          {card.fact && (
+            <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
+              fact
+            </span>
+          )}
+          <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <button type="button" onClick={() => setEditing(true)}>
               Edit
             </button>
@@ -490,28 +524,47 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
   return (
     <>
       {voting && (
-        <p className="hl-muted">{s.votesLeft} of 3 votes left. Totals show when voting ends.</p>
+        <p className="text-sm text-muted-foreground">
+          {s.votesLeft} of 3 votes left. Totals show when voting ends.
+        </p>
       )}
-      <div className="retro-cols">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
-          <section key={col} className="retro-col" aria-labelledby={`vcol-${col}`}>
-            <h4 id={`vcol-${col}`}>{COLUMN_NAMES[col]}</h4>
-            <ul className="retro-cards">
+          <section
+            key={col}
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
+            aria-labelledby={`vcol-${col}`}
+          >
+            <ColumnHead id={`vcol-${col}`} col={col} />
+            <ul className="mt-2 grid gap-2">
               {grouped(s.cards, col).map(({ head, children, votes }) => (
-                <li key={head.id} className="retro-card">
+                <li
+                  key={head.id}
+                  className="rounded-lg border border-border bg-background p-2.5 text-sm"
+                >
                   <span>{head.text}</span>
-                  {head.fact && <span className="cap-tag">fact</span>}
-                  {head.author && <span className="retro-author">{head.author}</span>}
+                  {head.fact && (
+                    <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
+                      fact
+                    </span>
+                  )}
+                  {head.author && (
+                    <span className="mt-1 block text-xs text-muted-foreground">{head.author}</span>
+                  )}
                   {children.length > 0 && (
-                    <ul className="retro-children">
+                    <ul className="mt-1.5 list-disc pl-4 text-[13px] text-muted-foreground">
                       {children.map((c) => (
                         <li key={c.id}>
                           {c.text}
-                          {c.author && <span className="retro-author">{c.author}</span>}
+                          {c.author && (
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              {c.author}
+                            </span>
+                          )}
                           {s.lead && voting && (
                             <button
                               type="button"
-                              className="su-link"
+                              className="!min-h-11 !border-0 !bg-transparent !p-0 text-sm text-primary underline"
                               onClick={() => act("PATCH", `/cards/${c.id}`, { groupedUnder: null })}
                             >
                               Ungroup
@@ -521,7 +574,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                       ))}
                     </ul>
                   )}
-                  <span className="retro-card-actions">
+                  <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
                     {votes !== null && (
                       <strong>
                         {votes} vote{votes === 1 ? "" : "s"}
@@ -614,17 +667,20 @@ function Actions({
   const [project, setProject] = useState(`${group}/`);
   const proposing = s.retro.phase === "actions";
   return (
-    <section className="plan-step" aria-labelledby={`${id}-h`}>
+    <section
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
+      aria-labelledby={`${id}-h`}
+    >
       <h4 id={`${id}-h`}>Actions</h4>
-      <p className="hl-muted">
+      <p className="text-sm text-muted-foreground">
         Each action becomes a GitLab issue with an owner and a due date, and comes back at the next
         retro.
       </p>
-      {s.actions.length === 0 && <p className="hl-muted">No actions yet.</p>}
-      <ul className="hl-people">
+      {s.actions.length === 0 && <p className="text-sm text-muted-foreground">No actions yet.</p>}
+      <ul className="grid gap-3">
         {s.actions.map((a) => (
-          <li key={a.id} className="hl-person">
-            <div className="hl-person-head">
+          <li key={a.id} className="rounded-xl border border-border bg-card px-4 py-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <strong>{a.text}</strong>
               {s.lead && a.status === "proposed" ? (
                 <ActionFields
@@ -636,7 +692,7 @@ function Actions({
                   onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
                 />
               ) : (
-                <span className="hl-muted">
+                <span className="text-sm text-muted-foreground">
                   {[nameOf(s.people, a.owner), a.dueDate && dueText(a.dueDate)]
                     .filter(Boolean)
                     .join(" · ") || "No owner"}
@@ -647,10 +703,10 @@ function Actions({
                   {a.issue.ref}
                 </a>
               ) : (
-                <span className="hl-muted">proposed</span>
+                <span className="text-sm text-muted-foreground">proposed</span>
               )}
               {s.lead && a.status === "proposed" && (
-                <span className="hc-actions">
+                <span className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy || !s.canWrite}
@@ -670,16 +726,16 @@ function Actions({
         ))}
       </ul>
       {s.lead && s.actions.some((a) => a.status === "proposed") && (
-        <div className="av-field" style={{ maxWidth: 360 }}>
+        <div className="flex flex-col gap-1" style={{ maxWidth: 360 }}>
           <label htmlFor={`${id}-project`}>Create issues in project</label>
           <input
             id={`${id}-project`}
-            className="retro-project"
+            className="min-h-11 rounded-md border border-input bg-card px-2"
             value={project}
             onChange={(e) => setProject(e.target.value)}
           />
           {!s.canWrite && (
-            <span className="hl-muted">
+            <span className="text-sm text-muted-foreground">
               Creating issues needs OpenRituals to have write access to GitLab.
             </span>
           )}
@@ -687,7 +743,7 @@ function Actions({
       )}
       {proposing && (
         <form
-          className="retro-new retro-propose"
+          className="flex flex-wrap items-end gap-1.5 [&_label]:basis-full [&_label]:font-semibold [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input:not([type=date])]:flex-[1_1_240px] [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!text.trim()) return;
@@ -770,7 +826,7 @@ function ActionFields({
       ? [...people, { username: owner, name: `${owner} (not in the team)` }]
       : people;
   return (
-    <span className="retro-action-fields">
+    <span className="inline-flex flex-wrap gap-1.5 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm">
       <label htmlFor={`${id}-owner`} className="sr-only">
         Owner of {label}
       </label>
@@ -806,5 +862,23 @@ function ActionFields({
         }}
       />
     </span>
+  );
+}
+
+/** Column names in the draft's colours (differing in lightness too), with what each is for. */
+const COLUMN_LOOK: Record<RetroColumn, { ink: string; hint: string }> = {
+  keep: { ink: "text-ok", hint: "worked well" },
+  change: { ink: "text-warn-ink", hint: "didn't work" },
+  try: { ink: "text-primary", hint: "next sprint" },
+};
+
+function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
+  return (
+    <h4 className="flex items-baseline gap-2">
+      <span id={id} className={`text-[15px] font-bold ${COLUMN_LOOK[col].ink}`}>
+        {COLUMN_NAMES[col]}
+      </span>
+      <span className="text-xs font-normal text-muted-foreground">{COLUMN_LOOK[col].hint}</span>
+    </h4>
   );
 }

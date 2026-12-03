@@ -15,7 +15,15 @@ import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
 /** Pages rebuilt on the UI kit (#78); the rest render inside `.legacy`. */
-const REBUILT = new Set(["today", "roadmap", "health", "calendar", "availability", "planning"]);
+const REBUILT = new Set([
+  "today",
+  "roadmap",
+  "health",
+  "calendar",
+  "availability",
+  "planning",
+  "retro",
+]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -140,7 +148,7 @@ export function App() {
       case "planning":
         return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />, true);
       case "retro":
-        return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
+        return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />, true);
       case "session":
         return titled(
           "Sprint session",
