@@ -1,5 +1,6 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { TabBar, TopBar } from "./AppShell.js";
 import { HealthPage } from "./Health.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
@@ -7,7 +8,7 @@ import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
-import { SettingsPage, TabBar, TopBar } from "./Shell.js";
+import { SettingsPage } from "./Shell.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
@@ -163,13 +164,14 @@ export function App() {
           onSignOut={signOut}
         />
       ) : (
-        <header className="shell-head">
-          <div className="shell-bar">
-            <span className="shell-brand">OpenRituals</span>
+        <header className="border-b border-border bg-card">
+          <div className="mx-auto flex min-h-15 max-w-[1360px] items-center px-4 sm:px-6">
+            <span className="text-base font-bold">OpenRituals</span>
           </div>
         </header>
       )}
-      <main className="shell-main">
+      {/* Screens not rebuilt on the new kit yet keep their old look inside .legacy (#78). */}
+      <main className="legacy mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal sm:px-6 sm:pb-12">
         <OfflineBanner />
 
         {signinError && (
@@ -230,7 +232,7 @@ export function App() {
         )}
 
         {meta.kind === "ok" && (
-          <p className="shell-foot">
+          <p className="text-muted-foreground">
             API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
             <a href="/docs">API docs</a>
             <InstallHint />

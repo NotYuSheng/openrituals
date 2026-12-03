@@ -118,7 +118,7 @@ export function Roadmap({
           {r.todayCol !== null && (
             <span
               className="rm-flag"
-              style={{ left: flagLeft(r.todayCol, "start"), background: "var(--accent)" }}
+              style={{ left: flagLeft(r.todayCol, "start"), background: "var(--l-accent)" }}
             >
               TODAY
             </span>
@@ -128,7 +128,7 @@ export function Roadmap({
               className="rm-flag"
               style={{
                 left: flagLeft(r.sprintEndCol, "end"),
-                background: "var(--ink)",
+                background: "var(--l-ink)",
                 transform: "translateX(-100%)",
                 borderRadius: "0 0 0 6px",
               }}
@@ -195,7 +195,7 @@ export function Roadmap({
           </section>
         ))}
 
-        <div className="rm-legend" style={{ position: "relative", background: "var(--surface)" }}>
+        <div className="rm-legend" style={{ position: "relative", background: "var(--l-surface)" }}>
           <span>
             <i className="rm-swatch st-in_progress" />
             In progress
@@ -221,7 +221,7 @@ export function Roadmap({
             Past due date → today
           </span>
           <span>
-            <i className="rm-swatch st-review" style={{ borderLeft: "3px dotted var(--ink)" }} />
+            <i className="rm-swatch st-review" style={{ borderLeft: "3px dotted var(--l-ink)" }} />
             No start date (estimated start)
           </span>
         </div>

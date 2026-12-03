@@ -27,7 +27,7 @@ describe("push key changes", () => {
 
 describe("sync status", () => {
   it("says how long ago GitLab was read", async () => {
-    const { agoText } = await import("./Shell.js");
+    const { agoText } = await import("./AppShell.js");
     const now = Date.parse("2026-12-03T10:00:00Z");
     expect(agoText("2026-12-03T09:59:40Z", now)).toBe("just now");
     expect(agoText("2026-12-03T09:58:00Z", now)).toBe("2 min ago");
