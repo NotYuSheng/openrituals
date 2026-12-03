@@ -43,7 +43,7 @@ page is one click away. It also has the team switcher (your groups from `GET /ap
 or any path typed in), the agent inbox (a placeholder until drafts, #31), how long ago GitLab
 was read (the cached milestones' sync time), and your name with sign-out. Phones get a slim
 top bar with the page name, team and avatar; its menu button opens the same list as a
-drawer. They keep the bottom tab bar (Today, Sprint, Rituals, Team, Inbox). A skip link comes
+drawer. Below 768 px they keep the bottom tab bar (Today, Sprint, Rituals, Team, Inbox). A skip link comes
 first in tab order.
 
 ## Data ownership

@@ -215,7 +215,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
 
   return (
     // On phones, room at the bottom for the post bar above the tab bar.
-    <section aria-labelledby="today-h" className="flex flex-col gap-4 pt-6 pb-44 sm:pb-6">
+    <section aria-labelledby="today-h" className="flex flex-col gap-4 pt-6 pb-44 md:pb-6">
       <div className="flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
@@ -560,7 +560,7 @@ function StandupForm({
       )}
 
       {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
-      <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 sm:static sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:border-0 sm:border-t sm:border-[#eef0f3] sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0">
+      <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
         <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
           Also post to team chat
           {!chatReady && (

@@ -358,7 +358,7 @@ function Write({ s, act }: { s: RetroState; act: Act }) {
         cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
           <section
             key={col}
@@ -528,7 +528,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
           {s.votesLeft} of 3 votes left. Totals show when voting ends.
         </p>
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
           <section
             key={col}

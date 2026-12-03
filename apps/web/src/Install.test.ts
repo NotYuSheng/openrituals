@@ -62,4 +62,16 @@ describe("sync time from responses", () => {
     stop();
     expect(seen).toEqual(["2026-12-03T11:00:00Z", null]);
   });
+
+  it("ignores a late answer for the team that was switched away from", async () => {
+    const { noteSync, onSync, syncGroup } = await import("./sync.js");
+    syncGroup("core");
+    syncGroup("infra");
+    const seen: (string | null)[] = [];
+    const stop = onSync((at) => seen.push(at));
+    noteSync({ sync: { syncedAt: "2026-12-03T12:00:00Z" } }, "/api/v1/milestones?group=core");
+    noteSync({ sync: { syncedAt: "2026-12-03T12:01:00Z" } }, "/api/v1/milestones?group=infra");
+    stop();
+    expect(seen).toEqual([null, "2026-12-03T12:01:00Z"]);
+  });
 });

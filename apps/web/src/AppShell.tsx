@@ -60,6 +60,7 @@ export function PageLink({
   children,
   className,
   label,
+  marked = true,
 }: {
   to: Page;
   group: string;
@@ -68,11 +69,13 @@ export function PageLink({
   children: ReactNode;
   className?: string;
   label?: string;
+  /** False for a second link to the same page, so only one says "current page". */
+  marked?: boolean;
 }) {
   return (
     <a
       href={pageHref(to, group)}
-      aria-current={current ? "page" : undefined}
+      aria-current={current && marked ? "page" : undefined}
       aria-label={label}
       className={className}
       onClick={(e) => {
@@ -125,6 +128,8 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
 
 /** Every page in one list: Today, then Sprint, Rituals and Team with their pages. */
 function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
+  // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
+  const uid = useId();
   const item = (p: Page) => {
     const Icon = PAGE_ICON[p];
     const on = page === p;
@@ -154,12 +159,12 @@ function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
       {SECTIONS.map((s) => (
         <div key={s.id} className="flex flex-col gap-1">
           <h2
-            id={`nav-${s.id}`}
+            id={`${uid}-${s.id}`}
             className="px-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
           >
             {s.name}
           </h2>
-          <ul aria-labelledby={`nav-${s.id}`} className="flex flex-col gap-0.5">
+          <ul aria-labelledby={`${uid}-${s.id}`} className="flex flex-col gap-0.5">
             {s.pages.map(item)}
           </ul>
         </div>
@@ -189,6 +194,7 @@ const Brand = ({ page, group, go }: { page: Page; group: string; go: Go }) => (
     group={group}
     go={go}
     current={page === "today"}
+    marked={false}
     label="OpenRituals, go to Today"
     className="inline-flex min-h-11 items-center gap-2.5 text-base font-bold text-primary no-underline"
   >
@@ -217,11 +223,13 @@ export function Sidebar({
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  // Navigating from the drawer closes it.
-  const goAndClose: Go = (p, g) => {
-    setOpen(false);
-    go(p, g);
-  };
+  // Widening past the phone layout leaves no drawer open over the sidebar.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => wide.matches && setOpen(false);
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex">
@@ -257,8 +265,13 @@ export function Sidebar({
                 </SheetTitle>
                 <SheetDescription className="sr-only">Every page of OpenRituals</SheetDescription>
               </SheetHeader>
-              <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-                <NavList page={page} group={group} go={goAndClose} />
+              {/* Any link closes the drawer, the current page's too. */}
+              <nav
+                aria-label="Main"
+                className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+                onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
+              >
+                <NavList page={page} group={group} go={go} />
               </nav>
               <div className="border-t border-border p-3">
                 <SyncStatus group={group} />
@@ -299,7 +312,7 @@ export function TabBar({ page, group, go }: { page: Page; group: string; go: Go 
   return (
     <nav
       aria-label="Main (phone)"
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] sm:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
     >
       {tab("today", "Today", page === "today")}
       {tab(SECTION_HOME.sprint, "Sprint", section === "sprint")}
