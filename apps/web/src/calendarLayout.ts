@@ -27,6 +27,10 @@ export interface DayEntry {
   kind: CalendarKind;
   label: string;
   url: string | null;
+  /** Whose ticket or time off; null for sprints and holidays. */
+  person: { username: string; name: string } | null;
+  /** Ticket reference, for starts and dues. */
+  ref: string | null;
 }
 
 export interface MonthDay {
@@ -64,11 +68,32 @@ export function monthGrid(month: string, events: readonly CalendarEvent[], today
     for (const e of events) {
       if (e.kind === "sprint") {
         if (e.start === d)
-          entries.push({ id: `${e.id}:s`, kind: e.kind, label: `${e.title} starts`, url: e.url });
+          entries.push({
+            id: `${e.id}:s`,
+            kind: e.kind,
+            label: `${e.title} starts`,
+            url: e.url,
+            person: null,
+            ref: null,
+          });
         if (e.end === d)
-          entries.push({ id: `${e.id}:e`, kind: e.kind, label: `${e.title} ends`, url: e.url });
+          entries.push({
+            id: `${e.id}:e`,
+            kind: e.kind,
+            label: `${e.title} ends`,
+            url: e.url,
+            person: null,
+            ref: null,
+          });
       } else if (e.start <= d && e.end >= d) {
-        entries.push({ id: e.id, kind: e.kind, label: e.title, url: e.url });
+        entries.push({
+          id: e.id,
+          kind: e.kind,
+          label: e.title,
+          url: e.url,
+          person: e.person,
+          ref: e.ref,
+        });
       }
     }
     weeks[weeks.length - 1]?.push({

@@ -1,6 +1,7 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { TabBar, TopBar } from "./AppShell.js";
+import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
@@ -14,7 +15,7 @@ import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
 /** Pages rebuilt on the UI kit (#78); the rest render inside `.legacy`. */
-const REBUILT = new Set(["today", "roadmap", "health"]);
+const REBUILT = new Set(["today", "roadmap", "health", "calendar"]);
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
@@ -110,10 +111,9 @@ export function App() {
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
   const needGroup = <p>Choose a team with the switcher at the top.</p>;
-  // Today and Standup are one page, as are Availability and Calendar: one copy each, so
-  // they never show different data or repeat element IDs.
-  const instanceOf = (p: Page): string =>
-    p === "standup" ? "today" : p === "calendar" ? "availability" : p;
+  // Today and Standup are one page: one copy, so they never show different data or repeat
+  // element IDs. Calendar is mounted only while open, so it's fresh after Availability edits.
+  const instanceOf = (p: Page): string => (p === "standup" ? "today" : p);
   const titled = (title: string, body: ReactNode) => (
     <section aria-label={title} style={{ marginTop: 24 }}>
       <h2 style={{ fontSize: 20 }}>{title}</h2>
@@ -130,13 +130,9 @@ export function App() {
       case "health":
         return <HealthPage key={reload} group={group} myId={myId} />;
       case "availability":
-        return (
-          <TeamPage
-            key={reload}
-            group={group}
-            view={page === "calendar" ? "calendar" : "availability"}
-          />
-        );
+        return <TeamPage key={reload} group={group} view="availability" />;
+      case "calendar":
+        return <CalendarPage key={`${reload}:${group}`} group={group} />;
       case "planning":
         return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
       case "retro":
@@ -201,17 +197,20 @@ export function App() {
         )}
 
         {signedIn &&
-          // Pages are mounted on first visit and kept, so switching back keeps their state.
-          [...new Set([...visited].map(instanceOf))].map((instance) => (
-            <div key={instance} hidden={instanceOf(page) !== instance}>
-              {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
-              {REBUILT.has(instance) ? (
-                pageFor(instance, signedIn.gitlabUserId)
-              ) : (
-                <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
-              )}
-            </div>
-          ))}
+          // Pages are mounted on first visit and kept, so switching back keeps their state
+          // (except Calendar, which reloads each visit so it reflects Availability edits).
+          [...new Set([...visited].map(instanceOf))]
+            .filter((instance) => instance !== "calendar" || page === "calendar")
+            .map((instance) => (
+              <div key={instance} hidden={instanceOf(page) !== instance}>
+                {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
+                {REBUILT.has(instance) ? (
+                  pageFor(instance, signedIn.gitlabUserId)
+                ) : (
+                  <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
+                )}
+              </div>
+            ))}
 
         {meta.kind === "ok" && me.kind === "ok" && !me.value && (
           <section aria-label="Sign in" className="legacy">

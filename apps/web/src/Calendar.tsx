@@ -1,14 +1,27 @@
 import {
+  AvailabilityResponseSchema,
   type CalendarFeed,
   type CalendarResponse,
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
   type TeamMember,
 } from "@openrituals/shared";
+import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import {
-  KIND_MARK,
+  type DayEntry,
   KIND_NAME,
   monthGrid,
   monthRange,
@@ -18,15 +31,75 @@ import {
 } from "./calendarLayout.js";
 import { localToday } from "./Roadmap.js";
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/**
+ * Sprint → Calendar (#22, rebuilt on the kit in #78): the month at a glance, with starts, due
+ * dates (open past due marked), time off, holidays and sprint dates, as in the Calendar draft.
+ */
 
-/** Team → Calendar (#22): the month at a glance, and private feeds for calendar apps. */
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const PEOPLE_COLOURS = ["#0F766E", "#7C3AED", "#B45309", "#2557D6", "#BE185D", "#3B4350"];
+
+/** Each kind's look from the draft; each also has its own mark or wording. */
+const STYLE = {
+  start: "bg-accent text-accent-foreground",
+  due: "border border-[#9db6f2] bg-card text-accent-foreground",
+  late: "border border-[#e7a57f] bg-warn-soft font-semibold text-warn-ink",
+  time_off:
+    "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
+  holiday: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
+  sprint: "bg-foreground font-semibold text-white",
+} as const;
+
+/** "core#46" from "my-team/core#46". */
+const shortRef = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
+
+/** An entry's look and its short text, as drafted: "▸ core#46 Harness", "core#46 due · open". */
+export function entryView(
+  e: Pick<DayEntry, "kind" | "label" | "ref">,
+  date: string,
+  today: string,
+): { style: keyof typeof STYLE; text: string } {
+  if (e.kind === "start") {
+    const title = e.label.replace(/^Starts: /, "");
+    return { style: "start", text: `▸ ${e.ref ? `${shortRef(e.ref)} ` : ""}${title}` };
+  }
+  if (e.kind === "due") {
+    // Only open tickets are listed, so one past its due date is still open.
+    const late = date < today;
+    const title = e.label.replace(/^Due: /, "");
+    const ref = e.ref ? `${shortRef(e.ref)} ` : "";
+    return { style: late ? "late" : "due", text: `${ref}due${late ? " · open" : ""}: ${title}` };
+  }
+  if (e.kind === "holiday") return { style: "holiday", text: `Holiday: ${e.label}` };
+  return { style: e.kind, text: e.label };
+}
+
+/** The Calendar page: the team for the people chips, then the month. */
+export function CalendarPage({ group }: { group: string }) {
+  const [people, setPeople] = useState<TeamMember[]>([]);
+  useEffect(() => {
+    let live = true;
+    const today = localToday();
+    fetchParsed(
+      `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
+      (v) => AvailabilityResponseSchema.parse(v),
+    )
+      .then((v) => live && setPeople(v.people))
+      .catch(() => undefined); // the filter is a help; the calendar works without it
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  return <CalendarView group={group} people={people} />;
+}
+
 export function CalendarView({ group, people }: { group: string; people: TeamMember[] }) {
   const today = localToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [person, setPerson] = useState("");
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [subscribing, setSubscribing] = useState(false);
   const seq = useRef(0);
   const { from, to } = monthRange(month);
 
@@ -41,157 +114,267 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
       .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group, from, to, person]);
 
+  const colour = (username: string | undefined) => {
+    const i = people.findIndex((p) => p.username === username);
+    return i < 0 ? "#8a94a3" : (PEOPLE_COLOURS[i % PEOPLE_COLOURS.length] as string);
+  };
   const ready = data && data.from === from && data.to === to;
   const weeks = ready ? monthGrid(month, data.events, today) : [];
+  // Sprint days, for the lighter days outside any sprint.
+  const sprints = (data?.events ?? []).filter((e) => e.kind === "sprint");
+  const inSprint = (d: string) => sprints.some((s) => s.start <= d && s.end >= d);
   const days = weeks.flat().filter((d) => d.inMonth && d.entries.length);
 
+  // A plain function, not a component: defined here, a component would remount each render.
+  const entry = (e: DayEntry, date: string) => {
+    const v = entryView(e, date, today);
+    const text = (
+      <>
+        {e.person && (
+          <span
+            aria-hidden="true"
+            className="mt-1 size-2 shrink-0 rounded-full"
+            style={{ background: colour(e.person.username) }}
+          />
+        )}
+        <span className="line-clamp-2">
+          {/* Time off says so in words, not by its hatching alone. */}
+          {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
+          {e.kind === "sprint" && <span className="sr-only">{KIND_NAME[e.kind]}: </span>}
+          {v.text}
+        </span>
+      </>
+    );
+    const cls = cn(
+      "flex items-start gap-1.5 rounded-[5px] px-1.5 py-[3px] text-xs leading-tight",
+      STYLE[v.style],
+    );
+    return (
+      <li key={e.id} title={withKind(e.kind, e.label)}>
+        {e.url ? (
+          <a
+            href={e.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className={cn(cls, "no-underline hover:underline")}
+          >
+            {text}
+          </a>
+        ) : (
+          <span className={cls}>{text}</span>
+        )}
+      </li>
+    );
+  };
+
   return (
-    <section aria-labelledby="cal-h" className="cal">
-      <h3 id="cal-h" className="sr-only">
-        Calendar
-      </h3>
-      <div className="av-controls">
-        <div className="av-range" role="group" aria-label="Month shown">
-          <button
-            type="button"
-            aria-label="Previous month"
-            onClick={() => setMonth(shiftMonth(month, -1))}
-          >
-            ← Previous
-          </button>
-          <button type="button" onClick={() => setMonth(today.slice(0, 7))}>
-            This month
-          </button>
-          <button
-            type="button"
-            aria-label="Next month"
-            onClick={() => setMonth(shiftMonth(month, 1))}
-          >
-            Next →
-          </button>
-        </div>
-        <span className="av-range-label">{monthTitle(month)}</span>
-        <label className="cal-person">
-          <span>Show</span>
-          <select value={person} onChange={(e) => setPerson(e.target.value)}>
-            <option value="">Everyone</option>
-            {people.map((p) => (
-              <option key={p.username} value={p.username}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
+    <section aria-labelledby="cal-h" className="flex flex-col gap-4 py-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Previous month"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+        >
+          <ChevronLeft />
+        </Button>
+        <h2 id="cal-h" className="text-2xl font-bold">
+          {monthTitle(month)}
+        </h2>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Next month"
+          onClick={() => setMonth(shiftMonth(month, 1))}
+        >
+          <ChevronRight />
+        </Button>
+        {/* Always there (disabled on this month), so pressing it never drops focus. */}
+        <Button
+          variant="link"
+          disabled={month === today.slice(0, 7)}
+          onClick={() => setMonth(today.slice(0, 7))}
+        >
+          This month
+        </Button>
+        <Button variant="outline" onClick={() => setSubscribing(true)}>
+          <CalendarPlus aria-hidden="true" />
+          Subscribe (.ics)
+        </Button>
+        {people.length > 0 && (
+          <div role="group" aria-label="People" className="flex flex-wrap gap-1.5 sm:ml-auto">
+            {[{ username: "", name: "Everyone" }, ...people].map((p) => {
+              const on = person === p.username;
+              return (
+                <button
+                  key={p.username || "everyone"}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setPerson(p.username)}
+                  className={cn(
+                    "flex min-h-11 items-center gap-1.5 rounded-full border px-3",
+                    on
+                      ? "border-primary bg-accent font-semibold text-accent-foreground"
+                      : "border-input bg-card",
+                  )}
+                >
+                  {p.username && (
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 rounded-full"
+                      style={{ background: colour(p.username) }}
+                    />
+                  )}
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
-      {error && <p role="alert">{error}</p>}
+
+      {error && (
+        <p role="alert" className="text-warn-ink">
+          {error}
+        </p>
+      )}
       {!ready && !error && <p>Loading the calendar…</p>}
       {ready && (
         <>
-          <table className="cal-grid">
-            <caption className="sr-only">
-              {monthTitle(month)}: sprint dates, ticket starts and due dates, time off and holidays
-            </caption>
-            <thead>
-              <tr>
-                {WEEKDAYS.map((d) => (
-                  <th key={d} scope="col">
-                    {d}
-                  </th>
+          <section
+            aria-label="Calendar"
+            className="hidden overflow-x-auto rounded-xl border border-border bg-card sm:block"
+          >
+            <table className="w-full min-w-[980px] table-fixed border-collapse">
+              <caption className="sr-only">
+                {monthTitle(month)}: sprint dates, ticket starts and due dates, time off and
+                holidays
+              </caption>
+              <colgroup>
+                {WEEKDAYS.map((d, i) => (
+                  <col key={d} style={{ width: i < 5 ? "16.66%" : "8.33%" }} />
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {weeks.map((week) => (
-                <tr key={week[0]?.date}>
-                  {week.map((d) => (
-                    <td
-                      key={d.date}
-                      className={[!d.inMonth && "is-other", d.isToday && "is-today"]
-                        .filter(Boolean)
-                        .join(" ")}
-                      {...(d.isToday && { "aria-current": "date" as const })}
+              </colgroup>
+              <thead>
+                <tr className="border-b border-border">
+                  {WEEKDAYS.map((d) => (
+                    <th
+                      key={d}
+                      scope="col"
+                      className="px-3 py-2.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                     >
-                      <span className="cal-day">{d.dayOfMonth}</span>
-                      <ul>
-                        {d.entries.map((e) => (
-                          <li
-                            key={e.id}
-                            className={`cal-e cal-${e.kind}`}
-                            title={withKind(e.kind, e.label)}
-                          >
-                            <span aria-hidden="true">{KIND_MARK[e.kind]}</span>{" "}
-                            {(e.kind === "time_off" || e.kind === "holiday") && (
-                              <span className="sr-only">{KIND_NAME[e.kind]}: </span>
-                            )}
-                            {e.url ? (
-                              <a href={e.url} target="_blank" rel="noreferrer noopener">
-                                {e.label}
-                              </a>
-                            ) : (
-                              e.label
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
+                      {d}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {weeks.map((week) => (
+                  <tr key={week[0]?.date} className="border-b border-[#eef0f3]">
+                    {week.map((d, i) => {
+                      const weekend = i >= 5;
+                      const outside = !inSprint(d.date);
+                      return (
+                        <td
+                          key={d.date}
+                          {...(d.isToday && { "aria-current": "date" as const })}
+                          className={cn(
+                            "h-32 border-r border-[#eef0f3] p-2 align-top",
+                            weekend ? "bg-[#f6f7f9]" : outside && "bg-[#fbfbfc]",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mb-1 inline-block text-xs font-semibold",
+                              d.isToday
+                                ? "rounded-full bg-primary px-[7px] py-px text-white"
+                                : d.inMonth && !outside
+                                  ? "text-foreground"
+                                  : "text-muted-foreground",
+                            )}
+                          >
+                            {d.dayOfMonth === 1
+                              ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
+                              : d.dayOfMonth}
+                            {d.isToday && " · Today"}
+                          </span>
+                          <ul className="flex flex-col gap-1">
+                            {d.entries.map((e) => entry(e, d.date))}
+                          </ul>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
           {/* Phones get the same month as a list of the days that have something on. */}
-          <ol className="cal-agenda" aria-label={`${monthTitle(month)}, days with events`}>
-            {days.length === 0 && <li>Nothing this month.</li>}
+          <ol
+            aria-label={`${monthTitle(month)}, days with events`}
+            className="flex flex-col gap-3 sm:hidden"
+          >
+            {days.length === 0 && <li className="text-muted-foreground">Nothing this month.</li>}
             {days.map((d) => (
-              <li key={d.date}>
-                <strong>
+              <li key={d.date} className="rounded-xl border border-border bg-card p-3">
+                <strong className={cn(d.isToday && "text-primary")}>
                   {new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", {
                     weekday: "short",
                     day: "numeric",
                     month: "short",
                     timeZone: "UTC",
                   })}
+                  {d.isToday && " · Today"}
                 </strong>
-                <ul>
-                  {d.entries.map((e) => (
-                    <li key={e.id} className={`cal-e cal-${e.kind}`}>
-                      <span aria-hidden="true">{KIND_MARK[e.kind]}</span>{" "}
-                      {withKind(e.kind, e.label)}
-                    </li>
-                  ))}
+                <ul className="mt-2 flex flex-col gap-1">
+                  {d.entries.map((e) => entry(e, d.date))}
                 </ul>
               </li>
             ))}
           </ol>
-          <ul className="av-legend" aria-label="Legend">
-            {(Object.keys(KIND_NAME) as (keyof typeof KIND_NAME)[]).map((k) => (
-              <li key={k}>
-                <span className={`cal-swatch cal-${k}`}>{KIND_MARK[k]}</span>
-                {KIND_NAME[k]}
-              </li>
-            ))}
-          </ul>
+
+          <div className="flex flex-wrap gap-4 text-xs text-ink-2">
+            <Legend style="start" sample="▸ starts" text="Planned start" />
+            <Legend style="due" sample="due" text="Due, still on time" />
+            <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
+            <Legend style="time_off" sample="leave" text="Leave / exams" />
+            <Legend style="holiday" sample="holiday" text="Public holiday" />
+            <Legend style="sprint" sample="milestone" text="Sprint dates" />
+          </div>
         </>
       )}
-      <Feeds group={group} />
+      {subscribing && <Feeds group={group} onClose={() => setSubscribing(false)} />}
     </section>
   );
 }
 
+function Legend({
+  style,
+  sample,
+  text,
+}: {
+  style: keyof typeof STYLE;
+  sample: string;
+  text: string;
+}) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span aria-hidden="true" className={cn("rounded px-1.5 py-0.5", STYLE[style])}>
+        {sample}
+      </span>
+      {text}
+    </span>
+  );
+}
+
 /** Private .ics feeds: make one (its address is shown once), see when it was used, revoke. */
-function Feeds({ group }: { group: string }) {
+function Feeds({ group, onClose }: { group: string; onClose: () => void }) {
   const [feeds, setFeeds] = useState<CalendarFeed[] | null>(null);
   const [created, setCreated] = useState<{ url: string; kind: string } | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const q = `group=${encodeURIComponent(group)}`;
-
-  // A new feed's address belongs to the group it was made in.
-  useEffect(() => {
-    setCreated(null);
-    setStatus("");
-    setFeeds(null);
-  }, [group]);
 
   const load = useCallback(() => {
     fetchParsed(`/api/v1/calendar/feeds?${q}`, (v) => (v as { feeds: CalendarFeed[] }).feeds)
@@ -237,59 +420,74 @@ function Feeds({ group }: { group: string }) {
   };
 
   return (
-    <section aria-labelledby="feeds-h" className="hc">
-      <div className="hc-head">
-        <h3 id="feeds-h">Subscribe in your calendar</h3>
-        <span className="hc-actions">
-          <button type="button" disabled={busy} onClick={() => make("me")}>
+    // While a new address is on screen (shown only once), the dialog closes by its button only.
+    <Dialog open onOpenChange={(open) => !open && !created && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Subscribe in your calendar</DialogTitle>
+          <DialogDescription>
+            A private address for Google Calendar, Outlook or Apple Calendar. Anyone with it can
+            read the feed, so keep it to yourself; time-off notes are never included.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={busy} onClick={() => make("me")}>
             New feed: my events
-          </button>
-          <button type="button" disabled={busy} onClick={() => make("team")}>
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => make("team")}>
             New feed: the team
-          </button>
-        </span>
-      </div>
-      <p className="hc-empty">
-        A private address for Google Calendar, Outlook or Apple Calendar. Anyone with it can read
-        the feed, so keep it to yourself; time-off notes are never included.
-      </p>
-      {created && (
-        <div className="cal-created">
-          <label htmlFor="feed-url">
-            Your new {created.kind === "me" ? "personal" : "team"} feed. This address is shown only
-            now.
-          </label>
-          <div className="cal-created-row">
-            <input id="feed-url" readOnly value={created.url} onFocus={(e) => e.target.select()} />
-            <button type="button" onClick={() => copy(created.url)}>
-              Copy
-            </button>
-          </div>
+          </Button>
         </div>
-      )}
-      {feeds && feeds.length > 0 && (
-        <ul className="hc-list">
-          {feeds.map((f) => (
-            <li key={f.id}>
-              <div>
-                <strong>{f.kind === "me" ? "My events" : "The team"}</strong>
-                <span className="hc-meta">
-                  Made {f.createdAt.slice(0, 10)} ·{" "}
-                  {f.lastUsedAt ? `last read ${f.lastUsedAt.slice(0, 10)}` : "not read yet"}
-                </span>
-              </div>
-              <div className="hc-actions">
-                <button type="button" onClick={() => revoke(f)}>
+        {created && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="feed-url">
+              Your new {created.kind === "me" ? "personal" : "team"} feed. This address is shown
+              only now.
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="feed-url"
+                readOnly
+                value={created.url}
+                onFocus={(e) => e.target.select()}
+              />
+              <Button type="button" variant="outline" onClick={() => copy(created.url)}>
+                Copy
+              </Button>
+            </div>
+            <Button type="button" className="self-start" onClick={onClose}>
+              Done, I've saved it
+            </Button>
+          </div>
+        )}
+        {feeds && feeds.length > 0 && (
+          <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+            {feeds.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="flex flex-col">
+                  <strong>{f.kind === "me" ? "My events" : "The team"}</strong>
+                  <span className="text-xs text-muted-foreground">
+                    Made {f.createdAt.slice(0, 10)} ·{" "}
+                    {f.lastUsedAt ? `last read ${f.lastUsedAt.slice(0, 10)}` : "not read yet"}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => revoke(f)}
+                >
                   Revoke<span className="sr-only"> this feed</span>
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="hc-status" aria-live="polite">
-        {status}
-      </p>
-    </section>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {status}
+        </p>
+      </DialogContent>
+    </Dialog>
   );
 }
