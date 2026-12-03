@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * Pages (#69): three sections (Sprint, Rituals, Team), each with its pages as tabs, plus
+ * Pages (#69): three sections (Sprint, Rituals, Team), listed in the sidebar (#88), plus
  * Today (the phone's home). Old paths and ?view= links still open the right page.
  */
 export type Page =

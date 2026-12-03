@@ -21,6 +21,16 @@ export function resetSync() {
   for (const l of listeners) l(null);
 }
 
+let shownGroup: string | null = null;
+/**
+ * Forgets the time only when the team really changes, so a second status (the phone drawer
+ * opening next to the sidebar) doesn't wipe it on mount.
+ */
+export function syncGroup(group: string) {
+  if (shownGroup !== null && shownGroup !== group) resetSync();
+  shownGroup = group;
+}
+
 export function onSync(l: Listener): () => void {
   listeners.add(l);
   l(latest);

@@ -31,15 +31,20 @@ rendered with `scripts/plantuml-gen.sh`.
 
 ## Navigation
 
-The web app has three sections, each with its pages as tabs: **Sprint** (Roadmap `/`, Health
-`/health`, Calendar `/calendar`), **Rituals** (Standup `/rituals/standup`, Planning
-`/rituals/planning`, Retro `/rituals/retro`, Sprint session `/rituals`) and **Team**
-(Availability `/team`, Settings `/team/settings`), plus **Today** (`/today`), the phone's home.
-Every link carries `?group=`; links from before the sections (`?view=plan`, `?view=retro`,
-`?view=calendar`) still open the right page. The top bar has the team switcher (your groups
-from `GET /api/v1/groups`, or any path typed in), the sections, how long ago GitLab was read
-(the cached milestones' sync time), the agent inbox (a placeholder until drafts, #31),
-Settings and your avatar with sign-out. Phones get a bottom tab bar instead.
+The web app has three sections: **Sprint** (Roadmap `/`, Health `/health`, Calendar
+`/calendar`), **Rituals** (Standup `/rituals/standup`, Planning `/rituals/planning`, Retro
+`/rituals/retro`, Sprint session `/rituals`) and **Team** (Availability `/team`, Settings
+`/team/settings`), plus **Today** (`/today`), the phone's home. Every link carries `?group=`;
+links from before the sections (`?view=plan`, `?view=retro`, `?view=calendar`) still open the
+right page.
+
+On screens 768 px and wider, a left sidebar (#88) lists every page under its section, so any
+page is one click away. It also has the team switcher (your groups from `GET /api/v1/groups`,
+or any path typed in), the agent inbox (a placeholder until drafts, #31), how long ago GitLab
+was read (the cached milestones' sync time), and your name with sign-out. Phones get a slim
+top bar with the page name, team and avatar; its menu button opens the same list as a
+drawer. They keep the bottom tab bar (Today, Sprint, Rituals, Team, Inbox). A skip link comes
+first in tab order.
 
 ## Data ownership
 

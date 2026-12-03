@@ -1,6 +1,6 @@
 import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { TabBar, TopBar } from "./AppShell.js";
+import { Sidebar, TabBar } from "./AppShell.js";
 import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
@@ -167,8 +167,14 @@ export function App() {
 
   return (
     <>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-card px-4 py-3 font-semibold text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
       {signedIn ? (
-        <TopBar
+        <Sidebar
           page={page}
           group={group}
           go={go}
@@ -183,84 +189,90 @@ export function App() {
           </div>
         </header>
       )}
-      <main className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal sm:px-6 sm:pb-12">
-        <div className="legacy">
-          <OfflineBanner />
-        </div>
+      <div className={signedIn ? "md:pl-60" : undefined}>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-12"
+        >
+          <div className="legacy">
+            <OfflineBanner />
+          </div>
 
-        {signinError && (
-          <p role="alert" style={{ color: "#8A3A0B" }}>
-            {SIGNIN_ERRORS[signinError] ?? `Sign-in failed (${signinError}).`}
-          </p>
-        )}
-
-        {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
-
-        {meta.kind === "ok" && me.kind === "error" && (
-          <section aria-label="Sign-in status" className="legacy">
+          {signinError && (
             <p role="alert" style={{ color: "#8A3A0B" }}>
-              Couldn't check your sign-in: {me.message}
+              {SIGNIN_ERRORS[signinError] ?? `Sign-in failed (${signinError}).`}
             </p>
-            <button type="button" onClick={loadMe} style={{ minHeight: 44, padding: "0 16px" }}>
-              Try again
-            </button>{" "}
-            {meta.value.signIn.gitlab && (
-              <a href={`/auth/login?returnTo=${returnTo}`}>Sign in with GitLab again</a>
-            )}
-          </section>
-        )}
+          )}
 
-        {signedIn &&
-          // Pages are mounted on first visit and kept, so switching back keeps their state
-          // (except Calendar, which reloads each visit so it reflects Availability edits).
-          [...new Set([...visited].map(instanceOf))]
-            .filter((instance) => instance !== "calendar" || page === "calendar")
-            .map((instance) => (
-              <div key={instance} hidden={instanceOf(page) !== instance}>
-                {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
-                {REBUILT.has(instance) ? (
-                  pageFor(instance, signedIn.gitlabUserId)
-                ) : (
-                  <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
-                )}
-              </div>
-            ))}
+          {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
 
-        {meta.kind === "ok" && me.kind === "ok" && !me.value && (
-          <section aria-label="Sign in" className="legacy">
-            {meta.value.signIn.gitlab ? (
-              <a
-                href={`/auth/login?returnTo=${returnTo}`}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: 44,
-                  padding: "0 20px",
-                  borderRadius: 8,
-                  background: "#2557D6",
-                  color: "#FFFFFF",
-                  fontWeight: 600,
-                  textDecoration: "none",
-                }}
-              >
-                Sign in with GitLab
-              </a>
-            ) : (
-              <p>
-                GitLab sign-in isn't configured yet. See <code>docs/setup-gitlab-oauth.md</code>.
+          {meta.kind === "ok" && me.kind === "error" && (
+            <section aria-label="Sign-in status" className="legacy">
+              <p role="alert" style={{ color: "#8A3A0B" }}>
+                Couldn't check your sign-in: {me.message}
               </p>
-            )}
-          </section>
-        )}
+              <button type="button" onClick={loadMe} style={{ minHeight: 44, padding: "0 16px" }}>
+                Try again
+              </button>{" "}
+              {meta.value.signIn.gitlab && (
+                <a href={`/auth/login?returnTo=${returnTo}`}>Sign in with GitLab again</a>
+              )}
+            </section>
+          )}
 
-        {meta.kind === "ok" && (
-          <p className="legacy text-muted-foreground">
-            API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
-            <a href="/docs">API docs</a>
-            <InstallHint />
-          </p>
-        )}
-      </main>
+          {signedIn &&
+            // Pages are mounted on first visit and kept, so switching back keeps their state
+            // (except Calendar, which reloads each visit so it reflects Availability edits).
+            [...new Set([...visited].map(instanceOf))]
+              .filter((instance) => instance !== "calendar" || page === "calendar")
+              .map((instance) => (
+                <div key={instance} hidden={instanceOf(page) !== instance}>
+                  {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
+                  {REBUILT.has(instance) ? (
+                    pageFor(instance, signedIn.gitlabUserId)
+                  ) : (
+                    <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
+                  )}
+                </div>
+              ))}
+
+          {meta.kind === "ok" && me.kind === "ok" && !me.value && (
+            <section aria-label="Sign in" className="legacy">
+              {meta.value.signIn.gitlab ? (
+                <a
+                  href={`/auth/login?returnTo=${returnTo}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    minHeight: 44,
+                    padding: "0 20px",
+                    borderRadius: 8,
+                    background: "#2557D6",
+                    color: "#FFFFFF",
+                    fontWeight: 600,
+                    textDecoration: "none",
+                  }}
+                >
+                  Sign in with GitLab
+                </a>
+              ) : (
+                <p>
+                  GitLab sign-in isn't configured yet. See <code>docs/setup-gitlab-oauth.md</code>.
+                </p>
+              )}
+            </section>
+          )}
+
+          {meta.kind === "ok" && (
+            <p className="legacy text-muted-foreground">
+              API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
+              <a href="/docs">API docs</a>
+              <InstallHint />
+            </p>
+          )}
+        </main>
+      </div>
       {signedIn && <TabBar page={page} group={group} go={go} />}
     </>
   );
