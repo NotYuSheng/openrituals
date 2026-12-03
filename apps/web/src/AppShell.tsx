@@ -262,11 +262,17 @@ function TeamSwitcher({ group, onChange }: { group: string; onChange: (g: string
   useEffect(() => setTyped(group), [group]);
   useEffect(() => {
     if (!open || groups) return;
+    // Closing the menu drops this request's answer, so a late failure can't sit above a list
+    // a later request loaded.
+    let live = true;
     setError(null);
     fetchParsed("/api/v1/groups", (v) => GroupsResponseSchema.parse(v))
-      .then((v) => setGroups(v.groups))
+      .then((v) => live && setGroups(v.groups))
       // Shown, and asked again the next time the menu opens.
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => live && setError(err.message));
+    return () => {
+      live = false;
+    };
   }, [open, groups]);
   const pick = (g: string) => {
     setOpen(false);

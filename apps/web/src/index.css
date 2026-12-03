@@ -10,7 +10,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/700.css";
 @import "./styles.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
@@ -103,6 +105,25 @@
  * before until they move over.
  */
 @layer legacy {
+  /* Old rules sized boxes without border-box, and its images and icons sat on the baseline. */
+  :where(.legacy),
+  :where(.legacy) *,
+  :where(.legacy) ::before,
+  :where(.legacy) ::after {
+    box-sizing: content-box;
+  }
+  :where(.legacy) :where(img) {
+    max-width: none;
+    height: revert-layer;
+  }
+  :where(.legacy) :where(svg) {
+    vertical-align: baseline;
+  }
+  /* Tailwind's reset fades placeholders below 4.5:1; keep them readable. */
+  :where(.legacy) ::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
   :where(.legacy) :where(h1) {
     font-size: 2em;
     font-weight: 700;
