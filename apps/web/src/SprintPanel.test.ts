@@ -10,3 +10,67 @@ describe("syncedAgo", () => {
     expect(syncedAgo("2026-11-28T09:00:00Z", now)).toBe("3 days ago");
   });
 });
+
+describe("roadmap lane extras", () => {
+  const days = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map(
+    (date) => ({ date, weekend: false, today: false, monthStart: false }),
+  );
+  it("puts time off on the person's lane, clipped, stacked and with half days named", async () => {
+    const { laneTimeOff } = await import("./SprintPanel.js");
+    const t = (
+      id: string,
+      uid: number,
+      kind: string,
+      startDate: string,
+      endDate: string,
+      portion = "full",
+    ) => ({
+      id,
+      gitlabUserId: uid,
+      kind,
+      startDate,
+      endDate,
+      portion,
+    });
+    const off = laneTimeOff(
+      { days },
+      {
+        people: [{ gitlabUserId: 2, username: "alex" }] as never,
+        timeOff: [
+          t("a", 2, "exam", "2026-12-02", "2026-12-09"),
+          t("b", 2, "leave", "2026-11-01", "2026-11-02"),
+          t("c", 9, "leave", "2026-12-01", "2026-12-01"),
+          t("d", 2, "leave", "2026-12-03", "2026-12-03", "am"),
+        ] as never,
+      },
+    );
+    expect(off.get("@alex")).toEqual([
+      { id: "a", startCol: 3, endCol: 6, row: 1, label: "Exam", dates: "2026-12-02 to 2026-12-04" },
+      // Overlaps the exam: the next row down.
+      { id: "d", startCol: 4, endCol: 5, row: 2, label: "Leave (morning)", dates: "2026-12-03" },
+    ]);
+    expect(off.size).toBe(1);
+  });
+
+  it("says each person's capacity, and flags more estimated than available", async () => {
+    const { laneCapacity } = await import("./SprintPanel.js");
+    const cap = laneCapacity({
+      hoursPerDay: 8,
+      people: [
+        { username: "alex", availableDays: 10, estimate: 15 * 8 * 3600, spent: 2 * 8 * 3600 },
+        { username: "sam", availableDays: null, estimate: 0, spent: 0 },
+      ] as never,
+    });
+    expect(cap.get("@alex")).toEqual({
+      text: "10 d available · ~15 d estimated · 2 d logged",
+      over: true,
+    });
+    expect(cap.get("@sam")).toEqual({ text: "~0 d estimated", over: false });
+  });
+
+  it("names the sprint's span", async () => {
+    const { sprintSpan } = await import("./SprintPanel.js");
+    expect(sprintSpan("2026-11-11", "2026-12-07")).toBe("11 Nov – 7 Dec · 4 weeks");
+    expect(sprintSpan(null, "2026-12-07")).toBeNull();
+  });
+});

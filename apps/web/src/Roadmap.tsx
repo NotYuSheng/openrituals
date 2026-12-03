@@ -1,5 +1,8 @@
 import type { Person, Sprint } from "@openrituals/shared";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   type Bar,
   buildRoadmap,
@@ -8,9 +11,15 @@ import {
   type GroupBy,
   type Roadmap as RoadmapLayout,
   STATUS_LABEL,
+  type Status,
   shortDate,
   type TrayItem,
 } from "./roadmapLayout.js";
+
+/**
+ * Sprint → Roadmap (#11, rebuilt on the kit in #78): swimlanes of tickets on a day grid,
+ * as in the Roadmap draft. Layout maths stay in roadmapLayout.ts.
+ */
 
 /** Today in the viewer's time zone, as YYYY-MM-DD. */
 export function localToday(now = new Date()): string {
@@ -19,11 +28,59 @@ export function localToday(now = new Date()): string {
 }
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
+const LABEL_W = 300;
+
+/** Bar and chip colours from the draft; each status also differs in lightness or line. */
+const BAR: Record<Status, string> = {
+  review: "border border-[#9db6f2] bg-[#dce6fc] text-accent-foreground",
+  in_progress: "bg-primary text-white",
+  not_started: "border-[1.5px] border-dashed border-[#8a94a3] bg-card text-ink-2",
+  blocked: "border border-warn bg-warn-soft text-warn-ink",
+  done: "bg-muted text-muted-foreground",
+};
+const CHIP: Record<Status, string> = {
+  review: "bg-[#dce6fc] text-accent-foreground",
+  in_progress: "bg-primary text-white",
+  not_started: "border border-dashed border-[#8a94a3] bg-muted text-ink-2",
+  blocked: "bg-warn-soft text-warn-ink",
+  done: "bg-ok-soft text-ok-ink",
+};
+
+/** Hatched, as drafted, for time off on a person's lane. */
+const HATCH =
+  "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2";
+const TAIL =
+  "bg-[repeating-linear-gradient(135deg,#fbd9c4_0_6px,#fdf1ea_6px_12px)] border border-[#e7a57f]";
+
+/** Time off drawn on a lane: 1-based grid columns [startCol, endCol). */
+export interface LaneOff {
+  id: string;
+  startCol: number;
+  endCol: number;
+  /** 1-based row in the lane header: overlapping entries stack. */
+  row: number;
+  label: string;
+  /** For screen readers: "2026-12-02" or "2026-12-02 to 2026-12-04". */
+  dates: string;
+}
+
+/** A lane's capacity line ("10 d available · ~15 d estimated · 2 d logged"). */
+export interface LaneCapacity {
+  text: string;
+  over: boolean;
+}
 
 function Avatar({ person }: { person: Person | null }) {
   return (
-    <span className="rm-avatar" aria-hidden="true">
-      {person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : person?.name?.[0] || "?"}
+    <span
+      aria-hidden="true"
+      className="inline-flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-2 text-xs font-bold text-white"
+    >
+      {person?.avatarUrl ? (
+        <img src={person.avatarUrl} alt="" className="size-full object-cover" />
+      ) : (
+        person?.name?.[0] || "?"
+      )}
     </span>
   );
 }
@@ -47,12 +104,31 @@ function barMeta(bar: Bar): { text: string; late: boolean } {
   return { text: `${range}${outside}`, late: false };
 }
 
+/** What a bar says inside it: time logged, else the estimate. */
+export function barText(bar: Bar, hoursPerDay = 8): string {
+  const d = (s: number) => Math.round((s / 3600 / hoursPerDay) * 10) / 10;
+  if (bar.item.timeSpent > 0) return `${d(bar.item.timeSpent)} d logged`;
+  if (bar.item.timeEstimate > 0) return `${d(bar.item.timeEstimate)} d`;
+  return "";
+}
+
+const ESTIMATED_START = {
+  borderLeftWidth: 3,
+  borderLeftStyle: "dotted",
+  borderLeftColor: "#173a8f",
+} as const;
+
+const cols = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });
+
 export function Roadmap({
   sprint,
   today = localToday(),
   groupBy = "person",
   filter = "all",
   layout,
+  offByLane,
+  capacityByLane,
+  hiddenClosed = 0,
 }: {
   sprint: Sprint;
   today?: string;
@@ -60,9 +136,15 @@ export function Roadmap({
   filter?: Filter;
   /** Precomputed layout, when the caller already built one. */
   layout?: RoadmapLayout;
+  /** Time off per lane key (person lanes), drawn on the lane's header row. */
+  offByLane?: ReadonlyMap<string, LaneOff[]> | undefined;
+  /** Capacity line per lane key (person lanes). */
+  capacityByLane?: ReadonlyMap<string, LaneCapacity> | undefined;
+  /** Closed tickets left off the chart by the toggle. */
+  hiddenClosed?: number;
 }) {
   const r = layout ?? buildRoadmap(sprint, today, { groupBy, filter });
-  const grid = { "--days": r.days.length } as CSSProperties;
+  const n = r.days.length;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
     .filter((d) => d.monthStart)
@@ -72,156 +154,239 @@ export function Roadmap({
         timeZone: "UTC",
       }),
       start: d.col,
-      end: all[i + 1]?.col ?? r.days.length + 1,
+      end: all[i + 1]?.col ?? n + 1,
     }));
-  const flagLeft = (col: number, edge: "start" | "end") =>
-    `calc(var(--label) + (100% - var(--label)) * ${(edge === "start" ? col - 1 : col) / r.days.length})`;
+  // Where a column edge sits across the whole width, label column included.
+  const edge = (col: number) => `calc(${LABEL_W}px + (100% - ${LABEL_W}px) * ${col / n})`;
 
   return (
-    <section className="rm" aria-label={`Roadmap for ${sprint.milestone.title}`}>
-      <div className="rm-grid" style={grid}>
-        <div className="rm-bg rm-days" aria-hidden="true">
+    <section
+      aria-label={`Roadmap for ${sprint.milestone.title}`}
+      className="hidden overflow-x-auto rounded-xl border border-border bg-card sm:block"
+    >
+      <div className="relative min-w-[960px]">
+        {/* Day columns behind everything: weekends, today, sprint end. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 grid"
+          style={{ left: LABEL_W, ...cols(n) }}
+        >
           {r.days.map((d, i) => (
             <div
               key={d.date}
-              className={[
-                d.weekend ? "rm-weekend" : "",
-                r.todayCol === i + 1 ? "rm-today" : "",
-                r.sprintEndCol === i + 1 ? "rm-end" : "",
-              ].join(" ")}
+              className={cn(
+                d.weekend && "bg-[#f1f3f6]",
+                r.todayCol === i + 1 && "border-l-2 border-primary",
+                r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
+              )}
             />
           ))}
         </div>
 
-        <div className="rm-head">
-          <div className="rm-label">Ticket</div>
-          <div className="rm-days" style={{ flex: 1 }} aria-hidden="true">
-            {months.map((m) => (
+        <div className="relative flex border-b border-border">
+          <div
+            className="flex shrink-0 items-end px-4 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            style={{ width: LABEL_W }}
+          >
+            Ticket
+          </div>
+          <div className="grid flex-1" style={cols(n)} aria-hidden="true">
+            {months.map((m, i) => (
               <div
                 key={m.start}
-                className="rm-month"
+                className={cn(
+                  "row-start-1 px-1.5 pt-2 pb-0.5 text-xs font-semibold",
+                  i > 0 && "border-l border-border",
+                )}
                 style={{ gridColumn: `${m.start} / ${m.end}` }}
               >
                 {m.label}
               </div>
             ))}
-            {r.days.map((d) => (
+            {r.days.map((d, i) => (
               <div
                 key={d.date}
-                className={`rm-day${d.weekend ? " is-weekend" : ""}${d.today ? " is-today" : ""}`}
+                className={cn(
+                  "row-start-2 py-1 text-center text-[11px] leading-tight",
+                  d.today
+                    ? "font-bold text-primary"
+                    : d.weekend
+                      ? "text-muted-foreground"
+                      : "text-ink-2",
+                )}
+                style={{ gridColumn: i + 1 }}
               >
                 <div>{DOW[new Date(`${d.date}T00:00:00Z`).getUTCDay()]}</div>
-                <div style={{ fontWeight: 600 }}>{Number(d.date.slice(8))}</div>
+                <div className="font-semibold">{Number(d.date.slice(8))}</div>
               </div>
             ))}
           </div>
           {r.todayCol !== null && (
             <span
-              className="rm-flag"
-              style={{ left: flagLeft(r.todayCol, "start"), background: "var(--l-accent)" }}
+              className="absolute top-0 -translate-x-1/2 rounded-b-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white"
+              style={{ left: edge(r.todayCol - 1) }}
             >
               TODAY
             </span>
           )}
           {r.sprintEndCol !== null && (
             <span
-              className="rm-flag"
-              style={{
-                left: flagLeft(r.sprintEndCol, "end"),
-                background: "var(--l-ink)",
-                transform: "translateX(-100%)",
-                borderRadius: "0 0 0 6px",
-              }}
+              className="absolute top-0 -translate-x-full rounded-bl-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold text-white"
+              style={{ left: edge(r.sprintEndCol) }}
             >
               SPRINT END
             </span>
           )}
         </div>
 
-        <EmptyNotes layout={r} filter={filter} />
+        <EmptyNotes layout={r} filter={filter} hiddenClosed={hiddenClosed} />
 
-        {r.lanes.map((lane) => (
-          <section key={lane.key || "unassigned"} aria-label={lane.title}>
-            <h3 className="rm-lane-head" style={{ margin: 0, fontSize: 14 }}>
-              {lane.person !== undefined && <Avatar person={lane.person} />}
-              {lane.title}
-              {lane.person && <small>@{lane.person.username}</small>}
-              <small>
-                · {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
-              </small>
-            </h3>
-            <ul style={{ listStyle: "none", margin: 0, padding: 0, position: "relative" }}>
-              {lane.bars.map((bar) => {
-                const meta = barMeta(bar);
-                return (
-                  <li key={bar.item.ref} className="rm-row">
-                    <div className="rm-label">
-                      <div>
-                        <a className="rm-ref" href={bar.item.webUrl}>
-                          {bar.item.ref}
-                        </a>
-                        <span className={`rm-chip st-${bar.status}`}>
-                          {STATUS_LABEL[bar.status]}
+        {r.lanes.map((lane) => {
+          const off = offByLane?.get(lane.key) ?? [];
+          const cap = capacityByLane?.get(lane.key);
+          return (
+            <section key={lane.key || "unassigned"} aria-label={lane.title} className="relative">
+              <div className="flex border-b border-[#eef0f3] bg-[#f6f7f9]/70">
+                <h3
+                  className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2 text-sm"
+                  style={{ width: LABEL_W }}
+                >
+                  {lane.person !== undefined && <Avatar person={lane.person} />}
+                  <span className="font-bold">{lane.title}</span>
+                  {lane.person && (
+                    <span className="font-normal text-muted-foreground">
+                      @{lane.person.username}
+                    </span>
+                  )}
+                  <span className="basis-full text-xs font-normal">
+                    {cap ? (
+                      <span
+                        className={
+                          cap.over ? "font-semibold text-warn-ink" : "text-muted-foreground"
+                        }
+                      >
+                        {cap.text}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
+                      </span>
+                    )}
+                  </span>
+                </h3>
+                <div className="grid flex-1 items-center py-1.5" style={cols(n)}>
+                  {off.map((o) => (
+                    <div
+                      key={o.id}
+                      title={`${o.label}: ${o.dates}`}
+                      className={cn(
+                        "mx-0.5 my-px flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap",
+                        HATCH,
+                      )}
+                      style={{ gridColumn: `${o.startCol} / ${o.endCol}`, gridRow: o.row }}
+                    >
+                      {o.label}
+                      <span className="sr-only">, {o.dates}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <ul>
+                {lane.bars.map((bar) => {
+                  const meta = barMeta(bar);
+                  const text = barText(bar);
+                  return (
+                    <li key={bar.item.ref} className="flex border-b border-[#eef0f3]">
+                      <div
+                        className="flex shrink-0 flex-col gap-0.5 px-4 py-2"
+                        style={{ width: LABEL_W }}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={bar.item.webUrl}
+                            className="font-mono text-xs whitespace-nowrap text-primary no-underline hover:underline"
+                          >
+                            {bar.item.ref}
+                          </a>
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-px text-[11px] font-semibold",
+                              CHIP[bar.status],
+                            )}
+                          >
+                            {STATUS_LABEL[bar.status]}
+                          </span>
+                        </div>
+                        <span className="truncate" title={bar.item.title}>
+                          {bar.item.title}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-xs",
+                            meta.late ? "font-semibold text-warn-ink" : "text-muted-foreground",
+                          )}
+                        >
+                          {meta.text}
                         </span>
                       </div>
-                      <span className="rm-title" title={bar.item.title}>
-                        {bar.item.title}
-                      </span>
-                      <span className={`rm-meta${meta.late ? " is-late" : ""}`}>{meta.text}</span>
-                    </div>
-                    <div className="rm-track" aria-hidden="true">
-                      {bar.tail && (
-                        <div
-                          className="rm-tail"
-                          style={{ gridColumn: `${bar.tail.startCol} / ${bar.tail.endCol}` }}
-                        />
-                      )}
                       <div
-                        className={[
-                          "rm-bar",
-                          `st-${bar.status}`,
-                          bar.startEstimated ? "is-estimated-start" : "",
-                          bar.clippedStart ? "is-clipped-start" : "",
-                          bar.clippedEnd ? "is-clipped-end" : "",
-                          bar.offRange ? `is-off-${bar.offRange}` : "",
-                        ].join(" ")}
-                        style={{ gridColumn: `${bar.startCol} / ${bar.endCol}` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+                        className="relative grid flex-1 items-center"
+                        style={cols(n)}
+                        aria-hidden="true"
+                      >
+                        {bar.tail && (
+                          <div
+                            className={cn("row-start-1 h-[26px] rounded-r-md", TAIL)}
+                            style={{ gridColumn: `${bar.tail.startCol} / ${bar.tail.endCol}` }}
+                          />
+                        )}
+                        <div
+                          className={cn(
+                            "row-start-1 flex h-[26px] items-center overflow-hidden rounded-md px-2 text-xs font-semibold whitespace-nowrap",
+                            BAR[bar.status],
+                            bar.clippedStart && "rounded-l-none",
+                            bar.clippedEnd && "rounded-r-none",
+                            bar.tail && "rounded-r-none",
+                          )}
+                          style={{
+                            gridColumn: `${bar.startCol} / ${bar.endCol}`,
+                            // Estimated start: a dotted left edge only, the rest as its status.
+                            ...(bar.startEstimated && ESTIMATED_START),
+                          }}
+                        >
+                          {bar.offRange === "before" ? "◂" : bar.offRange === "after" ? "▸" : text}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
 
-        <div className="rm-legend" style={{ position: "relative", background: "var(--l-surface)" }}>
-          <span>
-            <i className="rm-swatch st-in_progress" />
-            In progress
-          </span>
-          <span>
-            <i className="rm-swatch st-review" />
-            In review
-          </span>
-          <span>
-            <i className="rm-swatch st-not_started" />
-            Not started
-          </span>
-          <span>
-            <i className="rm-swatch st-blocked" />
-            Blocked
-          </span>
-          <span>
-            <i className="rm-swatch st-done" />
-            Done
-          </span>
-          <span>
-            <i className="rm-swatch tail" />
+        <div className="relative flex flex-wrap gap-4 bg-card px-4 py-3 text-xs text-ink-2">
+          {(["in_progress", "review", "not_started", "blocked", "done"] as const).map((s) => (
+            <span key={s} className="flex items-center gap-1.5">
+              <i className={cn("inline-block h-3 w-6 rounded-sm", BAR[s])} />
+              {STATUS_LABEL[s]}
+            </span>
+          ))}
+          <span className="flex items-center gap-1.5">
+            <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
             Past due date → today
           </span>
-          <span>
-            <i className="rm-swatch st-review" style={{ borderLeft: "3px dotted var(--l-ink)" }} />
+          {offByLane && (
+            <span className="flex items-center gap-1.5">
+              <i className={cn("inline-block h-3 w-6 rounded-sm", HATCH)} />
+              Leave and exams
+            </span>
+          )}
+          <span className="flex items-center gap-1.5">
+            <i
+              className={cn("inline-block h-3 w-6 rounded-sm", BAR.review)}
+              style={ESTIMATED_START}
+            />
             No start date (estimated start)
           </span>
         </div>
@@ -233,7 +398,7 @@ export function Roadmap({
 const FILTERS: { id: Exclude<Filter, "all">; label: (n: number) => string }[] = [
   { id: "overdue", label: (n) => `${n} overdue` },
   { id: "need_dates", label: (n) => `${n} need dates` },
-  { id: "no_status", label: (n) => `${n} without a status label` },
+  { id: "no_status", label: (n) => `${n} have no status label` },
   { id: "not_started", label: (n) => `${n} past start, not started` },
 ];
 
@@ -247,16 +412,24 @@ export function FilterChips({
   onChange: (f: Filter) => void;
 }) {
   return (
-    <div className="rm-chips" role="group" aria-label="Filter the roadmap">
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Filter the roadmap">
       {FILTERS.map((f) => {
         const on = filter === f.id;
+        const late = f.id === "overdue" && counts.overdue > 0;
         return (
           <button
             key={f.id}
             type="button"
             aria-pressed={on}
-            className={`rm-chip-btn${on ? " is-on" : ""}${f.id === "overdue" && counts.overdue > 0 ? " is-late" : ""}`}
             onClick={() => onChange(on ? "all" : f.id)}
+            className={cn(
+              "min-h-11 rounded-md border px-3 text-sm font-semibold",
+              on
+                ? "border-primary bg-accent text-accent-foreground"
+                : late
+                  ? "border-[#e7a57f] bg-warn-soft text-warn-ink"
+                  : "border-input bg-card text-ink-2",
+            )}
           >
             {f.label(counts[f.id])}
           </button>
@@ -280,15 +453,25 @@ export function GroupByControl({
   onChange: (g: GroupBy) => void;
 }) {
   return (
-    <div className="rm-segmented" role="radiogroup" aria-label="Group by">
-      {GROUPS.map((g) => (
+    <div
+      className="inline-flex overflow-hidden rounded-md border border-input"
+      role="radiogroup"
+      aria-label="Group by"
+    >
+      {GROUPS.map((g, i) => (
         <button
           key={g.id}
           type="button"
           role="radio"
           aria-checked={value === g.id}
-          className={value === g.id ? "is-on" : ""}
           onClick={() => onChange(g.id)}
+          className={cn(
+            "min-h-11 px-3 text-sm",
+            i > 0 && "border-l border-input",
+            value === g.id
+              ? "bg-accent font-semibold text-accent-foreground"
+              : "bg-card text-ink-2",
+          )}
         >
           {g.label}
         </button>
@@ -297,26 +480,71 @@ export function GroupByControl({
   );
 }
 
+/**
+ * Tickets missing planning details: those with no due date can't be placed on the timeline;
+ * the rest are on it but lack a start date or an assignee.
+ */
 export function Tray({ items }: { items: TrayItem[] }) {
+  return (
+    <>
+      <TrayGroup
+        id="tray-h"
+        title="Can't be placed on the timeline"
+        hint="These tickets are on the milestone but have no due date."
+        items={items.filter((t) => t.missing.includes("due date"))}
+      />
+      <TrayGroup
+        id="tray-more-h"
+        title="Missing a start date or assignee"
+        hint="On the timeline, but GitLab doesn't say when they start or who has them."
+        items={items.filter((t) => !t.missing.includes("due date"))}
+      />
+    </>
+  );
+}
+
+function TrayGroup({
+  id,
+  title,
+  hint,
+  items,
+}: {
+  id: string;
+  title: string;
+  hint: string;
+  items: TrayItem[];
+}) {
   if (items.length === 0) return null;
   return (
-    <section className="rm-tray" aria-labelledby="tray-h">
-      <h3 id="tray-h">Missing planning details</h3>
-      <p className="rm-meta">
-        These tickets are on the milestone but have no start date, due date or assignee. Tickets
-        with no due date can't be placed on the timeline.
-      </p>
-      <ul>
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 id={id} className="text-base font-bold">
+          {title}
+        </h3>
+        <span className="text-muted-foreground">{hint}</span>
+      </div>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         {items.map(({ item, missing }) => (
-          <li key={item.ref} className="rm-tray-card">
-            <a className="rm-ref" href={item.webUrl}>
-              {item.ref}
-            </a>
-            <span className="rm-title">{item.title}</span>
-            <span className="rm-meta">
-              {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}
-            </span>
-            <span className="rm-meta is-late">Missing: {missing.join(", ")}</span>
+          <li
+            key={item.ref}
+            className="flex flex-col gap-1 rounded-lg border border-dashed border-input bg-[#fbfbfc] p-3"
+          >
+            <div className="flex items-center gap-2">
+              <a
+                href={item.webUrl}
+                className="font-mono text-xs text-primary no-underline hover:underline"
+              >
+                {item.ref}
+              </a>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+              </span>
+            </div>
+            <span className="font-medium">{item.title}</span>
+            <span className="text-xs text-warn-ink">Missing: {missing.join(", ")}</span>
           </li>
         ))}
       </ul>
@@ -340,17 +568,24 @@ export function CopyMermaid({ text, filtered }: { text: string; filtered: boolea
     }
   };
   return (
-    <div className="rm-copy">
-      <button type="button" className="rm-chip-btn" onClick={copy}>
+    <div className="flex flex-col gap-1">
+      <Button type="button" variant="outline" onClick={copy}>
+        {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {state === "copied" ? "Copied" : filtered ? "Copy this view as Mermaid" : "Copy as Mermaid"}
-      </button>
-      <span role="status" className="rm-meta">
+      </Button>
+      <span role="status" className="text-xs text-muted-foreground">
         {state === "copied" ? "Paste it into a GitLab milestone description." : ""}
       </span>
       {state === "manual" && (
-        <label className="rm-copy-manual">
+        <label className="flex flex-col gap-1 text-sm">
           Copy this into a GitLab milestone description:
-          <textarea readOnly rows={8} value={text} onFocus={(e) => e.currentTarget.select()} />
+          <textarea
+            readOnly
+            rows={8}
+            value={text}
+            onFocus={(e) => e.currentTarget.select()}
+            className="rounded-md border border-input p-2 font-mono text-xs"
+          />
         </label>
       )}
     </div>
@@ -362,43 +597,65 @@ export function RoadmapList({
   layout,
   milestoneTitle,
   filter = "all",
+  hiddenClosed = 0,
 }: {
   layout: RoadmapLayout;
   milestoneTitle: string;
   filter?: Filter;
+  hiddenClosed?: number;
 }) {
   const n = layout.days.length;
   const pct = (col: number) => `${((col - 1) / n) * 100}%`;
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
-    <section className="rm-list" aria-label={`Roadmap for ${milestoneTitle}`}>
-      <EmptyNotes layout={layout} filter={filter} />
+    <section aria-label={`Roadmap for ${milestoneTitle}`} className="flex flex-col gap-2 sm:hidden">
+      <EmptyNotes layout={layout} filter={filter} hiddenClosed={hiddenClosed} />
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
-          <h3 className="rm-list-lane">
+          <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
             {lane.person !== undefined && <Avatar person={lane.person} />}
             {lane.title}
-            <small>
+            <span className="ml-auto text-sm font-normal text-muted-foreground">
               {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
-            </small>
+            </span>
           </h3>
-          <ul>
+          <ul className="flex flex-col gap-2">
             {lane.bars.map((bar) => {
               const meta = barMeta(bar);
               return (
-                <li key={bar.item.ref} className="rm-list-card">
-                  <div className="rm-list-top">
-                    <a className="rm-ref" href={bar.item.webUrl}>
+                <li
+                  key={bar.item.ref}
+                  className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={bar.item.webUrl}
+                      className="font-mono text-xs text-primary no-underline"
+                    >
                       {bar.item.ref}
                     </a>
-                    <span className={`rm-chip st-${bar.status}`}>{STATUS_LABEL[bar.status]}</span>
+                    <span
+                      className={cn(
+                        "rounded px-1.5 py-px text-[11px] font-semibold",
+                        CHIP[bar.status],
+                      )}
+                    >
+                      {STATUS_LABEL[bar.status]}
+                    </span>
                   </div>
-                  <span className="rm-title">{bar.item.title}</span>
-                  <span className={`rm-meta${meta.late ? " is-late" : ""}`}>{meta.text}</span>
-                  <span className="rm-mini" aria-hidden="true">
+                  <span>{bar.item.title}</span>
+                  <span
+                    className={cn(
+                      "text-xs",
+                      meta.late ? "font-semibold text-warn-ink" : "text-muted-foreground",
+                    )}
+                  >
+                    {meta.text}
+                  </span>
+                  <span aria-hidden="true" className="relative mt-1 block h-2 rounded bg-muted">
                     {bar.tail && (
                       <span
-                        className="rm-mini-tail"
+                        className={cn("absolute inset-y-0 rounded-r", TAIL)}
                         style={{
                           left: pct(bar.tail.startCol),
                           width: `${((bar.tail.endCol - bar.tail.startCol) / n) * 100}%`,
@@ -406,13 +663,18 @@ export function RoadmapList({
                       />
                     )}
                     <span
-                      className={`rm-mini-bar st-${bar.status}`}
+                      className={cn("absolute inset-y-0 rounded", BAR[bar.status])}
                       style={{
                         left: pct(bar.startCol),
                         width: `${((bar.endCol - bar.startCol) / n) * 100}%`,
                       }}
                     />
-                    {todayLeft && <span className="rm-mini-today" style={{ left: todayLeft }} />}
+                    {todayLeft && (
+                      <span
+                        className="absolute -inset-y-1 w-0.5 bg-primary"
+                        style={{ left: todayLeft }}
+                      />
+                    )}
                   </span>
                 </li>
               );
@@ -425,21 +687,31 @@ export function RoadmapList({
 }
 
 /** Empty-state and "see the tray" notes, shared by the chart and the phone list. */
-function EmptyNotes({ layout, filter }: { layout: RoadmapLayout; filter: Filter }) {
+function EmptyNotes({
+  layout,
+  filter,
+  hiddenClosed,
+}: {
+  layout: RoadmapLayout;
+  filter: Filter;
+  hiddenClosed: number;
+}) {
   return (
     <>
       {layout.lanes.length === 0 && (
-        <p className="rm-empty" style={{ position: "relative" }}>
-          {filter === "all"
-            ? "No tickets with dates in this milestone yet."
-            : "No tickets on the timeline match this filter."}
+        <p className="relative px-4 py-3 text-muted-foreground">
+          {hiddenClosed > 0
+            ? `All ${hiddenClosed} ticket${hiddenClosed === 1 ? " here is" : "s here are"} closed; turn on Closed tickets to see ${hiddenClosed === 1 ? "it" : "them"}.`
+            : filter === "all"
+              ? "No tickets with dates in this milestone yet."
+              : "No tickets on the timeline match this filter."}
         </p>
       )}
       {filter === "need_dates" && layout.unplacedCount > 0 && (
-        <p className="rm-empty" style={{ position: "relative" }}>
+        <p className="relative px-4 py-3 text-muted-foreground">
           {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no due
-          date and {layout.unplacedCount === 1 ? "is" : "are"} listed under "Missing planning
-          details" below.
+          date and {layout.unplacedCount === 1 ? "is" : "are"} listed under "Can't be placed on the
+          timeline" below.
         </p>
       )}
     </>

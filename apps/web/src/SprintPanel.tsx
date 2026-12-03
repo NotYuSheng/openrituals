@@ -1,4 +1,7 @@
 import {
+  type AvailabilityResponse,
+  AvailabilityResponseSchema,
+  type CapacityResponse,
   DEFAULT_STATUS_LABELS,
   type MilestonesResponse,
   MilestonesResponseSchema,
@@ -7,8 +10,13 @@ import {
   type StatusLabels,
   type SyncInfo,
   TeamSettingsSchema,
+  TIME_OFF_LABELS,
 } from "@openrituals/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLink, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { fetchParsed } from "./api.js";
 import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
@@ -17,12 +25,19 @@ import {
   CopyMermaid,
   FilterChips,
   GroupByControl,
+  type LaneCapacity,
+  type LaneOff,
   localToday,
   Roadmap,
   RoadmapList,
   Tray,
 } from "./Roadmap.js";
-import { buildRoadmap, type Filter, type GroupBy } from "./roadmapLayout.js";
+import {
+  buildRoadmap,
+  type Filter,
+  type GroupBy,
+  type Roadmap as Layout,
+} from "./roadmapLayout.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -55,25 +70,33 @@ function SyncLine({
     return () => clearInterval(id);
   }, []);
   return (
-    <div
-      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, color: "#59606B" }}
-    >
+    <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
       <span>Synced from GitLab {syncedAgo(sync.syncedAt)}</span>
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={busy}
-        style={{ minHeight: 44, padding: "0 14px" }}
-      >
+      <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={busy}>
+        <RefreshCw aria-hidden="true" className={busy ? "animate-spin" : ""} />
         {busy ? "Refreshing…" : "Refresh"}
-      </button>
+      </Button>
       {sync.stale && (
-        <span role="status" style={{ color: "#8A3A0B" }}>
+        <span role="status" className="text-warn-ink">
           Showing the last good copy. {sync.warning}
         </span>
       )}
     </div>
   );
+}
+
+/** "11 Nov – 7 Dec · 4 weeks". */
+export function sprintSpan(start: string | null, due: string | null): string | null {
+  if (!start || !due) return null;
+  const d = (x: string) =>
+    new Date(`${x}T12:00:00Z`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  const days = (Date.parse(`${due}T12:00:00Z`) - Date.parse(`${start}T12:00:00Z`)) / 86_400_000 + 1;
+  const weeks = Math.round(days / 7);
+  return `${d(start)} – ${d(due)} · ${weeks} week${weeks === 1 ? "" : "s"}`;
 }
 
 export function SprintPanel({ group, view: fixed }: { group: string; view?: "roadmap" | "plan" }) {
@@ -169,8 +192,8 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
   useEffect(() => loadSprint(), [loadSprint]);
 
   return (
-    <section aria-labelledby="sprint-h" style={{ marginTop: 32 }}>
-      <h2 id="sprint-h" style={{ fontSize: 20 }}>
+    <section aria-labelledby="sprint-h" className="flex flex-col gap-4 py-6">
+      <h2 id="sprint-h" className={fixed === "roadmap" ? "sr-only" : "text-xl font-bold"}>
         {fixed ? (fixed === "plan" ? "Planning" : "Roadmap") : "Sprint"}
       </h2>
       {group && !fixed && (
@@ -193,69 +216,16 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
       {/* Keyed by group: a plan never carries state from another group. */}
       {group && view === "plan" && <PlanView key={group} group={group} />}
       {view === "roadmap" && (
-        <>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
-            {milestones.kind === "ok" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <label htmlFor="milestone-select">Milestone</label>
-                <select
-                  id="milestone-select"
-                  value={milestone}
-                  onChange={(e) => setMilestone(e.target.value)}
-                  style={{ minHeight: 40 }}
-                >
-                  {milestones.value.milestones.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.title}
-                      {m.state === "closed" ? " (closed)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {!group && <p>Choose a GitLab group above.</p>}
-          {milestones.kind === "loading" && <p>Loading milestones…</p>}
-          {milestones.kind === "error" && <p role="alert">{milestones.message}</p>}
-          {milestones.kind === "ok" && milestones.value.sync.stale && (
-            <p role="status" style={{ color: "#8A3A0B" }}>
-              Milestones may be out of date. {milestones.value.sync.warning}
-            </p>
-          )}
-          {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
-            <p>This group has no milestones yet.</p>
-          )}
-
-          {sprint.kind === "loading" && <p>Loading the sprint from GitLab…</p>}
-          {sprint.kind === "error" && <p role="alert">{sprint.message}</p>}
-          {sprint.kind === "ok" && (
-            <>
-              <SyncLine
-                sync={sprint.value.sync}
-                onRefresh={() => loadSprint(true)}
-                busy={refreshing}
-              />
-              {sprint.value.sprint.truncated && (
-                <p role="status" style={{ color: "#8A3A0B" }}>
-                  This milestone has more tickets than OpenRituals loads (5,000); totals are
-                  incomplete.
-                </p>
-              )}
-              <p>
-                {sprint.value.sprint.milestone.startDate ?? "?"} →{" "}
-                {sprint.value.sprint.milestone.dueDate ?? "?"} · {sprint.value.sprint.items.length}{" "}
-                tickets
-              </p>
-              <RoadmapSection sprint={sprint.value.sprint} statusLabels={statusLabels} />
-              <CapacitySection
-                group={group}
-                milestone={sprint.value.sprint.milestone.id}
-                syncedAt={sprint.value.sync.syncedAt}
-              />
-            </>
-          )}
-        </>
+        <RoadmapPage
+          group={group}
+          milestones={milestones}
+          milestone={milestone}
+          setMilestone={setMilestone}
+          sprint={sprint}
+          refreshing={refreshing}
+          onRefresh={() => loadSprint(true)}
+          statusLabels={statusLabels}
+        />
       )}
     </section>
   );
@@ -288,14 +258,200 @@ export function writeViewParams(
   return out ? `?${out}` : "";
 }
 
-function RoadmapSection({
+function RoadmapPage({
+  group,
+  milestones,
+  milestone,
+  setMilestone,
   sprint,
+  refreshing,
+  onRefresh,
   statusLabels,
 }: {
-  sprint: Parameters<typeof Roadmap>[0]["sprint"];
+  group: string;
+  milestones: Load<MilestonesResponse>;
+  milestone: string;
+  setMilestone: (id: string) => void;
+  sprint: Load<SprintResponse>;
+  refreshing: boolean;
+  onRefresh: () => void;
   statusLabels: StatusLabels;
 }) {
+  const id = useId();
+  const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
+  const s = sprint.kind === "ok" ? sprint.value.sprint : null;
+  const span = s ? sprintSpan(s.milestone.startDate, s.milestone.dueDate) : null;
+  const closed = s ? s.items.filter((i) => i.state === "closed").length : 0;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-2xl font-bold">{s?.milestone.title ?? "Roadmap"}</h3>
+        {span && (
+          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-sm">
+            {span}
+          </span>
+        )}
+        {s && (
+          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-sm">
+            {closed} of {s.items.length} closed
+          </span>
+        )}
+        <div className="flex flex-wrap items-end gap-2 sm:ml-auto">
+          {milestones.kind === "ok" && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-m`} className="text-muted-foreground">
+                Milestone
+              </Label>
+              <select
+                id={`${id}-m`}
+                value={milestone}
+                onChange={(e) => setMilestone(e.target.value)}
+                className="h-11 rounded-md border border-input bg-card px-3"
+              >
+                {milestones.value.milestones.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                    {m.state === "closed" ? " (closed)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {s?.milestone.webUrl && (
+            <Button asChild>
+              <a href={s.milestone.webUrl} target="_blank" rel="noreferrer noopener">
+                Open milestone in GitLab
+                <ExternalLink aria-hidden="true" />
+              </a>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {milestones.kind === "loading" && <p>Loading milestones…</p>}
+      {milestones.kind === "error" && (
+        <p role="alert" className="text-warn-ink">
+          {milestones.message}
+        </p>
+      )}
+      {milestones.kind === "ok" && milestones.value.sync.stale && (
+        <p role="status" className="text-warn-ink">
+          Milestones may be out of date. {milestones.value.sync.warning}
+        </p>
+      )}
+      {milestones.kind === "ok" && milestones.value.milestones.length === 0 && (
+        <p>This group has no milestones yet.</p>
+      )}
+      {sprint.kind === "loading" && <p>Loading the sprint from GitLab…</p>}
+      {sprint.kind === "error" && (
+        <p role="alert" className="text-warn-ink">
+          {sprint.message}
+        </p>
+      )}
+      {sprint.kind === "ok" && (
+        <>
+          <SyncLine sync={sprint.value.sync} onRefresh={onRefresh} busy={refreshing} />
+          {sprint.value.sprint.truncated && (
+            <p role="status" className="text-warn-ink">
+              This milestone has more tickets than OpenRituals loads (5,000); totals are incomplete.
+            </p>
+          )}
+          <RoadmapSection
+            group={group}
+            sprint={sprint.value.sprint}
+            syncedAt={sprint.value.sync.syncedAt}
+            statusLabels={statusLabels}
+            capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
+          />
+          <div className="legacy">
+            <CapacitySection
+              group={group}
+              milestone={sprint.value.sprint.milestone.id}
+              syncedAt={sprint.value.sync.syncedAt}
+              onData={setCapacity}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Each person lane's time off as grid columns, from the availability in the chart's range. */
+export function laneTimeOff(
+  layout: Pick<Layout, "days">,
+  data: Pick<AvailabilityResponse, "people" | "timeOff">,
+): Map<string, LaneOff[]> {
+  const out = new Map<string, LaneOff[]>();
+  const first = layout.days[0]?.date;
+  const last = layout.days.at(-1)?.date;
+  if (!first || !last) return out;
+  const col = (date: string) => layout.days.findIndex((d) => d.date === date) + 1;
+  for (const t of data.timeOff) {
+    const person = data.people.find((p) => p.gitlabUserId === t.gitlabUserId);
+    if (!person || t.endDate < first || t.startDate > last) continue;
+    const from = t.startDate < first ? first : t.startDate;
+    const to = t.endDate > last ? last : t.endDate;
+    const half = t.portion === "am" ? " (morning)" : t.portion === "pm" ? " (afternoon)" : "";
+    const key = `@${person.username}`;
+    const lane = out.get(key) ?? [];
+    const startCol = col(from);
+    const endCol = col(to) + 1;
+    // Overlapping entries go on the next row down, so none hides another.
+    let row = 1;
+    while (lane.some((o) => o.row === row && o.startCol < endCol && startCol < o.endCol)) row++;
+    lane.push({
+      id: t.id,
+      startCol,
+      endCol,
+      row,
+      label: `${TIME_OFF_LABELS[t.kind]}${half}`,
+      dates: from === to ? from : `${from} to ${to}`,
+    });
+    out.set(key, lane);
+  }
+  return out;
+}
+
+/** "10 d available · ~15 d estimated · 2 d logged" per person lane, from capacity. */
+export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">) {
+  const out = new Map<string, LaneCapacity>();
+  const d = (s: number) => Math.round((s / 3600 / c.hoursPerDay) * 10) / 10;
+  for (const p of c.people) {
+    const est = d(p.estimate);
+    const parts = [
+      p.availableDays === null ? null : `${p.availableDays} d available`,
+      `~${est} d estimated`,
+      p.spent ? `${d(p.spent)} d logged` : null,
+    ].filter(Boolean);
+    out.set(`@${p.username}`, {
+      text: parts.join(" · "),
+      over: p.availableDays !== null && est > p.availableDays,
+    });
+  }
+  return out;
+}
+
+function RoadmapSection({
+  group,
+  sprint,
+  syncedAt,
+  statusLabels,
+  capacity,
+}: {
+  group: string;
+  sprint: Parameters<typeof Roadmap>[0]["sprint"];
+  /** A refresh from GitLab reloads time off too. */
+  syncedAt: string;
+  statusLabels: StatusLabels;
+  /** From the capacity table below, loaded once for both. */
+  capacity: CapacityResponse | null;
+}) {
   const [view, setView] = useState(() => readViewParams(window.location.search));
+  // As drafted: leave on, closed tickets off.
+  const [showLeave, setShowLeave] = useState(true);
+  const [showClosed, setShowClosed] = useState(false);
+  const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const update = (next: Partial<typeof view>) => {
     const merged = { ...view, ...next };
     setView(merged);
@@ -307,16 +463,53 @@ function RoadmapSection({
     );
   };
   const today = localToday();
-  const layout = buildRoadmap(sprint, today, { ...view, statusLabels });
+  const full = buildRoadmap(sprint, today, { ...view, statusLabels });
+  const layout: Layout = showClosed
+    ? full
+    : {
+        ...full,
+        // Hides closed tickets only: an open ticket with the Done label still shows.
+        lanes: full.lanes
+          .map((l) => ({ ...l, bars: l.bars.filter((b) => b.item.state !== "closed") }))
+          .filter((l) => l.bars.length > 0),
+      };
+  const hiddenClosed = showClosed
+    ? 0
+    : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0);
+  const from = full.days[0]?.date;
+  const to = full.days.at(-1)?.date;
+
+  // Time off for the lanes: an extra, so a failure just leaves it out.
+  // syncedAt is a dependency only so a refresh from GitLab reloads it too.
+  useEffect(() => {
+    let live = true;
+    setAvailability(null);
+    if (from && to) {
+      fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
+        AvailabilityResponseSchema.parse(v),
+      )
+        .then((v) => live && setAvailability(v))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [group, from, to, syncedAt]);
+
+  const person = view.groupBy === "person";
   return (
     <>
-      <div className="rm-controls">
+      <div className="flex flex-wrap items-center gap-3">
         <FilterChips
-          counts={layout.counts}
+          counts={full.counts}
           filter={view.filter}
           onChange={(filter) => update({ filter })}
         />
-        <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
+        <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+          <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
+          {person && <Toggle label="Leave & exams" checked={showLeave} onChange={setShowLeave} />}
+          <Toggle label="Closed tickets" checked={showClosed} onChange={setShowClosed} />
+        </div>
       </div>
       <Roadmap
         sprint={sprint}
@@ -324,18 +517,51 @@ function RoadmapSection({
         groupBy={view.groupBy}
         filter={view.filter}
         layout={layout}
+        hiddenClosed={hiddenClosed}
+        offByLane={
+          person && showLeave && availability ? laneTimeOff(full, availability) : undefined
+        }
+        capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
-      <RoadmapList layout={layout} milestoneTitle={sprint.milestone.title} filter={view.filter} />
-      <CopyMermaid
-        text={toMermaid(
-          sprint,
-          today,
-          layout.lanes.flatMap((l) => l.bars.map((b) => b.item)),
-          statusLabels,
-        )}
-        filtered={view.filter !== "all"}
+      <RoadmapList
+        layout={layout}
+        milestoneTitle={sprint.milestone.title}
+        filter={view.filter}
+        hiddenClosed={hiddenClosed}
       />
-      <Tray items={layout.tray} />
+      <div className="flex flex-wrap items-start gap-3">
+        <CopyMermaid
+          text={toMermaid(
+            sprint,
+            today,
+            // The whole filtered view, closed tickets included: the toggle only tidies the chart.
+            full.lanes.flatMap((l) => l.bars.map((b) => b.item)),
+            statusLabels,
+          )}
+          filtered={view.filter !== "all"}
+        />
+      </div>
+      <Tray items={full.tray} />
     </>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-11 items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+      <Label htmlFor={id} className="min-h-11 font-normal text-ink-2">
+        {label}
+      </Label>
+    </div>
   );
 }
