@@ -13,6 +13,9 @@ import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
+/** Pages rebuilt on the UI kit (#78); the rest render inside `.legacy`. */
+const REBUILT = new Set(["today"]);
+
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
 
 const SIGNIN_ERRORS: Record<string, string> = {
@@ -170,9 +173,10 @@ export function App() {
           </div>
         </header>
       )}
-      {/* Screens not rebuilt on the new kit yet keep their old look inside .legacy (#78). */}
-      <main className="legacy mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal sm:px-6 sm:pb-12">
-        <OfflineBanner />
+      <main className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal sm:px-6 sm:pb-12">
+        <div className="legacy">
+          <OfflineBanner />
+        </div>
 
         {signinError && (
           <p role="alert" style={{ color: "#8A3A0B" }}>
@@ -183,7 +187,7 @@ export function App() {
         {meta.kind === "error" && <p role="alert">API not reachable: {meta.message}</p>}
 
         {meta.kind === "ok" && me.kind === "error" && (
-          <section aria-label="Sign-in status">
+          <section aria-label="Sign-in status" className="legacy">
             <p role="alert" style={{ color: "#8A3A0B" }}>
               Couldn't check your sign-in: {me.message}
             </p>
@@ -200,12 +204,17 @@ export function App() {
           // Pages are mounted on first visit and kept, so switching back keeps their state.
           [...new Set([...visited].map(instanceOf))].map((instance) => (
             <div key={instance} hidden={instanceOf(page) !== instance}>
-              {pageFor(instance, signedIn.gitlabUserId)}
+              {/* Screens not rebuilt on the kit yet keep their old look inside .legacy (#78). */}
+              {REBUILT.has(instance) ? (
+                pageFor(instance, signedIn.gitlabUserId)
+              ) : (
+                <div className="legacy">{pageFor(instance, signedIn.gitlabUserId)}</div>
+              )}
             </div>
           ))}
 
         {meta.kind === "ok" && me.kind === "ok" && !me.value && (
-          <section aria-label="Sign in">
+          <section aria-label="Sign in" className="legacy">
             {meta.value.signIn.gitlab ? (
               <a
                 href={`/auth/login?returnTo=${returnTo}`}
@@ -232,7 +241,7 @@ export function App() {
         )}
 
         {meta.kind === "ok" && (
-          <p className="text-muted-foreground">
+          <p className="legacy text-muted-foreground">
             API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
             <a href="/docs">API docs</a>
             <InstallHint />
