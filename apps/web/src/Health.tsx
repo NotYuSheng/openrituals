@@ -678,15 +678,18 @@ function NeedsAttention({ health }: { health: HealthResponse }) {
                 return (
                   <tr key={t.ref} className="border-t border-[#eef0f3] align-top">
                     <th scope="row" className="px-5 py-2.5 text-left font-normal">
+                      {/* Ref and title are one link, so the target is 44 px tall. */}
                       <a
                         href={t.webUrl}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="font-mono text-xs text-primary no-underline hover:underline"
+                        className="group flex min-h-11 flex-col justify-center no-underline"
                       >
-                        {t.ref}
+                        <span className="font-mono text-xs text-primary group-hover:underline">
+                          {t.ref}
+                        </span>
+                        <span className="text-ink-2">{t.title}</span>
                       </a>
-                      <span className="block text-ink-2">{t.title}</span>
                     </th>
                     <td className="px-3 py-2.5">
                       {t.assignees.map((a) => a.name).join(", ") || "Unassigned"}

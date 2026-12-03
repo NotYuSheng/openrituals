@@ -156,7 +156,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
             href={e.url}
             target="_blank"
             rel="noreferrer noopener"
-            className={cn(cls, "no-underline hover:underline")}
+            className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
           >
             {text}
           </a>
