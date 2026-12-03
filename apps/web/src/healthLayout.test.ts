@@ -143,3 +143,74 @@ describe("splitLabels", () => {
     ]);
   });
 });
+
+describe("health page texts", () => {
+  it("says when, how many days are left and when the sprint ends", async () => {
+    const { asOfText } = await import("./Health.js");
+    expect(
+      asOfText({
+        today: "2026-11-29",
+        range: { from: "2026-11-11", to: "2026-12-07" },
+      }),
+    ).toBe("As of Sun 29 Nov · 6 working days left · sprint ends Mon 7 Dec");
+    expect(asOfText({ today: "2026-11-29", range: null })).toBe("As of Sun 29 Nov");
+  });
+
+  it("tags a ticket by its worst problem", async () => {
+    const { problemTag } = await import("./Health.js");
+    const r = (rule: string) => ({ rule, level: "amber", message: "", refs: [] }) as never;
+    expect(problemTag({ reasons: [r("overdue"), r("blocked")] }).text).toBe("Blocked");
+    expect(problemTag({ reasons: [r("status_conflict")] }).text).toBe("Two statuses");
+  });
+
+  it("says what a remaining day holds", async () => {
+    const { dayWhat } = await import("./Health.js");
+    const day = (over: Record<string, unknown>) =>
+      ({
+        date: "2026-12-01",
+        weekday: "Tue",
+        available: 1,
+        holiday: false,
+        usualOff: false,
+        ...over,
+      }) as never;
+    const timeOff = [
+      { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
+    ] as never;
+    expect(dayWhat(day({ available: 0 }), timeOff, 2)).toBe("Exam");
+    expect(dayWhat(day({ available: 0.5 }), timeOff, 2)).toBe("Exam (half)");
+    expect(dayWhat(day({}), timeOff, 3)).toBe("Work");
+    expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3)).toBe("Holiday");
+  });
+});
+
+describe("health page review fixes", () => {
+  it("leaves public holidays out of the days left", async () => {
+    const { asOfText } = await import("./Health.js");
+    const h = { today: "2026-11-29", range: { from: "2026-11-11", to: "2026-12-07" } };
+    expect(asOfText(h, new Set(["2026-12-02"]))).toBe(
+      "As of Sun 29 Nov · 5 working days left · sprint ends Mon 7 Dec",
+    );
+  });
+
+  it("names every kind of time off on a day, and tags unknown problems neutrally", async () => {
+    const { dayWhat, problemTag, orList, redRules } = await import("./Health.js");
+    const day = {
+      date: "2026-12-01",
+      weekday: "Tue",
+      available: 0,
+      holiday: false,
+      usualOff: false,
+    };
+    const timeOff = [
+      { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
+      { gitlabUserId: 2, kind: "leave", startDate: "2026-12-01", endDate: "2026-12-01" },
+    ] as never;
+    expect(dayWhat(day as never, timeOff, 2)).toBe("Exam + Leave");
+    expect(problemTag({ reasons: [{ rule: "new_rule" } as never] }).text).toBe("At risk");
+    expect(orList(["a", "b", "c"])).toBe("a, b or c");
+    expect(orList(redRules({ redLoad: 1.2, redUnfit: true, redBlocked: false } as never))).toBe(
+      "the work left is over 120% of the days left or a ticket can't be finished before it's due",
+    );
+  });
+});
