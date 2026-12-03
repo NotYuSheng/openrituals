@@ -73,22 +73,25 @@ const LEVEL: Record<RagLevel, { ink: string; box: string; mark: React.ReactNode 
   },
 };
 
-/** Working days (Monday to Friday) from `from` to `to`, both included. */
-const weekdays = (from: string, to: string) => {
+/** Working days (Monday to Friday, less public holidays) from `from` to `to`, both included. */
+const weekdays = (from: string, to: string, holidays: ReadonlySet<string>) => {
   let n = 0;
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
-    if (dow !== 0 && dow !== 6) n++;
+    if (dow !== 0 && dow !== 6 && !holidays.has(d)) n++;
   }
   return n;
 };
 
 /** "As of Sun 29 Nov · 6 working days left · sprint ends Mon 7 Dec". */
-export function asOfText(h: Pick<HealthResponse, "today" | "range">): string {
+export function asOfText(
+  h: Pick<HealthResponse, "today" | "range">,
+  holidays: ReadonlySet<string> = new Set(),
+): string {
   const parts = [`As of ${longDay(h.today)}`];
   if (h.range && h.today <= h.range.to) {
     const from = h.today > h.range.from ? h.today : h.range.from;
-    const left = weekdays(from, h.range.to);
+    const left = weekdays(from, h.range.to, holidays);
     parts.push(`${left} working day${left === 1 ? "" : "s"} left`);
   }
   if (h.range) parts.push(`sprint ends ${longDay(h.range.to)}`);
@@ -103,9 +106,19 @@ const TAG: Record<RagRule, { text: string; tone: string }> = {
   status_conflict: { text: "Two statuses", tone: "bg-accent text-accent-foreground" },
   overloaded: { text: "Overloaded", tone: "bg-muted text-ink-2" },
 };
-const ORDER: RagRule[] = ["blocked", "unfit", "overdue", "status_conflict", "overloaded"];
-export const problemTag = (t: Pick<HealthTicket, "reasons">) =>
-  TAG[ORDER.find((r) => t.reasons.some((x) => x.rule === r)) ?? "overdue"];
+/** Worst first; every rule in TAG is listed (checked by the type below). */
+const ORDER = [
+  "blocked",
+  "unfit",
+  "overdue",
+  "status_conflict",
+  "overloaded",
+] as const satisfies readonly RagRule[];
+const AT_RISK = { text: "At risk", tone: "bg-muted text-ink-2" };
+export const problemTag = (t: Pick<HealthTicket, "reasons">) => {
+  const rule = ORDER.find((r) => t.reasons.some((x) => x.rule === r));
+  return rule ? TAG[rule] : AT_RISK;
+};
 
 /** What a remaining day holds for someone: work, time off (and which), a holiday, or off. */
 export function dayWhat(
@@ -115,10 +128,17 @@ export function dayWhat(
 ): string {
   if (d.holiday) return "Holiday";
   if (d.usualOff) return "Not working";
-  const t = timeOff.find(
-    (x) => x.gitlabUserId === gitlabUserId && x.startDate <= d.date && x.endDate >= d.date,
-  );
-  if (t) return d.available > 0 ? `${TIME_OFF_LABELS[t.kind]} (half)` : TIME_OFF_LABELS[t.kind];
+  // Every kind on the day, e.g. a morning exam and an afternoon off: "Exam + Leave".
+  const kinds = [
+    ...new Set(
+      timeOff
+        .filter(
+          (x) => x.gitlabUserId === gitlabUserId && x.startDate <= d.date && x.endDate >= d.date,
+        )
+        .map((x) => TIME_OFF_LABELS[x.kind]),
+    ),
+  ];
+  if (kinds.length) return d.available > 0 ? `${kinds.join(" + ")} (half)` : kinds.join(" + ");
   return d.available === 1 ? "Work" : d.available > 0 ? "Half day" : "Off";
 }
 
@@ -223,7 +243,19 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
           <h2 id="health-h" className="text-2xl font-bold">
             {h ? `${h.milestone.title} health` : "Health"}
           </h2>
-          {h && <span className="text-ink-2">{asOfText(h)}</span>}
+          {h && (
+            <span className="text-ink-2">
+              {asOfText(
+                h,
+                new Set(
+                  (availability?.key === `${group}\n${h.milestone.id}`
+                    ? (availability.data?.holidays ?? [])
+                    : []
+                  ).map((x) => x.date),
+                ),
+              )}
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-end gap-2 sm:ml-auto">
           {milestones.kind === "ok" && milestones.value.length > 0 && (
@@ -246,7 +278,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
               </select>
             </div>
           )}
-          {h && <CopySummary health={h} />}
+          {h && <CopySummary key={h.milestone.id} health={h} />}
         </div>
       </div>
 
@@ -328,7 +360,11 @@ function CopySummary({ health }: { health: HealthResponse }) {
         {state === "copied" ? "Copied" : "Copy summary for standup thread"}
       </Button>
       <span aria-live="polite" className="text-xs text-muted-foreground">
-        {state === "failed" ? "Couldn't copy; your browser blocked the clipboard." : ""}
+        {state === "failed"
+          ? "Couldn't copy; your browser blocked the clipboard."
+          : state === "copied"
+            ? "Summary copied. Paste it into your standup thread."
+            : ""}
       </span>
     </div>
   );
@@ -397,9 +433,8 @@ function People({
           availability && health.range && from && p.gitlabUserId !== null
             ? dayStrip(availability, p.gitlabUserId, from, health.range.to)
             : [];
-        const working = strip.filter(
-          (d) => !(d.usualOff && !d.holiday) || d.date === health.range?.to,
-        );
+        // Their working days, holidays and time off; days they never work are left out.
+        const working = strip.filter((d) => !(d.usualOff && !d.holiday));
         const mismatch = p.reported && p.reported.level !== p.level;
         return (
           <section
@@ -422,7 +457,9 @@ function People({
                 <h3 className="text-[17px] font-bold">{p.name}</h3>
                 <span className="text-muted-foreground">
                   @{p.username}
-                  {feed ? ` · ${lastStandup(feed, p.gitlabUserId)}` : ""}
+                  {feed && lastStandup(feed, p.gitlabUserId)
+                    ? ` · ${lastStandup(feed, p.gitlabUserId)}`
+                    : ""}
                 </span>
               </div>
               {p.gitlabUserId === myId && (
@@ -503,10 +540,18 @@ function People({
                     label="Estimated work"
                     days={toDays(p.estimate)}
                     scale={scale}
-                    colour={
-                      toDays(p.estimate) > (p.availableDays ?? 0) ? "bg-warn" : "bg-[#6b7280]"
-                    }
+                    colour="bg-[#9aa1ab]"
                   />
+                  {p.daysLeft !== null && (
+                    // What the overload rule weighs: work left against the days left.
+                    <Bar
+                      label="Work left"
+                      days={toDays(p.remaining)}
+                      scale={scale}
+                      colour={toDays(p.remaining) > p.daysLeft ? "bg-warn" : "bg-[#3b4350]"}
+                      over={toDays(p.remaining) > p.daysLeft}
+                    />
+                  )}
                   <Bar
                     label="Available (sprint)"
                     days={p.availableDays}
@@ -531,17 +576,17 @@ function People({
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
                   {working.map((d) => {
                     const last = d.date === health.range?.to;
-                    const what = last
-                      ? "Last day"
-                      : dayWhat(d, availability.timeOff, p.gitlabUserId as number);
+                    const day = dayWhat(d, availability.timeOff, p.gitlabUserId as number);
+                    // The last day says so, and still says if they're off on it.
+                    const what = last ? (day === "Work" ? "Last day" : `Last day · ${day}`) : day;
                     return (
                       <li
                         key={d.date}
                         className={cn(
                           "flex flex-col gap-0.5 rounded-lg px-1.5 py-2 text-center text-xs",
-                          last
+                          last && day === "Work"
                             ? "bg-foreground text-white"
-                            : what === "Work"
+                            : day === "Work"
                               ? "border border-[#c9d8fb] bg-accent text-accent-foreground"
                               : "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
                         )}
@@ -569,11 +614,14 @@ function Bar({
   days,
   scale,
   colour,
+  over = false,
 }: {
   label: string;
   days: number;
   scale: number;
   colour: string;
+  /** More than the days left: said in words too, not by colour alone. */
+  over?: boolean;
 }) {
   return (
     <>
@@ -584,7 +632,10 @@ function Bar({
           style={{ width: `${Math.min(100, (days / scale) * 100)}%` }}
         />
       </span>
-      <span className="text-right font-semibold">{fmt(days)} d</span>
+      <span className={cn("text-right font-semibold", over && "text-warn-ink")}>
+        {fmt(days)} d{over && <span className="block text-[11px] font-semibold">over</span>}
+        {over && <span className="sr-only"> (more than the days left)</span>}
+      </span>
     </>
   );
 }
@@ -663,6 +714,25 @@ function NeedsAttention({ health }: { health: HealthResponse }) {
   );
 }
 
+/** "a, b or c". */
+export const orList = (xs: string[]) =>
+  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+/** The amber rules as the server applies them, in the team's thresholds. */
+export const amberRules = (r: HealthResponse["settings"]["rag"]) => [
+  `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
+  `the work left is over ${pct(r.amberLoad)} of the days left`,
+  "a ticket has more than one status label",
+];
+
+export const redRules = (r: HealthResponse["settings"]["rag"]) => [
+  `the work left is over ${pct(r.redLoad)} of the days left`,
+  ...(r.redUnfit ? ["a ticket can't be finished before it's due"] : []),
+  ...(r.redBlocked ? ["a ticket is blocked"] : []),
+];
+
 /** How "the tickets say" is worked out, in the team's own thresholds. */
 function Rules({
   health,
@@ -672,7 +742,6 @@ function Rules({
   onSettings: (() => void) | null;
 }) {
   const r = health.settings.rag;
-  const pct = (n: number) => `${Math.round(n * 100)}%`;
   return (
     <section
       aria-labelledby="rules-h"
@@ -697,18 +766,13 @@ function Rules({
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
         <span>
-          <strong className="text-ok">Green</strong>: nothing past its due date, and the work left
-          fits the days left.
+          <strong className="text-ok">Green</strong>: none of the below.
         </span>
         <span>
-          <strong className="text-[#8f5f00]">Amber</strong>: {r.amberOverdueTickets} or more tickets
-          past their due date, or the work left is over {pct(r.amberLoad)} of the days left.
+          <strong className="text-[#8f5f00]">Amber</strong>: {orList(amberRules(r))}.
         </span>
         <span>
-          <strong className="text-destructive">Red</strong>: the work left is over {pct(r.redLoad)}{" "}
-          of the days left
-          {r.redUnfit ? ", a ticket can't be finished before it's due" : ""}
-          {r.redBlocked ? ", or a ticket is blocked" : ""}.
+          <strong className="text-destructive">Red</strong>: {orList(redRules(r))}.
         </span>
       </div>
     </section>

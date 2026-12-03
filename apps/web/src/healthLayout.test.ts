@@ -183,3 +183,34 @@ describe("health page texts", () => {
     expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3)).toBe("Holiday");
   });
 });
+
+describe("health page review fixes", () => {
+  it("leaves public holidays out of the days left", async () => {
+    const { asOfText } = await import("./Health.js");
+    const h = { today: "2026-11-29", range: { from: "2026-11-11", to: "2026-12-07" } };
+    expect(asOfText(h, new Set(["2026-12-02"]))).toBe(
+      "As of Sun 29 Nov · 5 working days left · sprint ends Mon 7 Dec",
+    );
+  });
+
+  it("names every kind of time off on a day, and tags unknown problems neutrally", async () => {
+    const { dayWhat, problemTag, orList, redRules } = await import("./Health.js");
+    const day = {
+      date: "2026-12-01",
+      weekday: "Tue",
+      available: 0,
+      holiday: false,
+      usualOff: false,
+    };
+    const timeOff = [
+      { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
+      { gitlabUserId: 2, kind: "leave", startDate: "2026-12-01", endDate: "2026-12-01" },
+    ] as never;
+    expect(dayWhat(day as never, timeOff, 2)).toBe("Exam + Leave");
+    expect(problemTag({ reasons: [{ rule: "new_rule" } as never] }).text).toBe("At risk");
+    expect(orList(["a", "b", "c"])).toBe("a, b or c");
+    expect(orList(redRules({ redLoad: 1.2, redUnfit: true, redBlocked: false } as never))).toBe(
+      "the work left is over 120% of the days left or a ticket can't be finished before it's due",
+    );
+  });
+});
