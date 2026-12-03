@@ -17,7 +17,7 @@ installable web app (PWA), and simple self-hosting.
 | Language        | TypeScript everywhere (one language for API, worker, MCP server and web app)                     |
 | Runtime         | Node.js (current LTS)                                                                            |
 | API framework   | Hono with `@hono/zod-openapi`: zod schemas are the source of the OpenAPI spec                    |
-| Web app         | React + Vite, with a PWA plugin for install, offline cache and push                              |
+| Web app         | React + Vite, with a PWA plugin for install, offline cache and push; UI kit in ADR 0003          |
 | Database        | PostgreSQL                                                                                       |
 | Background jobs | A Postgres-backed queue (no separate broker)                                                     |
 | Packaging       | One Docker image per container; Docker Compose for local and small installs, Helm for Kubernetes |

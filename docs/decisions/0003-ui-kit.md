@@ -1,0 +1,37 @@
+# 0003 · UI kit: shadcn/ui on Tailwind CSS
+
+- Status: accepted
+- Date: 2026-12-03
+- Issue: #78
+
+## Context
+
+The web app was built with no design library: one hand-written 3,000-line stylesheet, more
+than 150 hard-coded colours, inline styles, and the Inter font named but never loaded.
+Each screen was patched towards its design draft on its own, so screens drifted from the
+drafts and from each other.
+
+## Decision
+
+Rebuild the web app on **shadcn/ui**: accessible Radix primitives styled with **Tailwind
+CSS**, with the component source copied into `apps/web/src/components/ui` (our code, not a
+package). The theme comes from the design drafts: colours as CSS variables in
+`apps/web/src/index.css`, Inter and JetBrains Mono self-hosted (Fontsource), radii and
+44 px controls.
+
+Considered: Mantine and MUI (complete packages, but with their own look to fight), Chakra UI
+(version 3 changed a lot), and our own CSS kit (no dependencies, but accessible menus,
+dialogs and date pickers by hand).
+
+## Consequences
+
+- Screens can match the drafts exactly, since the components are ours to change.
+- Radix handles keyboard use, focus and screen readers for menus, dialogs and popovers.
+- It's the UI code AI tools write most reliably, which keeps later work consistent.
+- Licences: shadcn/ui, Radix, Tailwind and Fontsource packages are MIT (fonts OFL-1.1),
+  class-variance-authority is Apache-2.0, lucide-react is ISC: all compatible with AGPL-3.0.
+- While screens move over, the old stylesheet sits in a `legacy` CSS layer (its variables
+  prefixed `--l-`) and old screens render inside `.legacy`; both go once the last screen
+  has moved.
+- After `shadcn add`, check `package.json`: the CLI may add an npm package named `cn`
+  instead of using `@/lib/utils`.
