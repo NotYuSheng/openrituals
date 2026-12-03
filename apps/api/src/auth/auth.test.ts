@@ -56,6 +56,14 @@ function fakeGitLab() {
         web_url: `${GITLAB_PUBLIC}/sam`,
       });
     }
+    if (url.pathname === "/api/v4/groups") {
+      if (!auth || !valid.has(auth.replace("Bearer ", "")))
+        return new Response("{}", { status: 401 });
+      return Response.json([
+        { id: 5, full_path: "my-team", full_name: "My team" },
+        { id: 6, full_path: "my-team/app", full_name: "My team / App" },
+      ]);
+    }
     return new Response("not found", { status: 404 });
   };
   return { impl, calls, valid, state };
@@ -164,6 +172,24 @@ describe("GitLab sign-in", () => {
     expect(await res.json()).toMatchObject({ gitlabUserId: 3, username: "sam", name: "Sam" });
     const userCall = t.gl.calls.filter((c) => c.url === "/api/v4/user").at(-1);
     expect(userCall?.auth).toBe("Bearer access-1");
+  });
+
+  it("lists the groups you belong to, read from GitLab as you", async () => {
+    const t = setup(() => new Date());
+    const { session } = await signIn(t);
+    const res = await t.app.request("/api/v1/groups", {
+      headers: { cookie: `or_session=${session}` },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      groups: [
+        { path: "my-team", name: "My team" },
+        { path: "my-team/app", name: "My team / App" },
+      ],
+    });
+    const call = t.gl.calls.filter((c) => c.url.startsWith("/api/v4/groups")).at(-1);
+    expect(call?.auth).toBe("Bearer access-1");
+    expect((await setup().app.request("/api/v1/groups")).status).toBe(401);
   });
 
   it("returns 401 for /api/v1/me without a session", async () => {

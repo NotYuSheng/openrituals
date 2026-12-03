@@ -24,3 +24,30 @@ describe("push key changes", () => {
     expect(sameKey(null, key)).toBe(false);
   });
 });
+
+describe("sync status", () => {
+  it("says how long ago GitLab was read", async () => {
+    const { agoText } = await import("./Shell.js");
+    const now = Date.parse("2026-12-03T10:00:00Z");
+    expect(agoText("2026-12-03T09:59:40Z", now)).toBe("just now");
+    expect(agoText("2026-12-03T09:58:00Z", now)).toBe("2 min ago");
+    expect(agoText("2026-12-03T07:00:00Z", now)).toBe("3 h ago");
+    expect(agoText("2026-11-30T10:00:00Z", now)).toBe("3 days ago");
+  });
+});
+
+describe("sync time from responses", () => {
+  it("is noted from bodies that carry it, and reset for another team", async () => {
+    const { noteSync, onSync, resetSync } = await import("./sync.js");
+    const seen: (string | null)[] = [];
+    const stop = onSync((at) => seen.push(at));
+    noteSync({ milestones: [], sync: { syncedAt: "2026-12-03T09:58:00Z" } });
+    noteSync({ nothing: true });
+    noteSync(null);
+    noteSync({ sync: { syncedAt: "2026-12-03T09:58:00Z" } }); // same time: no news
+    resetSync();
+    stop();
+    noteSync({ sync: { syncedAt: "2026-12-03T10:05:00Z" } }); // after stopping: not heard
+    expect(seen).toEqual([null, "2026-12-03T09:58:00Z", null]);
+  });
+});

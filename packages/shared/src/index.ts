@@ -38,6 +38,19 @@ export const MeSchema = z
   .meta({ id: "Me" });
 export type Me = z.infer<typeof MeSchema>;
 
+/** Groups the signed-in person belongs to, for the team switcher. */
+export const GroupsResponseSchema = z
+  .object({
+    groups: z.array(
+      z.object({
+        path: z.string().meta({ example: "my-team" }),
+        name: z.string().meta({ example: "My team" }),
+      }),
+    ),
+  })
+  .meta({ id: "GroupsResponse" });
+export type GroupsResponse = z.infer<typeof GroupsResponseSchema>;
+
 /** Error body for every non-2xx JSON response. */
 export const ErrorSchema = z
   .object({

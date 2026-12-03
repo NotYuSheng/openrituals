@@ -2720,3 +2720,319 @@ td.av-total {
   min-width: 0;
   box-sizing: border-box;
 }
+
+/* App shell (#69): top bar, sections, page tabs, team switcher, avatar menu. */
+.shell-head {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.shell-bar,
+.shell-tabs {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+.shell-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+}
+
+.shell-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 16px;
+  text-decoration: none;
+}
+
+.shell-brand span {
+  color: var(--ink);
+}
+
+.shell-switch {
+  position: relative;
+}
+
+.shell-switch > button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ground);
+  color: #3b4350;
+  font: inherit;
+  cursor: pointer;
+}
+
+.shell-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 280px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(22 25 29 / 12%);
+}
+
+.shell-menu.is-right {
+  left: auto;
+  right: 0;
+}
+
+.shell-menu ul {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.shell-menu li button,
+.shell-menu > button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shell-menu li button:hover,
+.shell-menu li button[aria-current="true"] {
+  background: var(--accent-soft);
+}
+
+.shell-menu label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shell-menu-row {
+  display: flex;
+  gap: 6px;
+}
+
+.shell-menu-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+}
+
+.shell-menu-row button {
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+}
+
+.shell-sections {
+  display: flex;
+  gap: 4px;
+  margin-left: 8px;
+}
+
+.shell-sections a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #3b4350;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.shell-sections a.is-on {
+  background: #eef2fc;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.shell-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.shell-sync {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shell-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 1px solid #d5dae1;
+  border-radius: 8px;
+  background: var(--surface);
+  color: #3b4350;
+}
+
+.shell-icon.is-on {
+  border-color: var(--accent);
+  background: #eef2fc;
+}
+
+.shell-icon.is-off {
+  color: #8a94a3;
+  border-style: dashed;
+}
+
+.shell-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #3b4350;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.shell-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shell-me .shell-menu p {
+  margin: 0 0 8px;
+}
+
+.shell-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.shell-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: #3b4350;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.shell-tabs a.is-on {
+  border-bottom-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.shell-main {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 8px 24px 48px;
+  line-height: 1.5;
+}
+
+.shell-foot {
+  color: var(--muted);
+}
+
+.tabbar-off .tabbar-mark {
+  /* Not built yet: a dashed mark instead of faded text, so the label keeps its contrast. */
+  border-top: 2px dashed #8a94a3;
+  height: 0;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.settings-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.settings-card h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.settings-card dl {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.settings-card dt {
+  color: var(--muted);
+}
+
+.settings-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .shell-bar,
+  .shell-tabs,
+  .shell-main {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .shell-sections,
+  .shell-sync {
+    display: none;
+  }
+
+  .shell-main {
+    padding-bottom: 96px;
+  }
+}
+
+@media (max-width: 639px) {
+  /* One row on phones, as drafted: Settings is under Team, the inbox in the tab bar. */
+  .shell-right .shell-icon {
+    display: none;
+  }
+
+  .shell-bar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .shell-switch > button {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

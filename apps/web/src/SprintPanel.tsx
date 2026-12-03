@@ -76,7 +76,7 @@ function SyncLine({
   );
 }
 
-export function SprintPanel({ group }: { group: string }) {
+export function SprintPanel({ group, view: fixed }: { group: string; view?: "roadmap" | "plan" }) {
   /** Request counters: a response is only applied if no newer request was made since. */
   const milestonesSeq = useRef(0);
   const sprintSeq = useRef(0);
@@ -86,8 +86,11 @@ export function SprintPanel({ group }: { group: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
   // The roadmap of a sprint, or planning one (#26); kept in ?view= so links carry it.
-  const [view, setView] = useState<"roadmap" | "plan">(() =>
-    new URLSearchParams(window.location.search).get("view") === "plan" ? "plan" : "roadmap",
+  // A page in the shell fixes the view; standalone it can still be switched.
+  const [view, setView] = useState<"roadmap" | "plan">(
+    () =>
+      fixed ??
+      (new URLSearchParams(window.location.search).get("view") === "plan" ? "plan" : "roadmap"),
   );
   const chooseView = (v: "roadmap" | "plan") => {
     setView(v);
@@ -168,9 +171,9 @@ export function SprintPanel({ group }: { group: string }) {
   return (
     <section aria-labelledby="sprint-h" style={{ marginTop: 32 }}>
       <h2 id="sprint-h" style={{ fontSize: 20 }}>
-        Sprint
+        {fixed ? (fixed === "plan" ? "Planning" : "Roadmap") : "Sprint"}
       </h2>
-      {group && (
+      {group && !fixed && (
         <div className="rm-segmented" role="radiogroup" aria-label="View">
           {(["roadmap", "plan"] as const).map((v) => (
             <button
