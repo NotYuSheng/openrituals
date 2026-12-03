@@ -3,6 +3,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   type ApiError,
   ErrorSchema,
+  GroupsResponseSchema,
   type Health,
   HealthSchema,
   MeSchema,
@@ -91,6 +92,18 @@ const meRoute = createRoute({
   },
 });
 
+const groupsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/groups",
+  tags: ["auth"],
+  summary: "Groups you belong to (up to 100), for choosing a team; read from GitLab as you",
+  responses: {
+    200: json(GroupsResponseSchema, "Your groups"),
+    401: json(ErrorSchema, "Not signed in, or the GitLab session has expired"),
+    502: json(ErrorSchema, "GitLab could not be reached or returned an error"),
+  },
+});
+
 const unauthenticated = (message = "Sign in with GitLab first"): ApiError => ({
   error: "unauthenticated",
   message,
@@ -159,6 +172,31 @@ export function createApp(deps: AppDeps) {
         return c.json(unauthenticated("Your GitLab session expired; sign in again"), 401);
       }
       console.error("GitLab request for /api/v1/me failed", err);
+      const message =
+        err instanceof GitLabError
+          ? `GitLab returned ${err.status}`
+          : "GitLab could not be reached";
+      return c.json({ error: "gitlab_unavailable", message }, 502);
+    }
+  });
+
+  app.openapi(groupsRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !gitlab) return c.json(unauthenticated(), 401);
+    try {
+      const raw = z
+        .array(z.object({ full_path: z.string(), full_name: z.string() }))
+        .parse(
+          await gitlab.json(
+            session,
+            "/api/v4/groups?min_access_level=10&per_page=100&order_by=path&sort=asc",
+          ),
+        );
+      return c.json({ groups: raw.map((g) => ({ path: g.full_path, name: g.full_name })) }, 200);
+    } catch (err) {
+      if (err instanceof SessionExpiredError) {
+        return c.json(unauthenticated("Your GitLab session expired; sign in again"), 401);
+      }
       const message =
         err instanceof GitLabError
           ? `GitLab returned ${err.status}`

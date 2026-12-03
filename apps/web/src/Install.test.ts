@@ -24,3 +24,14 @@ describe("push key changes", () => {
     expect(sameKey(null, key)).toBe(false);
   });
 });
+
+describe("sync status", () => {
+  it("says how long ago GitLab was read", async () => {
+    const { agoText } = await import("./Shell.js");
+    const now = Date.parse("2026-12-03T10:00:00Z");
+    expect(agoText("2026-12-03T09:59:40Z", now)).toBe("just now");
+    expect(agoText("2026-12-03T09:58:00Z", now)).toBe("2 min ago");
+    expect(agoText("2026-12-03T07:00:00Z", now)).toBe("3 h ago");
+    expect(agoText("2026-11-30T10:00:00Z", now)).toBe("3 days ago");
+  });
+});

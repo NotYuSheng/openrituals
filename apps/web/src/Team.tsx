@@ -45,17 +45,26 @@ type Editing =
   | { kind: "pattern"; person: TeamMember };
 
 /** Team → Availability (#17): who is around, day by day. */
-export function TeamPage({ group }: { group: string }) {
+export function TeamPage({
+  group,
+  view: fixed,
+}: {
+  group: string;
+  /** A page in the shell fixes the view; standalone it can still be switched. */
+  view?: "availability" | "calendar";
+}) {
   const today = localToday();
   const [from, setFrom] = useState(() => startOfWeek(today));
   const to = addDays(from, WEEKS * 7 - 1);
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
   // Weeks of availability, or the month calendar (#22); kept in ?view= so links carry it.
-  const [view, setView] = useState<"availability" | "calendar">(() =>
-    new URLSearchParams(window.location.search).get("view") === "calendar"
-      ? "calendar"
-      : "availability",
+  const [view, setView] = useState<"availability" | "calendar">(
+    () =>
+      fixed ??
+      (new URLSearchParams(window.location.search).get("view") === "calendar"
+        ? "calendar"
+        : "availability"),
   );
   const chooseView = (v: "availability" | "calendar") => {
     setView(v);
@@ -96,10 +105,10 @@ export function TeamPage({ group }: { group: string }) {
   return (
     <section aria-labelledby="team-h" style={{ marginTop: 32 }}>
       <h2 id="team-h" style={{ fontSize: 20 }}>
-        Team
+        {fixed ? (fixed === "calendar" ? "Calendar" : "Availability") : "Team"}
       </h2>
       {!group && <p>Choose a GitLab group above.</p>}
-      {group && (
+      {group && !fixed && (
         <div className="rm-segmented" role="radiogroup" aria-label="View">
           {(["availability", "calendar"] as const).map((v) => (
             <button

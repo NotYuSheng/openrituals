@@ -1,22 +1,77 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** Pages that exist so far; the rest of the tab bar is "soon". */
-export type Page = "today" | "sprint" | "health" | "rituals" | "team";
+/**
+ * Pages (#69): three sections (Sprint, Rituals, Team), each with its pages as tabs, plus
+ * Today (the phone's home). Old paths and ?view= links still open the right page.
+ */
+export type Page =
+  | "today"
+  | "roadmap"
+  | "health"
+  | "calendar"
+  | "standup"
+  | "planning"
+  | "retro"
+  | "session"
+  | "availability"
+  | "settings";
+
+export type Section = "sprint" | "rituals" | "team";
 
 export const PAGE_PATH: Record<Page, string> = {
   today: "/today",
-  sprint: "/",
+  roadmap: "/",
   health: "/health",
-  rituals: "/rituals",
-  team: "/team",
+  calendar: "/calendar",
+  standup: "/rituals/standup",
+  planning: "/rituals/planning",
+  retro: "/rituals/retro",
+  session: "/rituals",
+  availability: "/team",
+  settings: "/team/settings",
 };
 
-export function pageOf(pathname: string): Page {
-  const path = pathname.replace(/\/+$/, "");
-  const found = (Object.keys(PAGE_PATH) as Page[]).find(
-    (p) => p !== "sprint" && PAGE_PATH[p] === path,
-  );
-  return found ?? "sprint";
+export const PAGE_NAME: Record<Page, string> = {
+  today: "Today",
+  roadmap: "Roadmap",
+  health: "Health",
+  calendar: "Calendar",
+  standup: "Standup",
+  planning: "Planning",
+  retro: "Retro",
+  session: "Sprint session",
+  availability: "Availability",
+  settings: "Settings",
+};
+
+export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
+  { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar"] },
+  { id: "rituals", name: "Rituals", pages: ["standup", "planning", "retro", "session"] },
+  { id: "team", name: "Team", pages: ["availability", "settings"] },
+];
+
+/** The section a page belongs to; Today belongs to none. */
+export const sectionOf = (page: Page): Section | null =>
+  SECTIONS.find((s) => s.pages.includes(page))?.id ?? null;
+
+/** Where a section's link goes. */
+export const SECTION_HOME: Record<Section, Page> = {
+  sprint: "roadmap",
+  rituals: "standup",
+  team: "availability",
+};
+
+/** The page for a path and query, including links from before the sections existed. */
+export function pageOf(pathname: string, search = ""): Page {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  const view = new URLSearchParams(search).get("view");
+  if ((path === "/" || path === "/sprint") && view === "plan") return "planning";
+  if (path === "/rituals" && view === "retro") return "retro";
+  if (path === "/team" && view === "calendar") return "calendar";
+  if (path === "/sprint") return "roadmap";
+  if (path === "/rituals/session") return "session";
+  const found = (Object.keys(PAGE_PATH) as Page[]).find((p) => PAGE_PATH[p] === path);
+  return found ?? "roadmap";
 }
 
 /** The group in ?group=, or the instance default. */
@@ -44,9 +99,11 @@ export function setGroupInUrl(group: string) {
 
 /** The current page, following back/forward; `go` navigates without a reload. */
 export function usePage(): [Page, (page: Page, group: string) => void] {
-  const [page, setPage] = useState<Page>(() => pageOf(window.location.pathname));
+  const [page, setPage] = useState<Page>(() =>
+    pageOf(window.location.pathname, window.location.search),
+  );
   useEffect(() => {
-    const onPop = () => setPage(pageOf(window.location.pathname));
+    const onPop = () => setPage(pageOf(window.location.pathname, window.location.search));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

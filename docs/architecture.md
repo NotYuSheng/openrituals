@@ -29,6 +29,18 @@ one Docker image per container. See [decisions/0002-stack.md](decisions/0002-sta
 C4 container view: [c4-container.puml](c4-container.puml) ([PNG](c4-container.png)),
 rendered with `scripts/plantuml-gen.sh`.
 
+## Navigation
+
+The web app has three sections, each with its pages as tabs: **Sprint** (Roadmap `/`, Health
+`/health`, Calendar `/calendar`), **Rituals** (Standup `/rituals/standup`, Planning
+`/rituals/planning`, Retro `/rituals/retro`, Sprint session `/rituals`) and **Team**
+(Availability `/team`, Settings `/team/settings`), plus **Today** (`/today`), the phone's home.
+Every link carries `?group=`; links from before the sections (`?view=plan`, `?view=retro`,
+`?view=calendar`) still open the right page. The top bar has the team switcher (your groups
+from `GET /api/v1/groups`, or any path typed in), the sections, how long ago GitLab was read
+(the cached milestones' sync time), the agent inbox (a placeholder until drafts, #31),
+Settings and your avatar with sign-out. Phones get a bottom tab bar instead.
+
 ## Data ownership
 
 | Data                                                          | Lives in                            |

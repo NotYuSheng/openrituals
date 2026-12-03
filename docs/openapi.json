@@ -134,6 +134,34 @@
           "message"
         ]
       },
+      "GroupsResponse": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "example": "my-team"
+                },
+                "name": {
+                  "type": "string",
+                  "example": "My team"
+                }
+              },
+              "required": [
+                "path",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
       "MilestonesResponse": {
         "type": "object",
         "properties": {
@@ -3947,6 +3975,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Groups you belong to (up to 100), for choosing a team; read from GitLab as you",
+        "responses": {
+          "200": {
+            "description": "Your groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupsResponse"
                 }
               }
             }
