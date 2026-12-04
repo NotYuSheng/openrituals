@@ -26,6 +26,11 @@ export const MetaSchema = z
   .meta({ id: "Meta" });
 export type Meta = z.infer<typeof MetaSchema>;
 
+/** Whether OAuth scopes let OpenRituals change GitLab: only `api` does (`read_api` reads). */
+export function scopesCanWrite(scopes: string | readonly string[]): boolean {
+  return (typeof scopes === "string" ? scopes.split(/\s+/) : scopes).includes("api");
+}
+
 /** Liveness and dependency status, served at GET /healthz. */
 export const HealthSchema = z
   .object({

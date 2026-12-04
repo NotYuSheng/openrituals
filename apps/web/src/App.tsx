@@ -11,12 +11,15 @@ import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
 import { SettingsPage } from "./Shell.js";
-import { SignInCard, type SignInState } from "./SignIn.js";
+import { SignInCard, SignInLoading, type SignInState, signInErrorText } from "./SignIn.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
-type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
+type Load<T> =
+  | { kind: "loading" }
+  | { kind: "ok"; value: T }
+  | { kind: "error"; message: string; reason?: "network" | "server" };
 
 async function getJson(url: string) {
   const res = await fetch(url, { credentials: "same-origin" });
@@ -53,21 +56,40 @@ export function App() {
     setGroupInUrl(g);
     setReload((n) => n + 1);
   };
-  const signinError = new URLSearchParams(window.location.search).get("signin_error");
-
-  const loadMe = useCallback(() => {
-    getJson("/api/v1/me")
-      .then(({ status, body }) => {
-        // Signed out (or the session ended elsewhere): keep nobody's data on the device.
-        if (status === 401) void clearOfflineData();
-        setMe(
-          status === 401
-            ? { kind: "ok", value: null }
-            : { kind: "ok", value: MeSchema.parse(body) },
-        );
-      })
-      .catch((err: unknown) => setMe({ kind: "error", message: String(err) }));
+  // A failed sign-in's reason, read once: taken out of the address so a reload, a later
+  // sign-out or the next sign-in's return address never shows it again.
+  const [signinError, setSigninError] = useState(() =>
+    new URLSearchParams(window.location.search).get("signin_error"),
+  );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("signin_error")) return;
+    url.searchParams.delete("signin_error");
+    window.history.replaceState(window.history.state, "", url);
   }, []);
+
+  const loadMe = useCallback(
+    () =>
+      getJson("/api/v1/me")
+        .then(({ status, body, error }) => {
+          // Signed out (or the session ended elsewhere): keep nobody's data on the device.
+          if (status === 401) {
+            void clearOfflineData();
+            setMe({ kind: "ok", value: null });
+          } else if (status !== 200) {
+            setMe({ kind: "error", message: error ?? `The server answered ${status}.` });
+          } else {
+            const parsed = MeSchema.safeParse(body);
+            setMe(
+              parsed.success
+                ? { kind: "ok", value: parsed.data }
+                : { kind: "error", message: "The server's answer made no sense." },
+            );
+          }
+        })
+        .catch(() => setMe({ kind: "error", message: "The server didn't answer." })),
+    [],
+  );
 
   useEffect(() => {
     getJson("/api/v1/meta")
@@ -78,7 +100,12 @@ export function App() {
         setGroup((g) => g || value.defaultGroup || "");
       })
       .catch((err: unknown) =>
-        setMeta({ kind: "error", message: err instanceof Error ? err.message : String(err) }),
+        setMeta({
+          kind: "error",
+          // fetch itself throws a TypeError when nothing answered; anything else is a reply.
+          reason: err instanceof TypeError ? "network" : "server",
+          message: err instanceof Error ? err.message : String(err),
+        }),
       );
     loadMe();
   }, [loadMe]);
@@ -97,15 +124,19 @@ export function App() {
   };
 
   // Keep the query (e.g. a shared ?by=&filter= view) and hash through sign-in.
+  // Never a sign-in error, which belongs to the attempt that failed.
+  const kept = new URLSearchParams(window.location.search);
+  kept.delete("signin_error");
+  const query = kept.toString();
   const returnTo = encodeURIComponent(
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
   );
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
   // Signed out, or we can't tell: the sign-in card says which, with a next step.
   const signInState: SignInState | null =
     meta.kind === "error"
-      ? { kind: "api_unreachable", message: meta.message }
+      ? { kind: "api_unreachable", reason: meta.reason ?? "server", message: meta.message }
       : meta.kind !== "ok"
         ? null
         : me.kind === "error"
@@ -189,6 +220,21 @@ export function App() {
         >
           <OfflineBanner />
 
+          {signedIn && signinError && (
+            // A failed sign-in while an older session still holds (e.g. switching accounts).
+            <div
+              role="alert"
+              className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#e7a57f] bg-warn-soft px-3 text-sm text-warn-ink"
+            >
+              <span className="py-2">
+                {signInErrorText(signinError)} You're still signed in as {signedIn.name}.
+              </span>
+              <Button variant="ghost" className="ml-auto" onClick={() => setSigninError(null)}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+          {!signedIn && !signInState && <SignInLoading />}
           {signInState && <SignInCard state={signInState} returnTo={returnTo} onRetry={loadMe} />}
 
           {signedIn &&

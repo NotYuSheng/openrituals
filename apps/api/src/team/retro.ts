@@ -13,6 +13,7 @@ import {
   type RetroPhase,
   RetroStateSchema,
   readTeamSettings,
+  scopesCanWrite,
   sprintFacts,
   sprintHealth,
   VOTES_EACH,
@@ -221,7 +222,7 @@ class Refusal extends Error {
   }
 }
 
-const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 
 export function registerRetroRoutes(

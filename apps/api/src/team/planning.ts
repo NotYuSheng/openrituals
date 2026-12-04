@@ -15,6 +15,7 @@ import {
   planTicket,
   readTeamSettings,
   type SprintItem,
+  scopesCanWrite,
   sprintCapacity,
   timeOffType,
 } from "@openrituals/shared";
@@ -75,7 +76,7 @@ const commitRoute = createRoute({
   },
 });
 
-const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
 /**
  * Tickets carried over from the previous sprint (the milestone that ended last before this
