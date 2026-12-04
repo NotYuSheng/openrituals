@@ -1,4 +1,5 @@
-import type { ApiError } from "@openrituals/shared";
+import { type ApiError, scopesCanWrite } from "@openrituals/shared";
+import type { Session } from "./auth/sessions.js";
 import { SessionExpiredError } from "./gitlab/client.js";
 import { RateLimitedError } from "./gitlab/graphql.js";
 import { GitLabError } from "./gitlab/oauth.js";
@@ -43,4 +44,35 @@ export function gitlabFailure(err: unknown): {
   }
   console.error("GitLab request failed", err);
   return { status: 502, body: { error: "gitlab_unavailable", message: describe(err) } };
+}
+
+/**
+ * Whether a request may write to GitLab or chat as the person: their GitLab sign-in has the
+ * `api` scope, and an API token (#30) has write:direct (until drafts arrive, #31).
+ */
+export function canWrite(session: Session): boolean {
+  return (
+    scopesCanWrite(session.scopes) && (!session.via || session.via.scopes.includes("write:direct"))
+  );
+}
+
+/** Why canWrite is false, in words for the person or agent. */
+export function whyCantWrite(session: Session): string {
+  if (session.via && !session.via.scopes.includes("write:direct")) {
+    return session.via.kind === "gitlab_pat"
+      ? "A GitLab token can't write to GitLab or chat through OpenRituals; use an OpenRituals token with write:direct"
+      : "This token can't write to GitLab or chat directly: it needs the write:direct scope";
+  }
+  return "Your GitLab sign-in can only read; OpenRituals needs the api scope";
+}
+
+/**
+ * Refuses API tokens (#30) on what only a browser sign-in may do: managing tokens, signing out,
+ * making calendar feeds or push subscriptions. Each is a credential or acts on the browser's
+ * own session, so a token could otherwise outlive its revocation or sign its owner out.
+ */
+export function browserOnly(session: Session): ApiError | null {
+  return session.via
+    ? { error: "browser_only", message: "Do this from a signed-in browser, not with a token" }
+    : null;
 }

@@ -13,7 +13,6 @@ import {
   type SessionTicket,
   type SprintItem,
   type StatusLabels,
-  scopesCanWrite,
   sessionSummary,
   ticketOutcome,
   wentPastDue,
@@ -21,7 +20,7 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
-import { json, unauthenticated } from "../http.js";
+import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { localNow } from "./push.js";
@@ -101,8 +100,6 @@ class Refusal extends Error {
     super(message);
   }
 }
-
-const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
 const toTicket = (
   i: SprintItem,
@@ -237,7 +234,7 @@ export function registerSessionRoutes(
       );
     }
     if (write && !canWrite(session)) {
-      throw new Refusal(403, "forbidden", "This needs OpenRituals to have write access to GitLab");
+      throw new Refusal(403, "forbidden", whyCantWrite(session));
     }
     const m = await findMilestone(d, session, group, milestone);
     return { d, team, me, m };

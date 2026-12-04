@@ -5,6 +5,7 @@ import { GitLabOAuth } from "../gitlab/oauth.js";
 import { pkceChallenge, Sealer, sha256 } from "./crypto.js";
 import { safeReturnTo } from "./routes.js";
 import { MemorySessionStore, type Session } from "./sessions.js";
+import { MemoryTokenStore } from "./tokens.js";
 
 const SECRET = "test-secret-that-is-long-enough-123456";
 const GITLAB = "http://gitlab.internal:8929";
@@ -16,7 +17,7 @@ function fakeGitLab() {
   const calls: { url: string; body: URLSearchParams | null; auth: string | null }[] = [];
   let issued = 0;
   const valid = new Set<string>();
-  const state = { refreshWorks: true, codeVerifier: "" as string };
+  const state = { refreshWorks: true, codeVerifier: "" as string, patOutage: false };
 
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -44,6 +45,21 @@ function fakeGitLab() {
     if (url.pathname === "/oauth/revoke") {
       valid.delete(body?.get("token") ?? "");
       return new Response(null, { status: 200 });
+    }
+    // GitLab personal access tokens (#30): glpat-read-0123456789abcdefghij can read, glpat-api-0123456789abcdefghijk can write.
+    if (url.pathname === "/api/v4/personal_access_tokens/self" && state.patOutage) {
+      return new Response("bad gateway", { status: 502 });
+    }
+    if (url.pathname === "/api/v4/personal_access_tokens/self") {
+      const pat = auth?.replace("Bearer ", "");
+      if (pat === "glpat-read-0123456789abcdefghij")
+        return Response.json({ scopes: ["read_api"], active: true });
+      if (pat === "glpat-api-0123456789abcdefghijk")
+        return Response.json({ scopes: ["api"], active: true });
+      return new Response("{}", { status: 401 });
+    }
+    if (url.pathname === "/api/v4/user" && /^Bearer glpat-(read|api)-/.test(auth ?? "")) {
+      return Response.json({ id: 3, username: "sam", name: "Sam", avatar_url: null });
     }
     if (url.pathname === "/api/v4/user") {
       if (!auth || !valid.has(auth.replace("Bearer ", "")))
@@ -77,6 +93,7 @@ function fakeGitLab() {
 function setup(now = () => new Date("2026-12-01T09:00:00Z")) {
   const gl = fakeGitLab();
   const sessions = new MemorySessionStore();
+  const tokens = new MemoryTokenStore();
   const sealer = new Sealer(SECRET);
   const oauth = new GitLabOAuth(
     {
@@ -101,9 +118,10 @@ function setup(now = () => new Date("2026-12-01T09:00:00Z")) {
       cookieSecure: false,
       sessionTtlDays: 30,
       now,
+      tokens,
     },
   });
-  return { app, gl, sessions, sealer, oauth };
+  return { app, gl, sessions, sealer, oauth, tokens };
 }
 
 const cookieValue = (res: Response, name: string) =>
@@ -129,6 +147,178 @@ async function signIn(t: ReturnType<typeof setup>, returnTo = "/sprint") {
   );
   return { login, authorize, callback, session: cookieValue(callback, "or_session") };
 }
+
+describe("API tokens (#30)", () => {
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  async function withToken(scopes: string[], expiresInDays = 30) {
+    const t = setup();
+    const { session } = await signIn(t);
+    const cookie = { cookie: `or_session=${session}` };
+    const res = await t.app.request("/api/v1/tokens", {
+      method: "POST",
+      headers: { ...cookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Laptop agent", scopes, expiresInDays }),
+    });
+    return {
+      t,
+      cookie,
+      res,
+      created: (await res.clone().json()) as { id: string; token: string; scopes: string[] },
+    };
+  }
+
+  it("creates a token shown once, lists it without the secret, and acts as the person", async () => {
+    const { t, cookie, res, created } = await withToken(["write:drafts"]);
+    expect(res.status).toBe(201);
+    expect(created.token).toMatch(/^or_pat_[A-Za-z0-9_-]{40,}$/);
+    // read always; write:drafts as asked.
+    expect(created.scopes).toEqual(["read", "write:drafts"]);
+    const list = await (await t.app.request("/api/v1/tokens", { headers: cookie })).json();
+    expect(list.tokens).toHaveLength(1);
+    expect(JSON.stringify(list)).not.toContain(created.token);
+    const me = await t.app.request("/api/v1/me", { headers: bearer(created.token) });
+    expect(me.status).toBe(200);
+    expect((await me.json()).username).toBe("sam");
+    // Last used is recorded.
+    const after = await (await t.app.request("/api/v1/tokens", { headers: cookie })).json();
+    expect(after.tokens[0].lastUsedAt).not.toBeNull();
+  });
+
+  it("keeps read tokens to reading, and tokens away from managing tokens", async () => {
+    const { t, created } = await withToken(["read"]);
+    const write = await t.app.request("/api/v1/tokens", {
+      method: "POST",
+      headers: { ...bearer(created.token), "content-type": "application/json" },
+      body: JSON.stringify({ name: "x", scopes: ["read"] }),
+    });
+    expect(write.status).toBe(403);
+    expect((await write.json()).error).toBe("read_only_token");
+    const writer = await withToken(["write:direct"]);
+    const list = await writer.t.app.request("/api/v1/tokens", {
+      headers: bearer(writer.created.token),
+    });
+    expect(list.status).toBe(403);
+    expect((await list.json()).error).toBe("browser_only");
+    // write:direct implies write:drafts.
+    expect(writer.created.scopes).toEqual(["read", "write:drafts", "write:direct"]);
+  });
+
+  it("stops working once revoked, expired, or its owner has no sign-in left", async () => {
+    const { t, cookie, created } = await withToken(["read"]);
+    expect((await t.app.request("/api/v1/me", { headers: bearer(created.token) })).status).toBe(
+      200,
+    );
+    expect(
+      (await t.app.request(`/api/v1/tokens/${created.id}`, { method: "DELETE", headers: cookie }))
+        .status,
+    ).toBe(204);
+    expect((await t.app.request("/api/v1/me", { headers: bearer(created.token) })).status).toBe(
+      401,
+    );
+    expect((await t.app.request("/api/v1/me", { headers: bearer("or_pat_made-up") })).status).toBe(
+      401,
+    );
+
+    // Expired: a token for one day, read two days later.
+    let clock = new Date("2026-12-01T09:00:00Z");
+    const t2 = setup(() => clock);
+    const { session } = await signIn(t2);
+    const made = await (
+      await t2.app.request("/api/v1/tokens", {
+        method: "POST",
+        headers: { cookie: `or_session=${session}`, "content-type": "application/json" },
+        body: JSON.stringify({ name: "short", scopes: ["read"], expiresInDays: 1 }),
+      })
+    ).json();
+    expect((await t2.app.request("/api/v1/me", { headers: bearer(made.token) })).status).toBe(200);
+    clock = new Date("2026-12-03T09:00:00Z");
+    expect((await t2.app.request("/api/v1/me", { headers: bearer(made.token) })).status).toBe(401);
+
+    // No sign-in left: the person signed out everywhere.
+    const { t: t3, created: c3 } = await withToken(["read"]);
+    for (const id of t3.sessions.sessions.keys()) await t3.sessions.delete(id);
+    expect((await t3.app.request("/api/v1/me", { headers: bearer(c3.token) })).status).toBe(401);
+  });
+
+  it("accepts a GitLab personal access token: read_api reads, api can't write outward", async () => {
+    const t = setup();
+    const me = await t.app.request("/api/v1/me", {
+      headers: bearer("glpat-read-0123456789abcdefghij"),
+    });
+    expect(me.status).toBe(200);
+    expect((await me.json()).username).toBe("sam");
+    const write = await t.app.request("/api/v1/tokens", {
+      method: "POST",
+      headers: { ...bearer("glpat-read-0123456789abcdefghij"), "content-type": "application/json" },
+      body: JSON.stringify({ name: "x", scopes: ["read"] }),
+    });
+    expect((await write.json()).error).toBe("read_only_token");
+    // api: past the read-only guard, but still no token management.
+    const api = await t.app.request("/api/v1/tokens", {
+      headers: bearer("glpat-api-0123456789abcdefghijk"),
+    });
+    expect((await api.json()).error).toBe("browser_only");
+    expect(
+      (await t.app.request("/api/v1/me", { headers: bearer("glpat-unknown-0123456789abcdefghij") }))
+        .status,
+    ).toBe(401);
+  });
+
+  it("never signs its owner out, and leaves other Authorization headers alone", async () => {
+    const { t, cookie, created } = await withToken(["write:direct"]);
+    const out = await t.app.request("/auth/logout", {
+      method: "POST",
+      headers: bearer(created.token),
+    });
+    expect(out.status).toBe(403);
+    // The browser session is still there and still works.
+    expect((await t.app.request("/api/v1/me", { headers: cookie })).status).toBe(200);
+    expect(t.gl.calls.filter((c) => c.url === "/oauth/revoke")).toHaveLength(0);
+    // A proxy's Basic auth beside the cookie: the cookie session is used, as before.
+    const basic = await t.app.request("/api/v1/me", {
+      headers: { ...cookie, authorization: "Basic dXNlcjpwYXNz" },
+    });
+    expect(basic.status).toBe(200);
+  });
+
+  it("asks GitLab only about GitLab-shaped tokens, and doesn't cache an outage", async () => {
+    const t = setup();
+    const before = t.gl.calls.length;
+    expect((await t.app.request("/api/v1/me", { headers: bearer("made-up-token") })).status).toBe(
+      401,
+    );
+    expect(t.gl.calls.length).toBe(before); // not sent to GitLab
+    t.gl.state.patOutage = true;
+    const down = await t.app.request("/api/v1/me", {
+      headers: bearer("glpat-read-0123456789abcdefghij"),
+    });
+    expect(down.status).toBe(503);
+    t.gl.state.patOutage = false;
+    // Not remembered as invalid: it works once GitLab is back.
+    expect(
+      (await t.app.request("/api/v1/me", { headers: bearer("glpat-read-0123456789abcdefghij") }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("refuses bad input and more than 20 tokens", async () => {
+    const t = setup();
+    const { session } = await signIn(t);
+    const post = (body: unknown) =>
+      t.app.request("/api/v1/tokens", {
+        method: "POST",
+        headers: { cookie: `or_session=${session}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await post({ name: "", scopes: ["read"] })).status).toBe(400);
+    expect((await post({ name: "x", scopes: [] })).status).toBe(400);
+    expect((await post({ name: "x", scopes: ["admin"] })).status).toBe(400);
+    expect((await post({ name: "x", scopes: ["read"], expiresInDays: 400 })).status).toBe(400);
+    for (let i = 0; i < 20; i++)
+      expect((await post({ name: `t${i}`, scopes: ["read"] })).status).toBe(201);
+    expect((await post({ name: "one more", scopes: ["read"] })).status).toBe(409);
+  });
+});
 
 describe("GitLab edition", () => {
   it("is read with the person's token, kept, and detected again on request", async () => {

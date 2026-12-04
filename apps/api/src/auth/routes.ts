@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import type { GitLabOAuth } from "../gitlab/oauth.js";
 import { pkceChallenge, randomToken, type Sealer, sha256 } from "./crypto.js";
 import type { Session, SessionStore } from "./sessions.js";
+import type { TokenStore } from "./tokens.js";
 
 export const SESSION_COOKIE = "or_session";
 /** One flow cookie per sign-in attempt, so sign-ins started in two tabs don't clash. */
@@ -20,6 +21,8 @@ export interface AuthDeps {
   cookieSecure: boolean;
   sessionTtlDays: number;
   now?: () => Date;
+  /** Personal API tokens (#30); without a store, only browser sign-ins work. */
+  tokens?: TokenStore;
 }
 
 export type AuthVariables = { session: Session | null };
@@ -38,10 +41,58 @@ export function safeReturnTo(value: string | undefined): string {
   return value;
 }
 
-/** Loads the session (if any) for every request. Never fails the request. */
-export function sessionMiddleware(sessions: SessionStore | null) {
+/** Methods that only read; anything else is a write. */
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Loads the session for every request: a browser sign-in from its cookie, or an API token from
+ * `Authorization: Bearer` (#30). A bad token is refused (401), as is a write from a token
+ * without write:drafts (403) and a token check that couldn't run (503); otherwise it never
+ * fails the request.
+ */
+export function sessionMiddleware(
+  sessions: SessionStore | null,
+  /** Resolves an API token (#30) to a session acting as its person. */
+  byToken?: (authorization: string | undefined) => Promise<Session | null>,
+) {
   return createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
     c.set("session", null);
+    const authorization = c.req.header("authorization");
+    // A bearer token, when sent, is what the request means; it never falls back to a cookie.
+    // Other Authorization headers (a proxy's Basic auth) are left alone.
+    if (byToken && authorization && /^Bearer\s/i.test(authorization)) {
+      let session: Session | null;
+      try {
+        session = await byToken(authorization);
+      } catch {
+        // The store or GitLab failed: not the token's fault, so not a 401 that drops it.
+        return c.json(
+          { error: "unavailable", message: "Couldn't check the token right now; try again" },
+          503,
+        );
+      }
+      if (!session) {
+        return c.json(
+          {
+            error: "unauthenticated",
+            message: "That token isn't valid, or its owner has no sign-in left",
+          },
+          401,
+        );
+      }
+      if (!READS.has(c.req.method) && !session.via?.scopes.includes("write:drafts")) {
+        return c.json(
+          {
+            error: "read_only_token",
+            message: "This token can only read; writes need the write:drafts scope",
+          },
+          403,
+        );
+      }
+      c.set("session", session);
+      await next();
+      return;
+    }
     const id = getCookie(c, SESSION_COOKIE);
     if (sessions && id) {
       const session = await sessions.get(sha256(id)).catch(() => null);
@@ -123,6 +174,13 @@ export function authRoutes(deps: AuthDeps) {
 
   app.post("/auth/logout", async (c) => {
     const session = c.get("session");
+    // A token acts through its owner's browser session; it must not end it (or revoke it).
+    if (session?.via) {
+      return c.json(
+        { error: "browser_only", message: "Sign out from the browser, not with a token" },
+        403,
+      );
+    }
     if (session) {
       await deps.sessions.delete(session.idHash);
       // Best effort and bounded (5 s each, in parallel): a slow GitLab must not block sign-out.

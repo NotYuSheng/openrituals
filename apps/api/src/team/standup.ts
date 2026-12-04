@@ -11,7 +11,6 @@ import {
   StandupPostedSchema,
   StandupReferencesSchema,
   StandupSchema,
-  scopesCanWrite,
   sharedProject,
   standupComment,
   standupDigest,
@@ -23,7 +22,7 @@ import {
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
-import { json, unauthenticated } from "../http.js";
+import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { postWebhook } from "./fetch-ics.js";
 import {
@@ -165,9 +164,6 @@ const setIntegrationsRoute = createRoute({
   responses: { 200: json(TeamIntegrationsSchema, "Saved"), ...errors },
 });
 
-/** Whether the person's GitLab sign-in can write (comment), not only read. */
-const canWrite = (session: Session) => scopesCanWrite(session.scopes);
-
 /** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
@@ -234,7 +230,10 @@ export function registerStandupRoutes(
   ) {
     const when = longDate(saved.date);
     let chat: { ok: boolean; error: string | null } | null = null;
-    if (ask.chat) {
+    // A chat post reaches people: from a token, it needs write:direct (drafts come with #31).
+    if (ask.chat && session.via && !session.via.scopes.includes("write:direct")) {
+      chat = { ok: false, error: whyCantWrite(session) };
+    } else if (ask.chat) {
       try {
         const url = await stored(availability.store.chatWebhook(groupId));
         if (!url) throw new Error("This team has no chat webhook set up");
@@ -270,7 +269,7 @@ export function registerStandupRoutes(
           comments.push({
             ref,
             ok: false,
-            error: "Your GitLab sign-in can only read; OpenRituals needs the api scope to comment",
+            error: whyCantWrite(session),
           });
           continue;
         }

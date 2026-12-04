@@ -8,7 +8,7 @@ import {
   PushUnsubscribeSchema,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
-import { json, unauthenticated } from "../http.js";
+import { browserOnly, json, unauthenticated } from "../http.js";
 import { isPrivateAddress } from "./fetch-ics.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
 import type { AvailabilityStore, StoredPush } from "./store.js";
@@ -139,6 +139,8 @@ export function registerPushRoutes(
     const session = c.get("session");
     const { availability, push } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     const { group } = c.req.valid("query");
     const body = c.req.valid("json");
     if (!push) {
@@ -189,6 +191,8 @@ export function registerPushRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     const { endpoint } = c.req.valid("json");
     try {
       await stored(availability.store.forgetEndpoint(session.gitlabUserId, endpoint));
@@ -203,6 +207,8 @@ export function registerPushRoutes(
     const session = c.get("session");
     const { availability, push } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     const { group } = c.req.valid("query");
     const { endpoint } = c.req.valid("json");
     try {

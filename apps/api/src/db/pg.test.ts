@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
+import { PgTokenStore } from "../auth/tokens.js";
 import { PgGitLabCache } from "../sprints/cache.js";
 import { PgRetroBus } from "../team/retro-bus.js";
 import { PgRetroStore } from "../team/retro-store.js";
@@ -428,6 +429,54 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.deleteTeamEvent(6, e.id, lead)).toBe(false);
     expect(await store.deleteTeamEvent(5, e.id, author)).toBe(true);
     expect(await store.getTeamEvent(5, e.id)).toBeNull();
+  });
+
+  it("stores API tokens by hash, live until revoked or expired (#30)", async () => {
+    const tokens = new PgTokenStore(sql);
+    const now = new Date("2026-12-04T09:00:00Z");
+    const later = (days: number) => new Date(now.getTime() + days * 86_400_000);
+    const a = await tokens.create(
+      { gitlabUserId: 3, name: "agent", scopes: ["read", "write:drafts"], expiresAt: later(30) },
+      "hash-a",
+      20,
+    );
+    expect(a).toMatchObject({
+      gitlabUserId: 3,
+      scopes: ["read", "write:drafts"],
+      lastUsedAt: null,
+    });
+    await tokens.create(
+      { gitlabUserId: 3, name: "short", scopes: ["read"], expiresAt: later(1) },
+      "hash-b",
+    );
+    await tokens.create(
+      { gitlabUserId: 4, name: "other", scopes: ["read"], expiresAt: later(30) },
+      "hash-c",
+    );
+
+    expect((await tokens.list(3, now)).map((t) => t.name).sort()).toEqual(["agent", "short"]);
+    expect((await tokens.find("hash-a", now))?.id).toBe(a.id);
+    // Expired tokens neither list nor work.
+    expect((await tokens.list(3, later(2))).map((t) => t.name)).toEqual(["agent"]);
+    expect(await tokens.find("hash-b", later(2))).toBeNull();
+
+    await tokens.touch(a.id, now);
+    expect((await tokens.find("hash-a", now))?.lastUsedAt).toBe(now.toISOString());
+    // Only the owner revokes, once.
+    expect(await tokens.revoke(4, a.id, now)).toBe(false);
+    expect(await tokens.revoke(3, "not-a-uuid", now)).toBe(false);
+    expect(await tokens.revoke(3, a.id, now)).toBe(true);
+    expect(await tokens.revoke(3, a.id, now)).toBe(false);
+    expect(await tokens.find("hash-a", now)).toBeNull();
+    // The cap holds even for requests at the same moment: person 7 may have 2.
+    const mk = (i: number) =>
+      tokens.create(
+        { gitlabUserId: 7, name: `t${i}`, scopes: ["read"], expiresAt: later(30) },
+        `cap-${i}`,
+        2,
+      );
+    const made = await Promise.all([mk(1), mk(2), mk(3), mk(4)]);
+    expect(made.filter(Boolean)).toHaveLength(2);
   });
 
   it("stores team settings per group", async () => {

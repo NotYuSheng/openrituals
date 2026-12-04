@@ -1,3 +1,4 @@
+import type { TokenScope } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
 /** What a session knows about the signed-in person and their GitLab tokens (decrypted). */
@@ -13,6 +14,11 @@ export interface Session {
   scopes: string;
   expiresAt: Date;
   lastSeenAt: Date;
+  /**
+   * Set when the request came with an API token (#30) rather than a browser sign-in: what the
+   * token may do. Writes that reach people or GitLab need write:direct.
+   */
+  via?: { kind: "token" | "gitlab_pat"; scopes: TokenScope[]; id?: string };
 }
 
 export interface SessionStore {

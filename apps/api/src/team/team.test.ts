@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
+import { MemoryTokenStore } from "../auth/tokens.js";
 import { GitLabClient } from "../gitlab/client.js";
 import { GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
@@ -325,6 +326,7 @@ async function setup() {
       publicUrl: "http://x",
       cookieSecure: false,
       sessionTtlDays: 30,
+      tokens: new MemoryTokenStore(),
     },
   });
   const as = (who: Who) => {
@@ -1460,6 +1462,64 @@ describe("standup references (#112)", () => {
     expect(text).toContain(`<${GITLAB}/my-team/infra/-/merge_requests/7|infra!7>`);
     // In code, it stays as written.
     expect(text).toContain("`#99`");
+  });
+});
+
+describe("API tokens and outward writes (#30)", () => {
+  it("lets a write:drafts token post a standup but not comment or chat; write:direct can", async () => {
+    const { as, app, gl, chat } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-integrations?group=my-team", {
+      chatWebhookUrl: "https://chat.example/hook",
+    });
+    const token = async (scopes: string[]) =>
+      (await (await as("jordan").send("POST", "/api/v1/tokens", { name: "agent", scopes })).json())
+        .token as string;
+    const post = (t: string) =>
+      app.request("/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          tickets: ["my-team/core#1"],
+          done: "Reviewed",
+          rag: "green",
+          share: { chat: true, comment: true },
+        }),
+      });
+
+    const drafts = await post(await token(["write:drafts"]));
+    expect(drafts.status).toBe(200); // the standup itself is saved
+    const d = await drafts.json();
+    expect(d.shared.chat).toEqual({
+      ok: false,
+      error: "This token can't write to GitLab or chat directly: it needs the write:direct scope",
+    });
+    expect(d.shared.comments[0]).toMatchObject({ ok: false });
+    expect(d.shared.comments[0].error).toContain("write:direct");
+    expect(gl.state.notes).toHaveLength(0);
+    expect(chat).toHaveLength(0);
+    // The integrations answer tells an agent comments aren't open to this token.
+    const integrations = await (
+      await app.request("/api/v1/team-integrations?group=my-team", {
+        headers: { authorization: `Bearer ${await token(["write:drafts"])}` },
+      })
+    ).json();
+    expect(integrations.comments.available).toBe(false);
+
+    // A token can't mint a calendar feed or a push subscription (they'd outlive it).
+    const writer = await token(["write:direct"]);
+    const feed = await app.request("/api/v1/calendar/feeds?group=my-team", {
+      method: "POST",
+      headers: { authorization: `Bearer ${writer}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "team" }),
+    });
+    expect(feed.status).toBe(403);
+    expect((await feed.json()).error).toBe("browser_only");
+
+    const direct = await (await post(await token(["write:direct"]))).json();
+    expect(direct.shared.chat).toEqual({ ok: true, error: null });
+    expect(direct.shared.comments[0]).toMatchObject({ ok: true });
+    expect(gl.state.notes).toHaveLength(1);
+    expect(chat).toHaveLength(1);
   });
 });
 

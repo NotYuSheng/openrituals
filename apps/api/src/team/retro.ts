@@ -13,7 +13,6 @@ import {
   type RetroPhase,
   RetroStateSchema,
   readTeamSettings,
-  scopesCanWrite,
   sprintFacts,
   sprintHealth,
   VOTES_EACH,
@@ -22,7 +21,7 @@ import { streamSSE } from "hono/streaming";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
-import { json, unauthenticated } from "../http.js";
+import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
@@ -222,7 +221,6 @@ class Refusal extends Error {
   }
 }
 
-const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 
 export function registerRetroRoutes(
@@ -706,7 +704,9 @@ export function registerRetroRoutes(
           throw new Refusal(
             403,
             "forbidden",
-            "Creating issues needs OpenRituals to have write access to GitLab",
+            deps.gitlab
+              ? `Creating issues: ${whyCantWrite(session)}`
+              : "GitLab isn't connected here",
           );
         }
         // Only projects inside the team's group, so actions can't be filed elsewhere.
