@@ -5,6 +5,7 @@ import {
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
   type TeamMember,
+  type TimeOffType,
 } from "@openrituals/shared";
 import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { localToday } from "./Roadmap.js";
+import { TypeSwatch, typeStyle } from "./timeOffLook.js";
 
 /**
  * Sprint → Calendar (#22, rebuilt on the kit in #78): the month at a glance, with starts, due
@@ -124,6 +126,16 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
   const sprints = (data?.events ?? []).filter((e) => e.kind === "sprint");
   const inSprint = (d: string) => sprints.some((s) => s.start <= d && s.end >= d);
   const days = weeks.flat().filter((d) => d.inMonth && d.entries.length);
+  // The month's time-off types, for the legend: one item per look (removed types all share
+  // the plain fallback), by name so the order holds from month to month.
+  const offTypes = [
+    ...new Map(
+      (data?.events ?? []).flatMap((e) => {
+        const t = e.timeOffType;
+        return t ? [[`${t.name}|${t.mark}|${t.colour}|${t.pattern}`, t] as const] : [];
+      }),
+    ).values(),
+  ].sort((a, b) => a.name.localeCompare(b.name)) as TimeOffType[];
 
   // A plain function, not a component: defined here, a component would remount each render.
   const entry = (e: DayEntry, date: string) => {
@@ -133,12 +145,21 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
         {e.person && (
           <span
             aria-hidden="true"
-            className="mt-1 size-2 shrink-0 rounded-full"
+            className={cn(
+              "mt-1 size-2 shrink-0 rounded-full",
+              // On a type's colour, a white ring keeps the person's dot visible.
+              e.timeOffType && "ring-[1.5px] ring-white",
+            )}
             style={{ background: colour(e.person.username) }}
           />
         )}
+        {e.timeOffType && (
+          <span aria-hidden="true" className="shrink-0 font-bold">
+            {e.timeOffType.mark}
+          </span>
+        )}
         <span className="line-clamp-2">
-          {/* Time off says so in words, not by its hatching alone. */}
+          {/* Time off says so in words, not by its colour and pattern alone. */}
           {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
           {e.kind === "sprint" && <span className="sr-only">{KIND_NAME[e.kind]}: </span>}
           {v.text}
@@ -147,8 +168,10 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
     );
     const cls = cn(
       "flex items-start gap-1.5 rounded-[5px] px-1.5 py-[3px] text-xs leading-tight",
-      STYLE[v.style],
+      !e.timeOffType && STYLE[v.style],
     );
+    // Time off takes its type's colour, pattern and mark, as on Availability.
+    const look = e.timeOffType ? typeStyle(e.timeOffType) : undefined;
     return (
       <li key={e.id} title={withKind(e.kind, e.label)}>
         {e.url ? (
@@ -157,11 +180,14 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
             target="_blank"
             rel="noreferrer noopener"
             className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
+            style={look}
           >
             {text}
           </a>
         ) : (
-          <span className={cls}>{text}</span>
+          <span className={cls} style={look}>
+            {text}
+          </span>
         )}
       </li>
     );
@@ -338,7 +364,16 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
             <Legend style="start" sample="▸ starts" text="Planned start" />
             <Legend style="due" sample="due" text="Due, still on time" />
             <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
-            <Legend style="time_off" sample="off" text="Time off" />
+            {/* Time off takes its type's look, so only the month's types are listed. */}
+            {offTypes.map((t) => (
+              <span
+                key={`${t.name}|${t.mark}|${t.colour}|${t.pattern}`}
+                className="flex items-center gap-1.5"
+              >
+                <TypeSwatch type={t} />
+                Time off: {t.name}
+              </span>
+            ))}
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
           </div>

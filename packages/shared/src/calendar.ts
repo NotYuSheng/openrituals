@@ -4,6 +4,7 @@ import {
   type TeamMember,
   type TimeOff,
   type TimeOffType,
+  TimeOffTypeSchema,
   timeOffType,
 } from "./availability.js";
 import type { Sprint } from "./sprints.js";
@@ -34,6 +35,10 @@ export const CalendarEventSchema = z
       .meta({ description: "Whose time off or ticket; null for sprints and holidays" }),
     ref: z.string().nullable().meta({ description: "Ticket reference, for starts and dues" }),
     url: z.string().nullable(),
+    // Optional, so a newer web still reads an older API's events during a deploy.
+    timeOffType: TimeOffTypeSchema.nullable().optional().meta({
+      description: "For time off: its type, with the name, mark and look to show; null otherwise",
+    }),
   })
   .meta({ id: "CalendarEvent" });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
@@ -110,6 +115,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
         person: null,
         ref: null,
         url: m.webUrl,
+        timeOffType: null,
       });
     }
     for (const i of s.items) {
@@ -130,6 +136,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
           person,
           ref: i.ref,
           url: i.webUrl,
+          timeOffType: null,
         });
       }
       if (i.dueDate && i.dueDate >= from && i.dueDate <= to) {
@@ -142,6 +149,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
           person,
           ref: i.ref,
           url: i.webUrl,
+          timeOffType: null,
         });
       }
     }
@@ -151,16 +159,18 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
   for (const t of input.timeOff) {
     const p = byId.get(t.gitlabUserId);
     if (!p || !mine(p.username) || !overlaps(t.startDate, t.endDate, from, to)) continue;
+    const type = timeOffType(input.types, t.kind);
     events.push({
       id: `time_off:${t.id}`,
       kind: "time_off",
       start: t.startDate,
       end: t.endDate,
       // No note: it can be personal, and feeds travel.
-      title: `${p.name}: ${timeOffType(input.types, t.kind).name}${PORTION[t.portion]}`,
+      title: `${p.name}: ${type.name}${PORTION[t.portion]}`,
       person: { username: p.username, name: p.name },
       ref: null,
       url: null,
+      timeOffType: type,
     });
   }
 
@@ -181,6 +191,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       person: null,
       ref: null,
       url: null,
+      timeOffType: null,
     });
   }
 

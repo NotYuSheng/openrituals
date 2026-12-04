@@ -11,6 +11,7 @@ const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
   person: null,
   ref: null,
   url: null,
+  timeOffType: null,
   ...over,
 });
 
