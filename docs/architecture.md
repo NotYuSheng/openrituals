@@ -309,9 +309,10 @@ the reason; a claim older than ten minutes lapses, so a crash can't strand a dra
 
 A GitLab change's text isn't edited in the Inbox: it's read from the stored plan, session or
 retro action, so the draft carries `changeIn` (the page, and the sprint or retro), and the
-Inbox links there ("Change in Planning"). Listing drafts brings a waiting change's preview up to
-date with what's stored now (never while it's being decided), so the person approves what they
-see; approving still checks once more and shows the newer preview if it changed in between.
+Inbox links there ("Change in Planning"). The Inbox lists drafts with `?current=true`, which
+shows a waiting change as it would be sent now (shown only, never saved), and approving sends
+back the preview the person saw: if what would be sent differs, nothing is sent and the draft
+comes back with the newer preview to approve again.
 
 ## GitLab editions
 

@@ -69,8 +69,6 @@ export interface DraftStore {
   release(id: string, result: string | null): Promise<void>;
   /** Back to pending with a new preview: what it would do changed since it was drafted. */
   repreview(id: string, preview: string, result: string): Promise<void>;
-  /** A newer preview for a waiting draft nobody is deciding right now; a claim is left alone. */
-  freshen(id: string, preview: string, result: string, now: Date): Promise<boolean>;
   /** Replaces the person's older pending drafts with this title (no stale copies to approve). */
   supersede(
     gitlabUserId: number,
@@ -198,16 +196,6 @@ export class PgDraftStore implements DraftStore {
       where id = ${id}::uuid and status = 'pending'`;
   }
 
-  async freshen(id: string, preview: string, result: string, now: Date) {
-    const stale = new Date(now.getTime() - CLAIM_STALE_MS);
-    const rows = await this.sql`
-      update drafts set preview = ${preview}, result = ${result}
-      where id = ${id}::uuid and status = 'pending'
-        and (decided_at is null or decided_at < ${stale})
-      returning id`;
-    return rows.length > 0;
-  }
-
   async repreview(id: string, preview: string, result: string) {
     await this.sql`
       update drafts set decided_at = null, preview = ${preview}, result = ${result}
@@ -282,13 +270,6 @@ export class MemoryDraftStore implements DraftStore {
   async release(id: string, result: string | null) {
     const d = this.#drafts.get(id);
     if (d && d.status === "pending") Object.assign(d, { claimedAt: null, result });
-  }
-  async freshen(id: string, preview: string, result: string, now: Date) {
-    const d = this.#drafts.get(id);
-    if (!d || d.status !== "pending") return false;
-    if (d.claimedAt !== null && now.getTime() - d.claimedAt < CLAIM_STALE_MS) return false;
-    Object.assign(d, { preview, result });
-    return true;
   }
   async repreview(id: string, preview: string, result: string) {
     const d = this.#drafts.get(id);
@@ -387,6 +368,9 @@ const present = ({ gitlabUserId: _u, groupId: _g, payload, ...d }: StoredDraft):
 /** What a draft's result says when its preview was brought up to date. */
 export const REPREVIEWED = "Changed since it was drafted: this is what approving sends now";
 
+/** Approve's optional body (read by hand, so a bodiless POST still works). */
+const ApproveSchema = z.object({ preview: z.string().max(100_000).optional() });
+
 const idParam = z.object({ id: z.string().min(1).meta({ description: "Draft ID" }) });
 
 const listRoute = createRoute({
@@ -399,6 +383,14 @@ const listRoute = createRoute({
       status: z
         .enum(["pending", "approved", "rejected", "failed", "expired", "all"])
         .default("pending"),
+      current: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true")
+        .meta({
+          description:
+            "Show waiting GitLab changes as they'd be sent now (the plan, session or action may have changed); send that preview back when approving",
+        }),
     }),
   },
   responses: { 200: json(DraftsResponseSchema, "Drafts"), ...errors },
@@ -423,6 +415,8 @@ const approveRoute = createRoute({
   path: "/api/v1/drafts/{id}/approve",
   tags: ["agents"],
   summary: "Approve a draft: it's sent at once, as you (from a browser, never with a token)",
+  description:
+    'Optional JSON body `{"preview": "…"}`: the preview you approve, as shown to you. If what would be sent differs, nothing is sent: the draft comes back pending with the new preview.',
   request: { params: idParam },
   responses: {
     200: json(DraftSchema, "Sent, or failed (see status and result)"),
@@ -464,6 +458,8 @@ export function registerDraftRoutes(
     d: StoredDraft,
     /** The approver's browser cookie, so a replayed GitLab change runs as them. */
     cookie: string | undefined,
+    /** The preview the approver saw, when they say; otherwise the stored one. */
+    seen: string | undefined,
   ): Promise<{
     outcome: "sent" | "failed" | "retry" | "changed";
     result: string;
@@ -504,14 +500,22 @@ export function registerDraftRoutes(
           outcome: "failed",
           result: "This can't be done any more (what it changes is gone)",
         };
-      if (now.preview !== d.preview) {
+      if (now.preview !== (seen ?? d.preview)) {
         return {
           outcome: "changed",
-          result: "It changed since it was drafted: check the new preview and approve again",
+          result: `It changed since ${seen === undefined ? "it was drafted" : "you saw it"}: check the new preview and approve again`,
           preview: now.preview,
         };
       }
       return replay(p, cookie);
+    }
+    // Text edited elsewhere (another tab) since the approver saw it: show them, don't send.
+    if (seen !== undefined && seen !== d.preview) {
+      return {
+        outcome: "changed",
+        result: "It changed since you saw it: check the text and approve again",
+        preview: d.preview,
+      };
     }
     if (p.kind === "chat_post") {
       const url = await stored(availability.store.chatWebhook(d.groupId));
@@ -590,30 +594,40 @@ export function registerDraftRoutes(
   }
 
   /**
-   * A waiting GitLab change with its preview brought up to date (#31): the person may have
-   * changed the plan, session or action since, and approving sends what's stored now. Best
-   * effort: if it can't be worked out, the stored preview stays (approving checks again).
+   * A waiting GitLab change as it would be sent now (#31): the person may have changed the
+   * plan, session or action since. Only shown, never saved: approving sends what the person
+   * saw (it checks the preview they approve against what's stored then). Best effort: if it
+   * can't be worked out, the stored preview stays.
    */
-  async function fresh(session: Session, d: StoredDraft): Promise<Draft> {
+  async function current(
+    session: Session,
+    d: StoredDraft,
+    teams: Map<string, Promise<Team>>,
+  ): Promise<Draft> {
     const p = d.payload;
     const availability = deps.availability;
     if (d.status !== "pending" || p.kind !== "replay" || !availability) return present(d);
     try {
-      const { team } = await availability.directory.team(session, d.group);
+      let team = teams.get(d.group);
+      if (!team) {
+        team = availability.directory.team(session, d.group).then((t) => t.team);
+        teams.set(d.group, team);
+      }
       const url = new URL(p.path, "http://openrituals.invalid");
       const now = await describeWrite(
         { availability, retros: deps.retros ?? null },
-        team,
+        await team,
         url.pathname,
         url.searchParams,
         (p.body ?? {}) as Record<string, unknown>,
       );
       if (!now || now.preview === d.preview) return present(d);
-      // Being decided right now: show it as stored; approving checks it again anyway.
-      if (!(await stored(drafts.freshen(d.id, now.preview, REPREVIEWED, clock())))) {
-        return present(d);
-      }
-      return present({ ...d, preview: now.preview, result: REPREVIEWED });
+      return present({
+        ...d,
+        title: now.title,
+        preview: now.preview,
+        result: d.result ? `${REPREVIEWED}. Before: ${d.result}` : REPREVIEWED,
+      });
     } catch {
       return present(d);
     }
@@ -622,12 +636,17 @@ export function registerDraftRoutes(
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
     if (!session) return c.json(unauthenticated, 401);
-    const { status } = c.req.valid("query");
+    const { status, current: current_ } = c.req.valid("query");
     try {
       const list = await stored(
         drafts.list(session.gitlabUserId, clock(), status === "all" ? undefined : status),
       );
-      return c.json({ drafts: await Promise.all(list.map((d) => fresh(session, d))) }, 200);
+      if (!current_) return c.json({ drafts: list.map(present) }, 200);
+      const teams = new Map<string, Promise<Team>>();
+      return c.json(
+        { drafts: await Promise.all(list.map((d) => current(session, d, teams))) },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -669,6 +688,13 @@ export function registerDraftRoutes(
     if (denied) return c.json(denied, 403);
     const { id } = c.req.valid("param");
     try {
+      // The body is optional: without it, the stored preview is what was approved.
+      const raw = await c.req.json().catch(() => ({}));
+      const asked = ApproveSchema.safeParse(raw ?? {});
+      if (!asked.success) {
+        return c.json({ error: "invalid_request", message: z.prettifyError(asked.error) }, 400);
+      }
+      const seen = asked.data.preview;
       const d = await stored(drafts.claim(session.gitlabUserId, id, clock()));
       if (!d) {
         const known = await stored(drafts.get(session.gitlabUserId, id));
@@ -681,7 +707,7 @@ export function registerDraftRoutes(
       }
       let sent: Awaited<ReturnType<typeof send>>;
       try {
-        sent = await send(session, d, c.req.header("cookie"));
+        sent = await send(session, d, c.req.header("cookie"), seen);
       } catch (err) {
         console.warn(`Sending draft ${d.id} failed:`, (err as Error).message);
         sent = { outcome: "retry", result: "Something went wrong sending it; try again" };

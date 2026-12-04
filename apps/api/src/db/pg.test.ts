@@ -518,14 +518,6 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await drafts.claim(3, c.id, now)).not.toBeNull();
     // A crashed claim lapses after ten minutes.
     expect(await drafts.claim(3, c.id, new Date(now.getTime() + 11 * 60_000))).not.toBeNull();
-    // A refreshed preview never touches a draft being decided, nor clears its claim.
-    const f = await drafts.create({ ...base, title: "freshen me" });
-    expect(await drafts.freshen(f.id, "newer", "changed", now)).toBe(true);
-    expect((await drafts.get(3, f.id))?.preview).toBe("newer");
-    expect(await drafts.claim(3, f.id, now)).not.toBeNull();
-    expect(await drafts.freshen(f.id, "newest", "changed", now)).toBe(false);
-    expect((await drafts.get(3, f.id))?.preview).toBe("newer");
-    expect(await drafts.claim(3, f.id, now)).toBeNull(); // still claimed
     // A newer draft with the same title replaces older waiting ones.
     const old = await drafts.create({ ...base, title: "Standup, Fri 4 Dec" });
     await drafts.supersede(3, 5, "chat_post", "Standup, Fri 4 Dec", now);
@@ -543,14 +535,10 @@ describe.skipIf(!url)("Postgres", () => {
     expect(all.map((d) => `${d.title} ${d.status}`).sort()).toEqual([
       "Standup for the team chat approved",
       "Standup, Fri 4 Dec rejected",
-      "freshen me pending",
       "retry me pending",
       "short expired",
     ]);
-    expect((await drafts.list(3, later(2), "pending")).map((d) => d.title).sort()).toEqual([
-      "freshen me",
-      "retry me",
-    ]);
+    expect((await drafts.list(3, later(2), "pending")).map((d) => d.title)).toEqual(["retry me"]);
     expect(await drafts.get(4, a.id)).toBeNull();
   });
 

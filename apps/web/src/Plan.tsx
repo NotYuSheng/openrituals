@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
-import { useUrlParam } from "./nav.js";
+import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 
 /** The milestone to plan: the next one to start, else the one running now. */
@@ -136,10 +136,12 @@ export function PlanView({ group }: { group: string }) {
   const g = encodeURIComponent(group);
 
   // A link can ask for a sprint (?milestone=, e.g. from a draft in the Inbox): open it.
-  const [wanted, asked] = useUrlParam("milestone");
+  const [wanted, done] = useUrlRequest("milestone", "planning");
   useEffect(() => {
-    if (asked >= 0 && wanted && milestones?.some((m) => m.id === wanted)) setMilestone(wanted);
-  }, [wanted, asked, milestones]);
+    if (!wanted || !milestones) return;
+    if (milestones.some((m) => m.id === wanted)) setMilestone(wanted);
+    done();
+  }, [wanted, done, milestones]);
 
   useEffect(() => {
     let live = true;

@@ -2042,14 +2042,27 @@ describe("planning API", () => {
       retro: null,
     });
     expect(drafted.preview).toContain("2026-11-24");
-    // The lead moves the due date in Planning: the Inbox shows what approving sends now.
+    // The lead moves the due date in Planning: the Inbox shows what approving would send now,
+    // without saving it (the badge's plain listing keeps the stored preview).
     await as("jordan").send("PUT", plans, one("2026-11-26"));
-    const [listed] = (await (await as("jordan").get("/api/v1/drafts")).json()).drafts;
+    const plain = (await (await as("jordan").get("/api/v1/drafts")).json()).drafts[0];
+    expect(plain.preview).toContain("2026-11-24");
+    const [listed] = (await (await as("jordan").get("/api/v1/drafts?current=true")).json()).drafts;
     expect(listed.preview).toContain("2026-11-26");
     expect(listed.result).toBe("Changed since it was drafted: this is what approving sends now");
-    // Approving it sends that, at once (no second "it changed" round).
+    // Approving what an older screen showed sends nothing, and says it changed.
+    const stale = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${listed.id}/approve`, {
+        preview: drafted.preview,
+      })
+    ).json();
+    expect(stale).toMatchObject({ status: "pending", preview: listed.preview });
+    expect(writes).toEqual([]);
+    // Approving what's shown now sends it.
     const done = await (
-      await as("jordan").send("POST", `/api/v1/drafts/${listed.id}/approve`)
+      await as("jordan").send("POST", `/api/v1/drafts/${listed.id}/approve`, {
+        preview: listed.preview,
+      })
     ).json();
     expect(done.status).toBe("approved");
     expect(writes.length).toBeGreaterThan(0);

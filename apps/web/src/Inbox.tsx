@@ -56,7 +56,7 @@ export function changeLink(d: Draft): { href: string; open: () => void; name: st
  * once, as you; you can edit the text first (or, for a GitLab change, change it where it lives),
  * or reject it. Also where agents connect.
  */
-export function InboxPage({ onChange }: { onChange: () => void }) {
+export function InboxPage({ onChange, active }: { onChange: () => void; active: boolean }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -64,11 +64,15 @@ export function InboxPage({ onChange }: { onChange: () => void }) {
 
   const load = useCallback(() => {
     setError(null);
-    fetchParsed("/api/v1/drafts?status=all", (v) => DraftsResponseSchema.parse(v))
+    // current: GitLab changes as they'd be sent now, after changes in Planning, Session or Retro.
+    fetchParsed("/api/v1/drafts?status=all&current=true", (v) => DraftsResponseSchema.parse(v))
       .then((v) => setDrafts(v.drafts))
       .catch((err: Error) => setError(err.message));
   }, []);
-  useEffect(load, [load]);
+  // Kept mounted (edits and a new token survive leaving); fresh each time it's shown.
+  useEffect(() => {
+    if (active) load();
+  }, [active, load]);
 
   const pending = drafts?.filter((d) => d.status === "pending") ?? [];
   const decided = drafts?.filter((d) => d.status !== "pending").slice(0, 10) ?? [];
@@ -76,13 +80,22 @@ export function InboxPage({ onChange }: { onChange: () => void }) {
   const decide = async (d: Draft, action: "approve" | "reject") => {
     setError(null);
     try {
-      const done = DraftSchema.parse(await send("POST", `/api/v1/drafts/${d.id}/${action}`));
+      // Approving sends what's shown: if it changed since, nothing is sent and it comes back.
+      const done = DraftSchema.parse(
+        await send(
+          "POST",
+          `/api/v1/drafts/${d.id}/${action}`,
+          action === "approve" ? { preview: d.preview } : undefined,
+        ),
+      );
       setStatus(
         done.status === "approved"
           ? `Sent: ${done.result ?? d.title}.`
           : done.status === "rejected"
             ? `Rejected: ${d.title}.`
-            : `Couldn't send "${d.title}": ${done.result ?? "it failed"}.`,
+            : done.status === "pending"
+              ? `Not sent yet, "${d.title}": ${done.result ?? "try again"}.`
+              : `Couldn't send "${d.title}": ${done.result ?? "it failed"}.`,
       );
       load();
       onChange();
@@ -318,7 +331,7 @@ function DraftCard({
                 <a
                   href={change.href}
                   onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                     e.preventDefault();
                     change.open();
                   }}

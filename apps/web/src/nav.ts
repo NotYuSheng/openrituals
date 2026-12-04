@@ -92,18 +92,41 @@ export function pageHref(page: Page, group: string, params: Record<string, strin
 }
 
 /**
- * A query param of the address, followed through in-app navigation (popstate). The count
- * goes up on each navigation, so following the same link twice selects it again.
+ * A one-off request in the address for this page, such as ?milestone= from an Inbox link: read
+ * when the page is opened with it (also by in-app navigation), and ignored on other pages.
+ * `done` forgets it and takes it out of the address, so it applies once: later back/forward or
+ * a choice made on the page isn't overridden.
  */
-export function useUrlParam(name: string): [string | null, number] {
-  const read = useCallback(() => new URLSearchParams(window.location.search).get(name), [name]);
-  const [state, setState] = useState<[string | null, number]>(() => [read(), 0]);
+export function useUrlRequest(name: string, page: Page): [string | null, () => void] {
+  const read = useCallback(
+    () =>
+      pageOf(window.location.pathname, window.location.search) === page
+        ? new URLSearchParams(window.location.search).get(name)
+        : null,
+    [name, page],
+  );
+  const [wanted, setWanted] = useState<string | null>(read);
   useEffect(() => {
-    const onPop = () => setState(([, n]) => [read(), n + 1]);
+    const onPop = () => {
+      const next = read();
+      if (next) setWanted(next);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [read]);
-  return state;
+  const done = useCallback(() => {
+    setWanted(null);
+    const q = new URLSearchParams(window.location.search);
+    if (pageOf(window.location.pathname, window.location.search) !== page || !q.has(name)) return;
+    q.delete(name);
+    const search = q.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`,
+    );
+  }, [name, page]);
+  return [wanted, done];
 }
 
 /** Replaces ?group= in the current URL, keeping the page's other params. */
