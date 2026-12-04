@@ -1,6 +1,13 @@
-# Spike: GitLab Free API (#3) and edition detection (#4)
+# GitLab API probe
 
-Findings: [`docs/gitlab-free-api.md`](../../docs/gitlab-free-api.md).
+Asks a GitLab instance what its API gives OpenRituals (dates, time tracking, status labels,
+the whole sprint in one GraphQL call, and the version and edition signals) and prints it.
+The recorded `results-*.txt` are what Community Edition 18.5 and 19.6 and an unlicensed
+Enterprise Edition answered; the findings are in
+[`docs/gitlab-free-api.md`](../../docs/gitlab-free-api.md) (from issues #3 and #4).
+
+Run it again against a new GitLab version, or a licensed Premium or Ultimate instance, to
+check the findings still hold.
 
 ## Reproduce
 
@@ -13,7 +20,7 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/si
 CONTAINER=openrituals-gitlab-gitlab-1 dev/gitlab/seed.sh
 
 # 3. Probe
-spikes/gitlab-free-api/probe.sh > spikes/gitlab-free-api/results-mine.txt
+scripts/gitlab-probe/probe.sh > scripts/gitlab-probe/results-mine.txt
 ```
 
 Other versions or the EE image, side by side:
@@ -21,7 +28,7 @@ Other versions or the EE image, side by side:
 ```bash
 GITLAB_PORT=8930 GITLAB_IMAGE=gitlab/gitlab-ce:18.5.4-ce.0 docker compose -p or-ce185 -f dev/gitlab/docker-compose.yml up -d
 GL=http://127.0.0.1:8930 CONTAINER=or-ce185-gitlab-1 dev/gitlab/seed.sh
-GL=http://127.0.0.1:8930 spikes/gitlab-free-api/probe.sh
+GL=http://127.0.0.1:8930 scripts/gitlab-probe/probe.sh
 ```
 
 Clean up: `docker compose -p <name> -f dev/gitlab/docker-compose.yml down -v`.

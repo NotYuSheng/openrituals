@@ -10,7 +10,7 @@
       "**",
       "!**/dist",
       "!**/coverage",
-      "!spikes/**/results-*.txt",
+      "!scripts/gitlab-probe/results-*.txt",
       "!docs/openapi.json",
       "!deploy/helm/**/templates"
     ]
