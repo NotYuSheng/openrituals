@@ -3949,6 +3949,65 @@
               "string",
               "null"
             ]
+          },
+          "timeOffType": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+                "description": "Stable id that time off refers to",
+                "example": "leave"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "example": "Leave"
+              },
+              "mark": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2,
+                "description": "One or two characters shown in each day cell",
+                "example": "L"
+              },
+              "colour": {
+                "type": "string",
+                "enum": [
+                  "grey",
+                  "steel",
+                  "slate",
+                  "purple",
+                  "lilac",
+                  "blue",
+                  "teal",
+                  "green",
+                  "amber",
+                  "rose"
+                ],
+                "description": "One of the palette's colours"
+              },
+              "pattern": {
+                "type": "string",
+                "enum": [
+                  "solid",
+                  "hatched",
+                  "outline"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "mark",
+              "colour",
+              "pattern"
+            ],
+            "description": "For time off: its type, with the name, mark and look to show; null otherwise"
           }
         },
         "required": [
@@ -3959,7 +4018,8 @@
           "title",
           "person",
           "ref",
-          "url"
+          "url",
+          "timeOffType"
         ]
       },
       "CalendarEventKind": {

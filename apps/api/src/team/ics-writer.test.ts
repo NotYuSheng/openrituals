@@ -15,6 +15,7 @@ const event = {
   person: null,
   ref: "my-team/core#5",
   url: "https://gitlab.example.com/my-team/core/-/issues/5",
+  timeOffType: null,
 };
 
 describe("toIcs", () => {

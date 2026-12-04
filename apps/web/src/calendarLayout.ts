@@ -1,4 +1,9 @@
-import { addDays, type CalendarEvent, type CalendarKind } from "@openrituals/shared";
+import {
+  addDays,
+  type CalendarEvent,
+  type CalendarKind,
+  type TimeOffType,
+} from "@openrituals/shared";
 import { startOfWeek } from "./availabilityLayout.js";
 
 export const KIND_NAME: Record<CalendarKind, string> = {
@@ -22,6 +27,8 @@ export interface DayEntry {
   person: { username: string; name: string } | null;
   /** Ticket reference, for starts and dues. */
   ref: string | null;
+  /** For time off: its type, for the look. */
+  timeOffType?: TimeOffType | null;
 }
 
 export interface MonthDay {
@@ -84,6 +91,7 @@ export function monthGrid(month: string, events: readonly CalendarEvent[], today
           url: e.url,
           person: e.person,
           ref: e.ref,
+          timeOffType: e.timeOffType,
         });
       }
     }

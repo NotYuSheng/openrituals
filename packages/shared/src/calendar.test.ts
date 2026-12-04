@@ -93,6 +93,21 @@ describe("buildCalendar", () => {
     expect(sam.find((e) => e.kind === "due")?.person).toEqual({ username: "sam", name: "Sam" });
   });
 
+  it("gives time off its type, for the look, and every other event none", () => {
+    const events = buildCalendar(base);
+    expect(events.find((e) => e.kind === "time_off")?.timeOffType).toMatchObject({
+      id: "exam",
+      name: "Exam",
+      mark: expect.any(String),
+    });
+    expect(events.filter((e) => e.kind !== "time_off").every((e) => e.timeOffType === null)).toBe(
+      true,
+    );
+    // A type that no longer exists still gets a plain look, never a crash.
+    const lost = buildCalendar({ ...base, types: [] }).find((e) => e.kind === "time_off");
+    expect(lost?.timeOffType).toMatchObject({ name: "Time off", colour: "grey" });
+  });
+
   it("gives stable IDs", () => {
     const ids = buildCalendar(base).map((e) => e.id);
     expect(ids).toContain("due:my-team/core#1");
