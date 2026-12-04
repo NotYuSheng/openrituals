@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import type { GitLabOAuth } from "../gitlab/oauth.js";
 import { pkceChallenge, randomToken, type Sealer, sha256 } from "./crypto.js";
 import type { Session, SessionStore } from "./sessions.js";
+import type { TokenStore } from "./tokens.js";
 
 export const SESSION_COOKIE = "or_session";
 /** One flow cookie per sign-in attempt, so sign-ins started in two tabs don't clash. */
@@ -20,6 +21,8 @@ export interface AuthDeps {
   cookieSecure: boolean;
   sessionTtlDays: number;
   now?: () => Date;
+  /** Personal API tokens (#30); without a store, only browser sign-ins work. */
+  tokens?: TokenStore;
 }
 
 export type AuthVariables = { session: Session | null };
@@ -39,9 +42,42 @@ export function safeReturnTo(value: string | undefined): string {
 }
 
 /** Loads the session (if any) for every request. Never fails the request. */
-export function sessionMiddleware(sessions: SessionStore | null) {
+/** Methods that only read; anything else is a write. */
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function sessionMiddleware(
+  sessions: SessionStore | null,
+  /** Resolves an API token (#30) to a session acting as its person. */
+  byToken?: (authorization: string | undefined) => Promise<Session | null>,
+) {
   return createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
     c.set("session", null);
+    const authorization = c.req.header("authorization");
+    // A token, when sent, is what the request means; it never falls back to a cookie.
+    if (byToken && authorization) {
+      const session = await byToken(authorization).catch(() => null);
+      if (!session) {
+        return c.json(
+          {
+            error: "unauthenticated",
+            message: "That token isn't valid, or its owner has no sign-in left",
+          },
+          401,
+        );
+      }
+      if (!READS.has(c.req.method) && !session.via?.scopes.includes("write:drafts")) {
+        return c.json(
+          {
+            error: "read_only_token",
+            message: "This token can only read; writes need the write:drafts scope",
+          },
+          403,
+        );
+      }
+      c.set("session", session);
+      await next();
+      return;
+    }
     const id = getCookie(c, SESSION_COOKIE);
     if (sessions && id) {
       const session = await sessions.get(sha256(id)).catch(() => null);

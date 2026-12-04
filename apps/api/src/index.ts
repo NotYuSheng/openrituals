@@ -7,6 +7,7 @@ import { createApp } from "./app.js";
 import { Sealer } from "./auth/crypto.js";
 import type { AuthDeps } from "./auth/routes.js";
 import { MemorySessionStore, PgSessionStore, type SessionStore } from "./auth/sessions.js";
+import { MemoryTokenStore, PgTokenStore } from "./auth/tokens.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { GitLabClient } from "./gitlab/client.js";
@@ -91,6 +92,7 @@ if (config.oauthReady && config.sessionSecret && config.gitlab.url && config.git
       redirectUri: `${config.publicUrl}/auth/callback`,
     }),
     sessions,
+    tokens: sql ? new PgTokenStore(sql) : new MemoryTokenStore(),
     sealer,
     publicUrl: config.publicUrl,
     cookieSecure: config.cookieSecure,

@@ -7,6 +7,7 @@ import {
 } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ApiTokensCard } from "./ApiTokens.js";
 import { fetchParsed } from "./api.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
@@ -210,6 +211,7 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
 
         {group && <TimeOffTypesCard key={group} group={group} />}
       </div>
+      <ApiTokensCard />
       <EditionFeatures edition={ed.edition} />
       {editing && settings && (
         <TeamSettingsDialog

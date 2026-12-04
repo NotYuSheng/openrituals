@@ -15,13 +15,12 @@ import {
   planTicket,
   readTeamSettings,
   type SprintItem,
-  scopesCanWrite,
   sprintCapacity,
   timeOffType,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
-import { json, unauthenticated } from "../http.js";
+import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
@@ -75,8 +74,6 @@ const commitRoute = createRoute({
     ...errors,
   },
 });
-
-const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
 /**
  * Tickets carried over from the previous sprint (the milestone that ended last before this
@@ -343,7 +340,7 @@ export function registerPlanningRoutes(
         return c.json(
           {
             error: "forbidden",
-            message: "Your GitLab sign-in can only read; OpenRituals needs the api scope to write",
+            message: whyCantWrite(session),
           },
           403,
         );

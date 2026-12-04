@@ -265,9 +265,16 @@ about drafts to approve come with the drafts flow (#31).
 
 - **People:** GitLab as the OAuth 2.0 / OpenID Connect provider (free edition). The API
   stores a refresh token per person and calls GitLab as them.
-- **Agents:** a personal OpenRituals token, scoped (`read`, `write:drafts`, `write:direct`),
-  always tied to a person. Optionally accept a GitLab personal access token and resolve the
-  person from it. Device-code sign-in for CLIs, if the GitLab version supports it.
+- **Agents (#30):** a personal OpenRituals token, sent as `Authorization: Bearer or_pat_…`,
+  made and revoked in Settings → API tokens (`/api/v1/tokens`, from a browser sign-in only, so
+  a token can't make or see others). Only its hash is stored; it's shown once and expires in
+  1–365 days. It acts through its person's most recent sign-in, as calendar feeds do, so it
+  never sees more than they can in GitLab and stops when they have no sign-in left. Scopes:
+  `read` (only reads), `write:drafts` (changes inside OpenRituals), `write:direct` (also
+  writes that reach GitLab or chat: comments, issues, plan and session changes, chat posts).
+  Until drafts exist (#31), those outward writes need `write:direct`. A GitLab personal access
+  token works too and is resolved to its person: `read_api` reads, `api` gives `write:drafts`.
+  Device-code sign-in for CLIs, if the GitLab version supports it, is still to come.
 - An agent never has more access than the person it acts for.
 
 ## Writes and approvals

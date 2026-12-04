@@ -16,6 +16,7 @@ import {
   SESSION_COOKIE,
   sessionMiddleware,
 } from "./auth/routes.js";
+import { registerTokenRoutes, tokenResolver } from "./auth/tokens.js";
 import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { registerEditionRoutes } from "./gitlab/edition.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
@@ -127,7 +128,22 @@ export function createApp(deps: AppDeps) {
     ? (deps.gitlab ?? new GitLabClient(auth.oauth, auth.sessions, deps.fetch))
     : null;
 
-  app.use("*", sessionMiddleware(auth?.sessions ?? null));
+  app.use(
+    "*",
+    sessionMiddleware(
+      auth?.sessions ?? null,
+      auth?.tokens
+        ? tokenResolver({
+            tokens: auth.tokens,
+            sessions: auth.sessions,
+            gitlabUrl: auth.oauth.config.url,
+            ...(deps.fetch && { fetch: deps.fetch }),
+            ...(auth.now && { now: auth.now }),
+          })
+        : undefined,
+    ),
+  );
+  registerTokenRoutes(app, auth?.tokens ?? null, auth?.now);
 
   app.openapi(healthRoute, async (c) => {
     let database: Health["database"] = "not_configured";
