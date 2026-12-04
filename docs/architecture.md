@@ -139,15 +139,21 @@ ticket, and a plain-text summary to copy into a standup thread.
 
 ## Calendar
 
-`GET /api/v1/calendar` lists sprint dates, open tickets' starts and due dates, time off and
-holidays for up to 62 days; the Team page shows it as a month (a list on phones).
+`GET /api/v1/calendar` lists sprint dates, team events, open tickets' starts and due dates,
+time off and holidays for up to 62 days; the Calendar page shows it as a month (a list on
+phones).
+
+Team events (#111) are a team's own dates: a release, a demo, an offsite. They're stored per
+team by GitLab group ID (`/api/v1/calendar/events`), up to 31 days long. Any member adds one;
+its author or a Maintainer or Owner changes or removes it. Everyone in the team sees them,
+also in a personal feed; their notes stay in the app.
 
 Calendar apps subscribe to private `.ics` feeds (`POST /api/v1/calendar/feeds`: your own
 events, or the team's). The address carries a random token, shown once; only its hash is
 stored, and the owner can revoke it. Calendar apps send no cookie, so a feed reads GitLab as
 its owner through their most recent sign-in, re-checks membership by group ID (renames keep
 working), and stops (410) when they leave the group or have no sign-in left. Feeds cover a
-month back and six months ahead, and never include time-off notes.
+month back and six months ahead, and never include time-off or event notes.
 
 ## Standups
 

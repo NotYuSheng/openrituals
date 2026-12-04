@@ -15,7 +15,7 @@ import type { Sprint } from "./sprints.js";
  * since a feed address is easily shared.
  */
 
-export const CALENDAR_KINDS = ["sprint", "start", "due", "time_off", "holiday"] as const;
+export const CALENDAR_KINDS = ["sprint", "event", "start", "due", "time_off", "holiday"] as const;
 export const CalendarKindSchema = z.enum(CALENDAR_KINDS).meta({ id: "CalendarEventKind" });
 export type CalendarKind = z.infer<typeof CalendarKindSchema>;
 
@@ -43,12 +43,64 @@ export const CalendarEventSchema = z
   .meta({ id: "CalendarEvent" });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
 
+/** Longest a team event may run, in days. */
+export const MAX_TEAM_EVENT_DAYS = 31;
+
+/** A team's own date (#111): a release, a demo, an offsite, a planning day. */
+export const TeamEventInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(80).meta({ example: "Release 2.4" }),
+    startDate: z.iso.date(),
+    endDate: z.iso.date().meta({ description: "Inclusive; the same as startDate for one day" }),
+    note: z
+      .string()
+      .trim()
+      .max(500)
+      .nullable()
+      .default(null)
+      .meta({ description: "Shown in the app only; feeds leave it out" }),
+  })
+  // Within years a calendar (and Postgres) can hold, so a stray "0000" is a 400, not a crash.
+  .refine((e) => e.startDate >= "1900-01-01" && e.endDate <= "2999-12-31", {
+    message: "Dates are between 1900 and 2999",
+    path: ["startDate"],
+  })
+  .refine((e) => e.endDate >= e.startDate, {
+    message: "endDate is before startDate",
+    path: ["endDate"],
+  })
+  .refine(
+    (e) => (Date.parse(e.endDate) - Date.parse(e.startDate)) / 86_400_000 < MAX_TEAM_EVENT_DAYS,
+    { message: `An event runs at most ${MAX_TEAM_EVENT_DAYS} days`, path: ["endDate"] },
+  )
+  .meta({ id: "TeamEventInput" });
+export type TeamEventInput = z.infer<typeof TeamEventInputSchema>;
+
+export const TeamEventSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    startDate: z.iso.date(),
+    endDate: z.iso.date(),
+    note: z.string().nullable(),
+    createdBy: z
+      .object({ gitlabUserId: z.number().int(), name: z.string() })
+      .meta({ description: "Who added it; a former member shows by ID" }),
+    editable: z.boolean().meta({ description: "Whether you may change it: its author or a lead" }),
+  })
+  .meta({ id: "TeamEvent" });
+export type TeamEvent = z.infer<typeof TeamEventSchema>;
+
 export const CalendarResponseSchema = z
   .object({
     group: z.string(),
     from: z.iso.date(),
     to: z.iso.date(),
     events: z.array(CalendarEventSchema).meta({ description: "By start date" }),
+    teamEvents: z
+      .array(TeamEventSchema)
+      .default([])
+      .meta({ description: "The team's own events in the range, with notes, for the app" }),
   })
   .meta({ id: "CalendarResponse" });
 export type CalendarResponse = z.infer<typeof CalendarResponseSchema>;
@@ -90,7 +142,9 @@ export interface CalendarInput {
   types: readonly TimeOffType[];
   from: string;
   to: string;
-  /** Only this person's tickets and time off (sprints and holidays still show). */
+  /** The team's own events (#111); everyone's, also in a personal feed. */
+  teamEvents?: readonly Pick<TeamEvent, "id" | "title" | "startDate" | "endDate">[];
+  /** Only this person's tickets and time off (sprints, events and holidays still show). */
   username?: string | null;
 }
 
@@ -171,6 +225,22 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       ref: null,
       url: null,
       timeOffType: type,
+    });
+  }
+
+  for (const e of input.teamEvents ?? []) {
+    if (!overlaps(e.startDate, e.endDate, from, to)) continue;
+    events.push({
+      id: `event:${e.id}`,
+      kind: "event",
+      start: e.startDate,
+      end: e.endDate,
+      // No note: feeds travel, as for time off.
+      title: e.title,
+      person: null,
+      ref: null,
+      url: null,
+      timeOffType: null,
     });
   }
 

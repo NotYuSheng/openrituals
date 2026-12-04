@@ -11,13 +11,16 @@ import {
   MAX_CALENDAR_DAYS,
   type Milestone,
   type Sprint,
+  type TeamEvent,
+  TeamEventInputSchema,
+  TeamEventSchema,
 } from "@openrituals/shared";
 import { randomToken, sha256 } from "../auth/crypto.js";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session, SessionStore } from "../auth/sessions.js";
 import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
-import type { Team } from "./directory.js";
+import type { Member, Team } from "./directory.js";
 import { toIcs } from "./ics-writer.js";
 import {
   type AvailabilityDeps,
@@ -28,7 +31,7 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
-import type { StoredFeed } from "./store.js";
+import type { StoredFeed, StoredTeamEvent } from "./store.js";
 
 export interface CalendarDeps {
   availability: AvailabilityDeps | null;
@@ -51,7 +54,8 @@ const calendarRoute = createRoute({
   method: "get",
   path: "/api/v1/calendar",
   tags: ["team"],
-  summary: "Sprint dates, ticket starts and due dates, time off and holidays in a date range",
+  summary:
+    "Sprint dates, team events, ticket starts and due dates, time off and holidays in a date range",
   request: {
     query: z.object({
       group: groupParam,
@@ -64,6 +68,72 @@ const calendarRoute = createRoute({
   },
   responses: { 200: json(CalendarResponseSchema, "Events"), ...errors },
 });
+
+const eventIdParam = z.object({ id: z.string().min(1).meta({ description: "Team event ID" }) });
+
+const createEventRoute = createRoute({
+  method: "post",
+  path: "/api/v1/calendar/events",
+  tags: ["team"],
+  summary: "Add a team event to the Calendar (any team member)",
+  request: {
+    query: groupQuery,
+    body: { content: { "application/json": { schema: TeamEventInputSchema } } },
+  },
+  responses: { 201: json(TeamEventSchema, "Added"), ...errors },
+});
+
+const updateEventRoute = createRoute({
+  method: "put",
+  path: "/api/v1/calendar/events/{id}",
+  tags: ["team"],
+  summary: "Change a team event (its author, or a Maintainer or Owner)",
+  request: {
+    params: eventIdParam,
+    query: groupQuery,
+    body: { content: { "application/json": { schema: TeamEventInputSchema } } },
+  },
+  responses: { 200: json(TeamEventSchema, "Changed"), ...errors },
+});
+
+const deleteEventRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/calendar/events/{id}",
+  tags: ["team"],
+  summary: "Remove a team event (its author, or a Maintainer or Owner)",
+  request: { params: eventIdParam, query: groupQuery },
+  responses: { 204: { description: "Removed" }, ...errors },
+});
+
+/** Fails the request with a status; plainFail passes it on. */
+class EventError extends Error {
+  constructor(
+    readonly status: 403 | 404,
+    readonly error: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The team's event, which `me` may change; 404 when it isn't the team's (so IDs can't be probed). */
+async function editableEvent(deps: AvailabilityDeps, team: Team, me: Member, id: string) {
+  const e = await stored(deps.store.getTeamEvent(team.group.id, id));
+  if (!e) throw new EventError(404, "not_found", "That event doesn't exist");
+  if (!me.lead && e.createdBy !== me.gitlabUserId) {
+    throw new EventError(
+      403,
+      "forbidden",
+      "Only the person who added an event, or a Maintainer or Owner, can change it",
+    );
+  }
+  return e;
+}
+
+const eventFail = (err: unknown) =>
+  err instanceof EventError
+    ? { status: err.status, body: { error: err.error, message: err.message } }
+    : plainFail(err);
 
 const listFeedsRoute = createRoute({
   method: "get",
@@ -178,23 +248,40 @@ async function loadEvents(
   const scope = await scopeOf(availability, team);
   const ids = team.members.map((m) => m.gitlabUserId);
   const { paths, own } = await teamHolidays(availability, team);
-  const [timeOff, holidays, types] = await stored(
+  const [timeOff, holidays, types, teamEvents] = await stored(
     Promise.all([
       availability.store.timeOff(scope, ids, q.from, q.to),
       availability.store.holidays(paths, own, q.from, q.to),
       availability.store.timeOffTypes(scope),
+      availability.store.teamEvents(team.group.id, q.from, q.to),
     ]),
   );
-  return buildCalendar({
+  const events = buildCalendar({
     sprints: sprintList,
     people: team.members,
     timeOff,
     holidays,
     types,
+    teamEvents,
     from: q.from,
     to: q.to,
     username: q.username,
   });
+  return { events, teamEvents };
+}
+
+/** A stored event as a person sees it: its author's name, and whether they may change it. */
+export function presentTeamEvent(e: StoredTeamEvent, team: Team, me: Member): TeamEvent {
+  const author = team.members.find((m) => m.gitlabUserId === e.createdBy);
+  return {
+    id: e.id,
+    title: e.title,
+    startDate: e.startDate,
+    endDate: e.endDate,
+    note: e.note,
+    createdBy: { gitlabUserId: e.createdBy, name: author?.name ?? `User ${e.createdBy}` },
+    editable: me.lead || me.gitlabUserId === e.createdBy,
+  };
 }
 
 const presentFeed = (f: StoredFeed) => ({
@@ -225,17 +312,85 @@ export function registerCalendarRoutes(
       );
     }
     try {
-      const { team } = await availability.directory.team(session, group);
-      const events = await loadEvents({ availability, sprints }, session, team, {
+      const { team, me } = await availability.directory.team(session, group);
+      const { events, teamEvents } = await loadEvents({ availability, sprints }, session, team, {
         from,
         to,
         username: person ?? null,
         focus: from,
         maxSprints: MAX_SPRINTS,
       });
-      return c.json({ group, from, to, events }, 200);
+      return c.json(
+        {
+          group,
+          from,
+          to,
+          events,
+          teamEvents: teamEvents.map((e) => presentTeamEvent(e, team, me)),
+        },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(createEventRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const input = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      const created = await stored(
+        availability.store.createTeamEvent(team.group.id, input, me.gitlabUserId),
+      );
+      return c.json(presentTeamEvent(created, team, me), 201);
+    } catch (err) {
+      const f = eventFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(updateEventRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const input = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      await editableEvent(availability, team, me, id);
+      const updated = await stored(
+        availability.store.updateTeamEvent(team.group.id, id, input, me),
+      );
+      if (!updated) throw new EventError(404, "not_found", "That event doesn't exist");
+      return c.json(presentTeamEvent(updated, team, me), 200);
+    } catch (err) {
+      const f = eventFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteEventRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      await editableEvent(availability, team, me, id);
+      // Checked again in the delete itself, so a change in between can't slip past.
+      if (!(await stored(availability.store.deleteTeamEvent(team.group.id, id, me)))) {
+        throw new EventError(404, "not_found", "That event doesn't exist");
+      }
+      return c.body(null, 204);
+    } catch (err) {
+      const f = eventFail(err);
       return c.json(f.body, f.status);
     }
   });
@@ -325,7 +480,7 @@ export function registerCalendarRoutes(
         fresh: true,
       });
       const today = now.toISOString().slice(0, 10);
-      const events = await loadEvents({ availability, sprints }, session, team, {
+      const { events } = await loadEvents({ availability, sprints }, session, team, {
         from: addDays(today, -FEED_BACK_DAYS),
         to: addDays(today, FEED_AHEAD_DAYS),
         username: feed.kind === "me" ? me.username : null,
