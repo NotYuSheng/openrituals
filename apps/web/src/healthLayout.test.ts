@@ -1,4 +1,8 @@
-import type { AvailabilityResponse, HealthResponse } from "@openrituals/shared";
+import {
+  type AvailabilityResponse,
+  type HealthResponse,
+  LEGACY_TIME_OFF_TYPES,
+} from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { dayStrip, healthSummary, stripLabel } from "./healthLayout.js";
 
@@ -33,6 +37,7 @@ const availability: AvailabilityResponse = {
     },
   ],
   holidays: [{ date: "2026-11-26", name: "Founders' Day", calendarId: "c" }],
+  types: LEGACY_TIME_OFF_TYPES,
 };
 
 describe("dayStrip", () => {
@@ -177,10 +182,12 @@ describe("health page texts", () => {
     const timeOff = [
       { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
     ] as never;
-    expect(dayWhat(day({ available: 0 }), timeOff, 2)).toBe("Exam");
-    expect(dayWhat(day({ available: 0.5 }), timeOff, 2)).toBe("Exam (half)");
-    expect(dayWhat(day({}), timeOff, 3)).toBe("Work");
-    expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3)).toBe("Holiday");
+    expect(dayWhat(day({ available: 0 }), timeOff, 2, LEGACY_TIME_OFF_TYPES)).toBe("Exam");
+    expect(dayWhat(day({ available: 0.5 }), timeOff, 2, LEGACY_TIME_OFF_TYPES)).toBe("Exam (half)");
+    expect(dayWhat(day({}), timeOff, 3, LEGACY_TIME_OFF_TYPES)).toBe("Work");
+    expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3, LEGACY_TIME_OFF_TYPES)).toBe(
+      "Holiday",
+    );
   });
 });
 
@@ -206,7 +213,7 @@ describe("health page review fixes", () => {
       { gitlabUserId: 2, kind: "exam", startDate: "2026-12-01", endDate: "2026-12-01" },
       { gitlabUserId: 2, kind: "leave", startDate: "2026-12-01", endDate: "2026-12-01" },
     ] as never;
-    expect(dayWhat(day as never, timeOff, 2)).toBe("Exam + Leave");
+    expect(dayWhat(day as never, timeOff, 2, LEGACY_TIME_OFF_TYPES)).toBe("Exam + Leave");
     expect(problemTag({ reasons: [{ rule: "new_rule" } as never] }).text).toBe("At risk");
     expect(orList(["a", "b", "c"])).toBe("a, b or c");
     expect(orList(redRules({ redLoad: 1.2, redUnfit: true, redBlocked: false } as never))).toBe(

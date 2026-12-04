@@ -19,21 +19,202 @@ export type WorkingPattern = z.infer<typeof WorkingPatternSchema>;
 
 export const DEFAULT_PATTERN: WorkingPattern = [1, 1, 1, 1, 1, 0, 0];
 
-export const TIME_OFF_KINDS = ["leave", "exam", "study", "in_lieu", "training", "other"] as const;
-export const TimeOffKindSchema = z.enum(TIME_OFF_KINDS).meta({
+// ---------- Time-off types (#95) ----------
+
+/**
+ * Colours a team can give a time-off type. Each keeps its mark (ink on fill) at 4.5:1 or
+ * more; types are also told apart by their mark and pattern, never by colour alone.
+ */
+export const TIME_OFF_COLOURS = {
+  grey: { fill: "#d5dae1", ink: "#16191d", line: "#8a94a3" },
+  steel: { fill: "#9aa1ab", ink: "#16191d", line: "#59606b" },
+  slate: { fill: "#3b4350", ink: "#ffffff", line: "#16191d" },
+  purple: { fill: "#6d28d9", ink: "#ffffff", line: "#4c1d95" },
+  lilac: { fill: "#d6c6f8", ink: "#3b1680", line: "#8b6fd6" },
+  blue: { fill: "#dce6fc", ink: "#173a8f", line: "#2557d6" },
+  teal: { fill: "#0f766e", ink: "#ffffff", line: "#115e59" },
+  green: { fill: "#e3f3ea", ink: "#1f5f3a", line: "#4f9d72" },
+  amber: { fill: "#fff1d6", ink: "#6b4a00", line: "#e0b44c" },
+  rose: { fill: "#fde2e4", ink: "#9f1239", line: "#e88a97" },
+} as const;
+export type TimeOffColour = keyof typeof TIME_OFF_COLOURS;
+const COLOUR_KEYS = Object.keys(TIME_OFF_COLOURS) as [TimeOffColour, ...TimeOffColour[]];
+
+/** Solid fill, diagonal hatching, or just an outline on white. */
+export const TIME_OFF_PATTERNS = ["solid", "hatched", "outline"] as const;
+export type TimeOffPattern = (typeof TIME_OFF_PATTERNS)[number];
+
+/** Most types a team adds itself (the editor's limit). */
+export const MAX_TIME_OFF_TYPES = 20;
+/** Hard ceiling, above the editor's limit so a list grown by a scope merge can still be saved. */
+export const MAX_TIME_OFF_TYPES_STORED = 40;
+
+const typeId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "Lowercase letters, digits, - and _ (up to 40)");
+
+export const TimeOffTypeSchema = z
+  .object({
+    id: typeId.meta({ description: "Stable id that time off refers to", example: "leave" }),
+    name: z.string().trim().min(1).max(40).meta({ example: "Leave" }),
+    mark: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2)
+      .meta({ description: "One or two characters shown in each day cell", example: "L" }),
+    colour: z.enum(COLOUR_KEYS).meta({ description: "One of the palette's colours" }),
+    pattern: z.enum(TIME_OFF_PATTERNS),
+  })
+  .meta({ id: "TimeOffType" });
+export type TimeOffType = z.infer<typeof TimeOffTypeSchema>;
+
+/** Types a new team starts with; it can rename, restyle, add and remove them. */
+export const DEFAULT_TIME_OFF_TYPES: TimeOffType[] = [
+  { id: "leave", name: "Leave", mark: "L", colour: "grey", pattern: "hatched" },
+  { id: "sick", name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" },
+  { id: "training", name: "Training", mark: "T", colour: "amber", pattern: "solid" },
+  { id: "other", name: "Other", mark: "O", colour: "steel", pattern: "solid" },
+];
+
+/**
+ * The fixed kinds before #95, with their old look: teams that already had availability keep
+ * them (migration 0017), so nothing changes for them until they edit their types.
+ */
+export const LEGACY_TIME_OFF_TYPES: TimeOffType[] = [
+  { id: "leave", name: "Leave", mark: "L", colour: "grey", pattern: "hatched" },
+  { id: "exam", name: "Exam", mark: "E", colour: "purple", pattern: "solid" },
+  { id: "study", name: "Study day", mark: "S", colour: "lilac", pattern: "solid" },
+  { id: "in_lieu", name: "Off in lieu", mark: "IL", colour: "steel", pattern: "solid" },
+  { id: "training", name: "Training or course", mark: "T", colour: "amber", pattern: "solid" },
+  { id: "other", name: "Other", mark: "O", colour: "grey", pattern: "solid" },
+];
+
+/** A type by id; an unknown id (removed elsewhere meanwhile) reads as plain time off. */
+export function timeOffType(types: readonly TimeOffType[], id: string): TimeOffType {
+  return (
+    types.find((t) => t.id === id) ?? {
+      id,
+      name: "Time off",
+      mark: "?",
+      colour: "grey",
+      pattern: "solid",
+    }
+  );
+}
+
+/** A mark not in `used`: the name's first two letters, else its first letter and a digit. */
+export function freeMark(name: string, used: ReadonlySet<string>): string {
+  const letters = name.replace(/[^\p{L}\p{N}]/gu, "");
+  const first = (letters[0] ?? "X").toUpperCase();
+  const candidates = [first, `${first}${(letters[1] ?? "").toLowerCase()}`];
+  for (let n = 2; n <= 9; n++) candidates.push(`${first}${n}`);
+  for (let n = 10; n <= 99; n++) candidates.push(String(n));
+  return candidates.find((c) => c.length <= 2 && !used.has(c.toLowerCase())) ?? "?";
+}
+
+/**
+ * How one scope's types join another's when scopes merge (#55, #95):
+ * - a type with a name the target has is folded into that type (its time off moves);
+ * - a type whose id the target uses for a different name gets a new id (its time off moves);
+ * - a mark the target already uses is replaced, so marks stay unique;
+ * - past the stored ceiling, the rest fold into the target's first type.
+ */
+export function planTypeMerge(
+  into: readonly TimeOffType[],
+  incoming: readonly TimeOffType[],
+): { moves: [from: string, to: string][]; adds: TimeOffType[] } {
+  const moves: [string, string][] = [];
+  const adds: TimeOffType[] = [];
+  const all = () => [...into, ...adds];
+  for (const g of incoming) {
+    const sameName = all().find((e) => e.name.toLowerCase() === g.name.toLowerCase());
+    if (sameName) {
+      if (sameName.id !== g.id) moves.push([g.id, sameName.id]);
+      continue;
+    }
+    if (all().length >= MAX_TIME_OFF_TYPES_STORED && into[0]) {
+      moves.push([g.id, into[0].id]);
+      continue;
+    }
+    const ids = new Set(all().map((e) => e.id));
+    let id = g.id;
+    for (let n = 2; ids.has(id); n++) id = `${g.id.slice(0, 36)}-${n}`;
+    if (id !== g.id) moves.push([g.id, id]);
+    const marks = new Set(all().map((e) => e.mark.toLowerCase()));
+    const mark = marks.has(g.mark.toLowerCase()) ? freeMark(g.name, marks) : g.mark;
+    adds.push({ ...g, id, mark });
+  }
+  return { moves, adds };
+}
+
+/** What a team sends to replace its types: new ones may leave out the id. */
+export const TimeOffTypesChangeSchema = z
+  .object({
+    types: z
+      .array(TimeOffTypeSchema.extend({ id: typeId.optional() }))
+      .min(1, "Keep at least one type")
+      .max(MAX_TIME_OFF_TYPES_STORED),
+    reassign: z.record(typeId, typeId).default({}).meta({
+      description:
+        "For each removed type that time off still uses: the type to move that time off to",
+    }),
+  })
+  .superRefine((c, ctx) => {
+    const names = new Set<string>();
+    const marks = new Set<string>();
+    const ids = new Set<string>();
+    c.types.forEach((t, i) => {
+      const name = t.name.trim().toLowerCase();
+      if (names.has(name)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `"${t.name}" is used twice`,
+          path: ["types", i, "name"],
+        });
+      }
+      names.add(name);
+      // Marks are what tell types apart without colour, so each is used once.
+      const mark = t.mark.trim().toLowerCase();
+      if (marks.has(mark)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Mark "${t.mark}" is used twice: give each type its own`,
+          path: ["types", i, "mark"],
+        });
+      }
+      marks.add(mark);
+      if (t.id) {
+        if (ids.has(t.id)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Id "${t.id}" is used twice`,
+            path: ["types", i, "id"],
+          });
+        }
+        ids.add(t.id);
+      }
+    });
+  })
+  .meta({ id: "TimeOffTypesChange" });
+export type TimeOffTypesChange = z.input<typeof TimeOffTypesChangeSchema>;
+
+export const TimeOffTypesResponseSchema = z
+  .object({
+    types: z.array(TimeOffTypeSchema),
+    editable: z.boolean().meta({
+      description: "Whether you can change them (Maintainer or Owner of the top-level group)",
+    }),
+  })
+  .meta({ id: "TimeOffTypesResponse" });
+export type TimeOffTypesResponse = z.infer<typeof TimeOffTypesResponseSchema>;
+
+/** A time-off entry's type: one of the team's type ids. */
+export const TimeOffKindSchema = typeId.meta({
   id: "TimeOffKind",
-  description: "leave, exam, study day, off in lieu, training or course, other",
+  description: "Id of one of the team's time-off types (GET /api/v1/availability/time-off-types)",
 });
 export type TimeOffKind = z.infer<typeof TimeOffKindSchema>;
-
-export const TIME_OFF_LABELS: Record<TimeOffKind, string> = {
-  leave: "Leave",
-  exam: "Exam",
-  study: "Study day",
-  in_lieu: "Off in lieu",
-  training: "Training or course",
-  other: "Other",
-};
 
 /** Whole days, or only the morning or afternoon of each day in the range. */
 export const PortionSchema = z.enum(["full", "am", "pm"]).meta({ id: "TimeOffPortion" });
@@ -198,6 +379,7 @@ export const AvailabilityResponseSchema = z
     holidays: z.array(HolidaySchema).meta({
       description: "Public holidays from–to, from this group's and its parent groups' calendars",
     }),
+    types: z.array(TimeOffTypeSchema).meta({ description: "The team's time-off types" }),
   })
   .meta({ id: "AvailabilityResponse" });
 export type AvailabilityResponse = z.infer<typeof AvailabilityResponseSchema>;

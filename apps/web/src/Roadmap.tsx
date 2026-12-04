@@ -379,7 +379,7 @@ export function Roadmap({
           {offByLane && (
             <span className="flex items-center gap-1.5">
               <i className={cn("inline-block h-3 w-6 rounded-sm", HATCH)} />
-              Leave and exams
+              Time off
             </span>
           )}
           <span className="flex items-center gap-1.5">

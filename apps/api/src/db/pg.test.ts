@@ -1,3 +1,4 @@
+import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Sealer } from "../auth/crypto.js";
@@ -5,7 +6,7 @@ import { PgSessionStore } from "../auth/sessions.js";
 import { PgGitLabCache } from "../sprints/cache.js";
 import { PgRetroBus } from "../team/retro-bus.js";
 import { PgRetroStore } from "../team/retro-store.js";
-import { PgAvailabilityStore } from "../team/store.js";
+import { PgAvailabilityStore, TypesInUseError } from "../team/store.js";
 import { migrate } from "./migrate.js";
 
 /** Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it). */
@@ -149,6 +150,9 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores working patterns and time off", async () => {
     const store = new PgAvailabilityStore(sql);
+    // An organisation from before #95: it has the old fixed kinds.
+    await store.replaceTimeOffTypes("my-team", LEGACY_TIME_OFF_TYPES, {});
+    await store.replaceTimeOffTypes("elsewhere", LEGACY_TIME_OFF_TYPES, {});
     expect((await store.patterns("my-team", [2, 3])).size).toBe(0);
     await store.setPattern("my-team", 3, [1, 1, 1, 1, 0.5, 0, 0], 3);
     await store.setPattern("my-team", 3, [1, 1, 1, 0.5, 0, 0, 0], 4);
@@ -300,6 +304,83 @@ describe.skipIf(!url)("Postgres", () => {
     // A new group at the old path (another ID) starts empty: nothing is keyed by path.
     const squat = await store.resolveScope({ groupId: 999, topGroupId: 999, topPath: "acme" });
     expect(await store.timeOff(squat, [3], ...range)).toEqual([]);
+  });
+
+  it("stores time-off types per scope, moving time off and merging scopes (#95)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const scope = "top:700";
+    // A scope seen for the first time starts with the defaults.
+    const first = await store.timeOffTypes(scope);
+    expect(first.map((x) => x.id)).toEqual(["leave", "sick", "training", "other"]);
+
+    const entry = (kind: string) => ({
+      gitlabUserId: 3,
+      kind,
+      startDate: "2026-11-02",
+      endDate: "2026-11-02",
+      portion: "full" as const,
+      reachable: false,
+      note: "",
+      createdBy: 3,
+    });
+    await store.createTimeOff(scope, entry("sick"));
+    const keep = first.filter((x) => x.id !== "sick");
+    await expect(store.replaceTimeOffTypes(scope, keep, {})).rejects.toBeInstanceOf(
+      TypesInUseError,
+    );
+    expect(await store.timeOffTypes(scope)).toHaveLength(4); // nothing changed
+
+    // Removing with a target moves the time off; swapping two names never trips the index.
+    const swapped = keep.map((x) =>
+      x.id === "leave" ? { ...x, name: "Other" } : x.id === "other" ? { ...x, name: "Leave" } : x,
+    );
+    const saved = await store.replaceTimeOffTypes(scope, swapped, { sick: "leave" });
+    expect(saved.map((x) => [x.id, x.name])).toEqual([
+      ["leave", "Other"],
+      ["training", "Training"],
+      ["other", "Leave"],
+    ]);
+    const all = await store.timeOff(scope, [3], "2026-11-01", "2026-11-30");
+    expect(all.map((x) => x.kind)).toEqual(["leave"]);
+
+    // A subgroup's own types join the organisation's; one with a name already there is
+    // folded into that type, and its time off follows.
+    await store.resolveScope({ groupId: 710, topGroupId: null, topPath: "orgx" });
+    const sub = "group:710";
+    await store.replaceTimeOffTypes(
+      sub,
+      [
+        { id: "pto", name: "leave", mark: "P", colour: "grey", pattern: "solid" },
+        { id: "conf", name: "Conference", mark: "C", colour: "teal", pattern: "solid" },
+      ],
+      { leave: "pto", sick: "pto", training: "pto", other: "pto" },
+    );
+    // A clashing id under another name: it's renamed on merge, and keeps its own name.
+    await store.replaceTimeOffTypes(
+      sub,
+      [
+        { id: "pto", name: "leave", mark: "P", colour: "grey", pattern: "solid" },
+        { id: "conf", name: "Conference", mark: "C", colour: "teal", pattern: "solid" },
+        { id: "training", name: "Offsite", mark: "T", colour: "green", pattern: "solid" },
+      ],
+      {},
+    );
+    await store.createTimeOff(sub, entry("pto"));
+    await store.createTimeOff(sub, entry("conf"));
+    await store.createTimeOff(sub, entry("training"));
+    await store.resolveScope({ groupId: 710, topGroupId: 700, topPath: "orgx" });
+    const merged = await store.timeOffTypes(scope);
+    expect(merged.map((x) => [x.id, x.name])).toEqual([
+      ["leave", "Other"],
+      ["training", "Training"],
+      ["other", "Leave"],
+      ["conf", "Conference"],
+      ["training-2", "Offsite"],
+    ]);
+    // Marks stay unique: Conference keeps C, nothing else had it.
+    expect(new Set(merged.map((x) => x.mark.toLowerCase())).size).toBe(merged.length);
+    const kinds = (await store.timeOff(scope, [3], "2026-11-01", "2026-11-30")).map((x) => x.kind);
+    expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
   it("stores team settings per group", async () => {

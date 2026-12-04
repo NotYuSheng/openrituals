@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button";
 import { fetchParsed } from "./api.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
+import { TimeOffTypesCard } from "./TimeOffTypes.js";
 
 const CARD = "flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4";
 const CHIP = "rounded bg-muted px-2 py-0.5 font-mono text-xs text-ink-2";
@@ -175,6 +176,8 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
             </>
           )}
         </section>
+
+        {group && <TimeOffTypesCard key={group} group={group} />}
       </div>
       {editing && settings && (
         <TeamSettingsDialog

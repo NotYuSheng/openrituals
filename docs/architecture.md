@@ -77,6 +77,16 @@ group created at an old path can't reach the old data. A member of only a subgro
 private group can't see the top-level group; until someone who can has opened that subgroup,
 its availability is kept on its own, then merged into the organisation's.
 
+Time-off **types** (#95) belong to the same organisation-wide scope: each has a name, a one-
+or two-character mark for calendar cells, a colour from a fixed palette (every colour keeps
+its mark at 4.5:1) and a pattern (solid, hatched or outline), so types never depend on colour
+alone. A new organisation starts with Leave, Sick leave, Training and Other; organisations
+from before #95 keep the six fixed kinds they had. Leads of the group that owns the scope
+(the top-level group) change them in Settings or with `PUT
+/api/v1/availability/time-off-types`; removing a type that time off uses needs a type to
+move that time off to. When a subgroup's availability merges into its organisation, its
+types come along, and one whose name the organisation already has is folded into that type.
+
 Public holidays belong to a **group** and apply to it and every group below it, so an
 organisation imports its holidays once at the top. Only leads of that group can import,
 refresh or remove its calendars; a team sees its parents' calendars but changes them from

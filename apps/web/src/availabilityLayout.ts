@@ -8,21 +8,12 @@ import {
   type HolidayDates,
   type Portion,
   type TeamMember,
-  TIME_OFF_LABELS,
   type TimeOff,
   type TimeOffKind,
+  type TimeOffType,
+  timeOffType,
   weekdayIndex,
 } from "@openrituals/shared";
-
-/** Short codes shown in grid cells, so a kind never depends on colour alone. */
-export const KIND_CODE: Record<TimeOffKind, string> = {
-  leave: "L",
-  exam: "E",
-  study: "S",
-  in_lieu: "IL",
-  training: "T",
-  other: "O",
-};
 
 /** Code for a public holiday cell. */
 export const HOLIDAY_CODE = "H";
@@ -90,6 +81,7 @@ function describeCell(
   usual: number,
   entries: TimeOff[],
   holidays: string[],
+  types: readonly TimeOffType[],
 ) {
   const when = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
     weekday: "long",
@@ -99,7 +91,7 @@ function describeCell(
   });
   const parts = entries.map(
     (t) =>
-      `${TIME_OFF_LABELS[t.kind]}, ${PORTION_LABEL[t.portion]}${t.reachable ? ", reachable" : ""}${t.note ? ` (${t.note})` : ""}`,
+      `${timeOffType(types, t.kind).name}, ${PORTION_LABEL[t.portion]}${t.reachable ? ", reachable" : ""}${t.note ? ` (${t.note})` : ""}`,
   );
   if (holidays.length) parts.unshift(`Public holiday (${holidays.join(", ")})`);
   const base = usual === 0 ? "not a working day" : usual === 0.5 ? "half working day" : "working";
@@ -148,7 +140,10 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
         // The holiday wins: time off on it takes nothing, but "+" says there's an entry too.
         code = HOLIDAY_CODE + (first ? "+" : "");
       } else if (first) {
-        code = KIND_CODE[first.kind] + (d.off < 1 ? "½" : "") + (entries.length > 1 ? "+" : "");
+        code =
+          timeOffType(data.types, first.kind).mark +
+          (d.off < 1 ? "½" : "") +
+          (entries.length > 1 ? "+" : "");
       }
       return {
         date,
@@ -158,7 +153,7 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
         code,
         kind: first?.kind ?? null,
         holidays,
-        label: describeCell(person, date, d.usual, entries, holidays),
+        label: describeCell(person, date, d.usual, entries, holidays, data.types),
       };
     });
     return {

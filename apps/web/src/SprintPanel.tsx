@@ -10,7 +10,7 @@ import {
   type StatusLabels,
   type SyncInfo,
   TeamSettingsSchema,
-  TIME_OFF_LABELS,
+  timeOffType,
 } from "@openrituals/shared";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -383,7 +383,7 @@ function RoadmapPage({
 /** Each person lane's time off as grid columns, from the availability in the chart's range. */
 export function laneTimeOff(
   layout: Pick<Layout, "days">,
-  data: Pick<AvailabilityResponse, "people" | "timeOff">,
+  data: Pick<AvailabilityResponse, "people" | "timeOff" | "types">,
 ): Map<string, LaneOff[]> {
   const out = new Map<string, LaneOff[]>();
   const first = layout.days[0]?.date;
@@ -408,7 +408,7 @@ export function laneTimeOff(
       startCol,
       endCol,
       row,
-      label: `${TIME_OFF_LABELS[t.kind]}${half}`,
+      label: `${timeOffType(data.types, t.kind).name}${half}`,
       dates: from === to ? from : `${from} to ${to}`,
     });
     out.set(key, lane);
@@ -510,7 +510,7 @@ function RoadmapSection({
         />
         <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
           <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
-          {person && <Toggle label="Leave & exams" checked={showLeave} onChange={setShowLeave} />}
+          {person && <Toggle label="Time off" checked={showLeave} onChange={setShowLeave} />}
           <Toggle label="Closed tickets" checked={showClosed} onChange={setShowClosed} />
         </div>
       </div>

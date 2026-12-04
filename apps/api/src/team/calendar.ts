@@ -178,10 +178,11 @@ async function loadEvents(
   const scope = await scopeOf(availability, team);
   const ids = team.members.map((m) => m.gitlabUserId);
   const { paths, own } = await teamHolidays(availability, team);
-  const [timeOff, holidays] = await stored(
+  const [timeOff, holidays, types] = await stored(
     Promise.all([
       availability.store.timeOff(scope, ids, q.from, q.to),
       availability.store.holidays(paths, own, q.from, q.to),
+      availability.store.timeOffTypes(scope),
     ]),
   );
   return buildCalendar({
@@ -189,6 +190,7 @@ async function loadEvents(
     people: team.members,
     timeOff,
     holidays,
+    types,
     from: q.from,
     to: q.to,
     username: q.username,

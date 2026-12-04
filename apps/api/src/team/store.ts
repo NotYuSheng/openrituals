@@ -1,18 +1,37 @@
 import {
   type AgendaItem,
   DEFAULT_AGENDA,
+  DEFAULT_TIME_OFF_TYPES,
   type Decision,
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
   type PlanItemInput,
+  planTypeMerge,
   type RagLevel,
   type RagReported,
   type Standup,
   type TimeOff,
+  type TimeOffType,
   type WorkingPattern,
 } from "@openrituals/shared";
 import type { Sql } from "postgres";
+
+/** Removing time-off types that time off still uses, with nowhere to move it. */
+export class TypesInUseError extends Error {
+  constructor(readonly inUse: { id: string; name: string; entries: number }[]) {
+    super(
+      `Time off still uses ${inUse.map((u) => `${u.name} (${u.entries})`).join(", ")}: choose a type to move it to`,
+    );
+  }
+}
+
+/** Time off naming a type its scope doesn't have (it may have just been removed). */
+export class UnknownTypeError extends Error {
+  constructor(readonly kind: string) {
+    super(`"${kind}" isn't one of the team's time-off types`);
+  }
+}
 
 /** Time off as validated input (defaults applied), plus who added it. */
 export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
@@ -112,6 +131,17 @@ export interface AvailabilityStore {
     t: Omit<TimeOffRecord, "createdBy">,
   ): Promise<TimeOff | null>;
   deleteTimeOff(scope: string, id: string): Promise<boolean>;
+  /** The scope's time-off types in order; a scope with none starts with the defaults. */
+  timeOffTypes(scope: string): Promise<TimeOffType[]>;
+  /**
+   * Replaces the scope's types. Time off of a removed type moves to `reassign[removed]`;
+   * throws TypesInUseError, changing nothing, if a removed type in use has no target.
+   */
+  replaceTimeOffTypes(
+    scope: string,
+    types: TimeOffType[],
+    reassign: Record<string, string>,
+  ): Promise<TimeOffType[]>;
 
   /**
    * Holidays from–to (inclusive) in calendars of these groups (lowercase paths). `own` is the
@@ -763,32 +793,113 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return row ? fromRow(row) : null;
   }
 
+  /**
+   * Runs a time-off write under the scope's types lock, after checking its type exists, so
+   * it can't land between a type's removal and the move of that type's time off.
+   * `keep` is a type the entry already has, allowed even if removed meanwhile.
+   */
+  async #withType<T>(
+    scope: string,
+    kind: string,
+    keep: string | null,
+    write: (q: Sql) => Promise<T>,
+  ) {
+    await this.timeOffTypes(scope); // a new scope has its defaults first
+    return this.sql.begin(async (tx) => {
+      const q = tx as unknown as Sql;
+      await q`select pg_advisory_xact_lock(hashtext(${`openrituals:types:${scope}`}))`;
+      if (kind !== keep) {
+        const [ok] = await q`select 1 from time_off_types where scope = ${scope} and id = ${kind}`;
+        if (!ok) throw new UnknownTypeError(kind);
+      }
+      return write(q);
+    });
+  }
+
   async createTimeOff(scope: string, t: TimeOffRecord) {
-    const [row] = await this.sql<TimeOffRow[]>`
-      insert into time_off (scope, gitlab_user_id, kind, start_date, end_date, portion,
-        reachable, note, created_by)
-      values (${scope}, ${t.gitlabUserId}, ${t.kind}, ${t.startDate}::date, ${t.endDate}::date,
-        ${t.portion}, ${t.reachable}, ${t.note}, ${t.createdBy})
-      returning ${this.sql.unsafe(COLUMNS)}`;
-    return fromRow(row as TimeOffRow);
+    return this.#withType(scope, t.kind, null, async (q) => {
+      const [row] = await q<TimeOffRow[]>`
+        insert into time_off (scope, gitlab_user_id, kind, start_date, end_date, portion,
+          reachable, note, created_by)
+        values (${scope}, ${t.gitlabUserId}, ${t.kind}, ${t.startDate}::date, ${t.endDate}::date,
+          ${t.portion}, ${t.reachable}, ${t.note}, ${t.createdBy})
+        returning ${q.unsafe(COLUMNS)}`;
+      return fromRow(row as TimeOffRow);
+    });
   }
 
   async updateTimeOff(scope: string, id: string, t: Omit<TimeOffRecord, "createdBy">) {
     if (!UUID.test(id)) return null;
-    const [row] = await this.sql<TimeOffRow[]>`
-      update time_off set gitlab_user_id = ${t.gitlabUserId}, kind = ${t.kind},
-        start_date = ${t.startDate}::date, end_date = ${t.endDate}::date,
-        portion = ${t.portion}, reachable = ${t.reachable}, note = ${t.note},
-        updated_at = now()
-      where scope = ${scope} and id = ${id}::uuid
-      returning ${this.sql.unsafe(COLUMNS)}`;
-    return row ? fromRow(row) : null;
+    const existing = await this.getTimeOff(scope, id);
+    if (!existing) return null;
+    return this.#withType(scope, t.kind, existing.kind, async (q) => {
+      const [row] = await q<TimeOffRow[]>`
+        update time_off set gitlab_user_id = ${t.gitlabUserId}, kind = ${t.kind},
+          start_date = ${t.startDate}::date, end_date = ${t.endDate}::date,
+          portion = ${t.portion}, reachable = ${t.reachable}, note = ${t.note},
+          updated_at = now()
+        where scope = ${scope} and id = ${id}::uuid
+        returning ${q.unsafe(COLUMNS)}`;
+      return row ? fromRow(row) : null;
+    });
   }
 
   async deleteTimeOff(scope: string, id: string) {
     if (!UUID.test(id)) return false;
     const res = await this.sql`delete from time_off where scope = ${scope} and id = ${id}::uuid`;
     return res.count > 0;
+  }
+
+  async timeOffTypes(scope: string) {
+    const read = () => this.sql<TimeOffType[]>`
+      select id, name, mark, colour, pattern from time_off_types
+      where scope = ${scope} order by position, id`;
+    const rows = await read();
+    if (rows.length) return rows.map((r) => ({ ...r }));
+    // First use: the defaults. A concurrent first use inserts the same rows; either wins.
+    const seed = DEFAULT_TIME_OFF_TYPES.map((d, position) => ({ scope, ...d, position }));
+    await this.sql`insert into time_off_types
+      ${this.sql(seed, "scope", "id", "name", "mark", "colour", "pattern", "position")}
+      on conflict do nothing`;
+    return (await read()).map((r) => ({ ...r }));
+  }
+
+  async replaceTimeOffTypes(scope: string, types: TimeOffType[], reassign: Record<string, string>) {
+    await this.timeOffTypes(scope); // a scope seen for the first time has its defaults
+    await this.sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${`openrituals:types:${scope}`}))`;
+      const keep = new Set(types.map((x) => x.id));
+      const old = await tx<{ id: string; name: string }[]>`
+        select id, name from time_off_types where scope = ${scope}`;
+      const removed = old.filter((o) => !keep.has(o.id));
+      const used = removed.length
+        ? await tx<{ kind: string; entries: number }[]>`
+            select kind, count(*)::int as entries from time_off
+            where scope = ${scope} and kind = any(${removed.map((r) => r.id)}::text[])
+            group by kind`
+        : [];
+      const stuck = used.filter((u) => !keep.has(reassign[u.kind] ?? ""));
+      if (stuck.length) {
+        throw new TypesInUseError(
+          stuck.map((u) => ({
+            id: u.kind,
+            name: removed.find((r) => r.id === u.kind)?.name ?? u.kind,
+            entries: u.entries,
+          })),
+        );
+      }
+      for (const u of used) {
+        await tx`update time_off set kind = ${reassign[u.kind] as string}, updated_at = now()
+          where scope = ${scope} and kind = ${u.kind}`;
+      }
+      // Replaced whole, so swapping two names never trips the unique name index midway.
+      await tx`delete from time_off_types where scope = ${scope}`;
+      const rows = types.map((x, position) => ({ scope, ...x, position }));
+      const q = tx as unknown as Sql;
+      await q`insert into time_off_types
+        ${q(rows, "scope", "id", "name", "mark", "colour", "pattern", "position")}`;
+    });
+    return this.timeOffTypes(scope);
   }
 
   async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
@@ -884,6 +995,25 @@ async function mergeScope(q: Sql, from: string, into: string) {
     set days = excluded.days, updated_by = excluded.updated_by, updated_at = excluded.updated_at
     where excluded.updated_at > working_patterns.updated_at`;
   await q`delete from working_patterns where scope = ${from}`;
+  // Types come along (see planTypeMerge): same names fold, clashing ids and marks are renamed.
+  const theirs = await q<TimeOffType[]>`
+    select id, name, mark, colour, pattern from time_off_types where scope = ${from}
+    order by position, id`;
+  if (theirs.length) {
+    const ours = await q<(TimeOffType & { position: number })[]>`
+      select id, name, mark, colour, pattern, position from time_off_types where scope = ${into}
+      order by position, id`;
+    const plan = planTypeMerge(ours, theirs);
+    for (const [kind, to] of plan.moves) {
+      await q`update time_off set kind = ${to} where scope = ${from} and kind = ${kind}`;
+    }
+    const start = ours.reduce((m, x) => Math.max(m, x.position + 1), 0);
+    for (const [i, x] of plan.adds.entries()) {
+      await q`insert into time_off_types (scope, id, name, mark, colour, pattern, position)
+        values (${into}, ${x.id}, ${x.name}, ${x.mark}, ${x.colour}, ${x.pattern}, ${start + i})`;
+    }
+  }
+  await q`delete from time_off_types where scope = ${from}`;
   await q`update time_off set scope = ${into} where scope = ${from}`;
 }
 
@@ -908,6 +1038,9 @@ async function insertHolidays(
 export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #patterns = new Map<string, WorkingPattern>();
   readonly #timeOff = new Map<string, TimeOff & { scope: string }>();
+  readonly #types = new Map<string, TimeOffType[]>();
+  /** @param defaultTypes what a scope starts with (tests use the legacy kinds). */
+  constructor(readonly defaultTypes: readonly TimeOffType[] = DEFAULT_TIME_OFF_TYPES) {}
   readonly #push = new Map<string, StoredPush>();
   async savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">) {
     const key = `${p.endpoint}\n${p.groupId}`;
@@ -1117,6 +1250,17 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       this.#patterns.set(`${into}:${key.slice(cut + 1)}`, days);
       this.#patterns.delete(key);
     }
+    const theirs = this.#types.get(from) ?? [];
+    if (theirs.length) {
+      const ours = this.#types.get(into) ?? [];
+      const plan = planTypeMerge(ours, theirs);
+      for (const [kind, to] of plan.moves) {
+        for (const x of this.#timeOff.values())
+          if (x.scope === from && x.kind === kind) x.kind = to;
+      }
+      this.#types.set(into, [...ours, ...plan.adds]);
+    }
+    this.#types.delete(from);
     for (const t of this.#timeOff.values()) if (t.scope === from) t.scope = into;
   }
 
@@ -1202,6 +1346,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return t && t.scope === scope ? strip(t) : null;
   }
   async createTimeOff(scope: string, t: TimeOffRecord) {
+    if (!(await this.timeOffTypes(scope)).some((x) => x.id === t.kind)) {
+      throw new UnknownTypeError(t.kind);
+    }
     const row = { ...t, scope, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
     this.#timeOff.set(row.id, row);
     return strip(row);
@@ -1209,6 +1356,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async updateTimeOff(scope: string, id: string, t: Omit<TimeOffRecord, "createdBy">) {
     const existing = this.#timeOff.get(id);
     if (!existing || existing.scope !== scope) return null;
+    if (
+      t.kind !== existing.kind &&
+      !(await this.timeOffTypes(scope)).some((x) => x.id === t.kind)
+    ) {
+      throw new UnknownTypeError(t.kind);
+    }
     const row = { ...existing, ...t, updatedAt: new Date().toISOString() };
     this.#timeOff.set(id, row);
     return strip(row);
@@ -1216,6 +1369,34 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async deleteTimeOff(scope: string, id: string) {
     const t = this.#timeOff.get(id);
     return Boolean(t && t.scope === scope && this.#timeOff.delete(id));
+  }
+  async timeOffTypes(scope: string) {
+    let types = this.#types.get(scope);
+    if (!types) {
+      types = this.defaultTypes.map((d) => ({ ...d }));
+      this.#types.set(scope, types);
+    }
+    return types.map((x) => ({ ...x }));
+  }
+  async replaceTimeOffTypes(scope: string, types: TimeOffType[], reassign: Record<string, string>) {
+    const old = await this.timeOffTypes(scope);
+    const keep = new Set(types.map((x) => x.id));
+    const entries = [...this.#timeOff.values()].filter((t) => t.scope === scope);
+    const stuck = old
+      .filter((o) => !keep.has(o.id) && !keep.has(reassign[o.id] ?? ""))
+      .map((o) => ({ ...o, entries: entries.filter((t) => t.kind === o.id).length }))
+      .filter((o) => o.entries > 0);
+    if (stuck.length) {
+      throw new TypesInUseError(stuck.map((o) => ({ id: o.id, name: o.name, entries: o.entries })));
+    }
+    for (const t of entries) {
+      if (!keep.has(t.kind)) t.kind = reassign[t.kind] ?? t.kind;
+    }
+    this.#types.set(
+      scope,
+      types.map((x) => ({ ...x })),
+    );
+    return this.timeOffTypes(scope);
   }
 }
 

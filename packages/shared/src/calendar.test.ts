@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TimeOff } from "./availability.js";
+import { LEGACY_TIME_OFF_TYPES, type TimeOff } from "./availability.js";
 import { buildCalendar } from "./calendar.js";
 import type { SprintItem } from "./sprints.js";
 
@@ -48,6 +48,7 @@ const leave: TimeOff = {
   updatedAt: "2026-11-01T00:00:00Z",
 };
 const base = {
+  types: LEGACY_TIME_OFF_TYPES,
   sprints: [
     sprint([
       item(1),

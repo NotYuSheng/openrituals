@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { type Holiday, type TeamMember, TIME_OFF_LABELS, type TimeOff } from "./availability.js";
+import {
+  type Holiday,
+  type TeamMember,
+  type TimeOff,
+  type TimeOffType,
+  timeOffType,
+} from "./availability.js";
 import type { Sprint } from "./sprints.js";
 
 /**
@@ -75,6 +81,8 @@ export interface CalendarInput {
   people: readonly Pick<TeamMember, "gitlabUserId" | "username" | "name">[];
   timeOff: readonly TimeOff[];
   holidays: readonly Holiday[];
+  /** The team's time-off types, for their names. */
+  types: readonly TimeOffType[];
   from: string;
   to: string;
   /** Only this person's tickets and time off (sprints and holidays still show). */
@@ -149,7 +157,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       start: t.startDate,
       end: t.endDate,
       // No note: it can be personal, and feeds travel.
-      title: `${p.name}: ${TIME_OFF_LABELS[t.kind]}${PORTION[t.portion]}`,
+      title: `${p.name}: ${timeOffType(input.types, t.kind).name}${PORTION[t.portion]}`,
       person: { username: p.username, name: p.name },
       ref: null,
       url: null,

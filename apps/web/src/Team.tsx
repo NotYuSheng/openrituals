@@ -7,10 +7,10 @@ import {
   MAX_RANGE_DAYS,
   type Portion,
   type TeamMember,
-  TIME_OFF_KINDS,
-  TIME_OFF_LABELS,
   type TimeOff,
   type TimeOffKind,
+  type TimeOffType,
+  timeOffType,
   type WorkingPattern,
 } from "@openrituals/shared";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -33,7 +33,6 @@ import {
   buildGrid,
   type Cell,
   impactText,
-  KIND_CODE,
   patternSummary,
   previewImpact,
   type Row,
@@ -42,6 +41,7 @@ import {
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
+import { TypeSwatch, typeStyle } from "./timeOffLook.js";
 import { Field } from "./ui.js";
 
 /**
@@ -62,22 +62,20 @@ type Editing =
   | { kind: "time-off"; person: TeamMember; entry: TimeOff | null; date: string }
   | { kind: "pattern"; person: TeamMember };
 
-/** Cell looks from the draft; each kind also shows its letter code. */
-const CELL: Record<TimeOffKind | "holiday" | "work" | "none", string> = {
+/** Looks for cells that aren't time off; time off takes its type's look (typeStyle). */
+const CELL = {
   work: "bg-[#dce6fc] text-accent-foreground",
   none: "border border-dashed border-input bg-[#f6f7f9] text-muted-foreground",
   holiday: "bg-ink-2 text-white",
-  leave:
-    "border border-[#8a94a3] bg-[repeating-linear-gradient(135deg,#c9ced6_0_5px,#eef0f3_5px_10px)] text-foreground",
-  exam: "bg-[#6d28d9] text-white",
-  study: "border border-[#8b6fd6] bg-[#d6c6f8] text-[#3b1680]",
-  training: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
-  in_lieu: "border border-[#59606b] bg-[#9aa1ab] text-foreground",
-  other: "border border-[#8a94a3] bg-[#cfd4db] text-foreground",
 };
 
-const cellLook = (c: Cell) =>
-  c.holidays.length ? CELL.holiday : c.kind ? CELL[c.kind] : c.usual === 0 ? CELL.none : CELL.work;
+/** A cell's class and, for time off, its type's inline style. */
+const cellLook = (c: Cell, types: readonly TimeOffType[]) =>
+  c.holidays.length
+    ? { className: CELL.holiday }
+    : c.kind
+      ? { className: "", style: typeStyle(timeOffType(types, c.kind)) }
+      : { className: c.usual === 0 ? CELL.none : CELL.work };
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -97,7 +95,7 @@ export function comingUp(data: AvailabilityResponse, today: string) {
         id: `t:${t.id}`,
         start: t.startDate,
         when: rangeText(t.startDate, t.endDate),
-        what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${TIME_OFF_LABELS[t.kind]}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
+        what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${timeOffType(data.types, t.kind).name}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
       })),
     // The same holiday can come from the group's and a parent group's calendars: once each.
     ...[...new Map(data.holidays.map((h) => [`${h.date}:${h.name}`, h])).values()]
@@ -234,7 +232,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
                 })
               }
             />
-            <Legend />
+            <Legend types={d.types} />
             <Patterns
               data={d}
               today={today}
@@ -383,9 +381,10 @@ function AvailabilityGrid({
               </th>
               {cols.map(({ i }) => {
                 const cell = row.cells[i] as Cell;
+                const { className: tone, style } = cellLook(cell, data.types);
                 const look = cn(
                   "flex h-11 w-full min-w-11 items-center justify-center rounded-md text-[11px] font-bold",
-                  cellLook(cell),
+                  tone,
                   cell.date === today && "ring-2 ring-primary ring-offset-1",
                 );
                 return (
@@ -403,11 +402,18 @@ function AvailabilityGrid({
                         aria-label={cell.label}
                         onClick={() => onCell(row, cell)}
                         className={cn(look, "cursor-pointer")}
+                        style={style}
                       >
                         {cell.code}
                       </button>
                     ) : (
-                      <span role="img" title={cell.label} aria-label={cell.label} className={look}>
+                      <span
+                        role="img"
+                        title={cell.label}
+                        aria-label={cell.label}
+                        className={look}
+                        style={style}
+                      >
                         {cell.code}
                       </span>
                     )}
@@ -426,7 +432,7 @@ function AvailabilityGrid({
   );
 }
 
-function Legend() {
+function Legend({ types }: { types: readonly TimeOffType[] }) {
   const item = (look: string, code: string, label: string) => (
     <li key={label} className="flex items-center gap-1.5">
       <span
@@ -441,14 +447,30 @@ function Legend() {
       {label}
     </li>
   );
+  const first = types[0];
   return (
     <ul aria-label="Legend" className="flex flex-wrap gap-3.5 text-xs text-ink-2">
       {item(CELL.work, "", "Working")}
       {item(CELL.none, "", "Not a working day")}
-      {TIME_OFF_KINDS.map((k) => item(CELL[k], KIND_CODE[k], TIME_OFF_LABELS[k]))}
+      {types.map((x) => (
+        <li key={x.id} className="flex items-center gap-1.5">
+          <TypeSwatch type={x} />
+          {x.name}
+        </li>
+      ))}
       {item(CELL.holiday, "H", "Public holiday")}
-      {item(CELL.leave, "L½", "Half day")}
-      {item(CELL.leave, "L+", "More than one entry")}
+      {first && (
+        <>
+          <li className="flex items-center gap-1.5">
+            <TypeSwatch type={first} mark={`${first.mark}½`} />
+            Half day
+          </li>
+          <li className="flex items-center gap-1.5">
+            <TypeSwatch type={first} mark={`${first.mark}+`} />
+            More than one entry
+          </li>
+        </>
+      )}
     </ul>
   );
 }
@@ -560,7 +582,7 @@ function TimeOffDialog({
 }) {
   const id = useId();
   const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
-  const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? "leave");
+  const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? data.types[0]?.id ?? "leave");
   const [startDate, setStart] = useState(entry?.startDate ?? date);
   const [endDate, setEnd] = useState(entry?.endDate ?? date);
   const [portion, setPortion] = useState<Portion>(entry?.portion ?? "full");
@@ -687,7 +709,7 @@ function TimeOffDialog({
                   aria-pressed={t.id === entry?.id}
                   onClick={() => onSwitch(t)}
                 >
-                  {TIME_OFF_LABELS[t.kind]}{" "}
+                  {timeOffType(data.types, t.kind).name}{" "}
                   {t.startDate === t.endDate ? "" : `(${t.startDate} – ${t.endDate})`}
                 </Button>
               ))}
@@ -728,17 +750,22 @@ function TimeOffDialog({
               onValueChange={(v) => setKind(v as TimeOffKind)}
               className="grid grid-cols-2 gap-1.5"
             >
-              {TIME_OFF_KINDS.map((k) => (
+              {/* The team's types; an entry keeps a type removed meanwhile, shown last. */}
+              {[
+                ...data.types,
+                ...(data.types.some((x) => x.id === kind) ? [] : [timeOffType(data.types, kind)]),
+              ].map((x) => (
                 <Label
-                  key={k}
-                  htmlFor={`${id}-${k}`}
+                  key={x.id}
+                  htmlFor={`${id}-${x.id}`}
                   className={cn(
                     "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2.5 font-normal",
-                    kind === k ? "border-2 border-primary bg-accent" : "border border-input",
+                    kind === x.id ? "border-2 border-primary bg-accent" : "border border-input",
                   )}
                 >
-                  <RadioGroupItem id={`${id}-${k}`} value={k} />
-                  {TIME_OFF_LABELS[k]}
+                  <RadioGroupItem id={`${id}-${x.id}`} value={x.id} />
+                  <TypeSwatch type={x} />
+                  {x.name}
                 </Label>
               ))}
             </RadioGroup>

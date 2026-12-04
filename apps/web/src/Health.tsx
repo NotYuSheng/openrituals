@@ -13,7 +13,8 @@ import {
   type RagRule,
   type StandupFeed,
   StandupFeedSchema,
-  TIME_OFF_LABELS,
+  type TimeOffType,
+  timeOffType,
   toDays,
 } from "@openrituals/shared";
 import { Check, Copy, Settings } from "lucide-react";
@@ -125,6 +126,7 @@ export function dayWhat(
   d: StripDay,
   timeOff: AvailabilityResponse["timeOff"],
   gitlabUserId: number,
+  types: readonly TimeOffType[],
 ): string {
   if (d.holiday) return "Holiday";
   if (d.usualOff) return "Not working";
@@ -135,7 +137,7 @@ export function dayWhat(
         .filter(
           (x) => x.gitlabUserId === gitlabUserId && x.startDate <= d.date && x.endDate >= d.date,
         )
-        .map((x) => TIME_OFF_LABELS[x.kind]),
+        .map((x) => timeOffType(types, x.kind).name),
     ),
   ];
   if (kinds.length) return d.available > 0 ? `${kinds.join(" + ")} (half)` : kinds.join(" + ");
@@ -573,7 +575,12 @@ function People({
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
                   {working.map((d) => {
                     const last = d.date === health.range?.to;
-                    const day = dayWhat(d, availability.timeOff, p.gitlabUserId as number);
+                    const day = dayWhat(
+                      d,
+                      availability.timeOff,
+                      p.gitlabUserId as number,
+                      availability.types,
+                    );
                     // The last day says so, and still says if they're off on it.
                     const what = last ? (day === "Work" ? "Last day" : `Last day · ${day}`) : day;
                     return (
