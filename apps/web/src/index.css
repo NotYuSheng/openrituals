@@ -94,7 +94,13 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-  /* A clear focus ring on everything, kit or not (the old stylesheet's, kept). */
+  /*
+   * One clear focus ring on everything, kit or not (#107): 3 px of primary, offset, so it
+   * stands 3:1 against the page and against a primary button alike. Kit controls don't set
+   * `outline-none` or a faint ring, so this is what they show; menu items draw it inset (so the
+   * menu's edge can't clip it) and invalid fields in red. Only containers that take focus
+   * without being controls (`main`, dialog and popover panels) hide it.
+   */
   :focus-visible {
     outline: 3px solid var(--primary);
     outline-offset: 2px;
