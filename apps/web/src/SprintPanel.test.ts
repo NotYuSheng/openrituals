@@ -1,3 +1,4 @@
+import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { syncedAgo } from "./SprintPanel.js";
 
@@ -36,6 +37,7 @@ describe("roadmap lane extras", () => {
       { days },
       {
         people: [{ gitlabUserId: 2, username: "alex" }] as never,
+        types: LEGACY_TIME_OFF_TYPES,
         timeOff: [
           t("a", 2, "exam", "2026-12-02", "2026-12-09"),
           t("b", 2, "leave", "2026-11-01", "2026-11-02"),

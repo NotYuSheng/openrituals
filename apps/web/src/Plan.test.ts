@@ -33,17 +33,31 @@ describe("planning texts", () => {
         availableDays: 9,
         daysPerWeek: 5,
         timeOff: [
-          { kind: "exam", startDate: "2026-12-16", endDate: "2026-12-18", portion: "full" },
+          {
+            kind: "exam",
+            name: "Exam",
+            startDate: "2026-12-16",
+            endDate: "2026-12-18",
+            portion: "full",
+          },
         ],
       }),
-    ).toBe("9 working days · exams 16–18 Dec");
+    ).toBe("9 working days · exam 16–18 Dec");
     expect(
       availabilityText({
         availableDays: 7,
         daysPerWeek: 3,
-        timeOff: [{ kind: "leave", startDate: "2026-12-24", endDate: "2026-12-24", portion: "am" }],
+        timeOff: [
+          {
+            kind: "leave",
+            name: "Leave",
+            startDate: "2026-12-24",
+            endDate: "2026-12-24",
+            portion: "am",
+          },
+        ],
       }),
-    ).toBe("7 working days · 3 days a week · off 24 Dec (morning)");
+    ).toBe("7 working days · 3 days a week · leave 24 Dec (morning)");
     expect(loadText({ availableDays: 9, plannedDays: 7, load: 0.78 }, 0.8)).toBe(
       "7 of 9 d committed (78%) · under the 80% line",
     );

@@ -1,4 +1,9 @@
-import type { AvailabilityResponse, TeamMember, TimeOff } from "@openrituals/shared";
+import {
+  type AvailabilityResponse,
+  LEGACY_TIME_OFF_TYPES,
+  type TeamMember,
+  type TimeOff,
+} from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import {
   buildGrid,
@@ -46,6 +51,7 @@ const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse =>
     off("c", 3, { kind: "study", startDate: "2026-11-20", endDate: "2026-11-20" }),
   ],
   holidays: [],
+  types: LEGACY_TIME_OFF_TYPES,
   ...over,
 });
 
@@ -198,6 +204,7 @@ describe("coming up", () => {
     const { comingUp } = await import("./Team.js");
     const items = comingUp(
       {
+        types: LEGACY_TIME_OFF_TYPES,
         people: [{ gitlabUserId: 2, name: "Alex" }],
         timeOff: [
           {

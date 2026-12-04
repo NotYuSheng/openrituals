@@ -2,7 +2,7 @@ import {
   type AvailabilityResponse,
   dayAvailability,
   type StandupMark,
-  TIME_OFF_LABELS,
+  timeOffType,
 } from "@openrituals/shared";
 
 /** Each mark in words and a symbol, so the record never relies on colour. */
@@ -35,7 +35,9 @@ export function offReason(
   // The most basic reason first: a day they never work, then a holiday, then time off.
   if (d.usual === 0) return "not one of your working days";
   if (holiday) return `a public holiday (${holiday.name})`;
-  const kinds = [...new Set(timeOff.map((t) => TIME_OFF_LABELS[t.kind].toLowerCase()))];
+  const kinds = [
+    ...new Set(timeOff.map((t) => timeOffType(data.types, t.kind).name.toLowerCase())),
+  ];
   return kinds.join(" and ") || "time off";
 }
 

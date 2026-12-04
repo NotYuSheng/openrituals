@@ -491,6 +491,13 @@
               "$ref": "#/components/schemas/Holiday"
             },
             "description": "Public holidays from–to, from this group's and its parent groups' calendars"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeOffType"
+            },
+            "description": "The team's time-off types"
           }
         },
         "required": [
@@ -500,7 +507,8 @@
           "me",
           "people",
           "timeOff",
-          "holidays"
+          "holidays",
+          "types"
         ]
       },
       "TeamMember": {
@@ -631,15 +639,8 @@
       },
       "TimeOffKind": {
         "type": "string",
-        "enum": [
-          "leave",
-          "exam",
-          "study",
-          "in_lieu",
-          "training",
-          "other"
-        ],
-        "description": "leave, exam, study day, off in lieu, training or course, other"
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+        "description": "Id of one of the team's time-off types (GET /api/v1/availability/time-off-types)"
       },
       "TimeOffPortion": {
         "type": "string",
@@ -667,6 +668,61 @@
           "date",
           "name",
           "calendarId"
+        ]
+      },
+      "TimeOffType": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+            "description": "Stable id that time off refers to",
+            "example": "leave"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "example": "Leave"
+          },
+          "mark": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2,
+            "description": "One or two characters shown in each day cell",
+            "example": "L"
+          },
+          "colour": {
+            "type": "string",
+            "enum": [
+              "grey",
+              "steel",
+              "slate",
+              "purple",
+              "lilac",
+              "blue",
+              "teal",
+              "green",
+              "amber",
+              "rose"
+            ],
+            "description": "One of the palette's colours"
+          },
+          "pattern": {
+            "type": "string",
+            "enum": [
+              "solid",
+              "hatched",
+              "outline"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mark",
+          "colour",
+          "pattern"
         ]
       },
       "TimeOffInput": {
@@ -708,6 +764,99 @@
           "kind",
           "startDate",
           "endDate"
+        ]
+      },
+      "TimeOffTypesResponse": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeOffType"
+            }
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether you can change them (Maintainer or Owner of the top-level group)"
+          }
+        },
+        "required": [
+          "types",
+          "editable"
+        ]
+      },
+      "TimeOffTypesChange": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "example": "Leave"
+                },
+                "mark": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2,
+                  "description": "One or two characters shown in each day cell",
+                  "example": "L"
+                },
+                "colour": {
+                  "type": "string",
+                  "enum": [
+                    "grey",
+                    "steel",
+                    "slate",
+                    "purple",
+                    "lilac",
+                    "blue",
+                    "teal",
+                    "green",
+                    "amber",
+                    "rose"
+                  ],
+                  "description": "One of the palette's colours"
+                },
+                "pattern": {
+                  "type": "string",
+                  "enum": [
+                    "solid",
+                    "hatched",
+                    "outline"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "mark",
+                "colour",
+                "pattern"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "reassign": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+            },
+            "default": {},
+            "description": "For each removed type that time off still uses: the type to move that time off to"
+          }
+        },
+        "required": [
+          "types"
         ]
       },
       "HolidayCalendars": {
@@ -2164,6 +2313,11 @@
                 "kind": {
                   "$ref": "#/components/schemas/TimeOffKind"
                 },
+                "name": {
+                  "type": "string",
+                  "description": "The type's name",
+                  "example": "Exam"
+                },
                 "startDate": {
                   "type": "string",
                   "format": "date"
@@ -2178,6 +2332,7 @@
               },
               "required": [
                 "kind",
+                "name",
                 "startDate",
                 "endDate",
                 "portion"
@@ -4863,6 +5018,233 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/availability/time-off-types": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "The team's time-off types (shared by its organisation's teams)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The types, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeOffTypesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Replace the time-off types: add, change, reorder or remove (Maintainers and Owners of the top-level group)",
+        "description": "Send the whole list. A type without an id is new. Time off of a removed type must be moved: name its new type in `reassign`, or the request is refused with 409.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffTypesChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeOffTypesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A removed type is still used by time off and has no type to move to",
             "content": {
               "application/json": {
                 "schema": {

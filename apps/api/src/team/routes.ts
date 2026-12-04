@@ -12,14 +12,17 @@ import {
   MAX_RANGE_DAYS,
   TimeOffInputSchema,
   TimeOffSchema,
+  TimeOffTypesChangeSchema,
+  TimeOffTypesResponseSchema,
   WorkingPatternSchema,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
 import { gitlabFailure, json, unauthenticated } from "../http.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
 import { IcsError, parseIcs } from "./ics.js";
-import type { AvailabilityStore, StoredCalendar } from "./store.js";
+import { type AvailabilityStore, type StoredCalendar, TypesInUseError } from "./store.js";
 
 export interface AvailabilityDeps {
   directory: TeamDirectory;
@@ -112,6 +115,70 @@ const deleteRouteDef = createRoute({
   request: { params: idParam, query: groupQuery },
   responses: { 204: { description: "Removed" }, ...errors },
 });
+
+const typesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/availability/time-off-types",
+  tags: ["team"],
+  summary: "The team's time-off types (shared by its organisation's teams)",
+  request: { query: groupQuery },
+  responses: { 200: json(TimeOffTypesResponseSchema, "The types, in order"), ...errors },
+});
+
+const setTypesRoute = createRoute({
+  method: "put",
+  path: "/api/v1/availability/time-off-types",
+  tags: ["team"],
+  summary:
+    "Replace the time-off types: add, change, reorder or remove (Maintainers and Owners of the top-level group)",
+  description:
+    "Send the whole list. A type without an id is new. Time off of a removed type must be moved: name its new type in `reassign`, or the request is refused with 409.",
+  request: {
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: TimeOffTypesChangeSchema } } },
+  },
+  responses: {
+    200: json(TimeOffTypesResponseSchema, "Saved"),
+    ...errors,
+    409: json(ErrorSchema, "A removed type is still used by time off and has no type to move to"),
+  },
+});
+
+/** An id for a new type, from its name, not clashing with any in `taken`. */
+export function newTypeId(name: string, taken: Set<string>): string {
+  const base =
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 34) || "type";
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  taken.add(id);
+  return id;
+}
+
+/**
+ * Whether you can change the scope's types: a lead of the group that owns it (the top-level
+ * group, or the team itself while the top-level group can't be seen).
+ */
+async function canEditTypes(deps: AvailabilityDeps, session: Session, team: Team, me: Member) {
+  if (team.topGroupId === null || team.topGroupId === team.group.id) return me.lead;
+  try {
+    return (await deps.directory.team(session, team.scope, { fresh: true })).me.lead;
+  } catch {
+    return false; // not a member of the top-level group
+  }
+}
+
+/** Time off must name one of the scope's types. */
+async function assertKnownType(deps: AvailabilityDeps, scope: string, kind: string) {
+  const types = await stored(deps.store.timeOffTypes(scope));
+  if (!types.some((x) => x.id === kind)) {
+    throw deny(400, "invalid_request", `"${kind}" isn't one of the team's time-off types`);
+  }
+}
 
 const calendarErrors = {
   ...errors,
@@ -325,11 +392,12 @@ export function registerAvailabilityRoutes(
       const scope = await scopeOf(deps, team);
       const ids = team.members.map((m) => m.gitlabUserId);
       const { paths, own } = await teamHolidays(deps, team);
-      const [patterns, timeOff, holidays] = await stored(
+      const [patterns, timeOff, holidays, types] = await stored(
         Promise.all([
           deps.store.patterns(scope, ids),
           deps.store.timeOff(scope, ids, from, to),
           deps.store.holidays(paths, own, from, to),
+          deps.store.timeOffTypes(scope),
         ]),
       );
       return c.json(
@@ -349,6 +417,7 @@ export function registerAvailabilityRoutes(
           })),
           timeOff,
           holidays,
+          types,
         },
         200,
       );
@@ -385,6 +454,7 @@ export function registerAvailabilityRoutes(
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
       assertCanEdit(me, team, input.gitlabUserId);
       const scope = await scopeOf(deps, team);
+      await assertKnownType(deps, scope, input.kind);
       const created = await stored(
         deps.store.createTimeOff(scope, { ...input, createdBy: me.gitlabUserId }),
       );
@@ -408,6 +478,8 @@ export function registerAvailabilityRoutes(
       // Moving an entry to someone else needs rights over both people.
       assertCanEdit(me, team, existing.gitlabUserId);
       assertCanEdit(me, team, input.gitlabUserId);
+      // An entry may keep a type removed meanwhile only if it isn't changing it.
+      if (input.kind !== existing.kind) await assertKnownType(deps, scope, input.kind);
       const updated = await stored(deps.store.updateTimeOff(scope, id, input));
       if (!updated) throw noEntry();
       return c.json(updated, 200);
@@ -430,6 +502,52 @@ export function registerAvailabilityRoutes(
       await stored(deps.store.deleteTimeOff(scope, id));
       return c.body(null, 204);
     } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(typesRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await deps.directory.team(session, group);
+      const scope = await scopeOf(deps, team);
+      const [types, editable] = await Promise.all([
+        stored(deps.store.timeOffTypes(scope)),
+        canEditTypes(deps, session, team, me),
+      ]);
+      return c.json({ types, editable }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(setTypesRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const change = c.req.valid("json");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      if (!(await canEditTypes(deps, session, team, me))) {
+        throw deny(
+          403,
+          "forbidden",
+          `Only Maintainers and Owners of ${team.scope} can change its time-off types`,
+        );
+      }
+      const scope = await scopeOf(deps, team);
+      const taken = new Set(change.types.flatMap((x) => (x.id ? [x.id] : [])));
+      const types = change.types.map((x) => ({ ...x, id: x.id ?? newTypeId(x.name, taken) }));
+      const saved = await deps.store.replaceTimeOffTypes(scope, types, change.reassign);
+      return c.json({ types: saved, editable: true }, 200);
+    } catch (err) {
+      if (err instanceof TypesInUseError) {
+        return c.json({ error: "type_in_use", message: err.message }, 409);
+      }
       const f = plainFail(err);
       return c.json(f.body, f.status);
     }

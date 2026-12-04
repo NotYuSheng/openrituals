@@ -1,3 +1,4 @@
+import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { Sealer, sha256 } from "../auth/crypto.js";
@@ -162,7 +163,7 @@ async function setup() {
     gl.impl,
   );
   const client = new GitLabClient(oauth, sessions, gl.impl);
-  const store = new MemoryAvailabilityStore();
+  const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
   const clock = { t: 1_000_000 };
   const directory = new TeamDirectory(client, () => clock.t);
   // Push messages the fake sender "sent"; endpoints containing "gone" are dead.
@@ -2264,5 +2265,92 @@ describe("push reminders", () => {
     expect(pushEndpointProblem("https://[::ffff:127.0.0.1]/x")).toMatch(/private/);
     expect(pushEndpointProblem("https://api.localhost/x")).toMatch(/local/);
     expect(pushEndpointProblem("not a url")).toMatch(/URL/);
+  });
+});
+
+describe("time-off types API (#95)", () => {
+  const TYPES = "/api/v1/availability/time-off-types?group=my-team";
+  const legacy = LEGACY_TIME_OFF_TYPES.map(({ id, name, mark, colour, pattern }) => ({
+    id,
+    name,
+    mark,
+    colour,
+    pattern,
+  }));
+
+  it("lists the team's types for everyone, editable only by leads", async () => {
+    const { as } = await setup();
+    const sam = await (await as("sam").get(TYPES)).json();
+    expect(sam).toEqual({ types: legacy, editable: false });
+    expect((await (await as("jordan").get(TYPES)).json()).editable).toBe(true);
+    const availability = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(availability.types).toEqual(legacy);
+  });
+
+  it("lets leads rename, restyle, add and remove types; ids come from names", async () => {
+    const { as } = await setup();
+    const denied = await as("sam").send("PUT", TYPES, { types: legacy });
+    expect(denied.status).toBe(403);
+
+    const res = await as("jordan").send("PUT", TYPES, {
+      types: [
+        { ...legacy[0], name: "Annual leave", colour: "blue", pattern: "outline" },
+        { name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" },
+        { name: "Sick Leave 2!", mark: "S2", colour: "rose", pattern: "hatched" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.types.map((t: { id: string; name: string }) => [t.id, t.name])).toEqual([
+      ["leave", "Annual leave"],
+      ["sick-leave", "Sick leave"],
+      ["sick-leave-2", "Sick Leave 2!"],
+    ]);
+    expect(body.types[0]).toMatchObject({ colour: "blue", pattern: "outline" });
+  });
+
+  it("refuses removing a type time off uses, until that time off has somewhere to go", async () => {
+    const { as } = await setup();
+    const add = await as("sam").send(
+      "POST",
+      "/api/v1/availability/time-off?group=my-team",
+      exam(3),
+    );
+    expect(add.status).toBe(201);
+    const withoutExam = legacy.filter((t) => t.id !== "exam");
+
+    const refused = await as("jordan").send("PUT", TYPES, { types: withoutExam });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).message).toContain("Exam (1)");
+    expect((await (await as("jordan").get(TYPES)).json()).types).toHaveLength(6);
+
+    const moved = await as("jordan").send("PUT", TYPES, {
+      types: withoutExam,
+      reassign: { exam: "study" },
+    });
+    expect(moved.status).toBe(200);
+    const list = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(list.timeOff.map((t: { kind: string }) => t.kind)).toEqual(["study"]);
+  });
+
+  it("refuses time off of a type the team doesn't have", async () => {
+    const { as } = await setup();
+    const res = await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(3),
+      kind: "sabbatical",
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toContain("sabbatical");
+  });
+
+  it("refuses duplicate names, unknown colours and an empty list", async () => {
+    const { as } = await setup();
+    for (const types of [
+      [legacy[0], { ...legacy[1], name: "LEAVE" }],
+      [{ ...legacy[0], colour: "neon" }],
+      [],
+    ]) {
+      expect((await as("jordan").send("PUT", TYPES, { types })).status).toBe(400);
+    }
   });
 });

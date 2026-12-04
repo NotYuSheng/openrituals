@@ -83,6 +83,7 @@ export const PlanLoadSchema = z
       .array(
         z.object({
           kind: TimeOffKindSchema,
+          name: z.string().meta({ description: "The type's name", example: "Exam" }),
           startDate: z.iso.date(),
           endDate: z.iso.date(),
           portion: PortionSchema,

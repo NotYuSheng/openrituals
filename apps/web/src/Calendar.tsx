@@ -338,7 +338,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
             <Legend style="start" sample="▸ starts" text="Planned start" />
             <Legend style="due" sample="due" text="Due, still on time" />
             <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
-            <Legend style="time_off" sample="leave" text="Leave / exams" />
+            <Legend style="time_off" sample="off" text="Time off" />
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
           </div>

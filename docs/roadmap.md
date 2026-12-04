@@ -32,7 +32,7 @@ Replaces the missing GitLab Roadmap view on the free edition.
 
 ## M2 · Team and health
 
-- Availability: working patterns, time off (leave, exam, study, course), half days
+- Availability: working patterns, time off of team-defined types (#95), half days
 - Public holidays import (.ics)
 - Capacity per person per sprint
 - Rules engine: computed RAG (configurable thresholds)

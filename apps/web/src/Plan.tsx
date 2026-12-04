@@ -54,23 +54,14 @@ export function rangeText(start: string, end: string) {
   return `${dayMonth(start)}–${dayMonth(end)}`;
 }
 
-const OFF_NAMES: Record<PlanLoad["timeOff"][number]["kind"], string> = {
-  leave: "off",
-  exam: "exams",
-  study: "study",
-  in_lieu: "off in lieu",
-  training: "training",
-  other: "away",
-};
-
-/** "9 working days · exams 16–18 Dec", "7 working days · 3 days a week · off 24 Dec". */
+/** "9 working days · exam 16–18 Dec", "7 working days · 3 days a week · leave 24 Dec". */
 export function availabilityText(p: Pick<PlanLoad, "availableDays" | "daysPerWeek" | "timeOff">) {
   if (p.availableDays === null) return "no sprint dates";
   const parts = [`${p.availableDays} working day${p.availableDays === 1 ? "" : "s"}`];
   if (p.daysPerWeek < 5) parts.push(`${p.daysPerWeek} day${p.daysPerWeek === 1 ? "" : "s"} a week`);
   for (const t of p.timeOff) {
     const half = t.portion === "am" ? " (morning)" : t.portion === "pm" ? " (afternoon)" : "";
-    parts.push(`${OFF_NAMES[t.kind]} ${rangeText(t.startDate, t.endDate)}${half}`);
+    parts.push(`${t.name.toLowerCase()} ${rangeText(t.startDate, t.endDate)}${half}`);
   }
   return parts.join(" · ");
 }

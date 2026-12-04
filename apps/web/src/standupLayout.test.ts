@@ -1,4 +1,4 @@
-import type { AvailabilityResponse } from "@openrituals/shared";
+import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { currentSprint, MARK, offReason } from "./standupLayout.js";
 
@@ -20,6 +20,7 @@ const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse =>
   ],
   timeOff: [],
   holidays: [],
+  types: LEGACY_TIME_OFF_TYPES,
   ...over,
 });
 

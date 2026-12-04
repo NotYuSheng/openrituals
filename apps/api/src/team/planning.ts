@@ -16,6 +16,7 @@ import {
   readTeamSettings,
   type SprintItem,
   sprintCapacity,
+  timeOffType,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
@@ -23,7 +24,7 @@ import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
-import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
 
 const query = z.object({
   group: groupParam,
@@ -141,6 +142,7 @@ async function loadPlanning(
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
   for (const i of backlog.items) if (!tickets.has(i.ref)) add(i, false);
   const capacity = sprintCapacity(input);
+  const types = await stored(availability.store.timeOffTypes(await scopeOf(availability, team)));
   const { startDate: from, dueDate: to } = input.sprint.milestone;
   const byUsername = new Map(input.people.map((p) => [p.username, p]));
   const people = capacity.people
@@ -161,6 +163,7 @@ async function loadPlanning(
           .filter((t) => t.gitlabUserId === member?.gitlabUserId)
           .map((t) => ({
             kind: t.kind,
+            name: timeOffType(types, t.kind).name,
             startDate: from && t.startDate < from ? from : t.startDate,
             endDate: to && t.endDate > to ? to : t.endDate,
             portion: t.portion,

@@ -2,10 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   availableDays,
   DEFAULT_PATTERN,
+  DEFAULT_TIME_OFF_TYPES,
   dayAvailability,
   eachDay,
   HolidayImportSchema,
+  LEGACY_TIME_OFF_TYPES,
+  TIME_OFF_COLOURS,
   TimeOffInputSchema,
+  TimeOffTypeSchema,
+  TimeOffTypesChangeSchema,
+  timeOffType,
   weekdayIndex,
 } from "./availability.js";
 
@@ -165,8 +171,54 @@ describe("TimeOffInputSchema", () => {
     expect(TimeOffInputSchema.safeParse({ ...base, endDate: "2027-12-01" }).success).toBe(false);
   });
 
-  it("rejects unknown kinds and bad dates", () => {
-    expect(TimeOffInputSchema.safeParse({ ...base, kind: "holiday" }).success).toBe(false);
+  it("rejects malformed type ids and bad dates (whether a type exists is the server's check)", () => {
+    expect(TimeOffInputSchema.safeParse({ ...base, kind: "Sick Leave!" }).success).toBe(false);
     expect(TimeOffInputSchema.safeParse({ ...base, startDate: "2026-02-30" }).success).toBe(false);
+  });
+});
+
+describe("time-off types (#95)", () => {
+  /** WCAG relative luminance and contrast ratio. */
+  const lum = (hex: string) => {
+    const c = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+    const l = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * (l[0] ?? 0) + 0.7152 * (l[1] ?? 0) + 0.0722 * (l[2] ?? 0);
+  };
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  it("keeps every palette colour's mark at 4.5:1, and on white for outlines", () => {
+    for (const [name, c] of Object.entries(TIME_OFF_COLOURS)) {
+      expect(ratio(c.ink, c.fill), name).toBeGreaterThanOrEqual(4.5);
+      // Outlined cells draw the mark on white in the line colour or the ink, whichever is darker.
+      expect(
+        Math.max(ratio(c.ink, "#ffffff"), ratio(c.line, "#ffffff")),
+        name,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("accepts the defaults and the legacy kinds as they are", () => {
+    for (const t of [...DEFAULT_TIME_OFF_TYPES, ...LEGACY_TIME_OFF_TYPES]) {
+      expect(TimeOffTypeSchema.parse(t)).toEqual(t);
+    }
+  });
+
+  it("refuses an empty name, a long mark, an unknown colour and duplicates", () => {
+    const ok = { name: "Leave", mark: "L", colour: "grey", pattern: "solid" };
+    const check = (types: unknown[]) => TimeOffTypesChangeSchema.safeParse({ types }).success;
+    expect(check([ok])).toBe(true);
+    expect(check([{ ...ok, name: " " }])).toBe(false);
+    expect(check([{ ...ok, mark: "ABC" }])).toBe(false);
+    expect(check([{ ...ok, colour: "neon" }])).toBe(false);
+    expect(check([ok, { ...ok, name: "leave", mark: "X" }])).toBe(false);
+    expect(check([])).toBe(false);
+  });
+
+  it("reads an unknown id as plain time off", () => {
+    expect(timeOffType(LEGACY_TIME_OFF_TYPES, "exam").name).toBe("Exam");
+    expect(timeOffType(LEGACY_TIME_OFF_TYPES, "gone").name).toBe("Time off");
   });
 });
