@@ -65,8 +65,17 @@ await page.locator("#user_login").fill(user);
 await page.locator("#user_password").fill(password);
 await page.locator('button[type=submit], [data-testid="sign-in-button"]').first().click();
 const authorize = page.getByRole("button", { name: /Authorize/ });
-if (await authorize.isVisible({ timeout: 3000 }).catch(() => false)) await authorize.click();
-await page.waitForURL((u) => u.href.startsWith(base), { timeout: 30_000 });
+// GitLab asks to authorise the app on a person's first sign-in only: either the Authorize
+// button appears or GitLab sends us straight back. (isVisible doesn't wait, so race the two.)
+const back = page.waitForURL((u) => u.href.startsWith(base), { timeout: 30_000 });
+await Promise.race([
+  back,
+  authorize
+    .waitFor({ timeout: 30_000 })
+    .then(() => authorize.click())
+    .catch(() => {}),
+]);
+await back;
 
 const report = [];
 for (const viewport of WIDTHS) {
