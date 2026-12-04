@@ -34,7 +34,14 @@ import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
-import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
+import {
+  currentSprint,
+  dayLabel,
+  MARK,
+  offReason,
+  TICKET_CHOICES_SHOWN,
+  ticketChoices,
+} from "./standupLayout.js";
 
 /**
  * Today and Rituals → Standup (#24, rebuilt on the kit in #78): post your update, and see
@@ -412,17 +419,35 @@ function StandupForm({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
-  const myUsername = context.suggestion?.username;
-  const choices: { ref: string; title: string; webUrl: string | null }[] = [
-    ...context.items.filter(
-      (i) =>
-        showAll ||
-        tickets.includes(i.ref) ||
-        (myUsername ? i.assignees.some((a) => a.username === myUsername) : true),
-    ),
-    // Your merge requests (open, or merged in the last few days) can be picked too.
-    ...context.mergeRequests,
-  ];
+  // From Health, else Availability; never "everyone" when it isn't known.
+  const myUsername =
+    context.suggestion?.username ??
+    context.availability?.people.find((p) => p.gitlabUserId === myId)?.username;
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  // The order stays put while you tap: what was picked when the form opened leads.
+  const [pinned] = useState(() => existing?.tickets ?? []);
+  // Picked first, then yours (issues and merge requests), then everyone's when asked; a
+  // sprint can hold hundreds, so only a few show until asked for more.
+  const {
+    shown: choices,
+    more,
+    total,
+  } = ticketChoices<{
+    ref: string;
+    title: string;
+    webUrl: string | null;
+  }>({
+    items: context.items,
+    mergeRequests: context.mergeRequests,
+    picked: tickets,
+    myUsername,
+    showAll,
+    query,
+    expanded,
+    pinned,
+    missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
+  });
   const mentionable = refChoices(context, myUsername);
 
   const post = async () => {
@@ -517,9 +542,33 @@ function StandupForm({
             (from GitLab: tap to include, or open one in GitLab)
           </span>
         </legend>
+        {/* Only worth a filter once there's more than a screenful to pick from. */}
+        {(total > TICKET_CHOICES_SHOWN || query) && (
+          <div className="flex max-w-sm flex-col gap-1">
+            <Label htmlFor={`${id}-filter`} className="text-sm">
+              Filter by number or title
+            </Label>
+            <Input
+              id={`${id}-filter`}
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setExpanded(false);
+              }}
+              placeholder="E.g. core#12 or parser"
+            />
+          </div>
+        )}
         {choices.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {context.milestone ? "No open tickets of yours in this sprint." : "No active sprint."}
+            {query
+              ? "Nothing in this sprint matches that."
+              : !context.milestone
+                ? "No active sprint."
+                : myUsername
+                  ? "No open tickets of yours in this sprint."
+                  : "Your tickets couldn't be matched to you; show everyone's to pick from them."}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -572,16 +621,31 @@ function StandupForm({
             );
           })}
         </div>
-        {context.items.length > 0 && (
-          <Button
-            type="button"
-            variant="link"
-            className="self-start px-0"
-            onClick={() => setShowAll(!showAll)}
-          >
-            {showAll ? "Only my tickets" : "Show everyone's tickets"}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-x-4">
+          {(more > 0 || (expanded && total > TICKET_CHOICES_SHOWN)) && (
+            <Button
+              type="button"
+              variant="link"
+              className="self-start px-0"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Show fewer" : `Show ${more} more`}
+            </Button>
+          )}
+          {context.items.length > 0 && (
+            <Button
+              type="button"
+              variant="link"
+              className="self-start px-0"
+              onClick={() => {
+                setShowAll(!showAll);
+                setExpanded(false);
+              }}
+            >
+              {showAll ? "Only my tickets" : "Show everyone's tickets"}
+            </Button>
+          )}
+        </div>
       </fieldset>
 
       <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">

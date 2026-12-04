@@ -1,6 +1,6 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { currentSprint, MARK, offReason } from "./standupLayout.js";
+import { currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
   group: { id: 5, path: "my-team", name: "My Team" },
@@ -178,5 +178,68 @@ describe("standup page texts", () => {
     );
     expect(dayTag(undefined, "off", "exam")).toEqual({ text: "Off: exam", tone: "plain" });
     expect(dayTag(undefined, "due", null)).toEqual({ text: "Not posted", tone: "accent" });
+  });
+});
+
+describe("ticket choices", () => {
+  const issue = (n: number, who: string[]) => ({
+    ref: `my-team/core#${n}`,
+    title: n === 7 ? "Parser retry" : `Ticket ${n}`,
+    assignees: who.map((username) => ({ username })),
+  });
+  const items = Array.from({ length: 30 }, (_, i) => issue(i + 1, i < 12 ? ["sam"] : ["alex"]));
+  const mrs = [{ ref: "my-team/core!3", title: "Docs" }];
+  const missing = (ref: string) => ({ ref, title: "gone" });
+  const base = {
+    items,
+    mergeRequests: mrs,
+    picked: [] as string[],
+    pinned: [] as string[],
+    myUsername: "sam",
+    showAll: false,
+    query: "",
+    expanded: false,
+    missing,
+  };
+  const refs = (r: { shown: { ref: string }[] }) => r.shown.map((c) => c.ref);
+
+  it("offers yours first, a few at a time, and the rest on request", () => {
+    const r = ticketChoices(base);
+    expect(r.shown).toHaveLength(8);
+    expect(r.total).toBe(13); // 12 of Sam's issues and one merge request
+    expect(r.more).toBe(5);
+    expect(ticketChoices({ ...base, expanded: true }).shown).toHaveLength(13);
+    expect(ticketChoices({ ...base, showAll: true }).total).toBe(31);
+  });
+
+  it("never treats everyone's tickets as yours when your username is unknown", () => {
+    expect(ticketChoices({ ...base, myUsername: undefined }).total).toBe(1); // just the MR
+  });
+
+  it("keeps its order while you tap, and a picked ticket always in view", () => {
+    const before = refs(ticketChoices(base));
+    // Picking the 11th (past the limit) shows it where it is, without moving the others.
+    const after = refs(ticketChoices({ ...base, picked: ["my-team/core#11"] }));
+    expect(after.slice(0, 8)).toEqual(before);
+    expect(after).toContain("my-team/core#11");
+    // Pinned (picked when the form opened) lead.
+    expect(
+      refs(ticketChoices({ ...base, pinned: ["my-team/core#20"], picked: ["my-team/core#20"] }))[0],
+    ).toBe("my-team/core#20");
+  });
+
+  it("filters the whole sprint by number or title, keeping picked ones in view", () => {
+    expect(refs(ticketChoices({ ...base, query: "retry" }))).toEqual(["my-team/core#7"]);
+    // A teammate's ticket is found by its number without "Show everyone's".
+    expect(refs(ticketChoices({ ...base, query: "core#25" }))).toEqual(["my-team/core#25"]);
+    expect(refs(ticketChoices({ ...base, query: "retry", picked: ["my-team/core#20"] }))).toEqual([
+      "my-team/core#7",
+      "my-team/core#20",
+    ]);
+  });
+
+  it("still shows a picked ticket that isn't offered any more, so it can be unpicked", () => {
+    const r = ticketChoices({ ...base, pinned: ["my-team/core#99"], picked: ["my-team/core#99"] });
+    expect(r.shown[0]).toEqual({ ref: "my-team/core#99", title: "gone" });
   });
 });
