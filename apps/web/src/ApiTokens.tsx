@@ -30,13 +30,13 @@ const LEVELS: { value: TokenScope; name: string; detail: string }[] = [
     value: "write:drafts",
     name: "Read and change things in OpenRituals",
     detail:
-      "Also post standups, add time off, edit plans. Nothing reaches GitLab or chat (that waits for drafts and approvals).",
+      "Also post standups, add time off, edit plans. Anything for GitLab or chat waits in your Inbox for approval, if your team lets agents do it at all.",
   },
   {
     value: "write:direct",
     name: "Also write to GitLab and chat",
     detail:
-      "Also comment on tickets, create issues, commit plans and post to chat, at once, as you.",
+      "Also comment on tickets, create issues, commit plans and post to chat, at once, as you, where your team allows it; otherwise it waits in your Inbox, or isn't allowed.",
   },
 ];
 

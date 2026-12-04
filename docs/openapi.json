@@ -1847,10 +1847,59 @@
       "AgentSettings": {
         "type": "object",
         "properties": {
-          "allowDirect": {
-            "type": "boolean",
-            "default": false,
-            "description": "Whether API tokens with write:direct may write to GitLab and chat at once; otherwise every such write is a draft (#31)"
+          "writes": {
+            "type": "object",
+            "properties": {
+              "chat_post": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "draft",
+                  "off"
+                ],
+                "description": "For agents' posts to the team chat"
+              },
+              "ticket_comment": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "draft",
+                  "off"
+                ],
+                "description": "For agents' comments on tickets and merge requests"
+              },
+              "gitlab_issue": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "draft",
+                  "off"
+                ],
+                "description": "For agents' new GitLab issues (retro actions)"
+              },
+              "gitlab_change": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "draft",
+                  "off"
+                ],
+                "description": "For agents' other GitLab changes (plan commits, session decisions and summaries)"
+              }
+            },
+            "default": {
+              "chat_post": "draft",
+              "ticket_comment": "draft",
+              "gitlab_issue": "draft",
+              "gitlab_change": "draft"
+            },
+            "required": [
+              "chat_post",
+              "ticket_comment",
+              "gitlab_issue",
+              "gitlab_change"
+            ],
+            "description": "Per kind of outward write: direct (tokens with write:direct act at once), draft (always waits for approval) or off (agents can't)"
           },
           "draftExpiryDays": {
             "type": "integer",
@@ -1861,7 +1910,12 @@
           }
         },
         "default": {
-          "allowDirect": false,
+          "writes": {
+            "chat_post": "draft",
+            "ticket_comment": "draft",
+            "gitlab_issue": "draft",
+            "gitlab_change": "draft"
+          },
           "draftExpiryDays": 7
         }
       },
@@ -2245,9 +2299,47 @@
           "agents": {
             "type": "object",
             "properties": {
-              "allowDirect": {
-                "type": "boolean",
-                "description": "Whether API tokens with write:direct may write to GitLab and chat at once; otherwise every such write is a draft (#31)"
+              "writes": {
+                "type": "object",
+                "properties": {
+                  "chat_post": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "draft",
+                      "off"
+                    ],
+                    "description": "For agents' posts to the team chat"
+                  },
+                  "ticket_comment": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "draft",
+                      "off"
+                    ],
+                    "description": "For agents' comments on tickets and merge requests"
+                  },
+                  "gitlab_issue": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "draft",
+                      "off"
+                    ],
+                    "description": "For agents' new GitLab issues (retro actions)"
+                  },
+                  "gitlab_change": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "draft",
+                      "off"
+                    ],
+                    "description": "For agents' other GitLab changes (plan commits, session decisions and summaries)"
+                  }
+                },
+                "additionalProperties": false
               },
               "draftExpiryDays": {
                 "type": "integer",

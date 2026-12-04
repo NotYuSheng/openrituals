@@ -1586,13 +1586,27 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(chat).toHaveLength(0);
     // A token can't switch on direct writes, even a lead's.
     const sneaky = await withToken(direct, "PATCH", "/api/v1/team-settings?group=my-team", {
-      agents: { allowDirect: true },
+      agents: {
+        writes: {
+          chat_post: "direct",
+          ticket_comment: "direct",
+          gitlab_issue: "direct",
+          gitlab_change: "direct",
+        },
+      },
     });
     expect(sneaky.status).toBe(403);
     expect(
       (
         await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
-          agents: { allowDirect: true },
+          agents: {
+            writes: {
+              chat_post: "direct",
+              ticket_comment: "direct",
+              gitlab_issue: "direct",
+              gitlab_change: "direct",
+            },
+          },
         })
       ).status,
     ).toBe(200);
@@ -1602,6 +1616,76 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // write:drafts still drafts when direct writes are allowed.
     const drafted = (await (await standup(await token(["write:drafts"]))).json()).shared;
     expect(drafted.chat.draftId).toEqual(expect.any(String));
+  });
+
+  it("follows the team's choice for each kind of write: at once, drafted or not allowed", async () => {
+    const { as, gl, chat, token, withToken, standup } = await agentSetup();
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          agents: { writes: { chat_post: "direct", ticket_comment: "off" } },
+        })
+      ).status,
+    ).toBe(200);
+    // Only the kinds given change.
+    const settings = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())
+      .settings;
+    expect(settings.agents.writes).toEqual({
+      chat_post: "direct",
+      ticket_comment: "off",
+      gitlab_issue: "draft",
+      gitlab_change: "draft",
+    });
+    const direct = (await (await standup(await token(["write:direct"]))).json()).shared;
+    expect(direct.chat).toEqual({ ok: true, error: null, draftId: null });
+    expect(chat).toHaveLength(1);
+    expect(direct.comments[0]).toEqual({
+      ref: "my-team/core#1",
+      ok: false,
+      error: "This team doesn't let agents comment on tickets",
+      draftId: null,
+    });
+    // write:drafts still drafts the chat post; "not allowed" saves no draft for anyone.
+    const drafted = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(drafted.chat.draftId).toEqual(expect.any(String));
+    expect(drafted.comments[0].draftId).toBeNull();
+    expect(gl.state.notes).toHaveLength(0);
+    const kinds = (await (await as("jordan").get("/api/v1/drafts")).json()).drafts.map(
+      (d: { kind: string }) => d.kind,
+    );
+    expect(kinds).toEqual(["chat_post"]);
+    // A token can't change it, and an unknown mode or kind is refused.
+    const tok = await token(["write:direct"]);
+    expect(
+      (
+        await withToken(tok, "PATCH", "/api/v1/team-settings?group=my-team", {
+          agents: { writes: { ticket_comment: "direct" } },
+        })
+      ).status,
+    ).toBe(403);
+    for (const bad of [{ chat_post: "sometimes" }, { emails: "direct" }]) {
+      expect(
+        (
+          await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+            agents: { writes: bad },
+          })
+        ).status,
+      ).toBe(400);
+    }
+  });
+
+  it("won't send a waiting draft once the team stops agents doing that kind", async () => {
+    const { as, chat, token, standup } = await agentSetup();
+    const id = (await (await standup(await token(["write:drafts"]))).json()).shared.chat.draftId;
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      agents: { writes: { chat_post: "off" } },
+    });
+    const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+    expect(res).toMatchObject({
+      status: "failed",
+      result: "This team doesn't let agents post to its chat any more",
+    });
+    expect(chat).toHaveLength(0);
   });
 
   it("keeps a token away from feeds, and the integrations answer honest", async () => {
@@ -1963,11 +2047,30 @@ describe("planning API", () => {
     expect((await commit()).status).toBe(202);
     expect(writes).toEqual([]);
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
-      agents: { allowDirect: true },
+      agents: {
+        writes: {
+          chat_post: "direct",
+          ticket_comment: "direct",
+          gitlab_issue: "direct",
+          gitlab_change: "direct",
+        },
+      },
     });
     const direct = await commit();
     expect(direct.status).toBe(200);
     expect(writes).toHaveLength(1);
+    // "Not allowed": refused with why, and nothing drafted or written.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      agents: { writes: { gitlab_change: "off" } },
+    });
+    const off = await commit();
+    expect(off.status).toBe(403);
+    expect(await off.json()).toMatchObject({
+      error: "agents_off",
+      message: "This team doesn't let agents change GitLab",
+    });
+    expect(writes).toHaveLength(1);
+    expect((await (await as("jordan").get("/api/v1/drafts")).json()).drafts).toHaveLength(1);
   });
 
   it("never writes a token's change the team wants drafted, however the path is spelt", async () => {

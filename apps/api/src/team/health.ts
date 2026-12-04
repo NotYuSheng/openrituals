@@ -204,7 +204,7 @@ export function registerHealthRoutes(
           403,
         );
       }
-      // Whether agents may skip drafts is for a person in a browser, never a token (#31).
+      // How far agents may go is for a person in a browser, never a token (#31, #128).
       if (change.agents && session.via) {
         return c.json(
           { error: "browser_only", message: "Change agent settings from a signed-in browser" },
@@ -216,7 +216,11 @@ export function registerHealthRoutes(
         rag: { ...current.rag, ...change.rag },
         statusLabels: { ...current.statusLabels, ...change.statusLabels },
         planning: { ...current.planning, ...change.planning },
-        agents: { ...current.agents, ...change.agents },
+        agents: {
+          ...current.agents,
+          ...change.agents,
+          writes: { ...current.agents.writes, ...change.agents?.writes },
+        },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);

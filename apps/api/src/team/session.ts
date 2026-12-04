@@ -24,7 +24,7 @@ import type { Session } from "../auth/sessions.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
-import { mustDraft, UNDRAFTED } from "./drafts.js";
+import { agentRefusal } from "./drafts.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
@@ -249,10 +249,11 @@ export function registerSessionRoutes(
         `Only Maintainers and Owners of ${team.group.path} can run its sessions`,
       );
     }
-    // A token the team wants drafted never writes here, however the request arrived (#31).
-    if (write && (await mustDraft(d.availability, session, team))) {
-      throw new Refusal(403, "drafts_required", UNDRAFTED);
-    }
+    // A token the team wants drafted (or kept out) never writes here, however it arrived.
+    const refused = write
+      ? await agentRefusal(d.availability, session, team, "gitlab_change")
+      : null;
+    if (refused) throw new Refusal(403, refused.error, refused.message);
     if (write && !canWrite(session)) {
       throw new Refusal(403, "forbidden", whyCantWrite(session));
     }

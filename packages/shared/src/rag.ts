@@ -7,6 +7,7 @@ import {
   sprintCapacity,
   toDays,
 } from "./capacity.js";
+import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
@@ -89,10 +90,31 @@ export const PlanningSettingsSchema = z
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
 const DEFAULT_PLANNING: PlanningSettings = PlanningSettingsSchema.parse({});
 
+/**
+ * How far agents (API tokens) may go with one kind of outward write (#128):
+ * - direct: tokens with write:direct do it at once; other tokens draft it.
+ * - draft: every agent's write of this kind waits in its person's Inbox.
+ * - off: agents can't do it at all, not even as a draft.
+ */
+export const AGENT_WRITE_MODES = ["direct", "draft", "off"] as const;
+export const AgentWriteModeSchema = z.enum(AGENT_WRITE_MODES).meta({ id: "AgentWriteMode" });
+export type AgentWriteMode = z.infer<typeof AgentWriteModeSchema>;
+
+const writeModeField = (what: string) =>
+  AgentWriteModeSchema.meta({ description: `For agents' ${what}` });
+const writesField = {
+  chat_post: writeModeField("posts to the team chat"),
+  ticket_comment: writeModeField("comments on tickets and merge requests"),
+  gitlab_issue: writeModeField("new GitLab issues (retro actions)"),
+  gitlab_change: writeModeField(
+    "other GitLab changes (plan commits, session decisions and summaries)",
+  ),
+} satisfies Record<DraftKind, z.ZodType>;
+
 const agentsField = {
-  allowDirect: z.boolean().meta({
+  writes: z.object(writesField).meta({
     description:
-      "Whether API tokens with write:direct may write to GitLab and chat at once; otherwise every such write is a draft (#31)",
+      "Per kind of outward write: direct (tokens with write:direct act at once), draft (always waits for approval) or off (agents can't)",
   }),
   draftExpiryDays: z
     .number()
@@ -101,9 +123,13 @@ const agentsField = {
     .max(30)
     .meta({ description: "Days a draft waits for approval before it expires" }),
 };
+const ALL_DRAFT = Object.fromEntries(DRAFT_KINDS.map((k) => [k, "draft"])) as Record<
+  DraftKind,
+  AgentWriteMode
+>;
 export const AgentSettingsSchema = z
   .object({
-    allowDirect: agentsField.allowDirect.default(false),
+    writes: agentsField.writes.default(ALL_DRAFT),
     draftExpiryDays: agentsField.draftExpiryDays.default(7),
   })
   .meta({ id: "AgentSettings" });
@@ -129,7 +155,12 @@ export const TeamSettingsChangeSchema = z
     rag: z.strictObject(ragField).partial().optional(),
     statusLabels: z.strictObject(statusLabelField).partial().optional(),
     planning: z.strictObject(planningField).partial().optional(),
-    agents: z.strictObject(agentsField).partial().optional(),
+    agents: z
+      .strictObject({
+        writes: z.strictObject(writesField).partial().optional(),
+        draftExpiryDays: agentsField.draftExpiryDays.optional(),
+      })
+      .optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -191,7 +222,30 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "planning",
     dropped,
   );
-  const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, section("agents"), "agents", dropped);
+  const savedAgents = section("agents");
+  // Before #128, one switch let write:direct tokens do every kind at once.
+  if ("allowDirect" in savedAgents) {
+    if (!("writes" in savedAgents)) {
+      const mode = savedAgents.allowDirect === true ? "direct" : "draft";
+      savedAgents.writes = Object.fromEntries(DRAFT_KINDS.map((k) => [k, mode]));
+    }
+    delete savedAgents.allowDirect;
+  }
+  // Kind by kind, so one bad or retired value (or a kind added later) keeps the others.
+  const savedWrites = savedAgents.writes;
+  if (savedWrites && typeof savedWrites === "object") {
+    const writes = { ...ALL_DRAFT };
+    for (const [kind, mode] of Object.entries(savedWrites)) {
+      const known = (DRAFT_KINDS as readonly string[]).includes(kind);
+      if (known && AgentWriteModeSchema.safeParse(mode).success) {
+        writes[kind as DraftKind] = mode as AgentWriteMode;
+      } else {
+        dropped.push(`agents.writes.${kind}`);
+      }
+    }
+    savedAgents.writes = writes;
+  }
+  const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, savedAgents, "agents", dropped);
   return { settings: { rag, statusLabels, planning, agents }, dropped };
 }
 
