@@ -6,6 +6,7 @@
 # Prerequisites:
 #   - the dev stack with the sample team is up (README → Quick start)
 #   - playwright-core:  npm i --no-save --prefix /tmp/ui-audit playwright-core
+#                       and its video encoder:  node /tmp/ui-audit/node_modules/playwright-core/cli.js install ffmpeg
 #   - ffmpeg on PATH:   sudo apt install ffmpeg   (gifsicle optional, for DEMO_LOSSY)
 #
 # Usage:
