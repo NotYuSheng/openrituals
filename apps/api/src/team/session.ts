@@ -250,7 +250,7 @@ export function registerSessionRoutes(
       );
     }
     // A token the team wants drafted never writes here, however the request arrived (#31).
-    if (write && (await mustDraft(d.availability, session, team))) {
+    if (write && (await mustDraft(d.availability, session, team, "gitlab_change"))) {
       throw new Refusal(403, "drafts_required", UNDRAFTED);
     }
     if (write && !canWrite(session)) {

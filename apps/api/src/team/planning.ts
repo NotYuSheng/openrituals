@@ -343,7 +343,7 @@ export function registerPlanningRoutes(
       const { team, me } = await availability.directory.team(session, q.group, { fresh: true });
       if (!me.lead) return c.json(notLead(team), 403);
       // A token the team wants drafted never writes here, however the request arrived (#31).
-      if (await mustDraft(availability, session, team)) {
+      if (await mustDraft(availability, session, team, "gitlab_change")) {
         return c.json({ error: "drafts_required", message: UNDRAFTED }, 403);
       }
       if (!canWrite(session)) {

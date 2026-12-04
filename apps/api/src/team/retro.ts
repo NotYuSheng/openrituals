@@ -710,7 +710,10 @@ export function registerRetroRoutes(
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
         // A token the team wants drafted never writes here, however the request arrived (#31).
-        if (deps.availability && (await mustDraft(deps.availability, session, team))) {
+        if (
+          deps.availability &&
+          (await mustDraft(deps.availability, session, team, "gitlab_issue"))
+        ) {
           throw new Refusal(403, "drafts_required", UNDRAFTED);
         }
         if (!canWrite(session) || !deps.gitlab) {

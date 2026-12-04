@@ -1,4 +1,8 @@
 import {
+  AGENT_WRITE_MODES,
+  type AgentWriteMode,
+  DRAFT_KIND_NAME,
+  DRAFT_KINDS,
   STATUS_NAMES,
   type StatusLabels,
   type TeamSettings,
@@ -18,6 +22,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { send } from "./api.js";
+
+/** Agent write modes (#128), in words for leads. */
+export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
+  direct: "At once (tokens with write:direct)",
+  draft: "Wait for approval in the Inbox",
+  off: "Not allowed",
+};
 
 /** "a, b , c" → ["a", "b", "c"]: labels can contain spaces but not commas. */
 export const splitLabels = (text: string) =>
@@ -202,14 +213,32 @@ export function TeamSettingsDialog({
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Agents (API tokens)</legend>
-            {check(
-              "Let tokens with write:direct write to GitLab and chat at once",
-              agents.allowDirect,
-              (v) => setAgents({ ...agents, allowDirect: v }),
-            )}
-            <p className="-mt-2 text-sm text-muted-foreground">
-              Off: every such write waits in its person's Inbox as a draft.
+            <p className="text-sm text-muted-foreground">
+              What agents may do as a person, kind by kind. "At once" needs a token with
+              write:direct; other tokens' writes still wait in their person's Inbox.
             </p>
+            {DRAFT_KINDS.map((kind) =>
+              field(`${DRAFT_KIND_NAME[kind]}s`, (fid) => (
+                <select
+                  key={kind}
+                  id={fid}
+                  className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                  value={agents.writes[kind]}
+                  onChange={(e) =>
+                    setAgents({
+                      ...agents,
+                      writes: { ...agents.writes, [kind]: e.target.value as AgentWriteMode },
+                    })
+                  }
+                >
+                  {AGENT_WRITE_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {AGENT_WRITE_MODE_NAME[m]}
+                    </option>
+                  ))}
+                </select>
+              )),
+            )}
             {field("Days a draft waits for approval before it expires", (fid) => (
               <Input
                 id={fid}

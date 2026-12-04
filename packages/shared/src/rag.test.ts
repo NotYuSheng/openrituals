@@ -235,6 +235,20 @@ describe("sprintHealth", () => {
       amberLoad: 2,
       redLoad: 3,
     });
+    // One allowDirect switch before #128 becomes a choice per kind of write.
+    const all = (mode: string) => ({
+      chat_post: mode,
+      ticket_comment: mode,
+      gitlab_issue: mode,
+      gitlab_change: mode,
+    });
+    expect(readTeamSettings({ agents: { allowDirect: true } }).settings.agents.writes).toEqual(
+      all("direct"),
+    );
+    expect(readTeamSettings({ agents: { allowDirect: false } }).settings.agents).toEqual({
+      writes: all("draft"),
+      draftExpiryDays: 7,
+    });
     // Blocked labels saved as a RAG setting before #23 move to the status labels.
     const old = readTeamSettings({ rag: { blockedLabels: ["on-hold"], amberLoad: 1.2 } });
     expect(old.settings.statusLabels.blocked).toEqual(["on-hold"]);

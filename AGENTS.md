@@ -17,7 +17,8 @@ OpenRituals: open-source sprint rituals on top of GitLab. Read `README.md`,
   in the OpenAPI spec first. After changing a route or schema, run `pnpm openapi` and commit
   `docs/openapi.json`; a test fails when it is out of date.
 - **Outward writes are drafts.** Posting to chat, commenting on tickets or changing GitLab
-  data goes through the drafts flow unless a token has `write:direct`.
+  data goes through the drafts flow unless the token has `write:direct` and the team lets
+  agents do that kind of write at once (Team settings → Agents, #128).
 - **No real team data in fixtures.** Use the sample team (Alex, Sam, Jordan; projects
   `core`, `infra`, `app`, `docs`).
 - **Accessibility:** real buttons, links and labels; text contrast 4.5:1; touch targets

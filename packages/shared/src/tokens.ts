@@ -6,8 +6,9 @@ import { z } from "zod";
  * - read: read anything the person can see.
  * - write:drafts: change things inside OpenRituals (standups, time off, plans...). Writes that
  *   reach people or GitLab (chat posts, ticket comments, issues, plan and session changes)
- *   need write:direct until drafts and approvals exist (#31).
- * - write:direct: also those outward writes, done at once as the person.
+ *   become drafts for the person to approve (#31).
+ * - write:direct: also those outward writes, done at once as the person, for each kind the
+ *   team lets agents do at once (#128).
  */
 export const TOKEN_SCOPES = ["read", "write:drafts", "write:direct"] as const;
 export const TokenScopeSchema = z.enum(TOKEN_SCOPES).meta({ id: "TokenScope" });

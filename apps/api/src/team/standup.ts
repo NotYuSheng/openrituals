@@ -26,7 +26,7 @@ import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Team } from "./directory.js";
-import { asDraft, type DraftStore, saveDraft } from "./drafts.js";
+import { AGENTS_OFF, agentWrite, type DraftStore, saveDraft } from "./drafts.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
 import {
@@ -218,6 +218,13 @@ const datesOnEarth = (now: Date) => [
   new Date(now.getTime() + 14 * 3_600_000).toISOString().slice(0, 10),
 ];
 
+/** What happens to an agent's chat post and ticket comments (#128), and how to draft one. */
+interface AgentWrites {
+  chat: "write" | "draft" | "off";
+  comment: "write" | "draft" | "off";
+  save: (d: Parameters<typeof saveDraft>[4]) => Promise<string>;
+}
+
 export function registerStandupRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: {
@@ -240,9 +247,10 @@ export function registerStandupRoutes(
     saved: Standup,
     ask: { chat: boolean; comment: boolean },
     refs: RefContext | undefined,
-    /** Set when an agent's outward writes become drafts (#31): saves one, returns its ID. */
-    draft: ((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null,
+    /** For an agent (#31, #128): what happens to each kind, and how to save a draft. */
+    agent: AgentWrites | null,
   ) {
+    const draft = agent?.save;
     const when = longDate(saved.date);
     /** Saves one draft; a failure is that item's error, never the whole request's. */
     const saveOne = async (save: () => Promise<string>) => {
@@ -254,7 +262,9 @@ export function registerStandupRoutes(
       }
     };
     let chat: { ok: boolean; error: string | null; draftId: string | null } | null = null;
-    if (ask.chat && draft) {
+    if (ask.chat && agent?.chat === "off") {
+      chat = { ok: false, error: AGENTS_OFF.chat_post, draftId: null };
+    } else if (ask.chat && agent?.chat === "draft" && draft) {
       // Only a draft that could be sent: no webhook means it never could.
       const hook = await stored(availability.store.chatWebhook(groupId)).catch(() => undefined);
       if (hook === null) {
@@ -309,7 +319,11 @@ export function registerStandupRoutes(
           });
           continue;
         }
-        if (draft) {
+        if (agent?.comment === "off") {
+          comments.push({ ref, ok: false, error: AGENTS_OFF.ticket_comment, draftId: null });
+          continue;
+        }
+        if (agent?.comment === "draft" && draft) {
           // Only a draft that could be sent: GitLab connected and a sign-in that can write.
           if (!deps.gitlab || !scopesCanWrite(session.scopes)) {
             comments.push({
@@ -512,25 +526,32 @@ export function registerStandupRoutes(
     };
   }
 
-  /** For an agent whose outward writes become drafts (#31): how to save one; else null. */
+  /** For an agent (#31, #128): what happens to its chat post and comments; null for a person. */
   async function drafting(
     session: Session,
     team: Team,
     ask: { chat: boolean; comment: boolean },
-  ): Promise<((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null> {
+  ): Promise<AgentWrites | null> {
     if (!session.via || (!ask.chat && !ask.comment) || !deps.availability) return null;
     let settings: Awaited<ReturnType<typeof settingsOf>>;
     try {
       settings = await settingsOf(deps.availability, team);
     } catch (err) {
       // Unsure whether it may go direct: it doesn't. Each draft save then reports the failure.
-      return async () => {
-        throw err;
+      return {
+        chat: "draft",
+        comment: "draft",
+        save: async () => {
+          throw err;
+        },
       };
     }
-    if (!asDraft(session, settings)) return null;
     const drafts = deps.drafts;
-    return async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id;
+    return {
+      chat: agentWrite(session, settings, "chat_post"),
+      comment: agentWrite(session, settings, "ticket_comment"),
+      save: async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id,
+    };
   }
 
   app.openapi(referencesRoute, async (c) => {

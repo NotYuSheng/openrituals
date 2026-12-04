@@ -291,14 +291,30 @@ export class MemoryDraftStore implements DraftStore {
 }
 
 /**
- * Whether a request's outward write becomes a draft: it comes from an API token, and either
- * the token lacks write:direct or the team doesn't allow direct writes.
+ * What happens to a request's outward write of one kind (#128): a browser sign-in writes; an
+ * API token writes at once only when the team allows it for that kind and the token has
+ * write:direct, drafts it when the team asks for approval (or the token lacks write:direct),
+ * and can't do it at all when the team has it off.
  */
-export function asDraft(session: Session, settings: TeamSettings): boolean {
-  return Boolean(
-    session.via && (!session.via.scopes.includes("write:direct") || !settings.agents.allowDirect),
-  );
+export function agentWrite(
+  session: Session,
+  settings: TeamSettings,
+  kind: DraftKind,
+): "write" | "draft" | "off" {
+  if (!session.via) return "write";
+  const mode = settings.agents.writes[kind];
+  if (mode === "off") return "off";
+  if (mode === "direct" && session.via.scopes.includes("write:direct")) return "write";
+  return "draft";
 }
+
+/** What an agent is told when its team has a kind of write off. */
+export const AGENTS_OFF: Record<DraftKind, string> = {
+  chat_post: "This team doesn't let agents post to its chat",
+  ticket_comment: "This team doesn't let agents comment on tickets",
+  gitlab_issue: "This team doesn't let agents create GitLab issues",
+  gitlab_change: "This team doesn't let agents change GitLab",
+};
 
 /** Saves a draft for the token's person, due to expire after the team's set time. */
 export async function saveDraft(
@@ -676,13 +692,19 @@ export const GITLAB_WRITE_PATHS = [
 ];
 
 /**
- * Whether a request must be drafted rather than written (#31): it comes from a token the
- * team's setting doesn't let write directly. The GitLab-changing routes check this themselves
- * too, so the drafting middleware is never the only thing standing between a token and GitLab.
+ * Whether a request must not write itself (#31, #128): it comes from a token the team's
+ * setting doesn't let write this kind at once. The GitLab-changing routes check this
+ * themselves too, so the drafting middleware is never the only thing standing between a token
+ * and GitLab.
  */
-export async function mustDraft(availability: AvailabilityDeps, session: Session, team: Team) {
+export async function mustDraft(
+  availability: AvailabilityDeps,
+  session: Session,
+  team: Team,
+  kind: "gitlab_issue" | "gitlab_change",
+) {
   if (!session.via) return false;
-  return asDraft(session, await settingsOf(availability, team));
+  return agentWrite(session, await settingsOf(availability, team), kind) !== "write";
 }
 
 /** What a route says when a token's write reached it undrafted: it never writes then. */
@@ -799,8 +821,13 @@ export function draftGitLabWrites(deps: {
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       const settings = await settingsOf(availability, team);
+      const write = GITLAB_WRITES.find((w) => w.match.test(path));
+      const mode = write ? agentWrite(session, settings, write.kind) : "write";
+      if (mode === "off" && write) {
+        return c.json({ error: "agents_off", message: AGENTS_OFF[write.kind] }, 403);
+      }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
-      if (!asDraft(session, settings) || !me.lead || !scopesCanWrite(session.scopes)) return next();
+      if (mode === "write" || !me.lead || !scopesCanWrite(session.scopes)) return next();
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const what = await describeWrite(
         { availability, retros: deps.retros },

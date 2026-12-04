@@ -40,7 +40,7 @@ right page.
 
 On screens 768 px and wider, a left sidebar (#88) lists every page under its section, so any
 page is one click away. It also has the team switcher (your groups from `GET /api/v1/groups`,
-or any path typed in), the agent inbox (a placeholder until drafts, #31), how long ago GitLab
+or any path typed in), the agent inbox (#31), how long ago GitLab
 was read (the cached milestones' sync time), and your name with sign-out. Phones get a slim
 top bar with the page name, team and avatar; its menu button opens the same list as a
 drawer. Below 768 px they keep the bottom tab bar (Today, Sprint, Rituals, Team, Inbox). A skip link comes
@@ -272,7 +272,7 @@ about drafts to approve come with the drafts flow (#31).
   never sees more than they can in GitLab and stops when they have no sign-in left. Scopes:
   `read` (only reads), `write:drafts` (changes inside OpenRituals), `write:direct` (also
   writes that reach GitLab or chat: comments, issues, plan and session changes, chat posts).
-  Until drafts exist (#31), those outward writes need `write:direct`. A GitLab personal access
+  Whether those outward writes go at once is also the team's choice (below). A GitLab personal access
   token works too and is resolved to its person: `read_api` reads, `api` gives `write:drafts`.
   Device-code sign-in for CLIs, if the GitLab version supports it, is still to come.
 - An agent never has more access than the person it acts for.
@@ -280,12 +280,18 @@ about drafts to approve come with the drafts flow (#31).
 ## Writes and approvals
 
 Every write that reaches people or changes GitLab is a **draft** unless the token has
-`write:direct` and the team allows it. Drafts carry a preview, the author (person and
+`write:direct` and the team allows it for that kind. Drafts carry a preview, the author (person and
 agent), and an approve / edit / reject action. Every write is in the audit log (#32, to come).
 
 Built so far (#31): an API token's chat posts and ticket comments become drafts for its person
-(`/api/v1/drafts`), unless it has `write:direct` and the team turned on "agents write
-directly" (Team settings → Agents; off by default, and only changeable from a browser).
+(`/api/v1/drafts`), unless it has `write:direct` and the team lets agents do that kind at once.
+
+How far agents may go is the team's choice, kind by kind (#128): Team settings → Agents sets
+chat posts, ticket comments, GitLab issues and other GitLab changes each to **at once**
+(tokens with `write:direct` act straight away; other tokens still draft), **wait for
+approval** (always a draft; the default) or **not allowed** (refused with why, no draft). Only
+a lead in a browser can change it. The token's scopes are its person's limit; this is the
+team's.
 The person sees them in the Inbox (`/inbox`, with a count on its nav item): a preview, the
 agent's name, the team, and when it expires (after the team's set days, 7 by default).
 Approving sends it at once as them, from their browser session; it can be sent only once

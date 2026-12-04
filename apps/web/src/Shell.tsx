@@ -1,4 +1,7 @@
 import {
+  type AgentWriteMode,
+  DRAFT_KINDS,
+  type DraftKind,
   type Meta,
   STATUS_NAMES,
   type TeamSettings,
@@ -25,6 +28,19 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+const AGENT_KIND_PLURAL: Record<DraftKind, string> = {
+  chat_post: "chat posts",
+  ticket_comment: "ticket comments",
+  gitlab_issue: "GitLab issues",
+  gitlab_change: "GitLab changes",
+};
+
+const AGENT_SUMMARY: Record<AgentWriteMode, string> = {
+  direct: "at once with write:direct",
+  draft: "wait for approval",
+  off: "not allowed",
+};
+
 /** "80%" from 0.8. */
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const onOff = (on: boolean) => (on ? "on" : "off");
@@ -48,7 +64,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Red when work left is over", value: `${s.rag.redLoad} × days left` },
     { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
     { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
-    { name: "Agents write directly", value: s.agents.allowDirect ? "allowed" : "no, drafts" },
+    ...DRAFT_KINDS.map((kind) => ({
+      name: `Agents: ${AGENT_KIND_PLURAL[kind]}`,
+      value: AGENT_SUMMARY[s.agents.writes[kind]],
+    })),
     {
       name: "Drafts expire after",
       value: `${s.agents.draftExpiryDays} day${s.agents.draftExpiryDays === 1 ? "" : "s"}`,
