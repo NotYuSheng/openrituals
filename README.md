@@ -43,8 +43,8 @@ Use it for:
 - **Planning against real capacity:** working patterns, time off and public holidays turn into days, so a sprint can be planned with what people actually have.
 - **Giving coding agents a safe front door:** everything is a documented API, and what reaches people is a draft until a person approves it (in progress).
 
-> **Status: early development.** Everything below runs; there is no tagged release yet. See the
-> [roadmap](docs/roadmap.md).
+> **Status: early development.** Everything below runs except where marked "in progress"; there is
+> no tagged release yet. See the [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -74,12 +74,14 @@ Open **http://127.0.0.1:8080** and sign in with GitLab.
 
 **Next steps**
 
-- **Use your own GitLab:** register an OAuth application ([setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)),
-  then `docker compose up -d --build web api postgres` with `GITLAB_URL` set on the `api` service.
-- **Run it for a team:** Docker Compose behind a TLS proxy, or Kubernetes with the Helm chart, with
-  images for amd64 and arm64. See [Self-hosting](docs/self-hosting.md).
-- **Install it on a phone:** it's a PWA. Over HTTPS, add it to the home screen and turn on standup
-  reminders.
+- **Use your own GitLab, or run it for a team:** register an OAuth application on your GitLab
+  ([setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)), then use the production Compose file in
+  `deploy/compose/`, where `GITLAB_URL` and the rest come from `.env`, or the Helm chart in
+  `deploy/helm/`. See [Self-hosting](docs/self-hosting.md). (The quick start's `compose.yaml` is
+  wired to the throwaway GitLab.)
+- **Install it on a phone:** it's a PWA; over HTTPS, add it to the home screen. Standup reminders
+  also need Web Push keys (`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`); see
+  [Self-hosting](docs/self-hosting.md#configuration-api).
 
 <details>
 <summary>Developing without Docker</summary>
@@ -96,16 +98,16 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 
 **Sprint: see where the sprint stands**
 
-- [Roadmap](docs/architecture.md#components): one lane per person, project or status, with bars from start to due date, overdue tails up to today, time off on each person's lane, and tickets that can't be placed listed with what they're missing.
+- [Roadmap](docs/design/README.md#sprint): one lane per person, project or status, with bars from start to due date, overdue tails up to today, time off on each person's lane, and tickets that can't be placed listed with what they're missing.
 - [Health](docs/architecture.md#computed-rag): each person's capacity against the work left, and a [computed RAG](docs/architecture.md#computed-rag) next to the one they reported.
 - [Calendar](docs/architecture.md#calendar): starts, due dates, time off, holidays and sprint dates in a month, with private `.ics` feeds for your own calendar app.
 
 **Rituals: run the routines around the work**
 
 - [Standup](docs/architecture.md#standups): what you did, what's next and what's blocking you, with the tickets you touched; optional posting to team chat, and as a comment on the tickets (with the `api` scope).
-- [Planning](docs/architecture.md#planning): pick tickets for the next sprint against each person's capacity, with load limits and spike timeboxes.
+- [Planning](docs/architecture.md#planning): pick tickets for a sprint against each person's capacity, with load limits and spike timeboxes, then write the plan to GitLab (with the `api` scope).
 - [Retro](docs/architecture.md#retro): cards, grouping and voting live, then actions that become GitLab issues when a lead approves them (with the `api` scope).
-- [Sprint session](docs/architecture.md#sprint-session): an agenda with a timer for the review, the delivery numbers and the sprint goal, exported as notes.
+- [Sprint session](docs/architecture.md#sprint-session): an agenda with a timer for the review, the delivery numbers and the sprint goal; decisions on unfinished tickets and the notes can be written back to GitLab (with the `api` scope).
 
 **Team: who's around, and the team's own rules**
 
@@ -122,7 +124,7 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/today.png" alt="Today: a standup form with placeholders, the tickets you touched, and who on the team has posted"/></td>
+    <td width="50%"><img src="docs/readme/today.png" alt="Today: the standup form with hints on what to write, a green, amber or red check of your due dates, and which teammates have posted"/></td>
     <td width="50%"><img src="docs/readme/health.png" alt="Health: each person's reported colour next to the colour their tickets suggest, with capacity bars"/></td>
   </tr>
   <tr>
@@ -131,11 +133,11 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
   </tr>
   <tr>
     <td><img src="docs/readme/availability.png" alt="Availability: a grid of working days, time off and holidays per person, with the team's working patterns"/></td>
-    <td><img src="docs/readme/planning.png" alt="Planning: tickets picked for the next sprint against each person's capacity"/></td>
+    <td><img src="docs/readme/planning.png" alt="Planning: a sprint's tickets laid against each person's capacity, with the steps from goal to writing the plan to GitLab"/></td>
   </tr>
   <tr>
     <td align="center"><b>Availability:</b> time off, holidays and working patterns</td>
-    <td align="center"><b>Planning:</b> the next sprint against capacity</td>
+    <td align="center"><b>Planning:</b> a sprint against each person's capacity</td>
   </tr>
 </table>
 
@@ -171,8 +173,14 @@ More in [Architecture](docs/architecture.md) and the [decisions](docs/decisions/
 ## Security
 
 - **Sign-in is GitLab's.** By default OpenRituals asks for `read_api` plus your identity, so it
-  can't change anything in GitLab. Give it the `api` scope and it can also comment on tickets and
-  create issues from retro actions, only when a person does that.
+  can't change anything in GitLab. With the `api` scope it can also write to GitLab, always as the
+  person acting and only when they do:
+  - a standup comment on the tickets someone picked;
+  - an issue for each retro action a lead approves;
+  - a committed plan: tickets' milestone, assignees and start and due dates;
+  - sprint session decisions: closing tickets or moving them to the next milestone or the backlog,
+    and the session summary written
+    into the milestone description.
 - **Use HTTPS for anything others reach.** Session cookies are `Secure` when `PUBLIC_URL` is
   `https://`. See [Self-hosting](docs/self-hosting.md).
 - **Calendar feed addresses are secrets.** Anyone with one can read that feed; revoke it in the
