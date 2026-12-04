@@ -12,6 +12,9 @@ fi
 for f in "$@"; do
   dir=$(cd "$(dirname "$f")" && pwd)
   name=$(basename "$f")
-  docker run --rm -u "$(id -u):$(id -g)" -v "$dir":/data plantuml/plantuml:latest -tpng "/data/$name"
+  # No passwd entry for this uid, so give Java a home inside the container; otherwise it writes
+  # a font cache to "?/.java" in the mounted folder.
+  docker run --rm -u "$(id -u):$(id -g)" -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
+    -v "$dir":/data plantuml/plantuml:latest -tpng "/data/$name"
   echo "rendered ${f%.puml}.png"
 done

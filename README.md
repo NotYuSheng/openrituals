@@ -204,4 +204,3 @@ follow along. Branch, commit and merge conventions are in [CONTRIBUTING.md](CONT
 
 OpenRituals is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), Copyright (c) 2026 Ong Yu Sheng.
 If you run a modified OpenRituals as a service, AGPL section 13 requires you to offer the people using it your modified source.
-See [docs/decisions/0001-licence.md](docs/decisions/0001-licence.md).
