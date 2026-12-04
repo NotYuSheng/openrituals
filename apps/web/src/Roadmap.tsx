@@ -304,13 +304,14 @@ export function Roadmap({
                         <div className="flex items-center gap-1.5">
                           <a
                             href={bar.item.webUrl}
-                            className="font-mono text-xs whitespace-nowrap text-primary no-underline hover:underline"
+                            title={bar.item.ref}
+                            className="min-w-0 truncate font-mono text-xs text-primary no-underline hover:underline"
                           >
                             {bar.item.ref}
                           </a>
                           <span
                             className={cn(
-                              "rounded px-1.5 py-px text-[11px] font-semibold",
+                              "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
                               CHIP[bar.status],
                             )}
                           >
@@ -630,13 +631,14 @@ export function RoadmapList({
                   <div className="flex items-center gap-2">
                     <a
                       href={bar.item.webUrl}
-                      className="font-mono text-xs text-primary no-underline"
+                      title={bar.item.ref}
+                      className="min-w-0 truncate font-mono text-xs text-primary no-underline"
                     >
                       {bar.item.ref}
                     </a>
                     <span
                       className={cn(
-                        "rounded px-1.5 py-px text-[11px] font-semibold",
+                        "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
                         CHIP[bar.status],
                       )}
                     >

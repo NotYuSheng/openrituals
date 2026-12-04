@@ -509,9 +509,10 @@ function RoadmapSection({
           onChange={(filter) => update({ filter })}
         />
         <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-          <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
+          {/* Toggles first, so Person | Project | Status stays put when Time off comes and goes. */}
           {person && <Toggle label="Time off" checked={showLeave} onChange={setShowLeave} />}
           <Toggle label="Closed tickets" checked={showClosed} onChange={setShowClosed} />
+          <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
         </div>
       </div>
       <Roadmap
