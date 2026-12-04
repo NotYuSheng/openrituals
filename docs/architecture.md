@@ -172,6 +172,15 @@ guard as calendar fetches) and become a comment on the picked tickets. Comments 
 `api` scope (`GITLAB_SCOPES`); without it the option is off. These are the person's own,
 explicit actions from the browser; writes by agent tokens will go through drafts (#31).
 
+References in standup text (#112): `#12`, `!34`, `core#12` and `my-team/core!34` link to GitLab
+in the app and in chat posts (`<url|ref>`). They resolve against the team's projects (the
+sprint's and the person's merge requests'): a short `core#12` only when one known project is
+called `core`, a bare `#12` only when the picked tickets share one project. Code spans and URLs
+are left as written. Typing `#` or `!` in a standup field suggests the sprint's issues or the
+person's merge requests (an ARIA combobox). Merge requests can be picked like tickets
+(`GET /api/v1/standups/merge-requests`: open ones they wrote or are assigned, and ones merged
+in the last three days), and a standup can be posted as a comment on them too.
+
 ## Planning
 
 Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open

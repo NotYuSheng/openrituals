@@ -3768,6 +3768,56 @@
           "updatedAt"
         ]
       },
+      "MergeRequestChoices": {
+        "type": "object",
+        "properties": {
+          "mergeRequests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MergeRequestChoice"
+            }
+          }
+        },
+        "required": [
+          "mergeRequests"
+        ]
+      },
+      "MergeRequestChoice": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "example": "my-team/core!34"
+          },
+          "projectPath": {
+            "type": "string"
+          },
+          "iid": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "merged"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "projectPath",
+          "iid",
+          "title",
+          "webUrl",
+          "state"
+        ]
+      },
       "StandupPosted": {
         "type": "object",
         "properties": {
@@ -3911,7 +3961,7 @@
             },
             "maxItems": 50,
             "default": [],
-            "description": "Tickets touched, as references like my-team/core#5"
+            "description": "Tickets and merge requests touched: my-team/core#5, my-team/core!34"
           },
           "done": {
             "type": "string",
@@ -9919,6 +9969,110 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StandupFeed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/merge-requests": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Your merge requests in the group to pick in a standup: open ones you wrote or are assigned, and ones merged in the last 3 days",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merge requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeRequestChoices"
                 }
               }
             }
