@@ -105,8 +105,12 @@ for (const viewport of WIDTHS) {
         // Visually hidden until focused (the skip link): not a target while hidden.
         const cs = getComputedStyle(el);
         if (cs.clipPath.startsWith("inset(50%") || (cs.clip !== "auto" && cs.clip !== "")) continue;
-        // A link inside running text is exempt (WCAG 2.5.5 "inline").
-        if (el.tagName === "A" && el.parentElement?.closest("p, li") && r.height < 30) continue;
+        // A link inside running text is exempt (WCAG 2.5.5 "inline"): its parent has words of
+        // its own around it. A link standing alone in a list item or a row is not.
+        const inline = [...(el.parentElement?.childNodes ?? [])].some(
+          (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim(),
+        );
+        if (el.tagName === "A" && inline && r.height < 30) continue;
         const label =
           el.closest("label") ??
           (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);

@@ -508,10 +508,21 @@ function RoadmapSection({
           filter={view.filter}
           onChange={(filter) => update({ filter })}
         />
-        <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-          <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
-          {person && <Toggle label="Time off" checked={showLeave} onChange={setShowLeave} />}
+        <div className="flex flex-wrap items-center gap-3 sm:ml-auto sm:justify-end">
+          {/* Person | Project | Status never moves when Time off comes and goes: on wider
+              screens the toggles sit to its left and Time off keeps its space when hidden; on
+              phones, where the row wraps, the buttons come first. */}
+          {person ? (
+            <Toggle label="Time off" checked={showLeave} onChange={setShowLeave} />
+          ) : (
+            <div aria-hidden="true" className="invisible max-sm:hidden">
+              <Toggle label="Time off" checked={false} onChange={() => undefined} />
+            </div>
+          )}
           <Toggle label="Closed tickets" checked={showClosed} onChange={setShowClosed} />
+          <div className="max-sm:order-first">
+            <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
+          </div>
         </div>
       </div>
       <Roadmap

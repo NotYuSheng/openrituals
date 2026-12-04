@@ -799,7 +799,7 @@ function BacklogCard({
         href={t.webUrl}
         target="_blank"
         rel="noreferrer noopener"
-        className="text-primary underline underline-offset-2"
+        className="flex min-h-11 items-center text-primary underline underline-offset-2"
       >
         {t.title}
       </a>
