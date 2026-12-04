@@ -71,42 +71,57 @@ export const dayLabel = (iso: string) =>
 export const TICKET_CHOICES_SHOWN = 8;
 
 /**
- * Which tickets and merge requests the standup offers to pick, in order: the ones already
- * picked, then yours (assigned issues, your merge requests), then everyone else's when asked.
- * A filter matches the reference or the title; the list stops at `limit` unless expanded.
- * Nobody's tickets count as yours when your username isn't known (never everyone's).
+ * Which tickets and merge requests the standup offers to pick. The order is stable while you
+ * tap (it doesn't follow the live picks): those picked when the form opened (`pinned`), then
+ * yours (assigned issues, your merge requests), then everyone else's when asked or when you
+ * type a filter. Picked ones always show, filter or not, even past `limit`, and one no longer
+ * offered (say, closed since) still shows via `missing` so it can be unpicked. Nobody's tickets
+ * count as yours when your username isn't known.
  */
 export function ticketChoices<T extends { ref: string; title: string }>(opts: {
   items: readonly (T & { assignees: readonly { username: string }[] })[];
   mergeRequests: readonly T[];
   picked: readonly string[];
+  pinned: readonly string[];
   myUsername: string | null | undefined;
   showAll: boolean;
   query: string;
   expanded: boolean;
+  missing: (ref: string) => T;
   limit?: number;
 }): { shown: T[]; more: number; total: number } {
   const mine = (i: { assignees: readonly { username: string }[] }) =>
     Boolean(opts.myUsername && i.assignees.some((a) => a.username === opts.myUsername));
   const picked = new Set(opts.picked);
-  const rank = (c: T) => (picked.has(c.ref) ? 0 : 1);
-  const pool: T[] = [
-    ...opts.items.filter((i) => picked.has(i.ref) || mine(i)),
-    ...opts.mergeRequests,
-    ...(opts.showAll ? opts.items.filter((i) => !picked.has(i.ref) && !mine(i)) : []),
-  ];
-  const seen = new Set<string>();
+  const pinned = new Set(opts.pinned);
   const q = opts.query.trim().toLowerCase();
-  const matching = pool
-    .filter((c) => !seen.has(c.ref) && seen.add(c.ref))
-    .filter((c) => !q || c.ref.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
-    // Stable: picked first, the rest in the order above.
-    .map((c, i) => ({ c, i }))
-    .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
-    .map(({ c }) => c);
+  const everyone = opts.showAll || q !== "";
+  const offered = [...opts.items, ...opts.mergeRequests];
+  const pool: T[] = [
+    ...offered.filter((c) => pinned.has(c.ref)),
+    ...opts.pinned.filter((r) => !offered.some((c) => c.ref === r)).map(opts.missing),
+    ...opts.items.filter((i) => mine(i)),
+    ...opts.mergeRequests,
+    ...(everyone ? opts.items.filter((i) => !mine(i)) : []),
+  ];
+  // Picked since the form opened but not offered any more: shown so it can be unpicked.
+  for (const r of opts.picked) {
+    if (!pool.some((c) => c.ref === r) && !offered.some((c) => c.ref === r))
+      pool.push(opts.missing(r));
+    else if (!pool.some((c) => c.ref === r)) pool.push(offered.find((c) => c.ref === r) as T);
+  }
+  const seen = new Set<string>();
+  const unique = pool.filter((c) => !seen.has(c.ref) && seen.add(c.ref));
+  const matching = unique.filter(
+    (c) =>
+      !q ||
+      picked.has(c.ref) ||
+      c.ref.toLowerCase().includes(q) ||
+      c.title.toLowerCase().includes(q),
+  );
   const limit = opts.limit ?? TICKET_CHOICES_SHOWN;
-  // Picked ones always show, even past the limit.
-  const keep = Math.max(limit, matching.filter((c) => picked.has(c.ref)).length);
-  const shown = opts.expanded ? matching : matching.slice(0, keep);
+  if (opts.expanded) return { shown: matching, more: 0, total: matching.length };
+  // The first `limit`, plus any picked one further down, in their places.
+  const shown = matching.filter((c, i) => i < limit || picked.has(c.ref));
   return { shown, more: matching.length - shown.length, total: matching.length };
 }

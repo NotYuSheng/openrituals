@@ -425,6 +425,8 @@ function StandupForm({
     context.availability?.people.find((p) => p.gitlabUserId === myId)?.username;
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  // The order stays put while you tap: what was picked when the form opened leads.
+  const [pinned] = useState(() => existing?.tickets ?? []);
   // Picked first, then yours (issues and merge requests), then everyone's when asked; a
   // sprint can hold hundreds, so only a few show until asked for more.
   const {
@@ -443,6 +445,8 @@ function StandupForm({
     showAll,
     query,
     expanded,
+    pinned,
+    missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
   });
   const mentionable = refChoices(context, myUsername);
 
@@ -548,7 +552,10 @@ function StandupForm({
               id={`${id}-filter`}
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setExpanded(false);
+              }}
               placeholder="E.g. core#12 or parser"
             />
           </div>
@@ -556,10 +563,12 @@ function StandupForm({
         {choices.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {query
-              ? "Nothing matches that."
-              : context.milestone
-                ? "No open tickets of yours in this sprint."
-                : "No active sprint."}
+              ? "Nothing in this sprint matches that."
+              : !context.milestone
+                ? "No active sprint."
+                : myUsername
+                  ? "No open tickets of yours in this sprint."
+                  : "Your tickets couldn't be matched to you; show everyone's to pick from them."}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -613,7 +622,7 @@ function StandupForm({
           })}
         </div>
         <div className="flex flex-wrap gap-x-4">
-          {(more > 0 || expanded) && (
+          {(more > 0 || (expanded && total > TICKET_CHOICES_SHOWN)) && (
             <Button
               type="button"
               variant="link"

@@ -189,15 +189,19 @@ describe("ticket choices", () => {
   });
   const items = Array.from({ length: 30 }, (_, i) => issue(i + 1, i < 12 ? ["sam"] : ["alex"]));
   const mrs = [{ ref: "my-team/core!3", title: "Docs" }];
+  const missing = (ref: string) => ({ ref, title: "gone" });
   const base = {
     items,
     mergeRequests: mrs,
-    picked: [],
+    picked: [] as string[],
+    pinned: [] as string[],
     myUsername: "sam",
     showAll: false,
     query: "",
     expanded: false,
+    missing,
   };
+  const refs = (r: { shown: { ref: string }[] }) => r.shown.map((c) => c.ref);
 
   it("offers yours first, a few at a time, and the rest on request", () => {
     const r = ticketChoices(base);
@@ -212,15 +216,30 @@ describe("ticket choices", () => {
     expect(ticketChoices({ ...base, myUsername: undefined }).total).toBe(1); // just the MR
   });
 
-  it("keeps picked ones first and always shown, and filters by number or title", () => {
-    const picked = ["my-team/core#20", "my-team/core#21"];
-    const r = ticketChoices({ ...base, picked, showAll: true });
-    expect(r.shown.slice(0, 2).map((c) => c.ref)).toEqual(picked);
-    expect(ticketChoices({ ...base, query: "retry" }).shown.map((c) => c.ref)).toEqual([
+  it("keeps its order while you tap, and a picked ticket always in view", () => {
+    const before = refs(ticketChoices(base));
+    // Picking the 11th (past the limit) shows it where it is, without moving the others.
+    const after = refs(ticketChoices({ ...base, picked: ["my-team/core#11"] }));
+    expect(after.slice(0, 8)).toEqual(before);
+    expect(after).toContain("my-team/core#11");
+    // Pinned (picked when the form opened) lead.
+    expect(
+      refs(ticketChoices({ ...base, pinned: ["my-team/core#20"], picked: ["my-team/core#20"] }))[0],
+    ).toBe("my-team/core#20");
+  });
+
+  it("filters the whole sprint by number or title, keeping picked ones in view", () => {
+    expect(refs(ticketChoices({ ...base, query: "retry" }))).toEqual(["my-team/core#7"]);
+    // A teammate's ticket is found by its number without "Show everyone's".
+    expect(refs(ticketChoices({ ...base, query: "core#25" }))).toEqual(["my-team/core#25"]);
+    expect(refs(ticketChoices({ ...base, query: "retry", picked: ["my-team/core#20"] }))).toEqual([
       "my-team/core#7",
+      "my-team/core#20",
     ]);
-    expect(ticketChoices({ ...base, query: "core#1" }).shown.map((c) => c.ref)).toContain(
-      "my-team/core#12",
-    );
+  });
+
+  it("still shows a picked ticket that isn't offered any more, so it can be unpicked", () => {
+    const r = ticketChoices({ ...base, pinned: ["my-team/core#99"], picked: ["my-team/core#99"] });
+    expect(r.shown[0]).toEqual({ ref: "my-team/core#99", title: "gone" });
   });
 });
