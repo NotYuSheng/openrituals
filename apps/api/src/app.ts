@@ -144,7 +144,10 @@ export function createApp(deps: AppDeps) {
         name: "OpenRituals" as const,
         version: deps.version,
         gitlabUrl: deps.gitlabUrl,
-        signIn: { gitlab: Boolean(auth) },
+        signIn: {
+          gitlab: Boolean(auth),
+          scopes: auth ? auth.oauth.config.scopes.split(/\s+/).filter(Boolean) : [],
+        },
         defaultGroup: deps.defaultGroup ?? null,
       },
       200,

@@ -8,6 +8,15 @@ export const MetaSchema = z
     gitlabUrl: z.url().nullable().meta({ example: "https://gitlab.example.com" }),
     signIn: z.object({
       gitlab: z.boolean().meta({ description: "Whether GitLab sign-in is configured" }),
+      // A default, so a newer web app still reads an older API's meta during a deploy.
+      scopes: z
+        .array(z.string())
+        .default([])
+        .meta({
+          description:
+            "OAuth scopes asked of GitLab at sign-in, to tell people what access they give; empty when sign-in isn't configured",
+          example: ["openid", "profile", "email", "read_api"],
+        }),
     }),
     defaultGroup: z
       .string()
@@ -16,6 +25,11 @@ export const MetaSchema = z
   })
   .meta({ id: "Meta" });
 export type Meta = z.infer<typeof MetaSchema>;
+
+/** Whether OAuth scopes let OpenRituals change GitLab: only `api` does (`read_api` reads). */
+export function scopesCanWrite(scopes: string | readonly string[]): boolean {
+  return (typeof scopes === "string" ? scopes.split(/\s+/) : scopes).includes("api");
+}
 
 /** Liveness and dependency status, served at GET /healthz. */
 export const HealthSchema = z

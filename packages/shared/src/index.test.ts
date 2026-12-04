@@ -11,7 +11,7 @@ describe("shared schemas", () => {
         signIn: { gitlab: false },
         defaultGroup: null,
       }),
-    ).toMatchObject({ name: "OpenRituals" });
+    ).toMatchObject({ name: "OpenRituals", signIn: { scopes: [] } });
   });
 
   it("rejects an unknown health status", () => {

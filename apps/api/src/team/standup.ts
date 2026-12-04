@@ -8,6 +8,7 @@ import {
   StandupInputSchema,
   StandupPostedSchema,
   StandupSchema,
+  scopesCanWrite,
   standupComment,
   standupDigest,
   standupMarks,
@@ -90,7 +91,7 @@ const setIntegrationsRoute = createRoute({
 });
 
 /** Whether the person's GitLab sign-in can write (comment), not only read. */
-const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
 /** A ticket reference such as my-team/core#5, split into project path and IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)#(\d+)$/;

@@ -13,6 +13,7 @@ import {
   type SessionTicket,
   type SprintItem,
   type StatusLabels,
+  scopesCanWrite,
   sessionSummary,
   ticketOutcome,
   wentPastDue,
@@ -101,7 +102,7 @@ class Refusal extends Error {
   }
 }
 
-const canWrite = (session: Session) => session.scopes.split(/\s+/).includes("api");
+const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
 const toTicket = (
   i: SprintItem,
