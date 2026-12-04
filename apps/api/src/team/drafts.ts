@@ -4,6 +4,7 @@ import {
   DraftEditSchema,
   type DraftKind,
   DraftSchema,
+  type DraftSource,
   type DraftStatus,
   DraftsResponseSchema,
   scopesCanWrite,
@@ -35,7 +36,7 @@ export type DraftPayload =
    * itself, replayed as the approving person from their browser. */
   | { kind: "replay"; method: string; path: string; body: unknown };
 
-export interface StoredDraft extends Draft {
+export interface StoredDraft extends Omit<Draft, "changeIn"> {
   gitlabUserId: number;
   groupId: number;
   payload: DraftPayload;
@@ -68,6 +69,8 @@ export interface DraftStore {
   release(id: string, result: string | null): Promise<void>;
   /** Back to pending with a new preview: what it would do changed since it was drafted. */
   repreview(id: string, preview: string, result: string): Promise<void>;
+  /** A newer preview for a waiting draft nobody is deciding right now; a claim is left alone. */
+  freshen(id: string, preview: string, result: string, now: Date): Promise<boolean>;
   /** Replaces the person's older pending drafts with this title (no stale copies to approve). */
   supersede(
     gitlabUserId: number,
@@ -195,6 +198,16 @@ export class PgDraftStore implements DraftStore {
       where id = ${id}::uuid and status = 'pending'`;
   }
 
+  async freshen(id: string, preview: string, result: string, now: Date) {
+    const stale = new Date(now.getTime() - CLAIM_STALE_MS);
+    const rows = await this.sql`
+      update drafts set preview = ${preview}, result = ${result}
+      where id = ${id}::uuid and status = 'pending'
+        and (decided_at is null or decided_at < ${stale})
+      returning id`;
+    return rows.length > 0;
+  }
+
   async repreview(id: string, preview: string, result: string) {
     await this.sql`
       update drafts set decided_at = null, preview = ${preview}, result = ${result}
@@ -269,6 +282,13 @@ export class MemoryDraftStore implements DraftStore {
   async release(id: string, result: string | null) {
     const d = this.#drafts.get(id);
     if (d && d.status === "pending") Object.assign(d, { claimedAt: null, result });
+  }
+  async freshen(id: string, preview: string, result: string, now: Date) {
+    const d = this.#drafts.get(id);
+    if (!d || d.status !== "pending") return false;
+    if (d.claimedAt !== null && now.getTime() - d.claimedAt < CLAIM_STALE_MS) return false;
+    Object.assign(d, { preview, result });
+    return true;
   }
   async repreview(id: string, preview: string, result: string) {
     const d = this.#drafts.get(id);
@@ -346,7 +366,26 @@ export const noteSafe = (text: string) => text.replace(/^(\s*)\//gm, "$1\\/");
 /** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
-const present = ({ gitlabUserId: _u, groupId: _g, payload: _p, ...d }: StoredDraft): Draft => d;
+/** Where a drafted GitLab change can be changed in OpenRituals before approving. */
+export function sourceOf(p: DraftPayload): DraftSource | null {
+  if (p.kind !== "replay") return null;
+  const url = new URL(p.path, "http://openrituals.invalid");
+  const milestone = url.searchParams.get("milestone");
+  if (url.pathname.endsWith("/plans/commit")) return { page: "planning", milestone, retro: null };
+  if (/\/sessions\/(apply|export)$/.test(url.pathname)) {
+    return { page: "session", milestone, retro: null };
+  }
+  const retro = url.pathname.match(/^\/api\/v1\/retros\/([^/]+)\//)?.[1];
+  return retro ? { page: "retro", milestone: null, retro } : null;
+}
+
+const present = ({ gitlabUserId: _u, groupId: _g, payload, ...d }: StoredDraft): Draft => ({
+  ...d,
+  changeIn: sourceOf(payload),
+});
+
+/** What a draft's result says when its preview was brought up to date. */
+export const REPREVIEWED = "Changed since it was drafted: this is what approving sends now";
 
 const idParam = z.object({ id: z.string().min(1).meta({ description: "Draft ID" }) });
 
@@ -550,6 +589,36 @@ export function registerDraftRoutes(
     return { outcome: busy ? "retry" : "failed", result: why };
   }
 
+  /**
+   * A waiting GitLab change with its preview brought up to date (#31): the person may have
+   * changed the plan, session or action since, and approving sends what's stored now. Best
+   * effort: if it can't be worked out, the stored preview stays (approving checks again).
+   */
+  async function fresh(session: Session, d: StoredDraft): Promise<Draft> {
+    const p = d.payload;
+    const availability = deps.availability;
+    if (d.status !== "pending" || p.kind !== "replay" || !availability) return present(d);
+    try {
+      const { team } = await availability.directory.team(session, d.group);
+      const url = new URL(p.path, "http://openrituals.invalid");
+      const now = await describeWrite(
+        { availability, retros: deps.retros ?? null },
+        team,
+        url.pathname,
+        url.searchParams,
+        (p.body ?? {}) as Record<string, unknown>,
+      );
+      if (!now || now.preview === d.preview) return present(d);
+      // Being decided right now: show it as stored; approving checks it again anyway.
+      if (!(await stored(drafts.freshen(d.id, now.preview, REPREVIEWED, clock())))) {
+        return present(d);
+      }
+      return present({ ...d, preview: now.preview, result: REPREVIEWED });
+    } catch {
+      return present(d);
+    }
+  }
+
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
     if (!session) return c.json(unauthenticated, 401);
@@ -558,7 +627,7 @@ export function registerDraftRoutes(
       const list = await stored(
         drafts.list(session.gitlabUserId, clock(), status === "all" ? undefined : status),
       );
-      return c.json({ drafts: list.map(present) }, 200);
+      return c.json({ drafts: await Promise.all(list.map((d) => fresh(session, d))) }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

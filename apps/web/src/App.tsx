@@ -68,6 +68,9 @@ function usePendingDrafts(on: boolean): [number, () => void] {
   return [on ? n : 0, refresh];
 }
 
+/** Pages mounted afresh on each visit rather than kept. */
+const REMOUNTED = new Set(["calendar", "inbox"]);
+
 export function App() {
   const [meta, setMeta] = useState<Load<Meta>>({ kind: "loading" });
   const [me, setMe] = useState<Load<Me | null>>({ kind: "loading" });
@@ -280,9 +283,10 @@ export function App() {
 
           {signedIn &&
             // Pages are mounted on first visit and kept, so switching back keeps their state
-            // (except Calendar, which reloads each visit so it reflects Availability edits).
+            // (except Calendar and Inbox, which reload each visit: Calendar reflects Availability
+            // edits, and the Inbox shows drafts as changed in Planning, Session or Retro).
             [...new Set([...visited].map(instanceOf))]
-              .filter((instance) => instance !== "calendar" || page === "calendar")
+              .filter((instance) => !REMOUNTED.has(instance) || instanceOf(page) === instance)
               .map((instance) => (
                 <div key={instance} hidden={instanceOf(page) !== instance}>
                   {pageFor(instance, signedIn.gitlabUserId)}

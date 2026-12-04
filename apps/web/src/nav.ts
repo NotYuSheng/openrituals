@@ -82,9 +82,28 @@ export function readGroup(search: string, fallback: string | null): string {
   return new URLSearchParams(search).get("group")?.trim() || fallback || "";
 }
 
-/** A link to a page that keeps only the chosen group; page-specific params stay behind. */
-export function pageHref(page: Page, group: string): string {
-  return group ? `${PAGE_PATH[page]}?${new URLSearchParams({ group })}` : PAGE_PATH[page];
+/**
+ * A link to a page that keeps only the chosen group (page-specific params stay behind), plus
+ * any params given for that page, such as the sprint to open.
+ */
+export function pageHref(page: Page, group: string, params: Record<string, string> = {}): string {
+  const q = new URLSearchParams({ ...(group && { group }), ...params }).toString();
+  return q ? `${PAGE_PATH[page]}?${q}` : PAGE_PATH[page];
+}
+
+/**
+ * A query param of the address, followed through in-app navigation (popstate). The count
+ * goes up on each navigation, so following the same link twice selects it again.
+ */
+export function useUrlParam(name: string): [string | null, number] {
+  const read = useCallback(() => new URLSearchParams(window.location.search).get(name), [name]);
+  const [state, setState] = useState<[string | null, number]>(() => [read(), 0]);
+  useEffect(() => {
+    const onPop = () => setState(([, n]) => [read(), n + 1]);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [read]);
+  return state;
 }
 
 /** Replaces ?group= in the current URL, keeping the page's other params. */
@@ -104,8 +123,8 @@ export function setGroupInUrl(group: string) {
  * Opens a page in place from anywhere (no reload, so forms elsewhere keep their drafts):
  * usePage follows popstate, so this is the same as its `go`.
  */
-export function openPage(page: Page, group: string) {
-  window.history.pushState(null, "", pageHref(page, group));
+export function openPage(page: Page, group: string, params: Record<string, string> = {}) {
+  window.history.pushState(null, "", pageHref(page, group, params));
   window.dispatchEvent(new PopStateEvent("popstate"));
   window.scrollTo(0, 0);
 }

@@ -2867,6 +2867,42 @@
               "null"
             ],
             "description": "What sending did, or why it failed"
+          },
+          "changeIn": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "page": {
+                "type": "string",
+                "enum": [
+                  "planning",
+                  "session",
+                  "retro"
+                ]
+              },
+              "milestone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The sprint's milestone ID"
+              },
+              "retro": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The retro's ID"
+              }
+            },
+            "required": [
+              "page",
+              "milestone",
+              "retro"
+            ],
+            "description": "For a GitLab change that isn't edited here: the page where what it sends can be changed before approving; null otherwise"
           }
         },
         "required": [
@@ -2880,7 +2916,8 @@
           "createdAt",
           "expiresAt",
           "status",
-          "result"
+          "result",
+          "changeIn"
         ]
       },
       "DraftKind": {

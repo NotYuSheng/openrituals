@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { useUrlParam } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint } from "./standupLayout.js";
@@ -111,6 +112,12 @@ export function SessionSection({ group }: { group: string }) {
   const seq = useRef(0);
   const id = useId();
   const g = encodeURIComponent(group);
+
+  // A link can ask for a sprint (?milestone=, e.g. from a draft in the Inbox): open it.
+  const [wanted, asked] = useUrlParam("milestone");
+  useEffect(() => {
+    if (asked >= 0 && wanted && milestones?.some((m) => m.id === wanted)) setMilestone(wanted);
+  }, [wanted, asked, milestones]);
 
   useEffect(() => {
     fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))

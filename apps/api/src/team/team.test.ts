@@ -2018,6 +2018,43 @@ describe("planning API", () => {
     expect((await (await as("sam").get("/api/v1/drafts")).json()).drafts).toEqual([]);
   });
 
+  it("points a drafted plan commit at Planning, and shows the plan as changed there (#31)", async () => {
+    const { as, app, writes } = await setup();
+    const one = (dueDate: string) => ({
+      items: [{ ref: "my-team/core#1", assignees: ["sam"], startDate: "2026-11-17", dueDate }],
+    });
+    await as("jordan").send("PUT", plans, one("2026-11-24"));
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:drafts"] })
+      ).json()
+    ).token as string;
+    const drafted = await (
+      await app.request(plans.replace("/plans?", "/plans/commit?"), {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: "{}",
+      })
+    ).json();
+    expect(drafted.changeIn).toEqual({
+      page: "planning",
+      milestone: "gid://gitlab/Milestone/1",
+      retro: null,
+    });
+    expect(drafted.preview).toContain("2026-11-24");
+    // The lead moves the due date in Planning: the Inbox shows what approving sends now.
+    await as("jordan").send("PUT", plans, one("2026-11-26"));
+    const [listed] = (await (await as("jordan").get("/api/v1/drafts")).json()).drafts;
+    expect(listed.preview).toContain("2026-11-26");
+    expect(listed.result).toBe("Changed since it was drafted: this is what approving sends now");
+    // Approving it sends that, at once (no second "it changed" round).
+    const done = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${listed.id}/approve`)
+    ).json();
+    expect(done.status).toBe("approved");
+    expect(writes.length).toBeGreaterThan(0);
+  });
+
   it("lets write:direct commit at once only when the team allows direct writes", async () => {
     const { as, app, writes } = await setup();
     await as("jordan").send("PUT", plans, {
@@ -2281,6 +2318,43 @@ describe("retro API", () => {
     await phase(as, id, "actions");
     const counted = await get(as, "sam", id);
     expect(counted.cards.map((c) => c.votes)).toEqual([1, 5, 0]);
+  });
+
+  it("creates an agent's retro issue at once, drafts it, or refuses it, as the team chose (#128)", async () => {
+    const { as, app, gl } = await setup();
+    const { retro } = await open(as);
+    await phase(as, retro.id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, { text: "Pair more" });
+    const actionId = (await get(as, "jordan", retro.id)).actions[0]?.id as string;
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const file = () =>
+      app.request(`/api/v1/retros/${retro.id}/actions/${actionId}/approve?${G}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ project: "my-team/core" }),
+      });
+    const mode = (m: string) =>
+      as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+        agents: { writes: { gitlab_issue: m } },
+      });
+    await mode("off");
+    const off = await file();
+    expect(off.status).toBe(403);
+    expect(await off.json()).toMatchObject({
+      error: "agents_off",
+      message: "This team doesn't let agents create GitLab issues",
+    });
+    expect((await (await as("jordan").get("/api/v1/drafts")).json()).drafts).toEqual([]);
+    await mode("draft");
+    expect((await file()).status).toBe(202);
+    expect(gl.state.issues).toEqual([]);
+    await mode("direct");
+    expect((await file()).status).toBe(200);
+    expect(gl.state.issues).toHaveLength(1);
   });
 
   it("drafts an agent's retro issue, with the action in the preview (#31)", async () => {
@@ -2598,6 +2672,37 @@ describe("sprint session API", () => {
     expect(s.unfinished).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);
     expect(s).toMatchObject({ lead: false, current: -1, notes: "" });
     expect((await patch(as, "sam", { notes: "x" })).status).toBe(403);
+  });
+
+  it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {
+    const { as, app, writes } = await setup();
+    await patch(as, "jordan", { decisions: { "my-team/core#1": "close" } });
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const apply = () =>
+      app.request(S.replace("/sessions?", "/sessions/apply?"), {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: "{}",
+      });
+    const mode = (m: string) =>
+      as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+        agents: { writes: { gitlab_change: m } },
+      });
+    await mode("off");
+    const off = await apply();
+    expect(off.status).toBe(403);
+    expect((await off.json()).error).toBe("agents_off");
+    expect((await (await as("jordan").get("/api/v1/drafts")).json()).drafts).toEqual([]);
+    await mode("draft");
+    expect((await apply()).status).toBe(202);
+    expect(writes).toEqual([]);
+    await mode("direct");
+    expect((await apply()).status).toBe(200);
+    expect(writes.length).toBeGreaterThan(0);
   });
 
   it("runs the agenda, takes notes and decides; then carries the decisions out in GitLab", async () => {

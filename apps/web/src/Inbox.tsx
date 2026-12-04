@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiTokensCard } from "./ApiTokens.js";
 import { fetchParsed, send } from "./api.js";
+import { openPage, PAGE_NAME, pageHref } from "./nav.js";
 
 /** "2 min ago", "3 h ago", "Tue 1 Dec". */
 function ago(iso: string, now = Date.now()): string {
@@ -35,9 +36,25 @@ const STATUS_WORD: Record<Draft["status"], string> = {
   expired: "Expired",
 };
 
+/** Where a GitLab change's draft is changed: the page and the sprint or retro to open. */
+export function changeLink(d: Draft): { href: string; open: () => void; name: string } | null {
+  const c = d.changeIn;
+  if (!c) return null;
+  const params: Record<string, string> = {
+    ...(c.milestone && { milestone: c.milestone }),
+    ...(c.retro && { retro: c.retro }),
+  };
+  return {
+    href: pageHref(c.page, d.group, params),
+    open: () => openPage(c.page, d.group, params),
+    name: PAGE_NAME[c.page],
+  };
+}
+
 /**
  * Inbox (#31): what agents would send as you, waiting for your approval. Approving sends it at
- * once, as you; you can edit the text first, or reject it. Also where agents connect.
+ * once, as you; you can edit the text first (or, for a GitLab change, change it where it lives),
+ * or reject it. Also where agents connect.
  */
 export function InboxPage({ onChange }: { onChange: () => void }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
@@ -192,6 +209,7 @@ function DraftCard({
   onError: (message: string) => void;
 }) {
   const id = useId();
+  const change = changeLink(draft);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(draft.preview);
   const [busy, setBusy] = useState(false);
@@ -230,6 +248,7 @@ function DraftCard({
           {draft.agent} · {draft.group} · {ago(draft.createdAt)} · expires {day(draft.expiresAt)}
         </span>
       </div>
+      {draft.result && <p className="text-sm text-warn-ink">{draft.result}</p>}
       {editing ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-text`}>Text to send</Label>
@@ -292,6 +311,21 @@ function DraftCard({
                 onClick={() => setEditing(true)}
               >
                 Edit<span className="sr-only">: {draft.title}</span>
+              </Button>
+            )}
+            {change && (
+              <Button variant="outline" asChild>
+                <a
+                  href={change.href}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                    e.preventDefault();
+                    change.open();
+                  }}
+                >
+                  Change in {change.name}
+                  <span className="sr-only">: {draft.title}</span>
+                </a>
               </Button>
             )}
             <Button
