@@ -59,3 +59,9 @@ schema, run `pnpm openapi` and commit `docs/openapi.json`.
 Explain _why_, not _what_: the constraint, the GitLab quirk, the bug a line prevents. Don't
 narrate the code or leave commented-out code. Every exported function and schema gets a
 one-line doc comment saying what it is for.
+
+## Licence
+
+OpenRituals is [AGPL-3.0-only](LICENSE), and contributions are accepted under the same licence.
+Only add dependencies whose licences are compatible with it. Before taking outside
+contributions, the project will settle on a CLA or a DCO sign-off and say so here.
