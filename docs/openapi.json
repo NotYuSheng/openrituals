@@ -162,6 +162,97 @@
           "groups"
         ]
       },
+      "GitLabEdition": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "19.6.2-ee"
+          },
+          "enterprise": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enterprise Edition code (licensed or not); null if unknown"
+          },
+          "plan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "premium",
+              "ultimate"
+            ],
+            "description": "Free unless a paid plan was found"
+          },
+          "source": {
+            "$ref": "#/components/schemas/GitLabEditionSource"
+          },
+          "detectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "features": {
+            "type": "object",
+            "properties": {
+              "iterations": {
+                "type": "boolean"
+              },
+              "epics": {
+                "type": "boolean"
+              },
+              "blockingLinks": {
+                "type": "boolean"
+              },
+              "healthStatus": {
+                "type": "boolean"
+              },
+              "weight": {
+                "type": "boolean"
+              },
+              "multipleAssignees": {
+                "type": "boolean"
+              },
+              "scopedLabels": {
+                "type": "boolean"
+              },
+              "burndown": {
+                "type": "boolean"
+              }
+            },
+            "description": "Paid features this instance has"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why detection fell back to Free, or what wasn't checked"
+          }
+        },
+        "required": [
+          "version",
+          "enterprise",
+          "plan",
+          "source",
+          "detectedAt",
+          "features",
+          "note"
+        ]
+      },
+      "GitLabEditionSource": {
+        "type": "string",
+        "enum": [
+          "community",
+          "plan",
+          "probe",
+          "assumed"
+        ],
+        "description": "community: Community Edition (always Free); plan: GitLab reported its plan; probe: older Enterprise Edition, found by trying a paid feature; assumed: detection failed or was unclear, so Free"
+      },
       "MilestonesResponse": {
         "type": "object",
         "properties": {
@@ -4245,6 +4336,92 @@
           },
           "502": {
             "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gitlab/edition": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The GitLab edition and which paid features it has (detected at most daily)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A team's group, used to try paid features on older GitLab"
+            },
+            "required": false,
+            "description": "A team's group, used to try paid features on older GitLab",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The edition; Free whenever detection is unclear",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabEdition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gitlab/edition/detect": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Detect the edition again (at most once a minute; otherwise the last result)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A team's group, used to try paid features on older GitLab"
+            },
+            "required": false,
+            "description": "A team's group, used to try paid features on older GitLab",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The edition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabEdition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
             "content": {
               "application/json": {
                 "schema": {

@@ -17,6 +17,7 @@ import {
   sessionMiddleware,
 } from "./auth/routes.js";
 import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
+import { registerEditionRoutes } from "./gitlab/edition.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
@@ -207,6 +208,7 @@ export function createApp(deps: AppDeps) {
     }
   });
 
+  registerEditionRoutes(app, gitlab, deps.now);
   registerSprintRoutes(app, deps.sprints ?? null);
   registerAvailabilityRoutes(app, deps.availability ?? null);
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };

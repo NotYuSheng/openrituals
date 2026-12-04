@@ -8,6 +8,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fetchParsed } from "./api.js";
+import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
 import { TimeOffTypesCard } from "./TimeOffTypes.js";
 
@@ -56,6 +57,7 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const ed = useEdition(group);
   const load = useCallback(() => {
     const n = ++seq.current;
     setSettings(null);
@@ -106,14 +108,41 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
                 "not configured"
               )}
             </Row>
-            {/* Fixed until edition detection (#4) gives the API a field to show here. */}
+            <Row name="Version">{ed.edition?.version ?? (ed.error ? "unknown" : "…")}</Row>
             <Row name="Edition">
-              Not detected yet{" "}
-              <span className="text-muted-foreground">· Free features are used</span>
+              {ed.edition ? (
+                <>
+                  <span className="font-semibold">{editionText(ed.edition).plan}</span>{" "}
+                  <span className="text-muted-foreground">({editionText(ed.edition).how})</span>
+                </>
+              ) : ed.error ? (
+                <>
+                  Free <span className="text-muted-foreground">(couldn't detect)</span>
+                </>
+              ) : (
+                "Detecting…"
+              )}
             </Row>
             <Row name="Group">{group || "none chosen"}</Row>
             <Row name="OpenRituals">{meta.version}</Row>
           </dl>
+          {ed.edition?.note && <p className="text-sm text-muted-foreground">{ed.edition.note}</p>}
+          {ed.error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {ed.error}
+            </p>
+          )}
+          <Button
+            variant="outline"
+            className="self-start"
+            disabled={ed.busy}
+            onClick={() => void ed.detectAgain()}
+          >
+            {ed.busy ? "Detecting…" : "Detect again"}
+          </Button>
+          <p aria-live="polite" className="sr-only">
+            {ed.busy ? "" : ed.edition ? `Edition: ${editionText(ed.edition).plan}` : ""}
+          </p>
         </section>
 
         <section aria-labelledby="st-h" className={CARD}>
@@ -179,6 +208,7 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
 
         {group && <TimeOffTypesCard key={group} group={group} />}
       </div>
+      <EditionFeatures edition={ed.edition} />
       {editing && settings && (
         <TeamSettingsDialog
           group={group}
