@@ -3,13 +3,13 @@ import {
   addDays,
   DEFAULT_PATTERN,
   type MergeRequestChoice,
-  MergeRequestChoicesSchema,
   RECORD_DAYS,
   type RefContext,
   type Standup,
   StandupFeedSchema,
   StandupInputSchema,
   StandupPostedSchema,
+  StandupReferencesSchema,
   StandupSchema,
   scopesCanWrite,
   sharedProject,
@@ -70,15 +70,30 @@ const postRoute = createRoute({
 
 const groupQuery = z.object({ group: groupParam });
 
-const mergeRequestsRoute = createRoute({
+const referencesRoute = createRoute({
   method: "get",
-  path: "/api/v1/standups/merge-requests",
+  path: "/api/v1/standups/references",
   tags: ["rituals"],
   summary:
-    "Your merge requests in the group to pick in a standup: open ones you wrote or are assigned, and ones merged in the last 3 days",
+    "What a standup can mention: your merge requests in the group (open ones you wrote or are assigned, and ones merged in the last 3 days), and the group's projects",
   request: { query: groupQuery },
-  responses: { 200: json(MergeRequestChoicesSchema, "Merge requests"), ...errors },
+  responses: { 200: json(StandupReferencesSchema, "Merge requests and projects"), ...errors },
 });
+
+/** At most this many projects read for resolving references. */
+const MAX_PROJECTS = 100;
+
+/** Project paths in the group and its subgroups, as the person sees them. */
+async function groupProjects(gitlab: GitLabClient, session: Session, groupId: number) {
+  const list = await gitlab.json(
+    session,
+    `/api/v4/groups/${groupId}/projects?include_subgroups=true&simple=true&archived=false&per_page=${MAX_PROJECTS}`,
+  );
+  return z
+    .array(z.object({ path_with_namespace: z.string() }))
+    .parse(list)
+    .map((p) => p.path_with_namespace);
+}
 
 const GitLabMr = z.object({
   iid: z.number().int(),
@@ -104,7 +119,8 @@ async function myMergeRequests(
   const lists = await Promise.all([
     gitlab.json(session, `${base}&scope=created_by_me&state=opened`),
     gitlab.json(session, `${base}&scope=assigned_to_me&state=opened`),
-    gitlab.json(session, `${base}&scope=created_by_me&state=merged&updated_after=${since}`),
+    // merged_after, not updated_after: a long-merged MR with a new comment isn't "just merged".
+    gitlab.json(session, `${base}&scope=created_by_me&state=merged&merged_after=${since}`),
   ]);
   const seen = new Map<string, MergeRequestChoice>();
   for (const list of lists) {
@@ -402,43 +418,43 @@ export function registerStandupRoutes(
   });
 
   /**
-   * What #12 and core!34 resolve against in a chat post: the sprint's projects and the picked
-   * tickets'. Without a sprint (or if it can't be read) only full paths and the tickets' link.
+   * What #12 and core!34 resolve against in a chat post: the group's projects (the list the app
+   * uses too, so a post links the same everywhere) and the picked tickets'.
    */
   async function refContext(
     session: Session,
-    group: string,
-    milestone: string | null,
+    group: { id: number; path: string },
     tickets: readonly string[],
   ): Promise<RefContext | undefined> {
     if (!deps.gitlabUrl) return undefined;
     const projects = new Set(tickets.map((t) => REF.exec(t)?.[1]).filter(Boolean) as string[]);
-    if (milestone && deps.sprints) {
+    if (deps.gitlab) {
       try {
-        const { data } = await deps.sprints.sprint(session, group, milestone);
-        for (const i of data.items) projects.add(i.projectPath);
+        for (const p of await groupProjects(deps.gitlab, session, group.id)) projects.add(p);
       } catch {
-        // Links are a help: the post goes out without the sprint's projects.
+        // Links are a help: the post goes out with full paths and the tickets' projects.
       }
     }
     return {
       gitlabUrl: deps.gitlabUrl,
       projects: [...projects],
+      groupPath: group.path,
       defaultProject: sharedProject(tickets),
     };
   }
 
-  app.openapi(mergeRequestsRoute, async (c) => {
+  app.openapi(referencesRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability || !deps.gitlab) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
     try {
       const { team } = await availability.directory.team(session, group);
-      return c.json(
-        { mergeRequests: await myMergeRequests(deps.gitlab, session, team.group.id, clock()) },
-        200,
-      );
+      const [mergeRequests, projects] = await Promise.all([
+        myMergeRequests(deps.gitlab, session, team.group.id, clock()),
+        groupProjects(deps.gitlab, session, team.group.id),
+      ]);
+      return c.json({ mergeRequests, projects }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -505,7 +521,7 @@ export function registerStandupRoutes(
         { name: me.name, lead: me.lead },
         saved,
         input.share,
-        input.share.chat ? await refContext(session, group, milestone, saved.tickets) : undefined,
+        input.share.chat ? await refContext(session, team.group, saved.tickets) : undefined,
       );
       return c.json({ ...saved, shared }, 200);
     } catch (err) {

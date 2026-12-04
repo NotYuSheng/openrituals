@@ -8,8 +8,10 @@
 export interface RefContext {
   /** GitLab's address people open, e.g. https://gitlab.example.com; null: nothing links. */
   gitlabUrl: string | null;
-  /** Project paths the team works in (from its sprint and merge requests). */
+  /** Project paths in the team's group (the same list for everyone, so links don't vary). */
   projects: readonly string[];
+  /** The team's group: `core#12` means `<group>/core` first, and full paths under it link. */
+  groupPath: string | null;
   /** The project a bare `#12` means: the one all picked tickets share, else null. */
   defaultProject: string | null;
 }
@@ -27,8 +29,8 @@ export type RefSegment = { text: string; ref?: GitLabRef };
 // A reference: an optional project path, then # or !, then digits; not inside a word, an
 // HTML entity (&#12;) or a path like a/b#c.
 const REF = /(?<![\w/&.-])((?:[\w.-]+\/)*[\w.-]+)?([#!])(\d+)(?![\w-])/g;
-// Spans left as written: `code` and URLs.
-const PROTECTED = /`[^`\n]*`|https?:\/\/\S+/g;
+// Spans left as written: fenced ```code``` blocks, `code` and URLs.
+const PROTECTED = /```[\s\S]*?```|`[^`\n]*`|https?:\/\/\S+/g;
 
 /** The project a picked-ticket list shares, if exactly one. */
 export function sharedProject(refs: readonly string[]): string | null {
@@ -41,10 +43,18 @@ export function sharedProject(refs: readonly string[]): string | null {
 /** The project a written path means, or null if it isn't one we know. */
 function resolveProject(written: string | undefined, ctx: RefContext): string | null {
   if (!written) return ctx.defaultProject;
-  if (written.includes("/")) return written; // a full path says which project
-  const matches = ctx.projects.filter(
-    (p) => p === written || p.toLowerCase().endsWith(`/${written.toLowerCase()}`),
-  );
+  const w = written.toLowerCase();
+  if (w.split("/").some((seg) => seg === "." || seg === "..")) return null;
+  const known = (path: string) => ctx.projects.find((p) => p.toLowerCase() === path);
+  const group = ctx.groupPath?.toLowerCase();
+  if (w.includes("/")) {
+    // A full path links if it's a known project, or at least under the team's group.
+    return known(w) ?? (group && w.startsWith(`${group}/`) ? written : null);
+  }
+  // Short: the group's own project first (the form shortRef writes), then a unique match.
+  const own = group ? known(`${group}/${w}`) : undefined;
+  if (own) return own;
+  const matches = ctx.projects.filter((p) => p.toLowerCase().endsWith(`/${w}`));
   return matches.length === 1 ? (matches[0] as string) : null;
 }
 

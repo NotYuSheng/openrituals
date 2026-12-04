@@ -23,11 +23,18 @@ function gitlabBase(choices: readonly RefChoice[]): string | null {
   return null;
 }
 
-/** What references in someone's standup resolve against (#112). */
-export function refContext(choices: readonly RefChoice[], tickets: readonly string[]): RefContext {
+/**
+ * What references in someone's standup resolve against (#112): the group's projects (the same
+ * list the server uses for chat posts) and the poster's own picked tickets, never the viewer's.
+ */
+export function refContext(
+  team: { choices: readonly RefChoice[]; projects: readonly string[]; groupPath: string },
+  tickets: readonly string[],
+): RefContext {
   return {
-    gitlabUrl: gitlabBase(choices),
-    projects: [...new Set(choices.map((c) => c.projectPath))],
+    gitlabUrl: gitlabBase(team.choices),
+    projects: [...new Set([...team.projects, ...team.choices.map((c) => c.projectPath)])],
+    groupPath: team.groupPath,
     defaultProject: sharedProject(tickets),
   };
 }
@@ -73,7 +80,8 @@ const MAX_SHOWN = 8;
 
 /**
  * A standup field that suggests issues after `#` and merge requests after `!` (#112), as an
- * ARIA 1.2 combobox: arrows move, Enter or Tab picks, Escape closes; typing on just carries on.
+ * ARIA 1.2 combobox: arrows choose and Enter picks (otherwise Enter is a new line), Tab picks a
+ * single exact number, Escape closes; typing on just carries on.
  */
 export function RefTextarea({
   id,
@@ -96,6 +104,8 @@ export function RefTextarea({
   const box = useRef<HTMLTextAreaElement>(null);
   const [typed, setTyped] = useState<ReturnType<typeof typedRef>>(null);
   const [active, setActive] = useState(0);
+  /** Whether the person chose a suggestion with the arrows; else Enter is a new line. */
+  const [chosen, setChosen] = useState(false);
   /** Where the caret goes once a picked reference is in the value. */
   const caretAfter = useRef<number | null>(null);
   // Before the browser paints (so before the next keystroke), not a frame later.
@@ -106,29 +116,46 @@ export function RefTextarea({
   }, [value]);
 
   const q = typed?.query.toLowerCase() ?? "";
+  const iid = (c: RefChoice) => c.ref.slice(c.ref.search(/[#!]\d+$/) + 1);
+  // Best first: the exact number typed, then numbers starting with it, then title matches;
+  // yours before others; lower numbers first. A fixed order, so Enter is predictable.
+  const rank = (c: RefChoice) => (iid(c) === q ? 0 : q && iid(c).startsWith(q) ? 1 : 2);
   const matches = typed
     ? choices
         .filter((c) => c.kind === typed.kind)
-        .filter(
-          (c) =>
-            !q ||
-            c.ref.slice(c.ref.search(/[#!]\d+$/) + 1).startsWith(q) ||
-            c.title.toLowerCase().includes(q),
+        .filter((c) => !q || iid(c).startsWith(q) || c.title.toLowerCase().includes(q))
+        .sort(
+          (a, b) =>
+            rank(a) - rank(b) || Number(b.mine) - Number(a.mine) || Number(iid(a)) - Number(iid(b)),
         )
-        .sort((a, b) => Number(b.mine) - Number(a.mine))
         .slice(0, MAX_SHOWN)
     : [];
+  // Enter picks only what the person chose with the arrows (else it's a new line); Tab also
+  // takes the one suggestion with exactly the number typed, if there's just one.
+  const exact = q ? matches.filter((c) => iid(c) === q) : [];
+  const pickFor = (key: string) =>
+    chosen ? matches[active] : key === "Tab" && exact.length === 1 ? exact[0] : undefined;
   const open = matches.length > 0;
 
   const look = (el: HTMLTextAreaElement) => {
-    setTyped(typedRef(el.value, el.selectionStart));
-    setActive(0);
+    const next = typedRef(el.value, el.selectionStart);
+    // Same reference still being typed: keep the place in the list.
+    if (next?.start !== typed?.start || next?.kind !== typed?.kind) {
+      setActive(0);
+      setChosen(false);
+    }
+    setTyped(next);
   };
   const pick = (c: RefChoice) => {
     const el = box.current;
     if (!el || !typed) return;
     const insert = `${shortRef(c.ref, groupPath)} `;
     const caret = el.selectionStart;
+    // The caret left the reference being typed: don't splice text that isn't there any more.
+    if (caret <= typed.start) {
+      setTyped(null);
+      return;
+    }
     const next = value.slice(0, typed.start) + insert + value.slice(caret);
     caretAfter.current = typed.start + insert.length;
     onChange(next);
@@ -139,12 +166,18 @@ export function RefTextarea({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setActive((a) => (a + step + matches.length) % matches.length);
+      setActive((a) =>
+        chosen ? (a + step + matches.length) % matches.length : step > 0 ? 0 : matches.length - 1,
+      );
+      setChosen(true);
     } else if (e.key === "Enter" || e.key === "Tab") {
-      const c = matches[active];
+      const c = pickFor(e.key);
       if (c) {
         e.preventDefault();
         pick(c);
+      } else {
+        // Nothing chosen: Enter is a new line and Tab moves on, as in any field.
+        setTyped(null);
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -161,7 +194,7 @@ export function RefTextarea({
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={listId}
-        aria-activedescendant={open ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open && chosen ? `${listId}-${active}` : undefined}
         aria-describedby={describedBy}
         value={value}
         maxLength={2000}
@@ -173,6 +206,8 @@ export function RefTextarea({
         }}
         onKeyDown={onKeyDown}
         onClick={(e) => look(e.currentTarget)}
+        // Caret moves by arrows, Home or End re-read what's being typed (or close the list).
+        onSelect={(e) => look(e.currentTarget)}
         onBlur={() => setTyped(null)}
         className="bg-card text-sm"
       />
@@ -190,12 +225,12 @@ export function RefTextarea({
             key={c.ref}
             id={`${listId}-${i}`}
             role="option"
-            aria-selected={i === active}
+            aria-selected={chosen && i === active}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => pick(c)}
             className={cn(
               "flex min-h-11 cursor-pointer flex-col justify-center rounded-sm px-2 py-1",
-              i === active && "bg-accent text-accent-foreground",
+              chosen && i === active && "bg-accent text-accent-foreground",
             )}
           >
             <span className="font-mono text-xs">{shortRef(c.ref, groupPath)}</span>

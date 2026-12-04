@@ -5,6 +5,7 @@ import { standupDigest } from "./standup.js";
 const ctx: RefContext = {
   gitlabUrl: "https://gitlab.example.com/",
   projects: ["my-team/core", "my-team/app", "my-team/infra"],
+  groupPath: "my-team",
   defaultProject: "my-team/core",
 };
 const links = (text: string, c: RefContext = ctx) =>
@@ -35,6 +36,31 @@ describe("standup references (#112)", () => {
     // Unknown or ambiguous short projects don't link.
     expect(links("web#5")).toEqual([]);
     expect(links("core#5", { ...ctx, projects: ["a/core", "b/core"] })).toEqual([]);
+  });
+
+  it("prefers the group's own project for a short name, as shortRef writes it", () => {
+    const sub = { ...ctx, projects: ["my-team/core", "my-team/platform/core"] };
+    expect(links("core#12", sub)).toEqual([
+      "core#12 → https://gitlab.example.com/my-team/core/-/issues/12",
+    ]);
+    // Without the group's own, two subgroup projects of that name are ambiguous.
+    expect(links("core#12", { ...sub, projects: ["my-team/a/core", "my-team/b/core"] })).toEqual(
+      [],
+    );
+  });
+
+  it("links a full path only if it's known or under the team's group, never with dot segments", () => {
+    expect(links("client/server#2 handshake")).toEqual([]);
+    expect(links("../../admin#1 and my-team/../x#1")).toEqual([]);
+    expect(links("my-team/new-thing#3")).toEqual([
+      "my-team/new-thing#3 → https://gitlab.example.com/my-team/new-thing/-/issues/3",
+    ]);
+  });
+
+  it("leaves fenced code blocks as written", () => {
+    expect(links("Before #1\n```\n#12 retry\n```\nafter")).toEqual([
+      "#1 → https://gitlab.example.com/my-team/core/-/issues/1",
+    ]);
   });
 
   it("links a bare #12 only when the picked tickets share one project", () => {

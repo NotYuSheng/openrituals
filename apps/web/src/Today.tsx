@@ -5,7 +5,6 @@ import {
   type HealthPerson,
   HealthResponseSchema,
   type MergeRequestChoice,
-  MergeRequestChoicesSchema,
   type Milestone,
   MilestonesResponseSchema,
   type RagLevel,
@@ -17,6 +16,7 @@ import {
   type StandupMark,
   type StandupPosted,
   StandupPostedSchema,
+  StandupReferencesSchema,
   type TeamIntegrations,
   TeamIntegrationsSchema,
 } from "@openrituals/shared";
@@ -46,6 +46,8 @@ interface Context {
   items: SprintItem[];
   /** The person's own merge requests to pick and mention (#112). */
   mergeRequests: MergeRequestChoice[];
+  /** The group's projects, which references resolve against. */
+  projects: string[];
   suggestion: HealthPerson | null;
   availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
@@ -180,8 +182,8 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           fetchParsed(`/api/v1/team-integrations?group=${g}`, (v) =>
             TeamIntegrationsSchema.parse(v),
           ).catch(() => null),
-          fetchParsed(`/api/v1/standups/merge-requests?group=${g}`, (v) =>
-            MergeRequestChoicesSchema.parse(v),
+          fetchParsed(`/api/v1/standups/references?group=${g}`, (v) =>
+            StandupReferencesSchema.parse(v),
           ).catch(() => null),
         ]);
         if (n !== seq.current) return;
@@ -189,6 +191,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           milestone,
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
           mergeRequests: mrs?.mergeRequests ?? [],
+          projects: mrs?.projects ?? [],
           suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
           availability,
           integrations,
@@ -200,6 +203,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             milestone: null,
             items: [],
             mergeRequests: [],
+            projects: [],
             suggestion: null,
             availability: null,
             integrations: null,
@@ -294,7 +298,11 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             feed={feed}
             day={day}
             availability={context?.availability ?? null}
-            choices={context ? refChoices(context, null) : []}
+            refTeam={{
+              choices: context ? refChoices(context, null) : [],
+              projects: context?.projects ?? [],
+              groupPath: group,
+            }}
           />
         )}
       </div>
@@ -788,13 +796,13 @@ function TeamToday({
   feed,
   day,
   availability,
-  choices,
+  refTeam,
 }: {
   feed: StandupFeed;
   day: string;
   availability: AvailabilityResponse | null;
-  /** What #12 and !34 in their text link to. */
-  choices: RefChoice[];
+  /** What #12 and !34 in their text resolve against (the same for every viewer). */
+  refTeam: Parameters<typeof refContext>[0];
 }) {
   const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
@@ -824,7 +832,7 @@ function TeamToday({
               ] as const
             ).filter(([, t]) => t)
           : [];
-        const ctx = refContext(choices, entry?.tickets ?? []);
+        const ctx = refContext(refTeam, entry?.tickets ?? []);
         return (
           <article
             key={p.gitlabUserId}

@@ -83,6 +83,12 @@ function fakeGitLab() {
     }
     if (state.down) return new Response("maintenance", { status: 503 });
     // The person's merge requests in my-team (#112), by scope and state.
+    if (url.pathname === "/api/v4/groups/5/projects") {
+      return Response.json([
+        { path_with_namespace: "my-team/core" },
+        { path_with_namespace: "my-team/infra" },
+      ]);
+    }
     if (url.pathname === "/api/v4/groups/5/merge_requests") {
       const mr = (iid: number, title: string, st: string) => ({
         iid,
@@ -99,7 +105,7 @@ function fakeGitLab() {
       if (scope === "assigned_to_me" && st === "opened")
         return Response.json([mr(34, "Parser retry", "opened"), mr(35, "Docs", "opened")]);
       if (scope === "created_by_me" && st === "merged") {
-        expect(url.searchParams.get("updated_after")).toBe("2026-11-20T09:00:00.000Z");
+        expect(url.searchParams.get("merged_after")).toBe("2026-11-20T09:00:00.000Z");
         return Response.json([mr(30, "Old fix", "merged")]);
       }
       return Response.json([]);
@@ -1410,16 +1416,18 @@ describe("sharing standups", () => {
 });
 
 describe("standup references (#112)", () => {
-  it("lists your merge requests to pick: open ones, and ones just merged, once each", async () => {
+  it("lists your merge requests to pick (open, or just merged, once each) and the group's projects", async () => {
     const { as } = await setup();
-    const res = await as("sam").get("/api/v1/standups/merge-requests?group=my-team");
+    const res = await as("sam").get("/api/v1/standups/references?group=my-team");
     expect(res.status).toBe(200);
     expect(
       (await res.json()).mergeRequests.map(
         (m: { ref: string; state: string }) => `${m.ref} ${m.state}`,
       ),
     ).toEqual(["my-team/core!34 opened", "my-team/core!35 opened", "my-team/core!30 merged"]);
-    expect((await as("outsider").get("/api/v1/standups/merge-requests?group=my-team")).status).toBe(
+    const refs = await (await as("sam").get("/api/v1/standups/references?group=my-team")).json();
+    expect(refs.projects).toEqual(["my-team/core", "my-team/infra"]);
+    expect((await as("outsider").get("/api/v1/standups/references?group=my-team")).status).toBe(
       403,
     );
   });
@@ -1434,7 +1442,7 @@ describe("standup references (#112)", () => {
       "/api/v1/standups/mine?group=my-team&date=2026-11-23",
       {
         tickets: ["my-team/core#1", "my-team/core!34"],
-        done: "Merged !34, closed #1; see `#99`",
+        done: "Merged !34, closed #1, infra!7 next; see `#99`",
         rag: "green",
         share: { chat: true, comment: true },
       },
@@ -1448,6 +1456,8 @@ describe("standup references (#112)", () => {
     const text = chat[0]?.body.text ?? "";
     expect(text).toContain(`<${GITLAB}/my-team/core/-/merge_requests/34|!34>`);
     expect(text).toContain(`<${GITLAB}/my-team/core/-/issues/1|#1>`);
+    // A short project name resolves against the group's projects, as in the app.
+    expect(text).toContain(`<${GITLAB}/my-team/infra/-/merge_requests/7|infra!7>`);
     // In code, it stays as written.
     expect(text).toContain("`#99`");
   });

@@ -3768,7 +3768,7 @@
           "updatedAt"
         ]
       },
-      "MergeRequestChoices": {
+      "StandupReferences": {
         "type": "object",
         "properties": {
           "mergeRequests": {
@@ -3776,10 +3776,18 @@
             "items": {
               "$ref": "#/components/schemas/MergeRequestChoice"
             }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Project paths in the team's group (and subgroups), which references resolve against"
           }
         },
         "required": [
-          "mergeRequests"
+          "mergeRequests",
+          "projects"
         ]
       },
       "MergeRequestChoice": {
@@ -10046,12 +10054,12 @@
         }
       }
     },
-    "/api/v1/standups/merge-requests": {
+    "/api/v1/standups/references": {
       "get": {
         "tags": [
           "rituals"
         ],
-        "summary": "Your merge requests in the group to pick in a standup: open ones you wrote or are assigned, and ones merged in the last 3 days",
+        "summary": "What a standup can mention: your merge requests in the group (open ones you wrote or are assigned, and ones merged in the last 3 days), and the group's projects",
         "parameters": [
           {
             "schema": {
@@ -10068,11 +10076,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Merge requests",
+            "description": "Merge requests and projects",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MergeRequestChoices"
+                  "$ref": "#/components/schemas/StandupReferences"
                 }
               }
             }

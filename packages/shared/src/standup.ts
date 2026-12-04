@@ -80,9 +80,16 @@ export const MergeRequestChoiceSchema = z
   .meta({ id: "MergeRequestChoice" });
 export type MergeRequestChoice = z.infer<typeof MergeRequestChoiceSchema>;
 
-export const MergeRequestChoicesSchema = z
-  .object({ mergeRequests: z.array(MergeRequestChoiceSchema) })
-  .meta({ id: "MergeRequestChoices" });
+/** What a standup can mention and link (#112): your merge requests, and the group's projects. */
+export const StandupReferencesSchema = z
+  .object({
+    mergeRequests: z.array(MergeRequestChoiceSchema),
+    projects: z.array(z.string()).meta({
+      description:
+        "Project paths in the team's group (and subgroups), which references resolve against",
+    }),
+  })
+  .meta({ id: "StandupReferences" });
 
 export const STANDUP_MARKS = ["posted", "not_working", "off", "missed", "due", "upcoming"] as const;
 export const StandupMarkSchema = z.enum(STANDUP_MARKS).meta({
