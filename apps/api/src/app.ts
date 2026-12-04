@@ -24,7 +24,13 @@ import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
-import { type DraftStore, MemoryDraftStore, registerDraftRoutes } from "./team/drafts.js";
+import {
+  type DraftStore,
+  draftGitLabWrites,
+  GITLAB_WRITE_PATHS,
+  MemoryDraftStore,
+  registerDraftRoutes,
+} from "./team/drafts.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { registerPlanningRoutes } from "./team/planning.js";
 import { type PushSender, registerPushRoutes } from "./team/push.js";
@@ -230,6 +236,15 @@ export function createApp(deps: AppDeps) {
     }
   });
 
+  const drafts = deps.drafts ?? new MemoryDraftStore();
+  // An agent's GitLab changes become drafts before the routes run (#31).
+  const gitlabDrafts = draftGitLabWrites({
+    availability: deps.availability ?? null,
+    drafts,
+    retros: deps.retros?.store ?? null,
+    now: deps.now ?? (() => new Date()),
+  });
+  for (const path of GITLAB_WRITE_PATHS) app.use(path, gitlabDrafts);
   registerEditionRoutes(app, gitlab, deps.now);
   registerSprintRoutes(app, deps.sprints ?? null);
   registerAvailabilityRoutes(app, deps.availability ?? null);
@@ -249,7 +264,6 @@ export function createApp(deps: AppDeps) {
     },
     deps.now,
   );
-  const drafts = deps.drafts ?? new MemoryDraftStore();
   registerStandupRoutes(
     app,
     { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl, drafts },
@@ -257,7 +271,12 @@ export function createApp(deps: AppDeps) {
   );
   registerDraftRoutes(
     app,
-    { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null, drafts },
+    {
+      availability: deps.availability ?? null,
+      gitlab: deps.gitlab ?? null,
+      drafts,
+      retros: deps.retros?.store ?? null,
+    },
     deps.now,
   );
   registerCalendarRoutes(
