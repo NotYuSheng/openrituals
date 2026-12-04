@@ -95,4 +95,28 @@ echo "== closed issue for planned-vs-delivered"
 DIID=$(get "projects/$CORE/issues?search=Spike:%20webhooks&in=title" | jq '.[0].iid')
 put "projects/$CORE/issues/$DIID" -d "state_event=close" >/dev/null
 
+
+echo "== merge request (standups can pick and mention it, #112)"
+# A repository first: the sample projects start empty.
+if [ "$(get "projects/$CORE/repository/branches" | jq 'length')" = 0 ]; then
+  post "projects/$CORE/repository/commits" -H "Content-Type: application/json" -d '{
+    "branch": "main", "commit_message": "Start the core project",
+    "actions": [{"action": "create", "file_path": "README.md", "content": "# core\n"}]}' >/dev/null
+fi
+MAIN=$(get "projects/$CORE" | jq -r '.default_branch')
+if [ "$(get "projects/$CORE/repository/branches/retry-timeouts" | jq -r '.name // empty')" = "" ]; then
+  post "projects/$CORE/repository/commits" -H "Content-Type: application/json" -d "{
+    \"branch\": \"retry-timeouts\", \"start_branch\": \"$MAIN\",
+    \"commit_message\": \"Retry the parser on timeouts\",
+    \"actions\": [{\"action\": \"create\", \"file_path\": \"RETRY.md\", \"content\": \"Retry on timeouts, three times.\\n\"}]}" >/dev/null
+fi
+MR=$(get "projects/$CORE/merge_requests?state=opened&source_branch=retry-timeouts" | jq '.[0].iid // empty')
+if [ -z "$MR" ]; then
+  MR=$(post "projects/$CORE/merge_requests" -d "source_branch=retry-timeouts" -d "target_branch=$MAIN" \
+       --data-urlencode "title=Retry the parser on timeouts" -d "assignee_id=${UID_[sam]}" | jq .iid)
+else
+  put "projects/$CORE/merge_requests/$MR" -d "assignee_id=${UID_[sam]}" >/dev/null
+fi
+echo "  my-team/core!$MR, assigned to Sam"
+
 echo "done: group=$GID milestone=$MID core=$CORE"
