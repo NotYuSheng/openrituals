@@ -108,7 +108,9 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
                 "not configured"
               )}
             </Row>
-            <Row name="Version">{ed.edition?.version ?? (ed.error ? "unknown" : "…")}</Row>
+            <Row name="Version">
+              {ed.edition ? (ed.edition.version ?? "unknown") : ed.error ? "unknown" : "…"}
+            </Row>
             <Row name="Edition">
               {ed.edition ? (
                 <>
