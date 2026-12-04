@@ -1,71 +1,62 @@
-# OpenRituals
+<h1 align="center">OpenRituals</h1>
 
-**Open-source sprint rituals for GitLab teams, built for people and coding agents.**
+<p align="center">
+  <strong>Open-source, self-hosted sprint rituals for GitLab teams: roadmap, standups, availability, planning and retros on top of the tickets you already have, built for people and coding agents.</strong>
+</p>
 
-OpenRituals sits on top of your GitLab and runs the routines around the work: the sprint
-timeline, daily standups, team availability, planning, retros, the review queue, and the
-sprint session. GitLab stays the only place tickets live. OpenRituals stores only what
-GitLab has no place for (standups, retro cards, leave and exam days, approvals).
+<p align="center">
+  <a href="#quick-start">Quick start</a> •
+  <a href="#features">Features</a> •
+  <a href="#see-it-in-action">See it in action</a> •
+  <a href="#how-it-works">How it works</a> •
+  <a href="#documentation">Documentation</a>
+</p>
 
-> Status: early development. Sign-in, sprint sync and the roadmap work; see the [roadmap](docs/roadmap.md).
+<p align="center">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript"/>
+  <img src="https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black" alt="React"/>
+  <img src="https://img.shields.io/badge/Hono-E36002?style=flat&logo=hono&logoColor=white" alt="Hono"/>
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white" alt="Docker"/>
+  <img src="https://img.shields.io/badge/GitLab-FC6D26?style=flat&logo=gitlab&logoColor=white" alt="GitLab"/>
+</p>
 
-![The roadmap view: one lane per person, bars from start to due date, overdue tails up to today](docs/screenshots/roadmap.png)
+<div align="center">
 
-## Why
+![OpenRituals roadmap: one lane per person, bars from start to due date, overdue tails up to today, and each person's time off on their lane](docs/readme/roadmap.png)
 
-- **GitLab Free has no timeline.** The Roadmap and burndown views are paid features, and
-  the free Gantt tools for GitLab are unmaintained.
-- **Rituals are scattered.** Standups live in a chat thread, retros on a whiteboard,
-  leave in someone's head, and none of it is checked against the tickets.
-- **Status signals drift.** People report green while due dates slip. OpenRituals shows the
-  RAG people report next to the RAG their tickets suggest.
-- **Agents need a front door.** Coding agents can already read GitLab, but there is no safe,
-  structured way for them to run a mid-sprint check or draft a standup summary.
+</div>
 
-## What it does
+---
 
-| Area    | Screens                                                                   |
-| ------- | ------------------------------------------------------------------------- |
-| Sprint  | Roadmap (swimlanes by person), Health (capacity + computed RAG), Calendar |
-| Rituals | Standup, Planning, Retro, Sprint session                                  |
-| Team    | Availability (working patterns, leave, exams, holidays), Review queue     |
-| Agents  | Drafts inbox with approvals, scoped API tokens, audit log, MCP server     |
+**OpenRituals** is for teams whose tickets live in GitLab but whose sprint routines live
+everywhere else: standups in a chat thread, retros on a whiteboard, time off in someone's head.
+It reads your milestones and issues as each person, and runs the rituals around them: a timeline
+of who is doing what, daily standups checked against the tickets, team availability that feeds
+capacity, planning against that capacity, and retros whose actions can become GitLab issues. GitLab
+stays the only place tickets live; OpenRituals stores only what GitLab has no place for.
 
-Screen-by-screen notes are in [docs/design](docs/design/README.md).
+Use it for:
 
-## Principles
+- **A sprint timeline on GitLab Free:** the Roadmap and burndown views are paid features, and the free Gantt tools for GitLab are unmaintained.
+- **Standups that mean something:** each update is next to the tickets it's about, and the colour people report sits next to the colour their tickets suggest.
+- **Planning against real capacity:** working patterns, time off and public holidays turn into days, so a sprint can be planned with what people actually have.
+- **Giving coding agents a safe front door:** everything is a documented API, and what reaches people is a draft until a person approves it (in progress).
 
-1. **GitLab Free first.** Every feature works on the free edition. Premium/Ultimate
-   features (iterations, epics, blocking links, health status, weight) are used when
-   detected, never required. See [docs/architecture.md](docs/architecture.md#gitlab-editions).
-2. **GitLab is the source of truth for tickets.** No second tracker to keep in sync.
-3. **API first.** The web UI is just one client of a documented OpenAPI API. Anything a
-   person can click, an agent can call.
-4. **People approve what reaches people.** Agent writes that post to chat, comment on
-   tickets or change dates are drafts until a person approves them.
-5. **Works on a phone.** An installable web app (PWA) with a phone layout for the daily
-   tasks: standup, approvals, time off, retro voting.
+> **Status: early development.** Everything below runs; there is no tagged release yet. See the
+> [roadmap](docs/roadmap.md).
 
-## Sign-in
+## Quick start
 
-OpenRituals signs people in with GitLab (OAuth 2.0 with PKCE, available on the free
-edition; setup in [docs/setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)). It calls GitLab as that person, so everyone sees only what GitLab already lets
-them see. Agents use a token tied to a person and never get more access than that person.
-
-## Self-hosting
-
-Docker Compose and a Helm chart, with images for amd64 and arm64:
-[docs/self-hosting.md](docs/self-hosting.md).
-
-## Quick start (development)
-
-Needs Docker with Compose v2.20+, plus `curl` and `jq` on the host for the seed script
-(`sudo apt install curl jq` or `brew install jq`). Node 22+ and pnpm 10 only if you run
-apps outside Docker.
+You need **Docker with Docker Compose v2.20+**, plus `curl` and `jq` on the host for the seed
+script. This starts OpenRituals next to a throwaway GitLab CE with a sample team (Alex, Sam and
+Jordan) to try it on:
 
 ```bash
+git clone https://github.com/NotYuSheng/openrituals.git
+cd openrituals
 cp .env.example .env
-docker compose up -d --build        # API, web app, Postgres and a throwaway GitLab CE
+docker compose up -d --build        # API, web app, PostgreSQL and a throwaway GitLab CE
 # GitLab's first boot takes a few minutes:
 until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/sign_in)" = 200 ]; do sleep 10; done
 dev/gitlab/seed.sh                  # sample team, projects, a sprint milestone and issues
@@ -73,25 +64,136 @@ dev/gitlab/oauth-app.sh             # registers GitLab sign-in and writes .env
 docker compose up -d api            # pick up the sign-in settings
 ```
 
+Open **http://127.0.0.1:8080** and sign in with GitLab.
+
 | Service                                | URL                   |
 | -------------------------------------- | --------------------- |
 | Web app                                | http://127.0.0.1:8080 |
 | API (and `/docs`, `/openapi.json`)     | http://127.0.0.1:3100 |
 | GitLab (root / `openrituals-dev-only`) | http://127.0.0.1:8929 |
 
-Point at your own GitLab instead: `docker compose up -d --build web api postgres` with
-`GITLAB_URL` set on the `api` service.
+**Next steps**
 
-Without Docker: `pnpm install`, then `pnpm dev` (API on :3000, web on :5173 with a proxy
-to the API; use `PORT=3101 pnpm dev` if 3000 is taken). Checks: `pnpm check` runs lint, typecheck, tests and build, the same as CI.
+- **Use your own GitLab:** register an OAuth application ([setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)),
+  then `docker compose up -d --build web api postgres` with `GITLAB_URL` set on the `api` service.
+- **Run it for a team:** Docker Compose behind a TLS proxy, or Kubernetes with the Helm chart, with
+  images for amd64 and arm64. See [Self-hosting](docs/self-hosting.md).
+- **Install it on a phone:** it's a PWA. Over HTTPS, add it to the home screen and turn on standup
+  reminders.
+
+<details>
+<summary>Developing without Docker</summary>
+
+Node 22+ and pnpm 10: `pnpm install`, then `pnpm dev` (API on :3000, web on :5173 with a proxy to
+the API; use `PORT=3101 pnpm dev` if 3000 is taken). `pnpm check` runs lint, typecheck, tests and
+build, the same as CI.
+
+</details>
+
+## Features
+
+Each item links to how it works in [docs/architecture.md](docs/architecture.md).
+
+**Sprint: see where the sprint stands**
+
+- [Roadmap](docs/architecture.md#components): one lane per person, project or status, with bars from start to due date, overdue tails up to today, time off on each person's lane, and tickets that can't be placed listed with what they're missing.
+- [Health](docs/architecture.md#computed-rag): each person's capacity against the work left, and a [computed RAG](docs/architecture.md#computed-rag) next to the one they reported.
+- [Calendar](docs/architecture.md#calendar): starts, due dates, time off, holidays and sprint dates in a month, with private `.ics` feeds for your own calendar app.
+
+**Rituals: run the routines around the work**
+
+- [Standup](docs/architecture.md#standups): what you did, what's next and what's blocking you, with the tickets you touched; optional posting to team chat, and as a comment on the tickets (with the `api` scope).
+- [Planning](docs/architecture.md#planning): pick tickets for the next sprint against each person's capacity, with load limits and spike timeboxes.
+- [Retro](docs/architecture.md#retro): cards, grouping and voting live, then actions that become GitLab issues when a lead approves them (with the `api` scope).
+- [Sprint session](docs/architecture.md#sprint-session): an agenda with a timer for the review, the delivery numbers and the sprint goal, exported as notes.
+
+**Team: who's around, and the team's own rules**
+
+- [Availability](docs/architecture.md#capacity): working patterns, time off of the team's own types (name, mark, colour and pattern), and imported public holidays.
+- [Team settings](docs/architecture.md#teams-and-permissions): status labels, planning limits and RAG thresholds per team, changed by Maintainers and Owners.
+- [GitLab editions](docs/architecture.md#gitlab-editions): built for Free; the edition is detected and paid features are used only where they exist.
+
+**Agents: the same API, with people in charge (in progress)**
+
+- A documented [OpenAPI](docs/openapi.json) API for everything the web app does.
+- Coming next: scoped tokens tied to a person, [drafts and approvals](docs/architecture.md#writes-and-approvals) for outward writes, an audit log and an MCP server.
+
+## See it in action
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/today.png" alt="Today: a standup form with placeholders, the tickets you touched, and who on the team has posted"/></td>
+    <td width="50%"><img src="docs/readme/health.png" alt="Health: each person's reported colour next to the colour their tickets suggest, with capacity bars"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Today:</b> your standup next to the team's</td>
+    <td align="center"><b>Health:</b> reported RAG against computed RAG</td>
+  </tr>
+  <tr>
+    <td><img src="docs/readme/availability.png" alt="Availability: a grid of working days, time off and holidays per person, with the team's working patterns"/></td>
+    <td><img src="docs/readme/planning.png" alt="Planning: tickets picked for the next sprint against each person's capacity"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Availability:</b> time off, holidays and working patterns</td>
+    <td align="center"><b>Planning:</b> the next sprint against capacity</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/readme/today-phone.png" alt="Today on a phone" width="240"/>
+  &nbsp;
+  <img src="docs/readme/roadmap-phone.png" alt="Roadmap on a phone" width="240"/>
+</p>
+<p align="center">On a phone, the daily tasks have their own layout.</p>
+
+Every screenshot shows the sample team the quick start creates.
+
+## How it works
+
+`docker compose` runs the web app (nginx serving React), the API (Node.js with Hono) and
+PostgreSQL. The API calls GitLab's REST and GraphQL APIs as the signed-in person.
+
+![OpenRituals containers](docs/c4-container.png)
+
+- **GitLab is the source of truth for tickets.** OpenRituals reads milestones, issues and labels and
+  keeps a short-lived cache per person. It stores only what GitLab has no place for: standups,
+  availability, retro boards, plans and team settings.
+- **It sees only what you can see.** There is no service account: every GitLab call uses the
+  signed-in person's own OAuth token (with PKCE), so a person never sees more through OpenRituals
+  than in GitLab.
+- **API first.** The web app uses only the public API, described in [`docs/openapi.json`](docs/openapi.json)
+  and served at `/docs` on a running instance. Anything a person can click, an agent can call.
+- **GitLab Free first.** Every feature works on the free edition; Premium and Ultimate features are
+  used only where detected.
+
+More in [Architecture](docs/architecture.md) and the [decisions](docs/decisions/).
+
+## Security
+
+- **Sign-in is GitLab's.** By default OpenRituals asks for `read_api` plus your identity, so it
+  can't change anything in GitLab. Give it the `api` scope and it can also comment on tickets and
+  create issues from retro actions, only when a person does that.
+- **Use HTTPS for anything others reach.** Session cookies are `Secure` when `PUBLIC_URL` is
+  `https://`. See [Self-hosting](docs/self-hosting.md).
+- **Calendar feed addresses are secrets.** Anyone with one can read that feed; revoke it in the
+  Calendar if it leaks. Feeds never include time-off notes.
+- **Keep `.env` private** and change the development defaults before a real deployment.
+
+## Documentation
+
+- **Getting started:** [self-hosting](docs/self-hosting.md), [GitLab sign-in setup](docs/setup-gitlab-oauth.md)
+- **How it works:** [architecture](docs/architecture.md), [what GitLab Free offers](docs/gitlab-free-api.md), [decisions](docs/decisions/), [screens](docs/design/README.md)
+- **Plans:** [roadmap](docs/roadmap.md)
+
+The REST API is described at `/docs` on a running instance, and in [`docs/openapi.json`](docs/openapi.json).
 
 ## Contributing
 
-Not open for outside contributions yet. Watch the repo or browse the [issues](../../issues)
-to follow along. Branch, commit and merge conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Not open for outside contributions yet. Watch the repo or browse the [issues](../../issues) to
+follow along. Branch, commit and merge conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licence
+## License
 
-[GNU AGPL-3.0](LICENSE). You can use, change and self-host OpenRituals freely; if you
-run a modified version as a service for others, you must share your changes.
+OpenRituals is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), Copyright (c) 2026 Ong Yu Sheng.
+If you run a modified OpenRituals as a service, AGPL section 13 requires you to offer the people using it your modified source.
 See [docs/decisions/0001-licence.md](docs/decisions/0001-licence.md).
