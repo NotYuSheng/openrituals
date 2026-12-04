@@ -1094,6 +1094,86 @@ describe("calendar API", () => {
     ).toBe(404);
   });
 
+  it("lets members add team events, and only their author or a lead change them (#111)", async () => {
+    const { as, app } = await setup();
+    const base = "/api/v1/calendar/events?group=my-team";
+    const release = { title: "Release 2.4", startDate: "2026-11-20", endDate: "2026-11-20" };
+
+    // Any member adds one; outsiders can't.
+    const created = await as("sam").send("POST", base, { ...release, note: "Freeze at noon" });
+    expect(created.status).toBe(201);
+    const ev = await created.json();
+    expect(ev).toMatchObject({
+      title: "Release 2.4",
+      note: "Freeze at noon",
+      createdBy: { gitlabUserId: 3, name: "Sam" },
+      editable: true,
+    });
+    expect((await as("outsider").send("POST", base, release)).status).toBe(403);
+
+    // Validation: no title, end before start, longer than a month.
+    expect((await as("sam").send("POST", base, { ...release, title: " " })).status).toBe(400);
+    expect((await as("sam").send("POST", base, { ...release, endDate: "2026-11-19" })).status).toBe(
+      400,
+    );
+    expect((await as("sam").send("POST", base, { ...release, endDate: "2026-12-25" })).status).toBe(
+      400,
+    );
+
+    // On the calendar for everyone, with the note and who may change it; also in a person's view.
+    const cal = "/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30";
+    const forAlex = await (await as("alex").get(cal)).json();
+    expect(
+      forAlex.events.some(
+        (e: { kind: string; title: string }) => e.kind === "event" && e.title === "Release 2.4",
+      ),
+    ).toBe(true);
+    expect(forAlex.teamEvents).toEqual([expect.objectContaining({ id: ev.id, editable: false })]);
+    expect((await (await as("jordan").get(cal)).json()).teamEvents[0].editable).toBe(true);
+    const alexOnly = await (await as("sam").get(`${cal}&person=alex`)).json();
+    expect(alexOnly.events.map((e: { kind: string }) => e.kind)).toContain("event");
+
+    // Another member can't change it; its author and a lead can.
+    const path = `/api/v1/calendar/events/${ev.id}?group=my-team`;
+    expect((await as("alex").send("PUT", path, { ...release, title: "Mine now" })).status).toBe(
+      403,
+    );
+    expect((await as("alex").send("DELETE", path)).status).toBe(403);
+    const moved = await as("sam").send("PUT", path, {
+      ...release,
+      startDate: "2026-11-23",
+      endDate: "2026-11-24",
+    });
+    expect(moved.status).toBe(200);
+    expect(await moved.json()).toMatchObject({
+      startDate: "2026-11-23",
+      endDate: "2026-11-24",
+      note: null,
+    });
+    const renamed = await as("jordan").send("PUT", path, { ...release, title: "Release 2.4.1" });
+    expect(await renamed.json()).toMatchObject({
+      title: "Release 2.4.1",
+      createdBy: { name: "Sam" },
+    });
+
+    // Feeds carry the title, never the note.
+    await as("sam").send("PUT", path, { ...release, note: "secret plan" });
+    const feed = await (
+      await as("alex").send("POST", "/api/v1/calendar/feeds?group=my-team", { kind: "team" })
+    ).json();
+    const ics = await (await app.request(new URL(feed.url).pathname)).text();
+    expect(ics).toContain("SUMMARY:Release 2.4");
+    expect(ics).not.toContain("secret plan");
+
+    // Unknown IDs and removal.
+    expect(
+      (await as("jordan").send("DELETE", "/api/v1/calendar/events/nope?group=my-team")).status,
+    ).toBe(404);
+    expect((await as("jordan").send("DELETE", path)).status).toBe(204);
+    expect((await (await as("sam").get(cal)).json()).teamEvents).toEqual([]);
+    expect((await as("sam").send("DELETE", path)).status).toBe(404);
+  });
+
   it("stops a feed when its owner leaves the group", async () => {
     const { as, app, gl } = await setup();
     const feed = await (

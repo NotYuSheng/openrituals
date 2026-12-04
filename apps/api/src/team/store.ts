@@ -11,6 +11,7 @@ import {
   type RagLevel,
   type RagReported,
   type Standup,
+  type TeamEventInput,
   type TimeOff,
   type TimeOffType,
   type WorkingPattern,
@@ -131,6 +132,13 @@ export interface AvailabilityStore {
     t: Omit<TimeOffRecord, "createdBy">,
   ): Promise<TimeOff | null>;
   deleteTimeOff(scope: string, id: string): Promise<boolean>;
+  /** A team's own events overlapping from–to (inclusive), by start date (#111). */
+  teamEvents(groupId: number, from: string, to: string): Promise<StoredTeamEvent[]>;
+  getTeamEvent(groupId: number, id: string): Promise<StoredTeamEvent | null>;
+  createTeamEvent(groupId: number, e: TeamEventInput, by: number): Promise<StoredTeamEvent>;
+  /** Changes an event; its author is kept. Null when it no longer exists. */
+  updateTeamEvent(groupId: number, id: string, e: TeamEventInput): Promise<StoredTeamEvent | null>;
+  deleteTeamEvent(groupId: number, id: string): Promise<boolean>;
   /** The scope's time-off types in order; a scope with none starts with the defaults. */
   timeOffTypes(scope: string): Promise<TimeOffType[]>;
   /**
@@ -417,6 +425,37 @@ const fromStandupRow = (r: StandupRow): Standup => ({
 
 /** A group by GitLab ID and lowercase full path. */
 export type OwnGroup = { id: number; path: string };
+
+/** A team event as stored: its author by GitLab ID. */
+export interface StoredTeamEvent {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  note: string | null;
+  createdBy: number;
+}
+
+interface TeamEventRow {
+  id: string;
+  title: string;
+  start_date: string;
+  end_date: string;
+  note: string | null;
+  created_by: string;
+}
+
+const EVENT_COLUMNS = `id, title, start_date::text as start_date, end_date::text as end_date,
+  note, created_by`;
+
+const fromEventRow = (r: TeamEventRow): StoredTeamEvent => ({
+  id: r.id,
+  title: r.title,
+  startDate: r.start_date,
+  endDate: r.end_date,
+  note: r.note,
+  createdBy: Number(r.created_by),
+});
 
 interface TimeOffRow {
   id: string;
@@ -784,6 +823,47 @@ export class PgAvailabilityStore implements AvailabilityStore {
         and start_date <= ${to}::date and end_date >= ${from}::date
       order by start_date, created_at`;
     return rows.map(fromRow);
+  }
+
+  async teamEvents(groupId: number, from: string, to: string) {
+    const rows = await this.sql<TeamEventRow[]>`
+      select ${this.sql.unsafe(EVENT_COLUMNS)} from team_events
+      where group_id = ${groupId} and start_date <= ${to}::date and end_date >= ${from}::date
+      order by start_date, title`;
+    return rows.map(fromEventRow);
+  }
+
+  async getTeamEvent(groupId: number, id: string) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<TeamEventRow[]>`
+      select ${this.sql.unsafe(EVENT_COLUMNS)} from team_events
+      where group_id = ${groupId} and id = ${id}::uuid`;
+    return row ? fromEventRow(row) : null;
+  }
+
+  async createTeamEvent(groupId: number, e: TeamEventInput, by: number) {
+    const [row] = await this.sql<TeamEventRow[]>`
+      insert into team_events (group_id, title, start_date, end_date, note, created_by)
+      values (${groupId}, ${e.title}, ${e.startDate}::date, ${e.endDate}::date, ${e.note}, ${by})
+      returning ${this.sql.unsafe(EVENT_COLUMNS)}`;
+    return fromEventRow(row as TeamEventRow);
+  }
+
+  async updateTeamEvent(groupId: number, id: string, e: TeamEventInput) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<TeamEventRow[]>`
+      update team_events set title = ${e.title}, start_date = ${e.startDate}::date,
+        end_date = ${e.endDate}::date, note = ${e.note}, updated_at = now()
+      where group_id = ${groupId} and id = ${id}::uuid
+      returning ${this.sql.unsafe(EVENT_COLUMNS)}`;
+    return row ? fromEventRow(row) : null;
+  }
+
+  async deleteTeamEvent(groupId: number, id: string) {
+    if (!UUID.test(id)) return false;
+    const res = await this.sql`
+      delete from team_events where group_id = ${groupId} and id = ${id}::uuid`;
+    return res.count > 0;
   }
 
   async getTimeOff(scope: string, id: string) {
@@ -1341,6 +1421,38 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .sort((a, b) => a.startDate.localeCompare(b.startDate))
       .map(strip);
   }
+  readonly #events = new Map<string, StoredTeamEvent & { groupId: number }>();
+  async teamEvents(groupId: number, from: string, to: string) {
+    return [...this.#events.values()]
+      .filter((e) => e.groupId === groupId && e.startDate <= to && e.endDate >= from)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title))
+      .map(({ groupId: _g, ...e }) => e);
+  }
+  async getTeamEvent(groupId: number, id: string) {
+    const e = this.#events.get(id);
+    if (!e || e.groupId !== groupId) return null;
+    const { groupId: _g, ...rest } = e;
+    return rest;
+  }
+  async createTeamEvent(groupId: number, e: TeamEventInput, by: number) {
+    const row = { ...e, id: crypto.randomUUID(), createdBy: by, groupId };
+    this.#events.set(row.id, row);
+    const { groupId: _g, ...rest } = row;
+    return rest;
+  }
+  async updateTeamEvent(groupId: number, id: string, e: TeamEventInput) {
+    const existing = this.#events.get(id);
+    if (!existing || existing.groupId !== groupId) return null;
+    const row = { ...existing, ...e };
+    this.#events.set(id, row);
+    const { groupId: _g, ...rest } = row;
+    return rest;
+  }
+  async deleteTeamEvent(groupId: number, id: string) {
+    const e = this.#events.get(id);
+    return Boolean(e && e.groupId === groupId && this.#events.delete(id));
+  }
+
   async getTimeOff(scope: string, id: string) {
     const t = this.#timeOff.get(id);
     return t && t.scope === scope ? strip(t) : null;

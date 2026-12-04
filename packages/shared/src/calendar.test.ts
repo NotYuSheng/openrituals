@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LEGACY_TIME_OFF_TYPES, type TimeOff } from "./availability.js";
-import { buildCalendar } from "./calendar.js";
+import { buildCalendar, TeamEventInputSchema } from "./calendar.js";
 import type { SprintItem } from "./sprints.js";
 
 const item = (iid: number, over: Partial<SprintItem> = {}): SprintItem => ({
@@ -106,6 +106,36 @@ describe("buildCalendar", () => {
     // A type that no longer exists still gets a plain look, never a crash.
     const lost = buildCalendar({ ...base, types: [] }).find((e) => e.kind === "time_off");
     expect(lost?.timeOffType).toMatchObject({ name: "Time off", colour: "grey" });
+  });
+
+  it("lists team events in range for everyone, after the sprint on the same day (#111)", () => {
+    const teamEvents = [
+      { id: "e1", title: "Offsite", startDate: "2026-11-30", endDate: "2026-12-01" },
+      { id: "e2", title: "Later", startDate: "2027-01-05", endDate: "2027-01-05" },
+    ];
+    const events = buildCalendar({ ...base, teamEvents });
+    expect(events.filter((e) => e.kind === "event")).toEqual([
+      expect.objectContaining({
+        id: "event:e1",
+        title: "Offsite",
+        start: "2026-11-30",
+        person: null,
+      }),
+    ]);
+    expect(events.slice(0, 2).map((e) => e.kind)).toEqual(["sprint", "event"]);
+    // A person's own view still has the team's events, as it has sprints and holidays.
+    expect(
+      buildCalendar({ ...base, teamEvents, username: "sam" }).some((e) => e.kind === "event"),
+    ).toBe(true);
+  });
+
+  it("checks a team event's title and dates", () => {
+    const ok = { title: " Demo ", startDate: "2026-12-10", endDate: "2026-12-10" };
+    expect(TeamEventInputSchema.parse(ok)).toEqual({ ...ok, title: "Demo", note: null });
+    expect(TeamEventInputSchema.safeParse({ ...ok, title: "" }).success).toBe(false);
+    expect(TeamEventInputSchema.safeParse({ ...ok, endDate: "2026-12-09" }).success).toBe(false);
+    expect(TeamEventInputSchema.safeParse({ ...ok, endDate: "2027-01-09" }).success).toBe(true);
+    expect(TeamEventInputSchema.safeParse({ ...ok, endDate: "2027-01-10" }).success).toBe(false);
   });
 
   it("gives stable IDs", () => {

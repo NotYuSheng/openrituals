@@ -387,6 +387,39 @@ describe.skipIf(!url)("Postgres", () => {
     expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
+  it("stores team events per group, by date range (#111)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const demo = { title: "Demo day", startDate: "2026-12-10", endDate: "2026-12-11", note: null };
+    const e = await store.createTeamEvent(5, demo, 3);
+    expect(e).toMatchObject({ ...demo, createdBy: 3 });
+    await store.createTeamEvent(6, { ...demo, title: "Other team" }, 4);
+    await store.createTeamEvent(
+      5,
+      { ...demo, title: "Earlier", startDate: "2026-12-01", endDate: "2026-12-01" },
+      4,
+    );
+
+    // Only the group's, overlapping the range, by start date; dates as written.
+    expect((await store.teamEvents(5, "2026-12-11", "2026-12-31")).map((x) => x.title)).toEqual([
+      "Demo day",
+    ]);
+    expect((await store.teamEvents(5, "2026-11-30", "2026-12-31")).map((x) => x.title)).toEqual([
+      "Earlier",
+      "Demo day",
+    ]);
+    expect(await store.getTeamEvent(6, e.id)).toBeNull();
+    expect(await store.getTeamEvent(5, "not-a-uuid")).toBeNull();
+
+    const changed = await store.updateTeamEvent(5, e.id, { ...demo, note: "Room 2" });
+    expect(changed).toMatchObject({ note: "Room 2", createdBy: 3 });
+    expect(await store.updateTeamEvent(6, e.id, demo)).toBeNull();
+    // The database refuses what the API would: an end before the start.
+    await expect(store.createTeamEvent(5, { ...demo, endDate: "2026-12-09" }, 3)).rejects.toThrow();
+    expect(await store.deleteTeamEvent(6, e.id)).toBe(false);
+    expect(await store.deleteTeamEvent(5, e.id)).toBe(true);
+    expect(await store.getTeamEvent(5, e.id)).toBeNull();
+  });
+
   it("stores team settings per group", async () => {
     const store = new PgAvailabilityStore(sql);
     expect(await store.getSettings(5)).toBeNull();

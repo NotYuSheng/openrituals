@@ -8,6 +8,7 @@ import { startOfWeek } from "./availabilityLayout.js";
 
 export const KIND_NAME: Record<CalendarKind, string> = {
   sprint: "Sprint",
+  event: "Team event",
   start: "Starts",
   due: "Due",
   time_off: "Time off",
@@ -16,7 +17,9 @@ export const KIND_NAME: Record<CalendarKind, string> = {
 
 /** Starts, dues and sprints say what they are in their label; the others need the kind. */
 export const withKind = (kind: CalendarKind, label: string) =>
-  kind === "time_off" || kind === "holiday" ? `${KIND_NAME[kind]}: ${label}` : label;
+  kind === "time_off" || kind === "holiday" || kind === "event"
+    ? `${KIND_NAME[kind]}: ${label}`
+    : label;
 
 export interface DayEntry {
   id: string;

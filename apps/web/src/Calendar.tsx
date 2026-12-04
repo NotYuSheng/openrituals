@@ -4,10 +4,11 @@ import {
   type CalendarResponse,
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
+  type TeamEvent,
   type TeamMember,
   type TimeOffType,
 } from "@openrituals/shared";
-import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +32,7 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { localToday } from "./Roadmap.js";
+import { TeamEventDialog } from "./TeamEvents.js";
 import { TypeSwatch, typeStyle } from "./timeOffLook.js";
 
 /**
@@ -49,6 +51,7 @@ const STYLE = {
   time_off:
     "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
   holiday: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
+  event: "border border-[#5fb3a3] bg-[#e6f4f1] font-medium text-[#0b5c4f]",
   sprint: "bg-foreground font-semibold text-white",
 } as const;
 
@@ -73,6 +76,7 @@ export function entryView(
     return { style: late ? "late" : "due", text: `${ref}due${late ? " · open" : ""}: ${title}` };
   }
   if (e.kind === "holiday") return { style: "holiday", text: `Holiday: ${e.label}` };
+  if (e.kind === "event") return { style: "event", text: e.label };
   return { style: e.kind, text: e.label };
 }
 
@@ -102,6 +106,12 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [subscribing, setSubscribing] = useState(false);
+  /** The team event being added (null) or opened, with a new one's first day. */
+  const [eventDialog, setEventDialog] = useState<{ event: TeamEvent | null; date: string } | null>(
+    null,
+  );
+  /** Bumped after an event is saved or removed, to load the month again. */
+  const [reload, setReload] = useState(0);
   const seq = useRef(0);
   const { from, to } = monthRange(month);
 
@@ -114,7 +124,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
-  }, [group, from, to, person]);
+  }, [group, from, to, person, reload]);
 
   const colour = (username: string | undefined) => {
     const i = people.findIndex((p) => p.username === username);
@@ -161,6 +171,8 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
         <span className="line-clamp-2">
           {/* Time off says so in words, not by its colour and pattern alone. */}
           {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
+          {/* Events say so in words too, not by their colour alone. */}
+          {e.kind === "event" && <span className="font-semibold">Event · </span>}
           {e.kind === "sprint" && <span className="sr-only">{KIND_NAME[e.kind]}: </span>}
           {v.text}
         </span>
@@ -174,7 +186,18 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
     const look = e.timeOffType ? typeStyle(e.timeOffType) : undefined;
     return (
       <li key={e.id} title={withKind(e.kind, e.label)}>
-        {e.url ? (
+        {e.kind === "event" ? (
+          <button
+            type="button"
+            className={cn(cls, "min-h-11 w-full items-center text-left hover:underline")}
+            onClick={() => {
+              const found = data?.teamEvents.find((t) => `event:${t.id}` === e.id);
+              if (found) setEventDialog({ event: found, date: found.startDate });
+            }}
+          >
+            {text}
+          </button>
+        ) : e.url ? (
           <a
             href={e.url}
             target="_blank"
@@ -222,6 +245,19 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
           onClick={() => setMonth(today.slice(0, 7))}
         >
           This month
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            setEventDialog({
+              event: null,
+              // Today in this month, else the month's first day.
+              date: today.slice(0, 7) === month ? today : `${month}-01`,
+            })
+          }
+        >
+          <Plus aria-hidden="true" />
+          Add event
         </Button>
         <Button variant="outline" onClick={() => setSubscribing(true)}>
           <CalendarPlus aria-hidden="true" />
@@ -374,12 +410,24 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
                 Time off: {t.name}
               </span>
             ))}
+            <Legend style="event" sample="event" text="Team event" />
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
           </div>
         </>
       )}
       {subscribing && <Feeds group={group} onClose={() => setSubscribing(false)} />}
+      {eventDialog && (
+        <TeamEventDialog
+          group={group}
+          event={eventDialog.event}
+          defaultDate={eventDialog.date}
+          onClose={(changed) => {
+            setEventDialog(null);
+            if (changed) setReload((n) => n + 1);
+          }}
+        />
+      )}
     </section>
   );
 }
