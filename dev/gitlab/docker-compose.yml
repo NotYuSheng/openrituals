@@ -1,4 +1,4 @@
-# Throwaway GitLab for local development and API spikes. Not for production.
+# Throwaway GitLab for local development and the API probe (scripts/gitlab-probe). Not for production.
 # Usage: docker compose -f dev/gitlab/docker-compose.yml up -d   (first boot takes a few minutes)
 # Edition: set GITLAB_IMAGE=gitlab/gitlab-ee:latest to test the EE image without a licence (= Free tier).
 name: openrituals-gitlab # ignored when included from compose.yaml

@@ -6,8 +6,10 @@ The recorded `results-*.txt` are what Community Edition 18.5 and 19.6 and an unl
 Enterprise Edition answered; the findings are in
 [`docs/gitlab-free-api.md`](../../docs/gitlab-free-api.md) (from issues #3 and #4).
 
-Run it again against a new GitLab version, or a licensed Premium or Ultimate instance, to
-check the findings still hold.
+Run it again against a new GitLab version, or a licensed Premium or Ultimate one, to check the
+findings still hold. Always on a **throwaway local GitLab** (the dev compose file, or the EE
+image with a trial licence): `dev/gitlab/seed.sh` gives root a known dev token and writes sample
+data, so never point it at a real instance.
 
 ## Reproduce
 
@@ -20,7 +22,7 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/si
 CONTAINER=openrituals-gitlab-gitlab-1 dev/gitlab/seed.sh
 
 # 3. Probe
-scripts/gitlab-probe/probe.sh > scripts/gitlab-probe/results-mine.txt
+scripts/gitlab-probe/probe.sh > scripts/gitlab-probe/results-local.txt   # git-ignored
 ```
 
 Other versions or the EE image, side by side:

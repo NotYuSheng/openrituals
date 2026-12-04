@@ -11,7 +11,7 @@ Findings from spikes #3 (dates, time, status) and #4 (version and edition), run 
 
 Raw output: [`scripts/gitlab-probe/results-*.txt`](../scripts/gitlab-probe/).
 Reproduce: start [`dev/gitlab`](../dev/gitlab/docker-compose.yml), then run
-`dev/gitlab/seed.sh` and `probe.sh` (see the spike README).
+`dev/gitlab/seed.sh` and `probe.sh` (see [`scripts/gitlab-probe/README.md`](../scripts/gitlab-probe/README.md)).
 
 ## Summary
 
