@@ -231,6 +231,20 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     }
     delete savedAgents.allowDirect;
   }
+  // Kind by kind, so one bad or retired value (or a kind added later) keeps the others.
+  const savedWrites = savedAgents.writes;
+  if (savedWrites && typeof savedWrites === "object") {
+    const writes = { ...ALL_DRAFT };
+    for (const [kind, mode] of Object.entries(savedWrites)) {
+      const known = (DRAFT_KINDS as readonly string[]).includes(kind);
+      if (known && AgentWriteModeSchema.safeParse(mode).success) {
+        writes[kind as DraftKind] = mode as AgentWriteMode;
+      } else {
+        dropped.push(`agents.writes.${kind}`);
+      }
+    }
+    savedAgents.writes = writes;
+  }
   const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, savedAgents, "agents", dropped);
   return { settings: { rag, statusLabels, planning, agents }, dropped };
 }

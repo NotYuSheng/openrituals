@@ -9,7 +9,7 @@ import {
   TeamSettingsSchema,
   TICKET_STATUSES,
 } from "@openrituals/shared";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -217,28 +217,29 @@ export function TeamSettingsDialog({
               What agents may do as a person, kind by kind. "At once" needs a token with
               write:direct; other tokens' writes still wait in their person's Inbox.
             </p>
-            {DRAFT_KINDS.map((kind) =>
-              field(`${DRAFT_KIND_NAME[kind]}s`, (fid) => (
-                <select
-                  key={kind}
-                  id={fid}
-                  className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                  value={agents.writes[kind]}
-                  onChange={(e) =>
-                    setAgents({
-                      ...agents,
-                      writes: { ...agents.writes, [kind]: e.target.value as AgentWriteMode },
-                    })
-                  }
-                >
-                  {AGENT_WRITE_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {AGENT_WRITE_MODE_NAME[m]}
-                    </option>
-                  ))}
-                </select>
-              )),
-            )}
+            {DRAFT_KINDS.map((kind) => (
+              <Fragment key={kind}>
+                {field(`${DRAFT_KIND_NAME[kind]}s`, (fid) => (
+                  <select
+                    id={fid}
+                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                    value={agents.writes[kind]}
+                    onChange={(e) =>
+                      setAgents({
+                        ...agents,
+                        writes: { ...agents.writes, [kind]: e.target.value as AgentWriteMode },
+                      })
+                    }
+                  >
+                    {AGENT_WRITE_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {AGENT_WRITE_MODE_NAME[m]}
+                      </option>
+                    ))}
+                  </select>
+                ))}
+              </Fragment>
+            ))}
             {field("Days a draft waits for approval before it expires", (fid) => (
               <Input
                 id={fid}

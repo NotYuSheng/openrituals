@@ -1674,6 +1674,20 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     }
   });
 
+  it("won't send a waiting draft once the team stops agents doing that kind", async () => {
+    const { as, chat, token, standup } = await agentSetup();
+    const id = (await (await standup(await token(["write:drafts"]))).json()).shared.chat.draftId;
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      agents: { writes: { chat_post: "off" } },
+    });
+    const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+    expect(res).toMatchObject({
+      status: "failed",
+      result: "This team doesn't let agents post to its chat any more",
+    });
+    expect(chat).toHaveLength(0);
+  });
+
   it("keeps a token away from feeds, and the integrations answer honest", async () => {
     const { app, token } = await agentSetup();
     const writer = await token(["write:direct"]);

@@ -444,6 +444,10 @@ export function registerDraftRoutes(
       if (err instanceof NotAMemberError) return { outcome: "failed", result: err.message };
       throw err;
     }
+    // The team may have stopped agents doing this kind since it was drafted (#128).
+    if ((await settingsOf(availability, team)).agents.writes[d.kind] === "off") {
+      return { outcome: "failed", result: `${AGENTS_OFF[d.kind]} any more` };
+    }
     const p = d.payload;
     if (p.kind === "replay") {
       // Send only what the person saw: if the plan, decisions or action changed since, show
@@ -692,19 +696,22 @@ export const GITLAB_WRITE_PATHS = [
 ];
 
 /**
- * Whether a request must not write itself (#31, #128): it comes from a token the team's
- * setting doesn't let write this kind at once. The GitLab-changing routes check this
- * themselves too, so the drafting middleware is never the only thing standing between a token
- * and GitLab.
+ * Why a request must not write itself, or null when it may (#31, #128): it comes from a token
+ * the team's setting doesn't let write this kind at once (drafts_required), or doesn't let do
+ * it at all (agents_off). The GitLab-changing routes check this themselves too, so the
+ * drafting middleware is never the only thing standing between a token and GitLab.
  */
-export async function mustDraft(
+export async function agentRefusal(
   availability: AvailabilityDeps,
   session: Session,
   team: Team,
   kind: "gitlab_issue" | "gitlab_change",
-) {
-  if (!session.via) return false;
-  return agentWrite(session, await settingsOf(availability, team), kind) !== "write";
+): Promise<{ error: "drafts_required" | "agents_off"; message: string } | null> {
+  if (!session.via) return null;
+  const mode = agentWrite(session, await settingsOf(availability, team), kind);
+  if (mode === "off") return { error: "agents_off", message: AGENTS_OFF[kind] };
+  if (mode === "draft") return { error: "drafts_required", message: UNDRAFTED };
+  return null;
 }
 
 /** What a route says when a token's write reached it undrafted: it never writes then. */
