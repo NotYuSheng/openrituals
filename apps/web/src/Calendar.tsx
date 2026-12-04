@@ -113,14 +113,36 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
   /** Bumped after an event is saved or removed, to load the month again. */
   const [reload, setReload] = useState(0);
   const seq = useRef(0);
+  /** What the shown data is for; a reload of the same view keeps it on screen meanwhile. */
+  const shownFor = useRef("");
+  /** Where focus goes when an event's button is gone (it was removed). */
+  const addButton = useRef<HTMLButtonElement>(null);
+  /**
+   * After the event dialog closes, focus goes back to the event's button (once the month has
+   * reloaded), or to "Add event". The dialog's own restore can't: its Save button was disabled
+   * while saving, so focus had moved into the panel that's now gone.
+   */
+  const [focusAfter, setFocusAfter] = useState<{ eventId: string | null; wait: boolean } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!focusAfter || (focusAfter.wait && !data)) return;
+    const target = focusAfter.eventId
+      ? document.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(focusAfter.eventId)}"]`)
+      : null;
+    (target ?? addButton.current)?.focus();
+    setFocusAfter(null);
+  }, [focusAfter, data]);
   const { from, to } = monthRange(month);
 
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
-    // Never show another group's, person's or month's events while this loads.
-    setData(null);
     const q = new URLSearchParams({ group, from, to, ...(person && { person }) });
+    // Never show another group's, person's or month's events while this loads; a reload of
+    // the same view keeps them, so the button that opened a dialog keeps its focus.
+    if (shownFor.current !== q.toString()) setData(null);
+    shownFor.current = q.toString();
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
@@ -189,6 +211,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
         {e.kind === "event" ? (
           <button
             type="button"
+            data-event-id={e.id}
             className={cn(cls, "min-h-11 w-full items-center text-left hover:underline")}
             onClick={() => {
               const found = data?.teamEvents.find((t) => `event:${t.id}` === e.id);
@@ -247,6 +270,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
           This month
         </Button>
         <Button
+          ref={addButton}
           variant="outline"
           onClick={() =>
             setEventDialog({
@@ -309,8 +333,8 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
           >
             <table className="w-full min-w-[980px] table-fixed border-collapse">
               <caption className="sr-only">
-                {monthTitle(month)}: sprint dates, ticket starts and due dates, time off and
-                holidays
+                {monthTitle(month)}: sprint dates, team events, ticket starts and due dates, time
+                off and holidays
               </caption>
               <colgroup>
                 {WEEKDAYS.map((d, i) => (
@@ -422,9 +446,16 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
           group={group}
           event={eventDialog.event}
           defaultDate={eventDialog.date}
-          onClose={(changed) => {
+          onClose={(changed, removed) => {
+            const opened = eventDialog.event;
             setEventDialog(null);
             if (changed) setReload((n) => n + 1);
+            // Back to the event's button (or "Add event" if it's gone or was new); after a
+            // change, once the reloaded month is in.
+            setFocusAfter({
+              eventId: opened && !removed ? `event:${opened.id}` : null,
+              wait: changed,
+            });
           }}
         />
       )}

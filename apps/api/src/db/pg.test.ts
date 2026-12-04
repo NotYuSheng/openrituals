@@ -410,13 +410,23 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.getTeamEvent(6, e.id)).toBeNull();
     expect(await store.getTeamEvent(5, "not-a-uuid")).toBeNull();
 
-    const changed = await store.updateTeamEvent(5, e.id, { ...demo, note: "Room 2" });
+    const author = { gitlabUserId: 3, lead: false };
+    const other = { gitlabUserId: 4, lead: false };
+    const lead = { gitlabUserId: 9, lead: true };
+    const changed = await store.updateTeamEvent(5, e.id, { ...demo, note: "Room 2" }, author);
     expect(changed).toMatchObject({ note: "Room 2", createdBy: 3 });
-    expect(await store.updateTeamEvent(6, e.id, demo)).toBeNull();
+    expect(await store.updateTeamEvent(6, e.id, demo, author)).toBeNull();
+    // The author-or-lead rule holds in the write itself.
+    expect(await store.updateTeamEvent(5, e.id, { ...demo, title: "Mine" }, other)).toBeNull();
+    expect(await store.deleteTeamEvent(5, e.id, other)).toBe(false);
+    expect(await store.updateTeamEvent(5, e.id, { ...demo, note: "Room 3" }, lead)).toMatchObject({
+      note: "Room 3",
+      createdBy: 3,
+    });
     // The database refuses what the API would: an end before the start.
     await expect(store.createTeamEvent(5, { ...demo, endDate: "2026-12-09" }, 3)).rejects.toThrow();
-    expect(await store.deleteTeamEvent(6, e.id)).toBe(false);
-    expect(await store.deleteTeamEvent(5, e.id)).toBe(true);
+    expect(await store.deleteTeamEvent(6, e.id, lead)).toBe(false);
+    expect(await store.deleteTeamEvent(5, e.id, author)).toBe(true);
     expect(await store.getTeamEvent(5, e.id)).toBeNull();
   });
 

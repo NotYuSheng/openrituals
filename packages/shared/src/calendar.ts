@@ -60,6 +60,11 @@ export const TeamEventInputSchema = z
       .default(null)
       .meta({ description: "Shown in the app only; feeds leave it out" }),
   })
+  // Within years a calendar (and Postgres) can hold, so a stray "0000" is a 400, not a crash.
+  .refine((e) => e.startDate >= "1900-01-01" && e.endDate <= "2999-12-31", {
+    message: "Dates are between 1900 and 2999",
+    path: ["startDate"],
+  })
   .refine((e) => e.endDate >= e.startDate, {
     message: "endDate is before startDate",
     path: ["endDate"],

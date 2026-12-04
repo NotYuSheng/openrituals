@@ -41,8 +41,8 @@ export function TeamEventDialog({
   event: TeamEvent | null;
   /** A new event's first day. */
   defaultDate: string;
-  /** Called with true when something was saved or removed. */
-  onClose: (changed: boolean) => void;
+  /** Called with whether something was saved or removed, and whether it was removed. */
+  onClose: (changed: boolean, removed?: boolean) => void;
 }) {
   const id = useId();
   const readOnly = event !== null && !event.editable;
@@ -54,12 +54,12 @@ export function TeamEventDialog({
   const [error, setError] = useState<string | null>(null);
   const q = `group=${encodeURIComponent(group)}`;
 
-  const run = async (work: () => Promise<unknown>) => {
+  const run = async (work: () => Promise<unknown>, removed = false) => {
     setBusy(true);
     setError(null);
     try {
       await work();
-      onClose(true);
+      onClose(true, removed);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -74,8 +74,18 @@ export function TeamEventDialog({
           : await send("POST", `/api/v1/calendar/events?${q}`, body),
       );
     });
-  const remove = () =>
-    event && run(() => send("DELETE", `/api/v1/calendar/events/${event.id}?${q}`));
+  const remove = () => {
+    // Removing is for everyone and can't be undone: ask first, as Retro does.
+    if (!event || !window.confirm(`Remove "${event.title}" from the team's calendar?`)) return;
+    return run(() => send("DELETE", `/api/v1/calendar/events/${event.id}?${q}`), true);
+  };
+  /** The last day an event starting `d` may have. */
+  const lastAllowed = (d: string) => {
+    const t = Date.parse(`${d}T00:00:00Z`);
+    return Number.isNaN(t)
+      ? undefined
+      : new Date(t + (MAX_TEAM_EVENT_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  };
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
@@ -133,8 +143,12 @@ export function TeamEventDialog({
                   required
                   value={startDate}
                   onChange={(e) => {
-                    setStart(e.target.value);
-                    if (e.target.value > endDate) setEnd(e.target.value);
+                    const start = e.target.value;
+                    setStart(start);
+                    // Keep the last day on or after the first, and within the longest event.
+                    const latest = lastAllowed(start);
+                    if (start > endDate) setEnd(start);
+                    else if (latest && endDate > latest) setEnd(latest);
                   }}
                 />
               </div>
@@ -145,6 +159,7 @@ export function TeamEventDialog({
                   type="date"
                   required
                   min={startDate}
+                  max={lastAllowed(startDate)}
                   aria-describedby={`${id}-end-hint`}
                   value={endDate}
                   onChange={(e) => setEnd(e.target.value)}

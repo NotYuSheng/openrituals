@@ -1119,6 +1119,10 @@ describe("calendar API", () => {
     expect((await as("sam").send("POST", base, { ...release, endDate: "2026-12-25" })).status).toBe(
       400,
     );
+    // A date Postgres can't hold is a 400, not a storage failure.
+    expect(
+      (await as("sam").send("POST", base, { ...release, startDate: "0000-01-01" })).status,
+    ).toBe(400);
 
     // On the calendar for everyone, with the note and who may change it; also in a person's view.
     const cal = "/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30";

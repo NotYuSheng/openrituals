@@ -364,7 +364,9 @@ export function registerCalendarRoutes(
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       await editableEvent(availability, team, me, id);
-      const updated = await stored(availability.store.updateTeamEvent(team.group.id, id, input));
+      const updated = await stored(
+        availability.store.updateTeamEvent(team.group.id, id, input, me),
+      );
       if (!updated) throw new EventError(404, "not_found", "That event doesn't exist");
       return c.json(presentTeamEvent(updated, team, me), 200);
     } catch (err) {
@@ -382,7 +384,10 @@ export function registerCalendarRoutes(
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       await editableEvent(availability, team, me, id);
-      await stored(availability.store.deleteTeamEvent(team.group.id, id));
+      // Checked again in the delete itself, so a change in between can't slip past.
+      if (!(await stored(availability.store.deleteTeamEvent(team.group.id, id, me)))) {
+        throw new EventError(404, "not_found", "That event doesn't exist");
+      }
       return c.body(null, 204);
     } catch (err) {
       const f = eventFail(err);
