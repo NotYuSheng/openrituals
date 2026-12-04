@@ -1,4 +1,6 @@
+import type { Draft } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
+import { changeLink } from "./Inbox.js";
 import { pageHref, pageOf, readGroup, SECTIONS, sectionOf } from "./nav.js";
 
 describe("navigation", () => {
@@ -44,5 +46,37 @@ describe("navigation", () => {
     expect(pageHref("availability", "my-org/app")).toBe("/team?group=my-org%2Fapp");
     expect(pageHref("roadmap", "")).toBe("/");
     expect(pageHref("planning", "g")).toBe("/rituals/planning?group=g");
+    expect(pageHref("planning", "g", { milestone: "gid://gitlab/Milestone/3" })).toBe(
+      "/rituals/planning?group=g&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F3",
+    );
+  });
+});
+
+describe("draft change links", () => {
+  const draft = (changeIn: Draft["changeIn"]): Draft => ({
+    id: "d1",
+    kind: "gitlab_change",
+    group: "my-team",
+    title: "Commit the sprint plan",
+    preview: "",
+    editable: false,
+    agent: "bot",
+    createdAt: "2026-12-01T09:00:00Z",
+    expiresAt: "2026-12-08T09:00:00Z",
+    status: "pending",
+    result: null,
+    changeIn,
+  });
+  it("opens the page, sprint or retro a GitLab change is read from", () => {
+    expect(changeLink(draft(null))).toBeNull();
+    expect(
+      changeLink(draft({ page: "session", milestone: "gid://gitlab/Milestone/2", retro: null })),
+    ).toMatchObject({
+      name: "Sprint session",
+      href: "/rituals?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F2",
+    });
+    expect(changeLink(draft({ page: "retro", milestone: null, retro: "r1" }))?.href).toBe(
+      "/rituals/retro?group=my-team&retro=r1",
+    );
   });
 });

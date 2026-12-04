@@ -2867,6 +2867,42 @@
               "null"
             ],
             "description": "What sending did, or why it failed"
+          },
+          "changeIn": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "page": {
+                "type": "string",
+                "enum": [
+                  "planning",
+                  "session",
+                  "retro"
+                ]
+              },
+              "milestone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The sprint's milestone ID"
+              },
+              "retro": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The retro's ID"
+              }
+            },
+            "required": [
+              "page",
+              "milestone",
+              "retro"
+            ],
+            "description": "For a GitLab change that isn't edited here: the page where what it sends can be changed before approving; null otherwise"
           }
         },
         "required": [
@@ -2880,7 +2916,8 @@
           "createdAt",
           "expiresAt",
           "status",
-          "result"
+          "result",
+          "changeIn"
         ]
       },
       "DraftKind": {
@@ -10907,6 +10944,21 @@
             "required": false,
             "name": "status",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false",
+              "description": "Show waiting GitLab changes as they'd be sent now (the plan, session or action may have changed); send that preview back when approving"
+            },
+            "required": false,
+            "description": "Show waiting GitLab changes as they'd be sent now (the plan, session or action may have changed); send that preview back when approving",
+            "name": "current",
+            "in": "query"
           }
         ],
         "responses": {
@@ -11134,6 +11186,7 @@
           "agents"
         ],
         "summary": "Approve a draft: it's sent at once, as you (from a browser, never with a token)",
+        "description": "Optional JSON body `{\"preview\": \"…\"}`: the preview you approve, as shown to you. If what would be sent differs, nothing is sent: the draft comes back pending with the new preview.",
         "parameters": [
           {
             "schema": {

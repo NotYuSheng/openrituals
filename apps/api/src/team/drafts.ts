@@ -4,6 +4,7 @@ import {
   DraftEditSchema,
   type DraftKind,
   DraftSchema,
+  type DraftSource,
   type DraftStatus,
   DraftsResponseSchema,
   scopesCanWrite,
@@ -35,7 +36,7 @@ export type DraftPayload =
    * itself, replayed as the approving person from their browser. */
   | { kind: "replay"; method: string; path: string; body: unknown };
 
-export interface StoredDraft extends Draft {
+export interface StoredDraft extends Omit<Draft, "changeIn"> {
   gitlabUserId: number;
   groupId: number;
   payload: DraftPayload;
@@ -346,7 +347,29 @@ export const noteSafe = (text: string) => text.replace(/^(\s*)\//gm, "$1\\/");
 /** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
-const present = ({ gitlabUserId: _u, groupId: _g, payload: _p, ...d }: StoredDraft): Draft => d;
+/** Where a drafted GitLab change can be changed in OpenRituals before approving. */
+export function sourceOf(p: DraftPayload): DraftSource | null {
+  if (p.kind !== "replay") return null;
+  const url = new URL(p.path, "http://openrituals.invalid");
+  const milestone = url.searchParams.get("milestone");
+  if (url.pathname.endsWith("/plans/commit")) return { page: "planning", milestone, retro: null };
+  if (/\/sessions\/(apply|export)$/.test(url.pathname)) {
+    return { page: "session", milestone, retro: null };
+  }
+  const retro = url.pathname.match(/^\/api\/v1\/retros\/([^/]+)\//)?.[1];
+  return retro ? { page: "retro", milestone: null, retro } : null;
+}
+
+const present = ({ gitlabUserId: _u, groupId: _g, payload, ...d }: StoredDraft): Draft => ({
+  ...d,
+  changeIn: sourceOf(payload),
+});
+
+/** What a draft's result says when its preview was brought up to date. */
+export const REPREVIEWED = "Changed since it was drafted: this is what approving sends now";
+
+/** Approve's optional body (read by hand, so a bodiless POST still works). */
+const ApproveSchema = z.object({ preview: z.string().max(100_000).optional() });
 
 const idParam = z.object({ id: z.string().min(1).meta({ description: "Draft ID" }) });
 
@@ -360,6 +383,14 @@ const listRoute = createRoute({
       status: z
         .enum(["pending", "approved", "rejected", "failed", "expired", "all"])
         .default("pending"),
+      current: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true")
+        .meta({
+          description:
+            "Show waiting GitLab changes as they'd be sent now (the plan, session or action may have changed); send that preview back when approving",
+        }),
     }),
   },
   responses: { 200: json(DraftsResponseSchema, "Drafts"), ...errors },
@@ -384,6 +415,8 @@ const approveRoute = createRoute({
   path: "/api/v1/drafts/{id}/approve",
   tags: ["agents"],
   summary: "Approve a draft: it's sent at once, as you (from a browser, never with a token)",
+  description:
+    'Optional JSON body `{"preview": "…"}`: the preview you approve, as shown to you. If what would be sent differs, nothing is sent: the draft comes back pending with the new preview.',
   request: { params: idParam },
   responses: {
     200: json(DraftSchema, "Sent, or failed (see status and result)"),
@@ -425,6 +458,8 @@ export function registerDraftRoutes(
     d: StoredDraft,
     /** The approver's browser cookie, so a replayed GitLab change runs as them. */
     cookie: string | undefined,
+    /** The preview the approver saw, when they say; otherwise the stored one. */
+    seen: string | undefined,
   ): Promise<{
     outcome: "sent" | "failed" | "retry" | "changed";
     result: string;
@@ -465,14 +500,22 @@ export function registerDraftRoutes(
           outcome: "failed",
           result: "This can't be done any more (what it changes is gone)",
         };
-      if (now.preview !== d.preview) {
+      if (now.preview !== (seen ?? d.preview)) {
         return {
           outcome: "changed",
-          result: "It changed since it was drafted: check the new preview and approve again",
+          result: `It changed since ${seen === undefined ? "it was drafted" : "you saw it"}: check the new preview and approve again`,
           preview: now.preview,
         };
       }
       return replay(p, cookie);
+    }
+    // Text edited elsewhere (another tab) since the approver saw it: show them, don't send.
+    if (seen !== undefined && seen !== d.preview) {
+      return {
+        outcome: "changed",
+        result: "It changed since you saw it: check the text and approve again",
+        preview: d.preview,
+      };
     }
     if (p.kind === "chat_post") {
       const url = await stored(availability.store.chatWebhook(d.groupId));
@@ -550,15 +593,60 @@ export function registerDraftRoutes(
     return { outcome: busy ? "retry" : "failed", result: why };
   }
 
+  /**
+   * A waiting GitLab change as it would be sent now (#31): the person may have changed the
+   * plan, session or action since. Only shown, never saved: approving sends what the person
+   * saw (it checks the preview they approve against what's stored then). Best effort: if it
+   * can't be worked out, the stored preview stays.
+   */
+  async function current(
+    session: Session,
+    d: StoredDraft,
+    teams: Map<string, Promise<Team>>,
+  ): Promise<Draft> {
+    const p = d.payload;
+    const availability = deps.availability;
+    if (d.status !== "pending" || p.kind !== "replay" || !availability) return present(d);
+    try {
+      let team = teams.get(d.group);
+      if (!team) {
+        team = availability.directory.team(session, d.group).then((t) => t.team);
+        teams.set(d.group, team);
+      }
+      const url = new URL(p.path, "http://openrituals.invalid");
+      const now = await describeWrite(
+        { availability, retros: deps.retros ?? null },
+        await team,
+        url.pathname,
+        url.searchParams,
+        (p.body ?? {}) as Record<string, unknown>,
+      );
+      if (!now || now.preview === d.preview) return present(d);
+      return present({
+        ...d,
+        title: now.title,
+        preview: now.preview,
+        result: d.result ? `${REPREVIEWED}. Before: ${d.result}` : REPREVIEWED,
+      });
+    } catch {
+      return present(d);
+    }
+  }
+
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
     if (!session) return c.json(unauthenticated, 401);
-    const { status } = c.req.valid("query");
+    const { status, current: current_ } = c.req.valid("query");
     try {
       const list = await stored(
         drafts.list(session.gitlabUserId, clock(), status === "all" ? undefined : status),
       );
-      return c.json({ drafts: list.map(present) }, 200);
+      if (!current_) return c.json({ drafts: list.map(present) }, 200);
+      const teams = new Map<string, Promise<Team>>();
+      return c.json(
+        { drafts: await Promise.all(list.map((d) => current(session, d, teams))) },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -600,6 +688,13 @@ export function registerDraftRoutes(
     if (denied) return c.json(denied, 403);
     const { id } = c.req.valid("param");
     try {
+      // The body is optional: without it, the stored preview is what was approved.
+      const raw = await c.req.json().catch(() => ({}));
+      const asked = ApproveSchema.safeParse(raw ?? {});
+      if (!asked.success) {
+        return c.json({ error: "invalid_request", message: z.prettifyError(asked.error) }, 400);
+      }
+      const seen = asked.data.preview;
       const d = await stored(drafts.claim(session.gitlabUserId, id, clock()));
       if (!d) {
         const known = await stored(drafts.get(session.gitlabUserId, id));
@@ -612,7 +707,7 @@ export function registerDraftRoutes(
       }
       let sent: Awaited<ReturnType<typeof send>>;
       try {
-        sent = await send(session, d, c.req.header("cookie"));
+        sent = await send(session, d, c.req.header("cookie"), seen);
       } catch (err) {
         console.warn(`Sending draft ${d.id} failed:`, (err as Error).message);
         sent = { outcome: "retry", result: "Something went wrong sending it; try again" };

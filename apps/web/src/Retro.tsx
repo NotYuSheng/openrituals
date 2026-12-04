@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { useUrlRequest } from "./nav.js";
 
 /** Seconds left on a timer, or null when there's none. */
 export function secondsLeft(endsAt: string | null, now: number): number | null {
@@ -48,6 +49,13 @@ export function RetroSection({ group }: { group: string }) {
   const [lead, setLead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
+  // A link can ask for a retro (?retro=, e.g. from a draft in the Inbox): open it.
+  const [wanted, done] = useUrlRequest("retro", "retro");
+  useEffect(() => {
+    if (!wanted || !retros) return;
+    if (retros.some((r) => r.id === wanted)) setOpen(wanted);
+    done();
+  }, [wanted, done, retros]);
 
   const load = useCallback(() => {
     fetchParsed(`/api/v1/retros?group=${g}`, (v) => RetroListSchema.parse(v))

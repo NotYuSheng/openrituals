@@ -18,6 +18,19 @@ export const DRAFT_STATUSES = ["pending", "approved", "rejected", "failed", "exp
 export const DraftStatusSchema = z.enum(DRAFT_STATUSES).meta({ id: "DraftStatus" });
 export type DraftStatus = z.infer<typeof DraftStatusSchema>;
 
+/**
+ * Where a GitLab change's draft can be changed before approving (#31): its preview is read
+ * from the stored plan, session or retro action, so changing that changes what's sent.
+ */
+export const DraftSourceSchema = z
+  .object({
+    page: z.enum(["planning", "session", "retro"]),
+    milestone: z.string().nullable().meta({ description: "The sprint's milestone ID" }),
+    retro: z.string().nullable().meta({ description: "The retro's ID" }),
+  })
+  .meta({ id: "DraftSource" });
+export type DraftSource = z.infer<typeof DraftSourceSchema>;
+
 export const DraftSchema = z
   .object({
     id: z.string(),
@@ -33,6 +46,10 @@ export const DraftSchema = z
     expiresAt: z.iso.datetime({ offset: true }),
     status: DraftStatusSchema,
     result: z.string().nullable().meta({ description: "What sending did, or why it failed" }),
+    changeIn: DraftSourceSchema.nullable().meta({
+      description:
+        "For a GitLab change that isn't edited here: the page where what it sends can be changed before approving; null otherwise",
+    }),
   })
   .meta({ id: "Draft" });
 export type Draft = z.infer<typeof DraftSchema>;

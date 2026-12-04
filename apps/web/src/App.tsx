@@ -219,7 +219,7 @@ export function App() {
           <SessionSection key={`${reload}:${group}`} group={group} />,
         );
       case "inbox":
-        return <InboxPage onChange={refreshPending} />;
+        return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
       case "settings":
         return meta.kind === "ok" ? (
           <SettingsPage key={`${reload}:${group}`} group={group} meta={meta.value} />

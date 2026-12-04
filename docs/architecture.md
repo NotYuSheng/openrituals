@@ -307,6 +307,13 @@ session, so the route's own checks (lead, api scope, plan rules) apply at that m
 failed send that's worth retrying (network, GitLab 5xx or 429) leaves the draft waiting with
 the reason; a claim older than ten minutes lapses, so a crash can't strand a draft.
 
+A GitLab change's text isn't edited in the Inbox: it's read from the stored plan, session or
+retro action, so the draft carries `changeIn` (the page, and the sprint or retro), and the
+Inbox links there ("Change in Planning"). The Inbox lists drafts with `?current=true`, which
+shows a waiting change as it would be sent now (shown only, never saved), and approving sends
+back the preview the person saw: if what would be sent differs, nothing is sent and the draft
+comes back with the newer preview to approve again.
+
 ## GitLab editions
 
 Built for **GitLab Free**. On start-up and on demand the API detects version and edition

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiTokensCard } from "./ApiTokens.js";
 import { fetchParsed, send } from "./api.js";
+import { openPage, PAGE_NAME, pageHref } from "./nav.js";
 
 /** "2 min ago", "3 h ago", "Tue 1 Dec". */
 function ago(iso: string, now = Date.now()): string {
@@ -35,11 +36,27 @@ const STATUS_WORD: Record<Draft["status"], string> = {
   expired: "Expired",
 };
 
+/** Where a GitLab change's draft is changed: the page and the sprint or retro to open. */
+export function changeLink(d: Draft): { href: string; open: () => void; name: string } | null {
+  const c = d.changeIn;
+  if (!c) return null;
+  const params: Record<string, string> = {
+    ...(c.milestone && { milestone: c.milestone }),
+    ...(c.retro && { retro: c.retro }),
+  };
+  return {
+    href: pageHref(c.page, d.group, params),
+    open: () => openPage(c.page, d.group, params),
+    name: PAGE_NAME[c.page],
+  };
+}
+
 /**
  * Inbox (#31): what agents would send as you, waiting for your approval. Approving sends it at
- * once, as you; you can edit the text first, or reject it. Also where agents connect.
+ * once, as you; you can edit the text first (or, for a GitLab change, change it where it lives),
+ * or reject it. Also where agents connect.
  */
-export function InboxPage({ onChange }: { onChange: () => void }) {
+export function InboxPage({ onChange, active }: { onChange: () => void; active: boolean }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -47,11 +64,15 @@ export function InboxPage({ onChange }: { onChange: () => void }) {
 
   const load = useCallback(() => {
     setError(null);
-    fetchParsed("/api/v1/drafts?status=all", (v) => DraftsResponseSchema.parse(v))
+    // current: GitLab changes as they'd be sent now, after changes in Planning, Session or Retro.
+    fetchParsed("/api/v1/drafts?status=all&current=true", (v) => DraftsResponseSchema.parse(v))
       .then((v) => setDrafts(v.drafts))
       .catch((err: Error) => setError(err.message));
   }, []);
-  useEffect(load, [load]);
+  // Kept mounted (edits and a new token survive leaving); fresh each time it's shown.
+  useEffect(() => {
+    if (active) load();
+  }, [active, load]);
 
   const pending = drafts?.filter((d) => d.status === "pending") ?? [];
   const decided = drafts?.filter((d) => d.status !== "pending").slice(0, 10) ?? [];
@@ -59,13 +80,22 @@ export function InboxPage({ onChange }: { onChange: () => void }) {
   const decide = async (d: Draft, action: "approve" | "reject") => {
     setError(null);
     try {
-      const done = DraftSchema.parse(await send("POST", `/api/v1/drafts/${d.id}/${action}`));
+      // Approving sends what's shown: if it changed since, nothing is sent and it comes back.
+      const done = DraftSchema.parse(
+        await send(
+          "POST",
+          `/api/v1/drafts/${d.id}/${action}`,
+          action === "approve" ? { preview: d.preview } : undefined,
+        ),
+      );
       setStatus(
         done.status === "approved"
           ? `Sent: ${done.result ?? d.title}.`
           : done.status === "rejected"
             ? `Rejected: ${d.title}.`
-            : `Couldn't send "${d.title}": ${done.result ?? "it failed"}.`,
+            : done.status === "pending"
+              ? `Not sent yet, "${d.title}": ${done.result ?? "try again"}.`
+              : `Couldn't send "${d.title}": ${done.result ?? "it failed"}.`,
       );
       load();
       onChange();
@@ -192,6 +222,7 @@ function DraftCard({
   onError: (message: string) => void;
 }) {
   const id = useId();
+  const change = changeLink(draft);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(draft.preview);
   const [busy, setBusy] = useState(false);
@@ -230,6 +261,7 @@ function DraftCard({
           {draft.agent} · {draft.group} · {ago(draft.createdAt)} · expires {day(draft.expiresAt)}
         </span>
       </div>
+      {draft.result && <p className="text-sm text-warn-ink">{draft.result}</p>}
       {editing ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-text`}>Text to send</Label>
@@ -292,6 +324,21 @@ function DraftCard({
                 onClick={() => setEditing(true)}
               >
                 Edit<span className="sr-only">: {draft.title}</span>
+              </Button>
+            )}
+            {change && (
+              <Button variant="outline" asChild>
+                <a
+                  href={change.href}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    change.open();
+                  }}
+                >
+                  Change in {change.name}
+                  <span className="sr-only">: {draft.title}</span>
+                </a>
               </Button>
             )}
             <Button
