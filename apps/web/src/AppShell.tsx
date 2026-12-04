@@ -124,10 +124,37 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   session: Presentation,
   availability: Users,
   settings: Settings,
+  inbox: Inbox,
 };
 
-/** Every page in one list: Today, then Sprint, Rituals and Team with their pages. */
-function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
+/** How many drafts wait, in words for screen readers and as a number to see. */
+function PendingBadge({ n, small = false }: { n: number; small?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "ml-auto rounded-full bg-primary px-1.5 font-semibold text-primary-foreground",
+        small ? "absolute -top-1 right-[calc(50%-22px)] text-[10px]" : "text-xs",
+      )}
+    >
+      {n}
+      <span className="sr-only"> {n === 1 ? "draft" : "drafts"} waiting</span>
+    </span>
+  );
+}
+
+/** Every page in one list: Today, then Sprint, Rituals and Team with their pages, then Inbox. */
+function NavList({
+  page,
+  group,
+  go,
+  pending,
+}: {
+  page: Page;
+  group: string;
+  go: Go;
+  /** Drafts waiting for approval, for the Inbox badge. */
+  pending: number;
+}) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
   const item = (p: Page) => {
@@ -149,6 +176,7 @@ function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
         >
           <Icon className="size-[18px] flex-none" aria-hidden="true" />
           {PAGE_NAME[p]}
+          {p === "inbox" && pending > 0 && <PendingBadge n={pending} />}
         </PageLink>
       </li>
     );
@@ -169,21 +197,7 @@ function NavList({ page, group, go }: { page: Page; group: string; go: Go }) {
           </ul>
         </div>
       ))}
-      <ul className="flex flex-col gap-0.5">
-        <li>
-          <span
-            aria-disabled="true"
-            title="Comes with drafts to approve"
-            className="flex min-h-11 items-center gap-3 rounded-md px-3 text-muted-foreground"
-          >
-            <Inbox className="size-[18px] flex-none" aria-hidden="true" />
-            Inbox
-            <span className="ml-auto rounded border border-dashed border-input px-1.5 text-xs">
-              soon
-            </span>
-          </span>
-        </li>
-      </ul>
+      <ul className="flex flex-col gap-0.5">{item("inbox")}</ul>
     </div>
   );
 }
@@ -214,6 +228,7 @@ export function Sidebar({
   me,
   onGroup,
   onSignOut,
+  pending,
 }: {
   page: Page;
   group: string;
@@ -221,6 +236,7 @@ export function Sidebar({
   me: Me;
   onGroup: (g: string) => void;
   onSignOut: () => void;
+  pending: number;
 }) {
   const [open, setOpen] = useState(false);
   // Widening past the phone layout leaves no drawer open over the sidebar.
@@ -240,7 +256,7 @@ export function Sidebar({
           <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          <NavList page={page} group={group} go={go} />
+          <NavList page={page} group={group} go={go} pending={pending} />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <SyncStatus group={group} />
@@ -271,7 +287,7 @@ export function Sidebar({
                 className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
                 onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
               >
-                <NavList page={page} group={group} go={go} />
+                <NavList page={page} group={group} go={go} pending={pending} />
               </nav>
               <div className="border-t border-border p-3">
                 <SyncStatus group={group} />
@@ -290,7 +306,17 @@ export function Sidebar({
 }
 
 /** Phone navigation: Today · Sprint · Rituals · Team · Inbox. */
-export function TabBar({ page, group, go }: { page: Page; group: string; go: Go }) {
+export function TabBar({
+  page,
+  group,
+  go,
+  pending,
+}: {
+  page: Page;
+  group: string;
+  go: Go;
+  pending: number;
+}) {
   const section = sectionOf(page);
   const item =
     "flex min-h-12 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold no-underline";
@@ -318,15 +344,21 @@ export function TabBar({ page, group, go }: { page: Page; group: string; go: Go 
       {tab(SECTION_HOME.sprint, "Sprint", section === "sprint")}
       {tab(SECTION_HOME.rituals, "Rituals", section === "rituals")}
       {tab(SECTION_HOME.team, "Team", section === "team")}
-      <span
-        aria-disabled="true"
-        title="Comes with drafts to approve"
-        className={cn(item, "text-muted-foreground")}
+      <PageLink
+        to="inbox"
+        group={group}
+        go={go}
+        current={page === "inbox"}
+        className={cn(
+          item,
+          "relative",
+          page === "inbox" ? "text-accent-foreground" : "text-muted-foreground",
+        )}
       >
-        {/* Not built yet: a dashed mark, not faded text, so the label keeps its contrast. */}
-        <span className="h-0 w-[22px] border-t-2 border-dashed border-muted-foreground/60" />
+        {mark(page === "inbox")}
         Inbox
-      </span>
+        {pending > 0 && <PendingBadge n={pending} small />}
+      </PageLink>
     </nav>
   );
 }

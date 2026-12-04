@@ -38,6 +38,7 @@ const PAGES = {
   session: "/rituals",
   availability: "/team",
   settings: "/team/settings",
+  inbox: "/inbox",
 };
 const WIDTHS = [
   { width: 1440, height: 1000 },

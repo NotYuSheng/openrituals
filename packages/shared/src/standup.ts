@@ -121,7 +121,15 @@ export const StandupFeedSchema = z
   .meta({ id: "StandupFeed" });
 export type StandupFeed = z.infer<typeof StandupFeedSchema>;
 
-const ShareResult = z.object({ ok: z.boolean(), error: z.string().nullable() });
+const ShareResult = z.object({
+  ok: z.boolean(),
+  error: z.string().nullable(),
+  draftId: z
+    .string()
+    .nullable()
+    .default(null)
+    .meta({ description: "Set when it became a draft waiting for approval (#31) instead" }),
+});
 
 export const StandupPostedSchema = StandupSchema.extend({
   shared: z.object({

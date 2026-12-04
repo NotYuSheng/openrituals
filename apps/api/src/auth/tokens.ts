@@ -240,6 +240,7 @@ export function tokenResolver(deps: {
           lastSeenAt: now(),
           via: {
             kind: "gitlab_pat",
+            name: "GitLab token",
             scopes: effectiveScopes(writes ? ["write:drafts"] : ["read"]),
           },
         };
@@ -264,7 +265,10 @@ export function tokenResolver(deps: {
     if (!t.lastUsedAt || now().getTime() - Date.parse(t.lastUsedAt) > TOUCH_EVERY_MS) {
       void deps.tokens.touch(t.id, now()).catch(() => undefined);
     }
-    return { ...signIn, via: { kind: "token", id: t.id, scopes: effectiveScopes(t.scopes) } };
+    return {
+      ...signIn,
+      via: { kind: "token", id: t.id, name: t.name, scopes: effectiveScopes(t.scopes) },
+    };
   };
 }
 

@@ -11,6 +11,7 @@ import {
   StandupPostedSchema,
   StandupReferencesSchema,
   StandupSchema,
+  scopesCanWrite,
   sharedProject,
   standupComment,
   standupDigest,
@@ -24,7 +25,10 @@ import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
+import type { Team } from "./directory.js";
+import { asDraft, type DraftStore, saveDraft } from "./drafts.js";
 import { postWebhook } from "./fetch-ics.js";
+import { settingsOf } from "./health.js";
 import {
   type AvailabilityDeps,
   errors,
@@ -167,6 +171,13 @@ const setIntegrationsRoute = createRoute({
 /** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
+/**
+ * Whether asking for ticket comments does anything: the sign-in can write to GitLab, and the
+ * request either writes directly or (an API token) its comments become drafts (#31).
+ */
+const commentsAvailable = (session: Session) =>
+  canWrite(session) || Boolean(session.via && scopesCanWrite(session.scopes));
+
 /** At most this many ticket comments per standup. */
 const MAX_COMMENTS = 10;
 
@@ -215,6 +226,8 @@ export function registerStandupRoutes(
     gitlab: GitLabClient | null;
     /** GitLab's address people open, for links in chat posts (#112). */
     gitlabUrl?: string | null;
+    /** Where an agent's outward writes wait for approval (#31). */
+    drafts: DraftStore;
   },
   clock: () => Date = () => new Date(),
 ) {
@@ -227,12 +240,40 @@ export function registerStandupRoutes(
     saved: Standup,
     ask: { chat: boolean; comment: boolean },
     refs: RefContext | undefined,
+    /** Set when an agent's outward writes become drafts (#31): saves one, returns its ID. */
+    draft: ((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null,
   ) {
     const when = longDate(saved.date);
-    let chat: { ok: boolean; error: string | null } | null = null;
-    // A chat post reaches people: from a token, it needs write:direct (drafts come with #31).
-    if (ask.chat && session.via && !session.via.scopes.includes("write:direct")) {
-      chat = { ok: false, error: whyCantWrite(session) };
+    /** Saves one draft; a failure is that item's error, never the whole request's. */
+    const saveOne = async (save: () => Promise<string>) => {
+      try {
+        return { ok: false, error: null, draftId: await save() };
+      } catch (err) {
+        console.warn("Saving a draft failed:", (err as Error).message);
+        return { ok: false, error: "Couldn't save it as a draft; try again", draftId: null };
+      }
+    };
+    let chat: { ok: boolean; error: string | null; draftId: string | null } | null = null;
+    if (ask.chat && draft) {
+      // Only a draft that could be sent: no webhook means it never could.
+      const hook = await stored(availability.store.chatWebhook(groupId)).catch(() => undefined);
+      if (hook === null) {
+        chat = { ok: false, error: "This team has no chat webhook set up", draftId: null };
+      } else {
+        const text = standupDigest(saved, who.name, when, refs);
+        chat = await saveOne(() =>
+          draft({
+            kind: "chat_post",
+            title: `Standup for the team chat, ${when}`,
+            preview: text,
+            editable: true,
+            payload: { kind: "chat_post", groupId, text },
+          }),
+        );
+      }
+    } else if (ask.chat && session.via && !session.via.scopes.includes("write:direct")) {
+      // No way to draft it here: a token without write:direct never posts directly.
+      chat = { ok: false, error: whyCantWrite(session), draftId: null };
     } else if (ask.chat) {
       try {
         const url = await stored(availability.store.chatWebhook(groupId));
@@ -240,7 +281,7 @@ export function registerStandupRoutes(
         await (availability.postWebhook ?? postWebhook)(url, {
           text: standupDigest(saved, who.name, when, refs),
         });
-        chat = { ok: true, error: null };
+        chat = { ok: true, error: null, draftId: null };
       } catch (err) {
         // The detail can name the webhook's host, which only leads may see.
         const detail = (err as Error).message;
@@ -250,27 +291,56 @@ export function registerStandupRoutes(
           error: who.lead
             ? detail
             : "The chat post failed; ask a lead to check the team's chat webhook",
+          draftId: null,
         };
       }
     }
-    const comments: { ref: string; ok: boolean; error: string | null }[] = [];
+    const comments: { ref: string; ok: boolean; error: string | null; draftId: string | null }[] =
+      [];
     if (ask.comment && !saved.notWorking) {
       for (const ref of saved.tickets.slice(0, MAX_COMMENTS)) {
         const m = REF.exec(ref);
         if (!m) {
-          comments.push({ ref, ok: false, error: "Not a ticket or merge request reference" });
-          continue;
-        }
-        if (!deps.gitlab) {
-          comments.push({ ref, ok: false, error: "GitLab isn't connected here" });
-          continue;
-        }
-        if (!canWrite(session)) {
           comments.push({
             ref,
             ok: false,
-            error: whyCantWrite(session),
+            error: "Not a ticket or merge request reference",
+            draftId: null,
           });
+          continue;
+        }
+        if (draft) {
+          // Only a draft that could be sent: GitLab connected and a sign-in that can write.
+          if (!deps.gitlab || !scopesCanWrite(session.scopes)) {
+            comments.push({
+              ref,
+              ok: false,
+              error: deps.gitlab
+                ? "Your GitLab sign-in can only read; OpenRituals needs the api scope"
+                : "GitLab isn't connected here",
+              draftId: null,
+            });
+            continue;
+          }
+          const body = standupComment(saved, when);
+          const one = await saveOne(() =>
+            draft({
+              kind: "ticket_comment",
+              title: `Standup comment on ${ref}, ${when}`,
+              preview: body,
+              editable: true,
+              payload: { kind: "ticket_comment", ref, body },
+            }),
+          );
+          comments.push({ ref, ...one });
+          continue;
+        }
+        if (!deps.gitlab) {
+          comments.push({ ref, ok: false, error: "GitLab isn't connected here", draftId: null });
+          continue;
+        }
+        if (!canWrite(session)) {
+          comments.push({ ref, ok: false, error: whyCantWrite(session), draftId: null });
           continue;
         }
         try {
@@ -286,11 +356,11 @@ export function registerStandupRoutes(
           );
           comments.push(
             res.ok
-              ? { ref, ok: true, error: null }
-              : { ref, ok: false, error: `GitLab answered ${res.status}` },
+              ? { ref, ok: true, error: null, draftId: null }
+              : { ref, ok: false, error: `GitLab answered ${res.status}`, draftId: null },
           );
         } catch (err) {
-          comments.push({ ref, ok: false, error: (err as Error).message });
+          comments.push({ ref, ok: false, error: (err as Error).message, draftId: null });
         }
       }
     }
@@ -311,7 +381,7 @@ export function registerStandupRoutes(
       return c.json(
         {
           chat: { configured: Boolean(url), url: me.lead ? url : null },
-          comments: { available: canWrite(session) },
+          comments: { available: commentsAvailable(session) },
           editable: me.lead,
         },
         200,
@@ -345,7 +415,7 @@ export function registerStandupRoutes(
       return c.json(
         {
           chat: { configured: Boolean(chatWebhookUrl), url: chatWebhookUrl },
-          comments: { available: canWrite(session) },
+          comments: { available: commentsAvailable(session) },
           editable: true,
         },
         200,
@@ -442,6 +512,27 @@ export function registerStandupRoutes(
     };
   }
 
+  /** For an agent whose outward writes become drafts (#31): how to save one; else null. */
+  async function drafting(
+    session: Session,
+    team: Team,
+    ask: { chat: boolean; comment: boolean },
+  ): Promise<((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null> {
+    if (!session.via || (!ask.chat && !ask.comment) || !deps.availability) return null;
+    let settings: Awaited<ReturnType<typeof settingsOf>>;
+    try {
+      settings = await settingsOf(deps.availability, team);
+    } catch (err) {
+      // Unsure whether it may go direct: it doesn't. Each draft save then reports the failure.
+      return async () => {
+        throw err;
+      };
+    }
+    if (!asDraft(session, settings)) return null;
+    const drafts = deps.drafts;
+    return async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id;
+  }
+
   app.openapi(referencesRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -521,6 +612,7 @@ export function registerStandupRoutes(
         saved,
         input.share,
         input.share.chat ? await refContext(session, team.group, saved.tickets) : undefined,
+        await drafting(session, team, input.share),
       );
       return c.json({ ...saved, shared }, 200);
     } catch (err) {

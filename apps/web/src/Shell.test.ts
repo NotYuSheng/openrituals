@@ -12,6 +12,8 @@ describe("team rules on Settings", () => {
       { name: "Red when work left is over", value: "1.5 × days left" },
       { name: "Red when a ticket can't fit", value: "on" },
       { name: "Red when a ticket is blocked", value: "on" },
+      { name: "Agents write directly", value: "no, drafts" },
+      { name: "Drafts expire after", value: "7 days" },
     ]);
   });
 

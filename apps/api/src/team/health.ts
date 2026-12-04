@@ -93,7 +93,7 @@ const patchSettingsRoute = createRoute({
 });
 
 /** Saved settings, keeping every value still valid and defaulting the rest. */
-async function settingsOf(deps: AvailabilityDeps, team: Team): Promise<TeamSettings> {
+export async function settingsOf(deps: AvailabilityDeps, team: Team): Promise<TeamSettings> {
   const { settings, dropped } = readTeamSettings(
     await stored(deps.store.getSettings(team.group.id)),
   );
@@ -204,11 +204,19 @@ export function registerHealthRoutes(
           403,
         );
       }
+      // Whether agents may skip drafts is for a person in a browser, never a token (#31).
+      if (change.agents && session.via) {
+        return c.json(
+          { error: "browser_only", message: "Change agent settings from a signed-in browser" },
+          403,
+        );
+      }
       const current = await settingsOf(availability, team);
       const merged = TeamSettingsSchema.safeParse({
         rag: { ...current.rag, ...change.rag },
         statusLabels: { ...current.statusLabels, ...change.statusLabels },
         planning: { ...current.planning, ...change.planning },
+        agents: { ...current.agents, ...change.agents },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);

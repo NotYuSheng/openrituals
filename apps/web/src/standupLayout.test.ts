@@ -123,15 +123,27 @@ describe("postedMessage", () => {
       postedMessage({
         ...base,
         shared: {
-          chat: { ok: true, error: null },
+          chat: { ok: true, error: null, draftId: null },
           comments: [
-            { ref: "my-team/core#1", ok: true, error: null },
-            { ref: "my-team/core#2", ok: false, error: "GitLab answered 403" },
+            { ref: "my-team/core#1", ok: true, error: null, draftId: null },
+            { ref: "my-team/core#2", ok: false, error: "GitLab answered 403", draftId: null },
           ],
         },
       }),
     ).toBe(
       "Posted. Sent to the chat. Commented on my-team/core#1. No comment on my-team/core#2: GitLab answered 403.",
+    );
+    // An agent's shares became drafts (#31).
+    expect(
+      postedMessage({
+        ...base,
+        shared: {
+          chat: { ok: false, error: null, draftId: "d1" },
+          comments: [{ ref: "my-team/core#1", ok: false, error: null, draftId: "d2" }],
+        },
+      }),
+    ).toBe(
+      "Posted. The chat post is waiting for approval in the Inbox. Comments on my-team/core#1 are waiting in the Inbox.",
     );
   });
 });

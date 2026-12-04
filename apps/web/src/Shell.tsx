@@ -7,7 +7,6 @@ import {
 } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ApiTokensCard } from "./ApiTokens.js";
 import { fetchParsed } from "./api.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
@@ -49,6 +48,11 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Red when work left is over", value: `${s.rag.redLoad} × days left` },
     { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
     { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
+    { name: "Agents write directly", value: s.agents.allowDirect ? "allowed" : "no, drafts" },
+    {
+      name: "Drafts expire after",
+      value: `${s.agents.draftExpiryDays} day${s.agents.draftExpiryDays === 1 ? "" : "s"}`,
+    },
   ];
 }
 
@@ -211,7 +215,6 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
 
         {group && <TimeOffTypesCard key={group} group={group} />}
       </div>
-      <ApiTokensCard />
       <EditionFeatures edition={ed.edition} />
       {editing && settings && (
         <TeamSettingsDialog

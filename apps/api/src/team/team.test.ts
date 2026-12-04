@@ -1347,7 +1347,7 @@ describe("sharing standups", () => {
       share: { chat: true },
     });
     const body = await res.json();
-    expect(body.shared).toEqual({ chat: { ok: true, error: null }, comments: [] });
+    expect(body.shared).toEqual({ chat: { ok: true, error: null, draftId: null }, comments: [] });
     expect(chat).toHaveLength(1);
     expect(chat[0]?.url).toBe(HOOK);
     expect(chat[0]?.body.text).toBe(
@@ -1378,6 +1378,7 @@ describe("sharing standups", () => {
     expect((await failed.json()).shared.chat).toEqual({
       ok: false,
       error: "The chat post failed; ask a lead to check the team's chat webhook",
+      draftId: null,
     });
     const lead = await (
       await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
@@ -1405,8 +1406,13 @@ describe("sharing standups", () => {
 
     const jordan = await (await post("jordan")).json();
     expect(jordan.shared.comments).toEqual([
-      { ref: "my-team/core#1", ok: true, error: null },
-      { ref: "not a ref", ok: false, error: "Not a ticket or merge request reference" },
+      { ref: "my-team/core#1", ok: true, error: null, draftId: null },
+      {
+        ref: "not a ref",
+        ok: false,
+        error: "Not a ticket or merge request reference",
+        draftId: null,
+      },
     ]);
     expect(gl.state.notes).toEqual([
       {
@@ -1465,47 +1471,141 @@ describe("standup references (#112)", () => {
   });
 });
 
-describe("API tokens and outward writes (#30)", () => {
-  it("lets a write:drafts token post a standup but not comment or chat; write:direct can", async () => {
-    const { as, app, gl, chat } = await setup();
-    await as("jordan").send("PATCH", "/api/v1/team-integrations?group=my-team", {
+describe("API tokens, drafts and approvals (#30, #31)", () => {
+  async function agentSetup() {
+    const t = await setup();
+    await t.as("jordan").send("PATCH", "/api/v1/team-integrations?group=my-team", {
       chatWebhookUrl: "https://chat.example/hook",
     });
     const token = async (scopes: string[]) =>
-      (await (await as("jordan").send("POST", "/api/v1/tokens", { name: "agent", scopes })).json())
-        .token as string;
-    const post = (t: string) =>
-      app.request("/api/v1/standups/mine?group=my-team&date=2026-11-23", {
-        method: "PUT",
-        headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          tickets: ["my-team/core#1"],
-          done: "Reviewed",
-          rag: "green",
-          share: { chat: true, comment: true },
-        }),
+      (
+        await (
+          await t.as("jordan").send("POST", "/api/v1/tokens", { name: "claude-code", scopes })
+        ).json()
+      ).token as string;
+    const withToken = (tok: string, method: string, path: string, body?: unknown) =>
+      t.app.request(path, {
+        method,
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
       });
+    const standup = (tok: string) =>
+      withToken(tok, "PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        tickets: ["my-team/core#1"],
+        done: "Reviewed",
+        rag: "green",
+        share: { chat: true, comment: true },
+      });
+    return { ...t, token, withToken, standup };
+  }
 
-    const drafts = await post(await token(["write:drafts"]));
-    expect(drafts.status).toBe(200); // the standup itself is saved
-    const d = await drafts.json();
-    expect(d.shared.chat).toEqual({
-      ok: false,
-      error: "This token can't write to GitLab or chat directly: it needs the write:direct scope",
+  it("turns an agent's chat post and ticket comments into drafts for its person", async () => {
+    const { as, gl, chat, token, withToken, standup } = await agentSetup();
+    const tok = await token(["write:drafts"]);
+    const res = await standup(tok);
+    expect(res.status).toBe(200); // the standup itself is saved
+    const shared = (await res.json()).shared;
+    expect(shared.chat).toMatchObject({ ok: false, error: null, draftId: expect.any(String) });
+    expect(shared.comments[0]).toMatchObject({
+      ref: "my-team/core#1",
+      draftId: expect.any(String),
     });
-    expect(d.shared.comments[0]).toMatchObject({ ok: false });
-    expect(d.shared.comments[0].error).toContain("write:direct");
-    expect(gl.state.notes).toHaveLength(0);
+    // Nothing reached people or GitLab.
     expect(chat).toHaveLength(0);
-    // The integrations answer tells an agent comments aren't open to this token.
-    const integrations = await (
-      await app.request("/api/v1/team-integrations?group=my-team", {
-        headers: { authorization: `Bearer ${await token(["write:drafts"])}` },
-      })
-    ).json();
-    expect(integrations.comments.available).toBe(false);
+    expect(gl.state.notes).toHaveLength(0);
 
-    // A token can't mint a calendar feed or a push subscription (they'd outlive it).
+    const inbox = await (await as("jordan").get("/api/v1/drafts")).json();
+    expect(
+      inbox.drafts.map(
+        (d: { kind: string; agent: string; editable: boolean }) =>
+          `${d.kind} ${d.agent} ${d.editable}`,
+      ),
+    ).toEqual([
+      expect.stringMatching(/^(chat_post|ticket_comment) claude-code true$/),
+      expect.stringMatching(/^(chat_post|ticket_comment) claude-code true$/),
+    ]);
+    // The agent can see its drafts, but never approve, edit or reject them.
+    expect((await withToken(tok, "GET", "/api/v1/drafts")).status).toBe(200);
+    const chatDraft = shared.chat.draftId;
+    expect((await withToken(tok, "POST", `/api/v1/drafts/${chatDraft}/approve`)).status).toBe(403);
+    expect(
+      (await withToken(tok, "PATCH", `/api/v1/drafts/${chatDraft}`, { text: "x" })).status,
+    ).toBe(403);
+    // Someone else can't see or decide them.
+    expect((await (await as("sam").get("/api/v1/drafts")).json()).drafts).toEqual([]);
+    expect((await as("sam").send("POST", `/api/v1/drafts/${chatDraft}/approve`)).status).toBe(404);
+  });
+
+  it("lets the person edit, approve (sent as them, once) or reject a draft", async () => {
+    const { as, gl, chat, token, standup } = await agentSetup();
+    const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const chatId = shared.chat.draftId;
+    const commentId = shared.comments[0].draftId;
+
+    const edited = await as("jordan").send("PATCH", `/api/v1/drafts/${chatId}`, {
+      text: "Sprint check: all green",
+    });
+    expect((await edited.json()).preview).toBe("Sprint check: all green");
+    const approved = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${chatId}/approve`)
+    ).json();
+    expect(approved).toMatchObject({ status: "approved", result: "Posted to the team chat" });
+    expect(chat.map((m) => m.body.text)).toEqual(["Sprint check: all green"]);
+    // Sent once: a second approval is refused.
+    expect((await as("jordan").send("POST", `/api/v1/drafts/${chatId}/approve`)).status).toBe(409);
+
+    // An edited comment can't sneak in a quick action.
+    await as("jordan").send("PATCH", `/api/v1/drafts/${commentId}`, { text: "Looks done\n/close" });
+    const c = await (await as("jordan").send("POST", `/api/v1/drafts/${commentId}/approve`)).json();
+    expect(c.status).toBe("approved");
+    expect(gl.state.notes).toEqual([
+      { path: "/api/v4/projects/my-team%2Fcore/issues/1/notes", body: "Looks done\n\\/close" },
+    ]);
+
+    // Rejecting sends nothing.
+    const again = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const r = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${again.chat.draftId}/reject`)
+    ).json();
+    expect(r.status).toBe("rejected");
+    expect(chat).toHaveLength(1);
+    const decided = await (await as("jordan").get("/api/v1/drafts?status=all")).json();
+    expect(decided.drafts.map((d: { status: string }) => d.status).sort()).toEqual([
+      "approved",
+      "approved",
+      "pending",
+      "rejected",
+    ]);
+  });
+
+  it("drafts even write:direct until the team allows direct writes, set from a browser only", async () => {
+    const { as, chat, token, withToken, standup } = await agentSetup();
+    const direct = await token(["write:direct"]);
+    const first = (await (await standup(direct)).json()).shared;
+    expect(first.chat.draftId).toEqual(expect.any(String));
+    expect(chat).toHaveLength(0);
+    // A token can't switch on direct writes, even a lead's.
+    const sneaky = await withToken(direct, "PATCH", "/api/v1/team-settings?group=my-team", {
+      agents: { allowDirect: true },
+    });
+    expect(sneaky.status).toBe(403);
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          agents: { allowDirect: true },
+        })
+      ).status,
+    ).toBe(200);
+    const second = (await (await standup(direct)).json()).shared;
+    expect(second.chat).toEqual({ ok: true, error: null, draftId: null });
+    expect(chat).toHaveLength(1);
+    // write:drafts still drafts when direct writes are allowed.
+    const drafted = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(drafted.chat.draftId).toEqual(expect.any(String));
+  });
+
+  it("keeps a token away from feeds, and the integrations answer honest", async () => {
+    const { app, token } = await agentSetup();
     const writer = await token(["write:direct"]);
     const feed = await app.request("/api/v1/calendar/feeds?group=my-team", {
       method: "POST",
@@ -1513,13 +1613,65 @@ describe("API tokens and outward writes (#30)", () => {
       body: JSON.stringify({ kind: "team" }),
     });
     expect(feed.status).toBe(403);
-    expect((await feed.json()).error).toBe("browser_only");
+    const integrations = await (
+      await app.request("/api/v1/team-integrations?group=my-team", {
+        headers: { authorization: `Bearer ${await token(["write:drafts"])}` },
+      })
+    ).json();
+    // Its comments become drafts, so asking for them does something.
+    expect(integrations.comments.available).toBe(true);
+  });
 
-    const direct = await (await post(await token(["write:direct"]))).json();
-    expect(direct.shared.chat).toEqual({ ok: true, error: null });
-    expect(direct.shared.comments[0]).toMatchObject({ ok: true });
-    expect(gl.state.notes).toHaveLength(1);
+  it("drafts only what could be sent, keeps a failed send waiting, and replaces stale copies", async () => {
+    const { as, chat, standup, token, setupWebhook } = await (async () => {
+      const t = await agentSetup();
+      return {
+        ...t,
+        setupWebhook: (url: string | null) =>
+          t
+            .as("jordan")
+            .send("PATCH", "/api/v1/team-integrations?group=my-team", { chatWebhookUrl: url }),
+      };
+    })();
+    // No webhook: the chat post is refused at once, not drafted.
+    await setupWebhook(null);
+    const none = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(none.chat).toEqual({
+      ok: false,
+      error: "This team has no chat webhook set up",
+      draftId: null,
+    });
+
+    // A webhook that fails: the draft stays waiting with why, and goes out once it works.
+    await setupWebhook("https://broken.example/h");
+    const first = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const tried = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${first.chat.draftId}/approve`)
+    ).json();
+    expect(tried).toMatchObject({
+      status: "pending",
+      result: "The chat webhook answered HTTP 404",
+    });
+    await setupWebhook("https://chat.example/hook");
+    const sent = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${first.chat.draftId}/approve`)
+    ).json();
+    expect(sent.status).toBe("approved");
     expect(chat).toHaveLength(1);
+
+    // A corrected standup replaces the waiting drafts of the same day.
+    const a = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const b = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const all = (await (await as("jordan").get("/api/v1/drafts?status=all")).json()).drafts as {
+      id: string;
+      status: string;
+      result: string | null;
+    }[];
+    expect(all.find((d) => d.id === a.chat.draftId)).toMatchObject({
+      status: "rejected",
+      result: "Replaced by a newer draft",
+    });
+    expect(all.find((d) => d.id === b.chat.draftId)?.status).toBe("pending");
   });
 });
 
