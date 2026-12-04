@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Seed a throwaway GitLab with the sample team for the Free-API spike (#3) and edition spike (#4).
+# Seed a throwaway GitLab with the sample team, for local development and the GitLab API probe
+# (scripts/gitlab-probe, from #3 and #4).
 # Needs: a running dev GitLab (dev/gitlab/docker-compose.yml), curl, jq.
 # Usage: dev/gitlab/seed.sh
 set -euo pipefail

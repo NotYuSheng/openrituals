@@ -9,22 +9,22 @@ Findings from spikes #3 (dates, time, status) and #4 (version and edition), run 
 | CE 18.5.4 (an older install)                              | `gitlab/gitlab-ce:18.5.4-ce.0` | 8930 |
 | EE 19.6.2 without a licence (= Free tier on the EE image) | `gitlab/gitlab-ee:latest`      | 8931 |
 
-Raw output: [`spikes/gitlab-free-api/results-*.txt`](../spikes/gitlab-free-api/).
+Raw output: [`scripts/gitlab-probe/results-*.txt`](../scripts/gitlab-probe/).
 Reproduce: start [`dev/gitlab`](../dev/gitlab/docker-compose.yml), then run
-`dev/gitlab/seed.sh` and `probe.sh` (see the spike README).
+`dev/gitlab/seed.sh` and `probe.sh` (see [`scripts/gitlab-probe/README.md`](../scripts/gitlab-probe/README.md)).
 
 ## Summary
 
-| Need                                             | CE 18.5       | CE 19.6          | EE 19.6, no licence | OpenRituals approach                                                     |
-| ------------------------------------------------ | ------------- | ---------------- | ------------------- | ------------------------------------------------------------------------ |
-| Issue **start date**                             | GraphQL only  | REST and GraphQL | REST and GraphQL    | Read and write through GraphQL work items                                |
-| Due date                                         | Yes           | Yes              | Yes                 | GraphQL work items                                                       |
-| Time estimate / spent                            | Yes (seconds) | Yes              | Yes                 | GraphQL `TimeTracking` widget                                            |
-| Status history                                   | Label events  | Label events     | Label events        | REST `resource_label_events`                                             |
-| Whole sprint in one call                         | Yes           | Yes              | Yes                 | [`sprint-query.graphql`](../spikes/gitlab-free-api/sprint-query.graphql) |
-| Scoped labels exclusive                          | No            | No               | No                  | OpenRituals enforces one status                                          |
-| `plan` in `/version`                             | **Missing**   | `free`           | `free`              | Use it when present, probe otherwise                                     |
-| Weight, health status, iteration, epic on issues | Absent        | Absent           | Absent              | Paid adapters only                                                       |
+| Need                                             | CE 18.5       | CE 19.6          | EE 19.6, no licence | OpenRituals approach                                                   |
+| ------------------------------------------------ | ------------- | ---------------- | ------------------- | ---------------------------------------------------------------------- |
+| Issue **start date**                             | GraphQL only  | REST and GraphQL | REST and GraphQL    | Read and write through GraphQL work items                              |
+| Due date                                         | Yes           | Yes              | Yes                 | GraphQL work items                                                     |
+| Time estimate / spent                            | Yes (seconds) | Yes              | Yes                 | GraphQL `TimeTracking` widget                                          |
+| Status history                                   | Label events  | Label events     | Label events        | REST `resource_label_events`                                           |
+| Whole sprint in one call                         | Yes           | Yes              | Yes                 | [`sprint-query.graphql`](../scripts/gitlab-probe/sprint-query.graphql) |
+| Scoped labels exclusive                          | No            | No               | No                  | OpenRituals enforces one status                                        |
+| `plan` in `/version`                             | **Missing**   | `free`           | `free`              | Use it when present, probe otherwise                                   |
+| Weight, health status, iteration, epic on issues | Absent        | Absent           | Absent              | Paid adapters only                                                     |
 
 ## Dates
 

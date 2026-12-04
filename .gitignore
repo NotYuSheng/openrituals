@@ -15,3 +15,6 @@ compose.override.yaml
 
 # Java caches PlantUML writes when it has no home directory
 **/.java/
+
+# A local run of the GitLab API probe; the recorded results are named per edition
+scripts/gitlab-probe/results-local*.txt

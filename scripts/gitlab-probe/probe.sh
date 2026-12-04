@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Probe what a GitLab instance's API exposes for OpenRituals' needs (#3, #4).
 # Prints a plain-text report. Run after seed.sh.
-# Usage: spikes/gitlab-free-api/probe.sh > spikes/gitlab-free-api/results-<edition>.txt
+# Usage: scripts/gitlab-probe/probe.sh > scripts/gitlab-probe/results-<edition>.txt
 set -uo pipefail
 
 GL=${GL:-http://127.0.0.1:8929}
