@@ -99,10 +99,21 @@ const FOCUS_PROBE = () => {
       break;
     }
   }
+  // An outline drawn inside the element (negative offset) sits on the element's own background.
+  const own = rgba(s.backgroundColor);
+  if (Number.parseFloat(s.outlineOffset) < 0 && own && own.a > 0.9) behind = own;
+  // A half-transparent control shows a half-transparent ring: count the opacity on the way up.
+  let opacity = 1;
+  for (let p = el; p; p = p.parentElement) opacity *= Number(getComputedStyle(p).opacity);
   let ring = false;
   let why = "no outline or ring";
   const oc = rgba(s.outlineColor);
-  if (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) >= 2 && oc && oc.a > 0.9) {
+  if (
+    s.outlineStyle !== "none" &&
+    Number.parseFloat(s.outlineWidth) >= 2 &&
+    oc &&
+    oc.a * opacity > 0.9
+  ) {
     ring = contrast(oc, behind) >= 3;
     why = ring ? "" : `outline contrast ${contrast(oc, behind).toFixed(1)}:1`;
   }
@@ -117,7 +128,7 @@ const FOCUS_PROBE = () => {
         .split(/\s+/)
         .map(Number.parseFloat);
       const spread = nums[3] ?? 0;
-      if (c && c.a > 0.9 && spread >= 2 && contrast(c, behind) >= 3) ring = true;
+      if (c && c.a * opacity > 0.9 && spread >= 2 && contrast(c, behind) >= 3) ring = true;
     }
     if (!ring && why === "no outline or ring") why = "only a faint or transparent shadow";
   }
