@@ -122,24 +122,14 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 
 ## See it in action
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/readme/today.png" alt="Today: the standup form with hints on what to write, a green, amber or red check of your due dates, and which teammates have posted"/></td>
-    <td width="50%"><img src="docs/readme/health.png" alt="Health: each person's reported colour next to the colour their tickets suggest, with capacity bars"/></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Today:</b> your standup next to the team's</td>
-    <td align="center"><b>Health:</b> reported RAG against computed RAG</td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/availability.png" alt="Availability: a grid of working days, time off and holidays per person, with the team's working patterns"/></td>
-    <td><img src="docs/readme/planning.png" alt="Planning: a sprint's tickets laid against each person's capacity, with the steps from goal to writing the plan to GitLab"/></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Availability:</b> time off, holidays and working patterns</td>
-    <td align="center"><b>Planning:</b> a sprint against each person's capacity</td>
-  </tr>
-</table>
+Thirty-five seconds through a sprint: the roadmap by person, project and status, a standup
+being written, Health's reported RAG against the computed one, availability, the calendar and planning.
+
+<div align="center">
+
+![OpenRituals tour: the roadmap switched between person, project and status lanes; a standup typed into Today with an amber due-date check; Health comparing reported and computed RAG; the availability grid; the month calendar with time off; and sprint planning against capacity](docs/readme/tour.gif)
+
+</div>
 
 <p align="center">
   <img src="docs/readme/today-phone.png" alt="Today on a phone" width="240"/>
@@ -148,7 +138,9 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 </p>
 <p align="center">On a phone, the daily tasks have their own layout.</p>
 
-Every screenshot shows the sample team the quick start creates.
+Everything here shows the sample team the quick start creates. The tour is recorded with
+[`scripts/record-demo.sh`](scripts/record-demo.sh) (Playwright drives, ffmpeg encodes), so it can be
+re-recorded after a UI change.
 
 ## How it works
 
