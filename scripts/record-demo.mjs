@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Records the README's tour of OpenRituals as a WebM (encoded to a GIF by record-demo.sh).
-// Playwright drives the sample team's app the way a person would: the roadmap and its views,
-// today's standup, health, availability, the calendar and planning. Nothing is saved: the tour
-// types into the standup form but never posts it.
+// Playwright drives the sample team's app the way a person would, most striking first: the
+// roadmap and its views, health's mismatches, availability, the calendar, then a standup.
+// Nothing is saved: the tour types into the standup form but never posts it.
 //
 // Signs in outside the recording (GitLab's pages aren't part of the tour), then records a fresh
 // page with that session. Headless video doesn't draw the mouse, so a dot stands in for it.
@@ -13,7 +13,7 @@
 //   DEMO_USER=… DEMO_PASSWORD=… CHROME_PATH=/path/to/chrome node scripts/record-demo.mjs out/
 // Use the sample team on the dev GitLab (see the README's quick start); credentials only ever
 // come from the environment.
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(`${process.env.NODE_PATH ?? process.cwd()}/`);
@@ -24,13 +24,14 @@ const base = process.env.BASE_URL ?? "http://127.0.0.1:8080";
 const group = process.env.GROUP ?? "my-team";
 const { DEMO_USER: user, DEMO_PASSWORD: password, CHROME_PATH: executablePath } = process.env;
 if (!user || !password) throw new Error("Set DEMO_USER and DEMO_PASSWORD");
-rmSync(out, { recursive: true, force: true });
+// Only earlier takes are removed: the folder itself may hold other things.
 mkdirSync(out, { recursive: true });
+for (const f of readdirSync(out)) if (f.endsWith(".webm")) rmSync(`${out}/${f}`);
 
 const SIZE = { width: 1280, height: 720 };
 /** A pause to read what just appeared, and a shorter one between steps. */
-const LOOK = 2200;
-const BEAT = 700;
+const LOOK = 1500;
+const BEAT = 350;
 
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 
@@ -43,8 +44,17 @@ await lp.locator("#user_login").fill(user);
 await lp.locator("#user_password").fill(password);
 await lp.locator('button[type=submit], [data-testid="sign-in-button"]').first().click();
 const authorize = lp.getByRole("button", { name: /Authorize/ });
-if (await authorize.isVisible({ timeout: 3000 }).catch(() => false)) await authorize.click();
-await lp.waitForURL((u) => u.href.startsWith(base), { timeout: 30_000 });
+// GitLab asks to authorise the app on a person's first sign-in only: either the Authorize
+// button appears or GitLab sends us straight back. (isVisible doesn't wait, so race the two.)
+const back = lp.waitForURL((u) => u.href.startsWith(base), { timeout: 30_000 });
+await Promise.race([
+  back,
+  authorize
+    .waitFor({ timeout: 30_000 })
+    .then(() => authorize.click())
+    .catch(() => {}),
+]);
+await back;
 const state = await login.storageState();
 await login.close();
 
@@ -82,9 +92,9 @@ async function press(locator) {
   if (!box) throw new Error(`Not on screen: ${locator}`);
   const to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(pointer.x, pointer.y);
-  await page.mouse.move(to.x, to.y, { steps: 18 });
+  await page.mouse.move(to.x, to.y, { steps: 10 });
   pointer = to;
-  await wait(250);
+  await wait(120);
   await page.mouse.down();
   await page.mouse.up();
 }
@@ -99,7 +109,7 @@ async function open(name) {
 /** Smooth scroll by a distance, for the parts of a page below the fold. */
 async function scroll(by) {
   await page.evaluate((y) => window.scrollBy({ top: y, behavior: "smooth" }), by);
-  await wait(1200);
+  await wait(700);
 }
 
 await page.goto(`${base}/?group=${group}`);
@@ -107,7 +117,8 @@ await page.waitForLoadState("networkidle");
 await page.mouse.move(pointer.x, pointer.y);
 await wait(LOOK);
 
-// Roadmap: the lanes by person, then by project and by status, and back.
+// Most striking first: a README visitor decides in seconds.
+// Roadmap: overdue tails up to today, then the same sprint by project and by status.
 await press(page.getByRole("radio", { name: "Project" }));
 await wait(LOOK);
 await press(page.getByRole("radio", { name: "Status" }));
@@ -115,33 +126,27 @@ await wait(LOOK);
 await press(page.getByRole("radio", { name: "Person" }));
 await wait(BEAT);
 
-// Today: the standup form, filled in but not posted.
-await open("Today");
-await press(page.getByLabel("Done since last update"));
-await page.keyboard.type("Merged the webhook retry fix; staging alerts now reach chat.", {
-  delay: 28,
-});
-await press(page.getByLabel("Doing next"));
-await page.keyboard.type("Load-test harness, then review Sam's MR.", { delay: 28 });
-await press(page.getByRole("radio", { name: /Amber/ }));
-await wait(LOOK);
-
-// Health: what people report next to what their tickets say.
+// Health: what people report next to what their tickets say, down to a mismatch.
 await open("Health");
-await wait(BEAT);
-await scroll(380);
+await wait(LOOK);
+await page.getByText("Mismatch: worth a check-in").first().scrollIntoViewIfNeeded();
 await wait(LOOK);
 
-// Availability: working patterns, time off and holidays.
+// Availability: working patterns, time off of the team's own types, holidays.
 await open("Availability");
 await wait(LOOK);
 
-// Calendar: the month at a glance.
+// Calendar: the month, time off in each type's colours.
 await open("Calendar");
 await wait(LOOK);
 
-// Planning: the sprint against each person's capacity.
-await open("Planning");
+// Today: a standup written in seconds (not posted).
+await open("Today");
+await press(page.getByLabel("Done since last update"));
+await page.keyboard.type("Merged the webhook retry fix.", { delay: 12 });
+await press(page.getByLabel("Doing next"));
+await page.keyboard.type("Load-test harness, then review Sam's MR.", { delay: 12 });
+await press(page.getByRole("radio", { name: /Amber/ }));
 await wait(LOOK);
 
 await page.close();

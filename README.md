@@ -122,12 +122,12 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 
 ## See it in action
 
-Thirty-five seconds through a sprint: the roadmap by person, project and status, a standup
-being written, Health's reported RAG against the computed one, availability, the calendar and planning.
+A sprint in thirteen seconds: the roadmap by person, project and status, Health catching a
+report that doesn't match the tickets, availability, the calendar, and a standup written.
 
 <div align="center">
 
-![OpenRituals tour: the roadmap switched between person, project and status lanes; a standup typed into Today with an amber due-date check; Health comparing reported and computed RAG; the availability grid; the month calendar with time off; and sprint planning against capacity](docs/readme/tour.gif)
+![OpenRituals tour: the roadmap switched between person, project and status lanes; Health showing a person who reported amber while their tickets say red; the availability grid; the month calendar with time off in each type's colour; and a standup typed into Today with an amber due-date check](docs/readme/tour.gif)
 
 </div>
 
