@@ -39,7 +39,8 @@ Clean up: `docker compose -p <name> -f dev/gitlab/docker-compose.yml down -v`.
 
 - `dev/gitlab/seed.sh` (moved there for local dev): users Alex, Sam, Jordan; group `my-team`; projects `core`, `infra`, `app`,
   `docs`; `status::` labels; milestone "Sprint 2"; eight issues with dates, estimates and
-  time spent; a status history on one issue; one closed issue.
+  time spent; a status history on one issue; one closed issue; and in `core`, a repository
+  (`main`), a `retry-timeouts` branch and an open merge request assigned to Sam.
 - `probe.sh`: prints what the API returns for each question.
 - `sprint-query.graphql`: the one-call sprint query OpenRituals will use.
 - `results-*.txt`: output from CE 19.6.2, CE 18.5.4 and EE 19.6.2 without a licence.

@@ -95,4 +95,43 @@ echo "== closed issue for planned-vs-delivered"
 DIID=$(get "projects/$CORE/issues?search=Spike:%20webhooks&in=title" | jq '.[0].iid')
 put "projects/$CORE/issues/$DIID" -d "state_event=close" >/dev/null
 
+
+echo "== merge request (standups can pick and mention it, #112)"
+# Each step stops the script with a message rather than carrying on with "null".
+die() { echo "seed: $*" >&2; exit 1; }
+# A repository first: the sample projects start empty.
+BRANCHES=$(get "projects/$CORE/repository/branches" | jq -e 'if type == "array" then length else error end') ||
+  die "couldn't list core's branches"
+if [ "$BRANCHES" = 0 ]; then
+  post "projects/$CORE/repository/commits" -H "Content-Type: application/json" -d '{
+    "branch": "main", "commit_message": "Start the core project",
+    "actions": [{"action": "create", "file_path": "README.md", "content": "# core\n"}]}' |
+    jq -e '.id' >/dev/null || die "couldn't make core's first commit"
+fi
+MAIN=$(get "projects/$CORE" | jq -er '.default_branch // empty') || die "core has no default branch"
+# Any state: a merged MR is done, a closed one is reopened, only a missing one is made.
+read -r MR MR_STATE < <(get "projects/$CORE/merge_requests?state=all&source_branch=retry-timeouts" |
+  jq -r '(map(select(.state == "opened")) + map(select(.state == "merged")) + .)[0] // {} | "\(.iid // "") \(.state // "")"')
+case "$MR_STATE" in
+  opened) put "projects/$CORE/merge_requests/$MR" -d "assignee_id=${UID_[sam]}" >/dev/null ;;
+  merged) echo "  my-team/core!$MR was merged; leaving it" ;;
+  closed)
+    put "projects/$CORE/merge_requests/$MR" -d "state_event=reopen" -d "assignee_id=${UID_[sam]}" |
+      jq -e '.state == "opened"' >/dev/null || die "couldn't reopen my-team/core!$MR"
+    ;;
+  *)
+    if [ -z "$(get "projects/$CORE/repository/branches/retry-timeouts" | jq -r '.name // empty')" ]; then
+      post "projects/$CORE/repository/commits" -H "Content-Type: application/json" -d "{
+        \"branch\": \"retry-timeouts\", \"start_branch\": \"$MAIN\",
+        \"commit_message\": \"Retry the parser on timeouts\",
+        \"actions\": [{\"action\": \"create\", \"file_path\": \"RETRY.md\", \"content\": \"Retry on timeouts, three times.\\n\"}]}" |
+        jq -e '.id' >/dev/null || die "couldn't create the retry-timeouts branch"
+    fi
+    MR=$(post "projects/$CORE/merge_requests" -d "source_branch=retry-timeouts" -d "target_branch=$MAIN" \
+         --data-urlencode "title=Retry the parser on timeouts" -d "assignee_id=${UID_[sam]}" | jq -e '.iid') ||
+      die "couldn't open the merge request"
+    ;;
+esac
+[ "$MR_STATE" = merged ] || echo "  my-team/core!$MR, open, assigned to Sam"
+
 echo "done: group=$GID milestone=$MID core=$CORE"
