@@ -1,6 +1,6 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { currentSprint, MARK, offReason } from "./standupLayout.js";
+import { currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
   group: { id: 5, path: "my-team", name: "My Team" },
@@ -178,5 +178,49 @@ describe("standup page texts", () => {
     );
     expect(dayTag(undefined, "off", "exam")).toEqual({ text: "Off: exam", tone: "plain" });
     expect(dayTag(undefined, "due", null)).toEqual({ text: "Not posted", tone: "accent" });
+  });
+});
+
+describe("ticket choices", () => {
+  const issue = (n: number, who: string[]) => ({
+    ref: `my-team/core#${n}`,
+    title: n === 7 ? "Parser retry" : `Ticket ${n}`,
+    assignees: who.map((username) => ({ username })),
+  });
+  const items = Array.from({ length: 30 }, (_, i) => issue(i + 1, i < 12 ? ["sam"] : ["alex"]));
+  const mrs = [{ ref: "my-team/core!3", title: "Docs" }];
+  const base = {
+    items,
+    mergeRequests: mrs,
+    picked: [],
+    myUsername: "sam",
+    showAll: false,
+    query: "",
+    expanded: false,
+  };
+
+  it("offers yours first, a few at a time, and the rest on request", () => {
+    const r = ticketChoices(base);
+    expect(r.shown).toHaveLength(8);
+    expect(r.total).toBe(13); // 12 of Sam's issues and one merge request
+    expect(r.more).toBe(5);
+    expect(ticketChoices({ ...base, expanded: true }).shown).toHaveLength(13);
+    expect(ticketChoices({ ...base, showAll: true }).total).toBe(31);
+  });
+
+  it("never treats everyone's tickets as yours when your username is unknown", () => {
+    expect(ticketChoices({ ...base, myUsername: undefined }).total).toBe(1); // just the MR
+  });
+
+  it("keeps picked ones first and always shown, and filters by number or title", () => {
+    const picked = ["my-team/core#20", "my-team/core#21"];
+    const r = ticketChoices({ ...base, picked, showAll: true });
+    expect(r.shown.slice(0, 2).map((c) => c.ref)).toEqual(picked);
+    expect(ticketChoices({ ...base, query: "retry" }).shown.map((c) => c.ref)).toEqual([
+      "my-team/core#7",
+    ]);
+    expect(ticketChoices({ ...base, query: "core#1" }).shown.map((c) => c.ref)).toContain(
+      "my-team/core#12",
+    );
   });
 });

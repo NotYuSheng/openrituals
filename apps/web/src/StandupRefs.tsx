@@ -209,7 +209,8 @@ export function RefTextarea({
         // Caret moves by arrows, Home or End re-read what's being typed (or close the list).
         onSelect={(e) => look(e.currentTarget)}
         onBlur={() => setTyped(null)}
-        className="bg-card text-sm"
+        // The kit textarea grows with its text; start it tall enough to write a few lines.
+        className="min-h-36 bg-card text-sm"
       />
       <ul
         id={listId}

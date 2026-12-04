@@ -66,3 +66,47 @@ export const dayLabel = (iso: string) =>
     day: "numeric",
     timeZone: "UTC",
   });
+
+/** Ticket chips shown before "Show more" (a sprint can hold hundreds). */
+export const TICKET_CHOICES_SHOWN = 8;
+
+/**
+ * Which tickets and merge requests the standup offers to pick, in order: the ones already
+ * picked, then yours (assigned issues, your merge requests), then everyone else's when asked.
+ * A filter matches the reference or the title; the list stops at `limit` unless expanded.
+ * Nobody's tickets count as yours when your username isn't known (never everyone's).
+ */
+export function ticketChoices<T extends { ref: string; title: string }>(opts: {
+  items: readonly (T & { assignees: readonly { username: string }[] })[];
+  mergeRequests: readonly T[];
+  picked: readonly string[];
+  myUsername: string | null | undefined;
+  showAll: boolean;
+  query: string;
+  expanded: boolean;
+  limit?: number;
+}): { shown: T[]; more: number; total: number } {
+  const mine = (i: { assignees: readonly { username: string }[] }) =>
+    Boolean(opts.myUsername && i.assignees.some((a) => a.username === opts.myUsername));
+  const picked = new Set(opts.picked);
+  const rank = (c: T) => (picked.has(c.ref) ? 0 : 1);
+  const pool: T[] = [
+    ...opts.items.filter((i) => picked.has(i.ref) || mine(i)),
+    ...opts.mergeRequests,
+    ...(opts.showAll ? opts.items.filter((i) => !picked.has(i.ref) && !mine(i)) : []),
+  ];
+  const seen = new Set<string>();
+  const q = opts.query.trim().toLowerCase();
+  const matching = pool
+    .filter((c) => !seen.has(c.ref) && seen.add(c.ref))
+    .filter((c) => !q || c.ref.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
+    // Stable: picked first, the rest in the order above.
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
+    .map(({ c }) => c);
+  const limit = opts.limit ?? TICKET_CHOICES_SHOWN;
+  // Picked ones always show, even past the limit.
+  const keep = Math.max(limit, matching.filter((c) => picked.has(c.ref)).length);
+  const shown = opts.expanded ? matching : matching.slice(0, keep);
+  return { shown, more: matching.length - shown.length, total: matching.length };
+}
