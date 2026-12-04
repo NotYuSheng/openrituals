@@ -98,7 +98,7 @@ export function agoText(iso: string, now: number) {
   return h < 48 ? `${h} h ago` : `${Math.floor(h / 24)} days ago`;
 }
 
-const Logo = () => (
+export const Logo = () => (
   <svg
     width="24"
     height="24"

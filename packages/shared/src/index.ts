@@ -8,6 +8,15 @@ export const MetaSchema = z
     gitlabUrl: z.url().nullable().meta({ example: "https://gitlab.example.com" }),
     signIn: z.object({
       gitlab: z.boolean().meta({ description: "Whether GitLab sign-in is configured" }),
+      // A default, so a newer web app still reads an older API's meta during a deploy.
+      scopes: z
+        .array(z.string())
+        .default([])
+        .meta({
+          description:
+            "OAuth scopes asked of GitLab at sign-in, to tell people what access they give; empty when sign-in isn't configured",
+          example: ["openid", "profile", "email", "read_api"],
+        }),
     }),
     defaultGroup: z
       .string()

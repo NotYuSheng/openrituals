@@ -60,6 +60,20 @@
               "gitlab": {
                 "type": "boolean",
                 "description": "Whether GitLab sign-in is configured"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "OAuth scopes asked of GitLab at sign-in, to tell people what access they give; empty when sign-in isn't configured",
+                "example": [
+                  "openid",
+                  "profile",
+                  "email",
+                  "read_api"
+                ]
               }
             },
             "required": [

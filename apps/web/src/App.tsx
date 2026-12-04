@@ -11,18 +11,12 @@ import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
 import { SettingsPage } from "./Shell.js";
+import { SignInCard, type SignInState } from "./SignIn.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
 type Load<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
-
-const SIGNIN_ERRORS: Record<string, string> = {
-  expired: "The sign-in took too long or was started in another browser. Try again.",
-  state_mismatch: "The sign-in couldn't be verified. Try again.",
-  access_denied: "You declined access on GitLab.",
-  gitlab_error: "GitLab didn't accept the sign-in. Check the OAuth application settings.",
-};
 
 async function getJson(url: string) {
   const res = await fetch(url, { credentials: "same-origin" });
@@ -108,6 +102,17 @@ export function App() {
   );
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
+  // Signed out, or we can't tell: the sign-in card says which, with a next step.
+  const signInState: SignInState | null =
+    meta.kind === "error"
+      ? { kind: "api_unreachable", message: meta.message }
+      : meta.kind !== "ok"
+        ? null
+        : me.kind === "error"
+          ? { kind: "me_failed", meta: meta.value, message: me.message }
+          : me.kind === "ok" && !me.value
+            ? { kind: "signed_out", meta: meta.value, error: signinError }
+            : null;
   const needGroup = (
     <p className="mt-6 text-muted-foreground">Choose a team with the team switcher.</p>
   );
@@ -175,13 +180,7 @@ export function App() {
           onGroup={chooseGroup}
           onSignOut={signOut}
         />
-      ) : (
-        <header className="border-b border-border bg-card">
-          <div className="mx-auto flex min-h-15 max-w-[1360px] items-center px-4 sm:px-6">
-            <span className="text-base font-bold">OpenRituals</span>
-          </div>
-        </header>
-      )}
+      ) : null}
       <div className={signedIn ? "md:pl-60" : undefined}>
         <main
           id="main"
@@ -190,34 +189,7 @@ export function App() {
         >
           <OfflineBanner />
 
-          {signinError && (
-            <p role="alert" className="mt-3 text-warn-ink">
-              {SIGNIN_ERRORS[signinError] ?? `Sign-in failed (${signinError}).`}
-            </p>
-          )}
-
-          {meta.kind === "error" && (
-            <p role="alert" className="mt-3 text-warn-ink">
-              API not reachable: {meta.message}
-            </p>
-          )}
-
-          {meta.kind === "ok" && me.kind === "error" && (
-            <section
-              aria-label="Sign-in status"
-              className="mt-3 flex flex-wrap items-center gap-3 [&_a]:text-primary [&_a]:underline"
-            >
-              <p role="alert" className="w-full text-warn-ink">
-                Couldn't check your sign-in: {me.message}
-              </p>
-              <Button variant="outline" onClick={loadMe}>
-                Try again
-              </Button>
-              {meta.value.signIn.gitlab && (
-                <a href={`/auth/login?returnTo=${returnTo}`}>Sign in with GitLab again</a>
-              )}
-            </section>
-          )}
+          {signInState && <SignInCard state={signInState} returnTo={returnTo} onRetry={loadMe} />}
 
           {signedIn &&
             // Pages are mounted on first visit and kept, so switching back keeps their state
@@ -230,25 +202,7 @@ export function App() {
                 </div>
               ))}
 
-          {meta.kind === "ok" && me.kind === "ok" && !me.value && (
-            <section aria-label="Sign in" className="mt-6">
-              {meta.value.signIn.gitlab ? (
-                <a
-                  href={`/auth/login?returnTo=${returnTo}`}
-                  className="inline-flex min-h-11 items-center rounded-lg bg-primary px-5 font-semibold text-primary-foreground no-underline"
-                >
-                  Sign in with GitLab
-                </a>
-              ) : (
-                <p>
-                  GitLab sign-in isn't configured yet. See{" "}
-                  <code className="font-mono text-sm">docs/setup-gitlab-oauth.md</code>.
-                </p>
-              )}
-            </section>
-          )}
-
-          {meta.kind === "ok" && (
+          {signedIn && meta.kind === "ok" && (
             <p className="mt-8 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
               API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
               <a href="/docs">API docs</a>

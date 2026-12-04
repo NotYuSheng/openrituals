@@ -11,7 +11,7 @@ describe("api", () => {
       name: "OpenRituals",
       version: "1.2.3",
       gitlabUrl: "https://gitlab.example.com",
-      signIn: { gitlab: false },
+      signIn: { gitlab: false, scopes: [] },
       defaultGroup: null,
     });
   });
