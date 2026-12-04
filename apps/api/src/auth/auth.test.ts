@@ -56,6 +56,11 @@ function fakeGitLab() {
         web_url: `${GITLAB_PUBLIC}/sam`,
       });
     }
+    if (url.pathname === "/api/v4/version") {
+      if (!auth || !valid.has(auth.replace("Bearer ", "")))
+        return new Response("{}", { status: 401 });
+      return Response.json({ version: "19.6.2", revision: "abc", enterprise: false, plan: "free" });
+    }
     if (url.pathname === "/api/v4/groups") {
       if (!auth || !valid.has(auth.replace("Bearer ", "")))
         return new Response("{}", { status: 401 });
@@ -124,6 +129,28 @@ async function signIn(t: ReturnType<typeof setup>, returnTo = "/sprint") {
   );
   return { login, authorize, callback, session: cookieValue(callback, "or_session") };
 }
+
+describe("GitLab edition", () => {
+  it("is read with the person's token, kept, and detected again on request", async () => {
+    const t = setup();
+    const { session } = await signIn(t);
+    const headers = { cookie: `or_session=${session}` };
+    const res = await t.app.request("/api/v1/gitlab/edition?group=my-team", { headers });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      version: "19.6.2",
+      plan: "free",
+      source: "community",
+      features: { iterations: false },
+    });
+    await t.app.request("/api/v1/gitlab/edition", { headers });
+    expect(t.gl.calls.filter((c) => c.url === "/api/v4/version")).toHaveLength(1);
+    // Detect again within a minute: the last result, no new call.
+    const again = await t.app.request("/api/v1/gitlab/edition/detect", { method: "POST", headers });
+    expect(again.status).toBe(200);
+    expect(t.gl.calls.filter((c) => c.url === "/api/v4/version")).toHaveLength(1);
+  });
+});
 
 describe("GitLab sign-in", () => {
   it("redirects to GitLab's browser URL with PKCE and a state cookie", async () => {
