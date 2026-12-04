@@ -301,26 +301,31 @@ export function Roadmap({
                         className="flex shrink-0 flex-col gap-0.5 px-4 py-2"
                         style={{ width: LABEL_W }}
                       >
-                        <div className="flex items-center gap-1.5">
-                          <a
-                            href={bar.item.webUrl}
-                            title={bar.item.ref}
-                            className="min-w-0 truncate font-mono text-xs text-primary no-underline hover:underline"
-                          >
-                            {bar.item.ref}
-                          </a>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
-                              CHIP[bar.status],
-                            )}
-                          >
-                            {STATUS_LABEL[bar.status]}
+                        {/* Reference, status and title are one link: a 44 px target. */}
+                        <a
+                          href={bar.item.webUrl}
+                          className="group flex min-h-11 min-w-0 flex-col justify-center gap-0.5 text-foreground no-underline"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              title={bar.item.ref}
+                              className="min-w-0 truncate font-mono text-xs text-primary group-hover:underline"
+                            >
+                              {bar.item.ref}
+                            </span>
+                            <span
+                              className={cn(
+                                "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
+                                CHIP[bar.status],
+                              )}
+                            >
+                              {STATUS_LABEL[bar.status]}
+                            </span>
                           </span>
-                        </div>
-                        <span className="truncate" title={bar.item.title}>
-                          {bar.item.title}
-                        </span>
+                          <span className="truncate" title={bar.item.title}>
+                            {bar.item.title}
+                          </span>
+                        </a>
                         <span
                           className={cn(
                             "text-xs",
@@ -533,18 +538,19 @@ function TrayGroup({
             key={item.ref}
             className="flex flex-col gap-1 rounded-lg border border-dashed border-input bg-[#fbfbfc] p-3"
           >
-            <div className="flex items-center gap-2">
-              <a
-                href={item.webUrl}
-                className="font-mono text-xs text-primary no-underline hover:underline"
-              >
+            <span className="ml-auto text-xs text-muted-foreground">
+              {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+            </span>
+            {/* Reference and title are one link: a 44 px target. */}
+            <a
+              href={item.webUrl}
+              className="group flex min-h-11 flex-col justify-center gap-0.5 text-foreground no-underline"
+            >
+              <span className="font-mono text-xs break-all text-primary group-hover:underline">
                 {item.ref}
-              </a>
-              <span className="ml-auto text-xs text-muted-foreground">
-                {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}
               </span>
-            </div>
-            <span className="font-medium">{item.title}</span>
+              <span className="font-medium">{item.title}</span>
+            </a>
             <span className="text-xs text-warn-ink">Missing: {missing.join(", ")}</span>
           </li>
         ))}
@@ -628,24 +634,27 @@ export function RoadmapList({
                   key={bar.item.ref}
                   className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5"
                 >
-                  <div className="flex items-center gap-2">
-                    <a
-                      href={bar.item.webUrl}
-                      title={bar.item.ref}
-                      className="min-w-0 truncate font-mono text-xs text-primary no-underline"
-                    >
-                      {bar.item.ref}
-                    </a>
-                    <span
-                      className={cn(
-                        "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
-                        CHIP[bar.status],
-                      )}
-                    >
-                      {STATUS_LABEL[bar.status]}
+                  {/* One link, a 44 px target; on touch there's no tooltip, so the
+                      reference wraps rather than being cut short. */}
+                  <a
+                    href={bar.item.webUrl}
+                    className="flex min-h-11 min-w-0 flex-col justify-center gap-1 text-foreground no-underline"
+                  >
+                    <span className="flex min-w-0 items-start gap-2">
+                      <span className="min-w-0 font-mono text-xs break-all text-primary">
+                        {bar.item.ref}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
+                          CHIP[bar.status],
+                        )}
+                      >
+                        {STATUS_LABEL[bar.status]}
+                      </span>
                     </span>
-                  </div>
-                  <span>{bar.item.title}</span>
+                    <span>{bar.item.title}</span>
+                  </a>
                   <span
                     className={cn(
                       "text-xs",
