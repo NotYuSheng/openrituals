@@ -65,3 +65,14 @@ export function whyCantWrite(session: Session): string {
   }
   return "Your GitLab sign-in can only read; OpenRituals needs the api scope";
 }
+
+/**
+ * Refuses API tokens (#30) on what only a browser sign-in may do: managing tokens, signing out,
+ * making calendar feeds or push subscriptions. Each is a credential or acts on the browser's
+ * own session, so a token could otherwise outlive its revocation or sign its owner out.
+ */
+export function browserOnly(session: Session): ApiError | null {
+  return session.via
+    ? { error: "browser_only", message: "Do this from a signed-in browser, not with a token" }
+    : null;
+}

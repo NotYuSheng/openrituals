@@ -61,6 +61,7 @@ export function ApiTokensCard() {
   const createButton = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(() => {
+    setError(null);
     fetchParsed("/api/v1/tokens", (v) => ApiTokensResponseSchema.parse(v))
       .then((v) => setTokens(v.tokens))
       .catch((err: Error) => setError(err.message));
@@ -69,6 +70,7 @@ export function ApiTokensCard() {
 
   const revoke = async (t: ApiToken) => {
     if (!window.confirm(`Revoke "${t.name}"? Anything using it stops working at once.`)) return;
+    setError(null);
     try {
       await send("DELETE", `/api/v1/tokens/${t.id}`);
       setStatus(`Revoked "${t.name}".`);

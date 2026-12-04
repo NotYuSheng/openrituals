@@ -1491,7 +1491,7 @@ describe("API tokens and outward writes (#30)", () => {
     const d = await drafts.json();
     expect(d.shared.chat).toEqual({
       ok: false,
-      error: "This token can't post to chat directly: it needs the write:direct scope",
+      error: "This token can't write to GitLab or chat directly: it needs the write:direct scope",
     });
     expect(d.shared.comments[0]).toMatchObject({ ok: false });
     expect(d.shared.comments[0].error).toContain("write:direct");
@@ -1504,6 +1504,16 @@ describe("API tokens and outward writes (#30)", () => {
       })
     ).json();
     expect(integrations.comments.available).toBe(false);
+
+    // A token can't mint a calendar feed or a push subscription (they'd outlive it).
+    const writer = await token(["write:direct"]);
+    const feed = await app.request("/api/v1/calendar/feeds?group=my-team", {
+      method: "POST",
+      headers: { authorization: `Bearer ${writer}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "team" }),
+    });
+    expect(feed.status).toBe(403);
+    expect((await feed.json()).error).toBe("browser_only");
 
     const direct = await (await post(await token(["write:direct"]))).json();
     expect(direct.shared.chat).toEqual({ ok: true, error: null });

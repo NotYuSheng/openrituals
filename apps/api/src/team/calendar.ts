@@ -18,7 +18,7 @@ import {
 import { randomToken, sha256 } from "../auth/crypto.js";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session, SessionStore } from "../auth/sessions.js";
-import { json, unauthenticated } from "../http.js";
+import { browserOnly, json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { toIcs } from "./ics-writer.js";
@@ -399,6 +399,8 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group);
@@ -414,6 +416,8 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability, publicUrl } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     if (!publicUrl) {
       return c.json(
         { error: "feeds_unavailable", message: "Calendar feeds need PUBLIC_URL to be set" },
@@ -450,6 +454,8 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
+    const tokenDenied = browserOnly(session);
+    if (tokenDenied) return c.json(tokenDenied, 403);
     const { id } = c.req.valid("param");
     const { group } = c.req.valid("query");
     try {

@@ -232,10 +232,7 @@ export function registerStandupRoutes(
     let chat: { ok: boolean; error: string | null } | null = null;
     // A chat post reaches people: from a token, it needs write:direct (drafts come with #31).
     if (ask.chat && session.via && !session.via.scopes.includes("write:direct")) {
-      chat = {
-        ok: false,
-        error: "This token can't post to chat directly: it needs the write:direct scope",
-      };
+      chat = { ok: false, error: whyCantWrite(session) };
     } else if (ask.chat) {
       try {
         const url = await stored(availability.store.chatWebhook(groupId));

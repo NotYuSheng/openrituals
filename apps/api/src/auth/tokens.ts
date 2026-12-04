@@ -27,10 +27,12 @@ export interface StoredToken extends ApiToken {
 export interface TokenStore {
   /** The person's live tokens (not revoked, not expired), newest first. */
   list(gitlabUserId: number, now: Date): Promise<StoredToken[]>;
+  /** Creates a token unless the person already has `max` live ones (then null), atomically. */
   create(
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
     tokenHash: string,
-  ): Promise<StoredToken>;
+    max: number,
+  ): Promise<StoredToken | null>;
   /** A live token by its hash. */
   find(tokenHash: string, now: Date): Promise<StoredToken | null>;
   touch(id: string, now: Date): Promise<void>;
@@ -75,12 +77,22 @@ export class PgTokenStore implements TokenStore {
   async create(
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
     tokenHash: string,
+    max: number,
   ) {
-    const [row] = await this.sql<TokenRow[]>`
-      insert into api_tokens (gitlab_user_id, name, scopes, token_hash, expires_at)
-      values (${t.gitlabUserId}, ${t.name}, ${t.scopes}, ${tokenHash}, ${t.expiresAt})
-      returning ${this.sql.unsafe(COLUMNS)}`;
-    return fromRow(row as TokenRow);
+    // Counted and inserted under a per-person lock, so two at once can't pass the cap.
+    return this.sql.begin(async (tx) => {
+      const q = tx as unknown as Sql;
+      await q`select pg_advisory_xact_lock(hashtext(${`openrituals:tokens:${t.gitlabUserId}`}))`;
+      const [counted] = await q<{ n: number }[]>`
+        select count(*)::int as n from api_tokens
+        where gitlab_user_id = ${t.gitlabUserId} and revoked_at is null and expires_at > now()`;
+      if ((counted?.n ?? 0) >= max) return null;
+      const [row] = await q<TokenRow[]>`
+        insert into api_tokens (gitlab_user_id, name, scopes, token_hash, expires_at)
+        values (${t.gitlabUserId}, ${t.name}, ${t.scopes}, ${tokenHash}, ${t.expiresAt})
+        returning ${q.unsafe(COLUMNS)}`;
+      return fromRow(row as TokenRow);
+    });
   }
 
   async find(tokenHash: string, now: Date) {
@@ -119,7 +131,9 @@ export class MemoryTokenStore implements TokenStore {
   async create(
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
     tokenHash: string,
+    max: number,
   ) {
+    if ((await this.list(t.gitlabUserId, new Date())).length >= max) return null;
     const row = {
       id: crypto.randomUUID(),
       gitlabUserId: t.gitlabUserId,
@@ -161,8 +175,15 @@ const GitLabUserJson = z.object({
 });
 const PatSelfJson = z.object({ scopes: z.array(z.string()), active: z.boolean().optional() });
 
-/** GitLab personal access tokens resolved recently, so each request doesn't ask GitLab again. */
-const PAT_TTL_MS = 5 * 60_000;
+/**
+ * GitLab tokens resolved recently, so each request doesn't ask GitLab again; short, so one
+ * revoked in GitLab stops soon.
+ */
+const PAT_TTL_MS = 60_000;
+/** At most this many GitLab tokens remembered; the oldest goes first. */
+const PAT_CACHE_MAX = 500;
+/** GitLab personal access tokens look like this (glpat-…); nothing else is sent to GitLab. */
+const GITLAB_PAT = /^glpat-[\w-]{20,}$/;
 
 /**
  * Resolves `Authorization: Bearer …` to a session acting as its person (#30), or null.
@@ -196,6 +217,10 @@ export function tokenResolver(deps: {
       call("/api/v4/user"),
       call("/api/v4/personal_access_tokens/self"),
     ]);
+    // Only GitLab saying no is an answer; an outage or rate limit isn't cached (it throws: 503).
+    const refused = (r: Response) => r.status === 401 || r.status === 403;
+    if (!u.ok && !refused(u)) throw new Error(`GitLab answered ${u.status}`);
+    if (!self.ok && !refused(self)) throw new Error(`GitLab answered ${self.status}`);
     if (u.ok && self.ok) {
       const user = GitLabUserJson.parse(await u.json());
       const { scopes } = PatSelfJson.parse(await self.json());
@@ -220,8 +245,10 @@ export function tokenResolver(deps: {
         };
       }
     }
-    if (pats.size > 1000) pats.clear();
+    pats.delete(key);
     pats.set(key, { at: now().getTime(), session });
+    // A Map keeps insertion order: drop the oldest past the limit, not the whole cache.
+    while (pats.size > PAT_CACHE_MAX) pats.delete(pats.keys().next().value as string);
     return session;
   }
 
@@ -229,7 +256,7 @@ export function tokenResolver(deps: {
     const m = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
     if (!m) return null;
     const secret = m[1] as string;
-    if (!secret.startsWith(TOKEN_PREFIX)) return viaPat(secret).catch(() => null);
+    if (!secret.startsWith(TOKEN_PREFIX)) return GITLAB_PAT.test(secret) ? viaPat(secret) : null;
     const t = await deps.tokens.find(sha256(secret), now());
     if (!t) return null;
     const signIn = await deps.sessions.latestForUser(t.gitlabUserId, now());
@@ -329,12 +356,6 @@ export function registerTokenRoutes(
       );
     const input = c.req.valid("json");
     const now = clock();
-    if ((await tokens.list(session.gitlabUserId, now)).length >= MAX_TOKENS) {
-      return c.json(
-        { error: "too_many_tokens", message: `You have ${MAX_TOKENS} tokens; revoke one first` },
-        409,
-      );
-    }
     const secret = `${TOKEN_PREFIX}${randomToken(32)}`;
     const created = await tokens.create(
       {
@@ -344,7 +365,14 @@ export function registerTokenRoutes(
         expiresAt: new Date(now.getTime() + input.expiresInDays * 86_400_000),
       },
       sha256(secret),
+      MAX_TOKENS,
     );
+    if (!created) {
+      return c.json(
+        { error: "too_many_tokens", message: `You have ${MAX_TOKENS} tokens; revoke one first` },
+        409,
+      );
+    }
     return c.json({ ...present(created), token: secret }, 201);
   });
 

@@ -41,10 +41,15 @@ export function safeReturnTo(value: string | undefined): string {
   return value;
 }
 
-/** Loads the session (if any) for every request. Never fails the request. */
 /** Methods that only read; anything else is a write. */
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Loads the session for every request: a browser sign-in from its cookie, or an API token from
+ * `Authorization: Bearer` (#30). A bad token is refused (401), as is a write from a token
+ * without write:drafts (403) and a token check that couldn't run (503); otherwise it never
+ * fails the request.
+ */
 export function sessionMiddleware(
   sessions: SessionStore | null,
   /** Resolves an API token (#30) to a session acting as its person. */
@@ -53,9 +58,19 @@ export function sessionMiddleware(
   return createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
     c.set("session", null);
     const authorization = c.req.header("authorization");
-    // A token, when sent, is what the request means; it never falls back to a cookie.
-    if (byToken && authorization) {
-      const session = await byToken(authorization).catch(() => null);
+    // A bearer token, when sent, is what the request means; it never falls back to a cookie.
+    // Other Authorization headers (a proxy's Basic auth) are left alone.
+    if (byToken && authorization && /^Bearer\s/i.test(authorization)) {
+      let session: Session | null;
+      try {
+        session = await byToken(authorization);
+      } catch {
+        // The store or GitLab failed: not the token's fault, so not a 401 that drops it.
+        return c.json(
+          { error: "unavailable", message: "Couldn't check the token right now; try again" },
+          503,
+        );
+      }
       if (!session) {
         return c.json(
           {
@@ -159,6 +174,13 @@ export function authRoutes(deps: AuthDeps) {
 
   app.post("/auth/logout", async (c) => {
     const session = c.get("session");
+    // A token acts through its owner's browser session; it must not end it (or revoke it).
+    if (session?.via) {
+      return c.json(
+        { error: "browser_only", message: "Sign out from the browser, not with a token" },
+        403,
+      );
+    }
     if (session) {
       await deps.sessions.delete(session.idHash);
       // Best effort and bounded (5 s each, in parallel): a slow GitLab must not block sign-out.

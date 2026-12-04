@@ -17,7 +17,7 @@ function fakeGitLab() {
   const calls: { url: string; body: URLSearchParams | null; auth: string | null }[] = [];
   let issued = 0;
   const valid = new Set<string>();
-  const state = { refreshWorks: true, codeVerifier: "" as string };
+  const state = { refreshWorks: true, codeVerifier: "" as string, patOutage: false };
 
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -46,14 +46,19 @@ function fakeGitLab() {
       valid.delete(body?.get("token") ?? "");
       return new Response(null, { status: 200 });
     }
-    // GitLab personal access tokens (#30): glpat-read can read, glpat-api can write.
+    // GitLab personal access tokens (#30): glpat-read-0123456789abcdefghij can read, glpat-api-0123456789abcdefghijk can write.
+    if (url.pathname === "/api/v4/personal_access_tokens/self" && state.patOutage) {
+      return new Response("bad gateway", { status: 502 });
+    }
     if (url.pathname === "/api/v4/personal_access_tokens/self") {
       const pat = auth?.replace("Bearer ", "");
-      if (pat === "glpat-read") return Response.json({ scopes: ["read_api"], active: true });
-      if (pat === "glpat-api") return Response.json({ scopes: ["api"], active: true });
+      if (pat === "glpat-read-0123456789abcdefghij")
+        return Response.json({ scopes: ["read_api"], active: true });
+      if (pat === "glpat-api-0123456789abcdefghijk")
+        return Response.json({ scopes: ["api"], active: true });
       return new Response("{}", { status: 401 });
     }
-    if (url.pathname === "/api/v4/user" && /^Bearer glpat-(read|api)$/.test(auth ?? "")) {
+    if (url.pathname === "/api/v4/user" && /^Bearer glpat-(read|api)-/.test(auth ?? "")) {
       return Response.json({ id: 3, username: "sam", name: "Sam", avatar_url: null });
     }
     if (url.pathname === "/api/v4/user") {
@@ -237,21 +242,63 @@ describe("API tokens (#30)", () => {
 
   it("accepts a GitLab personal access token: read_api reads, api can't write outward", async () => {
     const t = setup();
-    const me = await t.app.request("/api/v1/me", { headers: bearer("glpat-read") });
+    const me = await t.app.request("/api/v1/me", {
+      headers: bearer("glpat-read-0123456789abcdefghij"),
+    });
     expect(me.status).toBe(200);
     expect((await me.json()).username).toBe("sam");
     const write = await t.app.request("/api/v1/tokens", {
       method: "POST",
-      headers: { ...bearer("glpat-read"), "content-type": "application/json" },
+      headers: { ...bearer("glpat-read-0123456789abcdefghij"), "content-type": "application/json" },
       body: JSON.stringify({ name: "x", scopes: ["read"] }),
     });
     expect((await write.json()).error).toBe("read_only_token");
     // api: past the read-only guard, but still no token management.
-    const api = await t.app.request("/api/v1/tokens", { headers: bearer("glpat-api") });
+    const api = await t.app.request("/api/v1/tokens", {
+      headers: bearer("glpat-api-0123456789abcdefghijk"),
+    });
     expect((await api.json()).error).toBe("browser_only");
-    expect((await t.app.request("/api/v1/me", { headers: bearer("glpat-unknown") })).status).toBe(
+    expect(
+      (await t.app.request("/api/v1/me", { headers: bearer("glpat-unknown-0123456789abcdefghij") }))
+        .status,
+    ).toBe(401);
+  });
+
+  it("never signs its owner out, and leaves other Authorization headers alone", async () => {
+    const { t, cookie, created } = await withToken(["write:direct"]);
+    const out = await t.app.request("/auth/logout", {
+      method: "POST",
+      headers: bearer(created.token),
+    });
+    expect(out.status).toBe(403);
+    // The browser session is still there and still works.
+    expect((await t.app.request("/api/v1/me", { headers: cookie })).status).toBe(200);
+    expect(t.gl.calls.filter((c) => c.url === "/oauth/revoke")).toHaveLength(0);
+    // A proxy's Basic auth beside the cookie: the cookie session is used, as before.
+    const basic = await t.app.request("/api/v1/me", {
+      headers: { ...cookie, authorization: "Basic dXNlcjpwYXNz" },
+    });
+    expect(basic.status).toBe(200);
+  });
+
+  it("asks GitLab only about GitLab-shaped tokens, and doesn't cache an outage", async () => {
+    const t = setup();
+    const before = t.gl.calls.length;
+    expect((await t.app.request("/api/v1/me", { headers: bearer("made-up-token") })).status).toBe(
       401,
     );
+    expect(t.gl.calls.length).toBe(before); // not sent to GitLab
+    t.gl.state.patOutage = true;
+    const down = await t.app.request("/api/v1/me", {
+      headers: bearer("glpat-read-0123456789abcdefghij"),
+    });
+    expect(down.status).toBe(503);
+    t.gl.state.patOutage = false;
+    // Not remembered as invalid: it works once GitLab is back.
+    expect(
+      (await t.app.request("/api/v1/me", { headers: bearer("glpat-read-0123456789abcdefghij") }))
+        .status,
+    ).toBe(200);
   });
 
   it("refuses bad input and more than 20 tokens", async () => {

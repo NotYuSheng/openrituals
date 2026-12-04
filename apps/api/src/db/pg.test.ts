@@ -438,6 +438,7 @@ describe.skipIf(!url)("Postgres", () => {
     const a = await tokens.create(
       { gitlabUserId: 3, name: "agent", scopes: ["read", "write:drafts"], expiresAt: later(30) },
       "hash-a",
+      20,
     );
     expect(a).toMatchObject({
       gitlabUserId: 3,
@@ -467,6 +468,15 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await tokens.revoke(3, a.id, now)).toBe(true);
     expect(await tokens.revoke(3, a.id, now)).toBe(false);
     expect(await tokens.find("hash-a", now)).toBeNull();
+    // The cap holds even for requests at the same moment: person 7 may have 2.
+    const mk = (i: number) =>
+      tokens.create(
+        { gitlabUserId: 7, name: `t${i}`, scopes: ["read"], expiresAt: later(30) },
+        `cap-${i}`,
+        2,
+      );
+    const made = await Promise.all([mk(1), mk(2), mk(3), mk(4)]);
+    expect(made.filter(Boolean)).toHaveLength(2);
   });
 
   it("stores team settings per group", async () => {
