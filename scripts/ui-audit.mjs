@@ -5,7 +5,8 @@
 // - measures every visible control against 44 x 44 px (its label counts, as tapping it
 //   works; links inside running text are exempt, as in WCAG);
 // - tabs through the whole page until focus comes back round, checking each stop shows a
-//   focus outline or ring.
+//   focus indicator: an outline or a solid ring, at least 3:1 against what is behind it.
+// The signed-out sign-in page is audited first, then every page signed in.
 //
 // Needs playwright-core and axe-core (not project dependencies):
 //   npm i --no-save --prefix /tmp/ui-audit playwright-core axe-core
@@ -58,6 +59,172 @@ const AXE_RULES = [
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 const page = await browser.newPage({ viewport: WIDTHS[0] });
 
+/**
+ * Reads the focused element: a ring counts only if it's visible: an outline, or a box-shadow
+ * with some spread, in a colour with at least 3:1 contrast against what's behind the element.
+ */
+const FOCUS_PROBE = () => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const s = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  // Any CSS colour (rgb, oklab, named…) as RGBA, by painting it onto a 1x1 canvas.
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (c) => {
+    if (!c || c === "transparent") return null;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0,0,0,0)";
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r1, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r: r1, g, b, a: a / 255 };
+  };
+  const lum = ({ r: r1, g, b }) => {
+    const ch = (v) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * ch(r1) + 0.7152 * ch(g) + 0.0722 * ch(b);
+  };
+  const contrast = (a, b) => {
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  // What's behind: the nearest ancestor with an opaque background.
+  let behind = { r: 255, g: 255, b: 255, a: 1 };
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const c = rgba(getComputedStyle(p).backgroundColor);
+    if (c && c.a > 0.9) {
+      behind = c;
+      break;
+    }
+  }
+  let ring = false;
+  let why = "no outline or ring";
+  const oc = rgba(s.outlineColor);
+  if (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) >= 2 && oc && oc.a > 0.9) {
+    ring = contrast(oc, behind) >= 3;
+    why = ring ? "" : `outline contrast ${contrast(oc, behind).toFixed(1)}:1`;
+  }
+  if (!ring && s.boxShadow !== "none") {
+    // Each shadow: colour, then x y blur spread. A ring is a solid colour with spread.
+    for (const part of s.boxShadow.split(/,(?![^(]*\))/)) {
+      const colour = part.match(/[a-z]+\([^)]*\)|#[0-9a-f]{3,8}/i)?.[0];
+      const c = colour ? rgba(colour) : null;
+      const nums = part
+        .replace(colour ?? "", "")
+        .trim()
+        .split(/\s+/)
+        .map(Number.parseFloat);
+      const spread = nums[3] ?? 0;
+      if (c && c.a > 0.9 && spread >= 2 && contrast(c, behind) >= 3) ring = true;
+    }
+    if (!ring && why === "no outline or ring") why = "only a faint or transparent shadow";
+  }
+  return {
+    key: `${el.tagName}#${el.id}|${el.getAttribute("aria-label") ?? ""}|${el.textContent?.slice(0, 40)}|${Math.round(r.x)},${Math.round(r.y + window.scrollY)}`,
+    label: `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`,
+    shown: r.width > 0 && r.height > 0,
+    ring,
+    why,
+  };
+};
+
+/** Every check on the page as it stands: screenshot, axe, 44 px targets, and a full Tab loop. */
+async function audit(name, viewport) {
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+
+  const shot = await page.addStyleTag({
+    // The phone bars only; the desktop sidebar stays pinned beside the content.
+    content: ".fixed:not(aside), .sticky { position: static !important; }",
+  });
+  await page.screenshot({ path: `${out}/${name}-${viewport.width}.png`, fullPage: true });
+  await shot.evaluate((el) => el.remove());
+
+  await page.addScriptTag({ content: axeSource });
+  const axe = await page.evaluate(async (rules) => {
+    const r = await window.axe.run(document, { runOnly: { type: "rule", values: rules } });
+    return r.violations.map((v) => ({
+      rule: v.id,
+      count: v.nodes.length,
+      examples: v.nodes.slice(0, 3).map((n) => n.target.join(" ")),
+    }));
+  }, AXE_RULES);
+
+  const small = await page.evaluate(() => {
+    const controls = document.querySelectorAll(
+      'a[href], button, input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [tabindex="0"]',
+    );
+    const fails = [];
+    for (const el of controls) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
+      // Visually hidden until focused (the skip link): not a target while hidden.
+      const cs = getComputedStyle(el);
+      if (cs.clipPath.startsWith("inset(50%") || (cs.clip !== "auto" && cs.clip !== "")) continue;
+      // A link inside running text is exempt (WCAG 2.5.5 "inline"): its parent has words of
+      // its own around it. A link standing alone in a list item or a row is not.
+      const inline = [...(el.parentElement?.childNodes ?? [])].some(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim(),
+      );
+      if (el.tagName === "A" && inline && r.height < 30) continue;
+      const label =
+        el.closest("label") ??
+        (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+      const lr = label?.getBoundingClientRect();
+      const w = Math.max(r.width, lr?.width ?? 0);
+      const h = Math.max(r.height, lr?.height ?? 0);
+      if (w < 43.5 || h < 43.5) {
+        const text = (el.getAttribute("aria-label") || el.textContent || el.type || "").trim();
+        fails.push(
+          `${el.tagName.toLowerCase()} "${text.slice(0, 30)}" ${Math.round(w)}x${Math.round(h)}`,
+        );
+      }
+    }
+    return [...new Set(fails)];
+  });
+
+  await page.evaluate(() => document.activeElement?.blur());
+  let first = null;
+  let stops = 0;
+  const noRing = [];
+  for (let i = 0; i < 400; i++) {
+    await page.keyboard.press("Tab");
+    // Let a focus transition (150 ms in the kit) finish before reading the style.
+    await page.waitForTimeout(300);
+    const f = await page.evaluate(FOCUS_PROBE);
+    if (!f) break;
+    if (f.key === first) break; // back round to the start: every stop seen
+    first ??= f.key;
+    stops++;
+    if (f.shown && !f.ring) noRing.push(`${f.label} (${f.why})`);
+  }
+
+  const row = {
+    page: name,
+    width: viewport.width,
+    axe,
+    under44: small,
+    tabStops: stops,
+    noFocusRing: [...new Set(noRing)],
+  };
+  console.log(
+    `${viewport.width} ${name}: axe ${axe.length ? axe.map((v) => `${v.rule}x${v.count}`).join(",") : "clean"}; under 44px ${small.length}; tab stops ${stops}; no ring ${row.noFocusRing.length}`,
+  );
+  return row;
+}
+
+const report = [];
+
+// Signed out first: the sign-in page at each width.
+for (const viewport of WIDTHS) {
+  await page.setViewportSize(viewport);
+  await page.goto(`${base}/today?group=${encodeURIComponent(group)}`);
+  report.push(await audit("signin", viewport));
+}
+
 // Sign in: the app's button, GitLab's form, and GitLab's Authorize screen on first use.
 await page.goto(`${base}/today?group=${group}`);
 await page.getByRole("link", { name: "Sign in with GitLab" }).click();
@@ -77,104 +244,11 @@ await Promise.race([
 ]);
 await back;
 
-const report = [];
 for (const viewport of WIDTHS) {
   await page.setViewportSize(viewport);
   for (const [name, path] of Object.entries(PAGES)) {
     await page.goto(`${base}${path}?group=${encodeURIComponent(group)}`);
-    await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(1500);
-
-    const shot = await page.addStyleTag({
-      // The phone bars only; the desktop sidebar stays pinned beside the content.
-      content: ".fixed:not(aside), .sticky { position: static !important; }",
-    });
-    await page.screenshot({ path: `${out}/${name}-${viewport.width}.png`, fullPage: true });
-    await shot.evaluate((el) => el.remove());
-
-    await page.addScriptTag({ content: axeSource });
-    const axe = await page.evaluate(async (rules) => {
-      const r = await window.axe.run(document, { runOnly: { type: "rule", values: rules } });
-      return r.violations.map((v) => ({
-        rule: v.id,
-        count: v.nodes.length,
-        examples: v.nodes.slice(0, 3).map((n) => n.target.join(" ")),
-      }));
-    }, AXE_RULES);
-
-    const small = await page.evaluate(() => {
-      const controls = document.querySelectorAll(
-        'a[href], button, input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [tabindex="0"]',
-      );
-      const fails = [];
-      for (const el of controls) {
-        const r = el.getBoundingClientRect();
-        if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
-        if (el.closest('[aria-hidden="true"]')) continue;
-        // Visually hidden until focused (the skip link): not a target while hidden.
-        const cs = getComputedStyle(el);
-        if (cs.clipPath.startsWith("inset(50%") || (cs.clip !== "auto" && cs.clip !== "")) continue;
-        // A link inside running text is exempt (WCAG 2.5.5 "inline"): its parent has words of
-        // its own around it. A link standing alone in a list item or a row is not.
-        const inline = [...(el.parentElement?.childNodes ?? [])].some(
-          (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim(),
-        );
-        if (el.tagName === "A" && inline && r.height < 30) continue;
-        const label =
-          el.closest("label") ??
-          (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
-        const lr = label?.getBoundingClientRect();
-        const w = Math.max(r.width, lr?.width ?? 0);
-        const h = Math.max(r.height, lr?.height ?? 0);
-        if (w < 43.5 || h < 43.5) {
-          const text = (el.getAttribute("aria-label") || el.textContent || el.type || "").trim();
-          fails.push(
-            `${el.tagName.toLowerCase()} "${text.slice(0, 30)}" ${Math.round(w)}x${Math.round(h)}`,
-          );
-        }
-      }
-      return [...new Set(fails)];
-    });
-
-    await page.evaluate(() => document.activeElement?.blur());
-    let first = null;
-    let stops = 0;
-    const noRing = [];
-    for (let i = 0; i < 400; i++) {
-      await page.keyboard.press("Tab");
-      const f = await page.evaluate(() => {
-        const el = document.activeElement;
-        if (!el || el === document.body) return null;
-        const s = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        return {
-          key: `${el.tagName}#${el.id}|${el.getAttribute("aria-label") ?? ""}|${el.textContent?.slice(0, 40)}|${Math.round(r.x)},${Math.round(r.y + window.scrollY)}`,
-          label: `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`,
-          shown: r.width > 0 && r.height > 0,
-          ring:
-            (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) > 0) ||
-            (s.boxShadow !== "none" && /rgb/.test(s.boxShadow)),
-        };
-      });
-      if (!f) break;
-      if (f.key === first) break; // back round to the start: every stop seen
-      first ??= f.key;
-      stops++;
-      if (f.shown && !f.ring) noRing.push(f.label);
-    }
-
-    const row = {
-      page: name,
-      width: viewport.width,
-      axe,
-      under44: small,
-      tabStops: stops,
-      noFocusRing: [...new Set(noRing)],
-    };
-    report.push(row);
-    console.log(
-      `${viewport.width} ${name}: axe ${axe.length ? axe.map((v) => `${v.rule}x${v.count}`).join(",") : "clean"}; under 44px ${small.length}; tab stops ${stops}; no ring ${row.noFocusRing.length}`,
-    );
+    report.push(await audit(name, viewport));
   }
 }
 writeFileSync(`${out}/audit.json`, `${JSON.stringify(report, null, 2)}\n`);
