@@ -91,7 +91,7 @@ export function monthGrid(month: string, events: readonly CalendarEvent[], today
           url: e.url,
           person: e.person,
           ref: e.ref,
-          timeOffType: e.timeOffType,
+          timeOffType: e.timeOffType ?? null,
         });
       }
     }

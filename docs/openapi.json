@@ -4018,8 +4018,7 @@
           "title",
           "person",
           "ref",
-          "url",
-          "timeOffType"
+          "url"
         ]
       },
       "CalendarEventKind": {

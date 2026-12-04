@@ -35,7 +35,8 @@ export const CalendarEventSchema = z
       .meta({ description: "Whose time off or ticket; null for sprints and holidays" }),
     ref: z.string().nullable().meta({ description: "Ticket reference, for starts and dues" }),
     url: z.string().nullable(),
-    timeOffType: TimeOffTypeSchema.nullable().meta({
+    // Optional, so a newer web still reads an older API's events during a deploy.
+    timeOffType: TimeOffTypeSchema.nullable().optional().meta({
       description: "For time off: its type, with the name, mark and look to show; null otherwise",
     }),
   })

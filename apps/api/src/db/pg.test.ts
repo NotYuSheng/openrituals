@@ -13,12 +13,16 @@ import { migrate } from "./migrate.js";
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("Postgres", () => {
-  const sql = postgres(url ?? "", { max: 2, onnotice: () => {} });
   const schema = `t_${Date.now()}`;
+  // Every pooled connection gets the search path; a `set` would reach only one of them.
+  const sql = postgres(url ?? "", {
+    max: 2,
+    onnotice: () => {},
+    connection: { search_path: schema },
+  });
 
   beforeAll(async () => {
     await sql.unsafe(`create schema ${schema}`);
-    await sql.unsafe(`set search_path to ${schema}`);
   });
   afterAll(async () => {
     await sql.unsafe(`drop schema ${schema} cascade`);

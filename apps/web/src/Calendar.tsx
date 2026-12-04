@@ -126,14 +126,16 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
   const sprints = (data?.events ?? []).filter((e) => e.kind === "sprint");
   const inSprint = (d: string) => sprints.some((s) => s.start <= d && s.end >= d);
   const days = weeks.flat().filter((d) => d.inMonth && d.entries.length);
-  // The month's time-off types, for the legend, in the team's order of first appearance.
+  // The month's time-off types, for the legend: one item per look (removed types all share
+  // the plain fallback), by name so the order holds from month to month.
   const offTypes = [
     ...new Map(
-      (data?.events ?? []).flatMap((e) =>
-        e.timeOffType ? [[e.timeOffType.id, e.timeOffType]] : [],
-      ),
+      (data?.events ?? []).flatMap((e) => {
+        const t = e.timeOffType;
+        return t ? [[`${t.name}|${t.mark}|${t.colour}|${t.pattern}`, t] as const] : [];
+      }),
     ).values(),
-  ] as TimeOffType[];
+  ].sort((a, b) => a.name.localeCompare(b.name)) as TimeOffType[];
 
   // A plain function, not a component: defined here, a component would remount each render.
   const entry = (e: DayEntry, date: string) => {
@@ -362,16 +364,16 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
             <Legend style="start" sample="▸ starts" text="Planned start" />
             <Legend style="due" sample="due" text="Due, still on time" />
             <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
-            {offTypes.length ? (
-              offTypes.map((t) => (
-                <span key={t.id} className="flex items-center gap-1.5">
-                  <TypeSwatch type={t} />
-                  Time off: {t.name}
-                </span>
-              ))
-            ) : (
-              <Legend style="time_off" sample="off" text="Time off" />
-            )}
+            {/* Time off takes its type's look, so only the month's types are listed. */}
+            {offTypes.map((t) => (
+              <span
+                key={`${t.name}|${t.mark}|${t.colour}|${t.pattern}`}
+                className="flex items-center gap-1.5"
+              >
+                <TypeSwatch type={t} />
+                Time off: {t.name}
+              </span>
+            ))}
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
           </div>
