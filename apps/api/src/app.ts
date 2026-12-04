@@ -24,6 +24,7 @@ import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
+import { type DraftStore, MemoryDraftStore, registerDraftRoutes } from "./team/drafts.js";
 import { registerHealthRoutes } from "./team/health.js";
 import { registerPlanningRoutes } from "./team/planning.js";
 import { type PushSender, registerPushRoutes } from "./team/push.js";
@@ -54,6 +55,8 @@ export interface AppDeps {
   push?: PushSender;
   /** Retro boards and the bus that tells viewers about changes; present with `auth`. */
   retros?: { store: RetroStore; bus: RetroBus };
+  /** Where agents' outward writes wait for approval (#31); in memory when not given. */
+  drafts?: DraftStore;
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -246,9 +249,15 @@ export function createApp(deps: AppDeps) {
     },
     deps.now,
   );
+  const drafts = deps.drafts ?? new MemoryDraftStore();
   registerStandupRoutes(
     app,
-    { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl },
+    { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl, drafts },
+    deps.now,
+  );
+  registerDraftRoutes(
+    app,
+    { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null, drafts },
     deps.now,
   );
   registerCalendarRoutes(

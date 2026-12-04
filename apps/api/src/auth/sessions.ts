@@ -18,7 +18,7 @@ export interface Session {
    * Set when the request came with an API token (#30) rather than a browser sign-in: what the
    * token may do. Writes that reach people or GitLab need write:direct.
    */
-  via?: { kind: "token" | "gitlab_pat"; scopes: TokenScope[]; id?: string };
+  via?: { kind: "token" | "gitlab_pat"; scopes: TokenScope[]; id?: string; name: string };
 }
 
 export interface SessionStore {

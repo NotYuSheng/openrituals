@@ -16,6 +16,7 @@ import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/ca
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 import { NotAMemberError, TeamDirectory } from "./team/directory.js";
+import { PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import {
   type MemberCheck,
@@ -172,6 +173,7 @@ const app = createApp({
   ...(sprints && { sprints }),
   ...(client && { gitlab: client }),
   ...(availability && { availability }),
+  ...(sql && { drafts: new PgDraftStore(sql) }),
   ...(push && { push }),
   ...(availability && {
     retros: sql

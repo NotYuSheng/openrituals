@@ -14,7 +14,8 @@ export type Page =
   | "retro"
   | "session"
   | "availability"
-  | "settings";
+  | "settings"
+  | "inbox";
 
 export type Section = "sprint" | "rituals" | "team";
 
@@ -29,6 +30,7 @@ export const PAGE_PATH: Record<Page, string> = {
   session: "/rituals",
   availability: "/team",
   settings: "/team/settings",
+  inbox: "/inbox",
 };
 
 export const PAGE_NAME: Record<Page, string> = {
@@ -42,6 +44,7 @@ export const PAGE_NAME: Record<Page, string> = {
   session: "Sprint session",
   availability: "Availability",
   settings: "Settings",
+  inbox: "Inbox",
 };
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [

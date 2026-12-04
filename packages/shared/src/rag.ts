@@ -89,11 +89,33 @@ export const PlanningSettingsSchema = z
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
 const DEFAULT_PLANNING: PlanningSettings = PlanningSettingsSchema.parse({});
 
+const agentsField = {
+  allowDirect: z.boolean().meta({
+    description:
+      "Whether API tokens with write:direct may write to GitLab and chat at once; otherwise every such write is a draft (#31)",
+  }),
+  draftExpiryDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(30)
+    .meta({ description: "Days a draft waits for approval before it expires" }),
+};
+export const AgentSettingsSchema = z
+  .object({
+    allowDirect: agentsField.allowDirect.default(false),
+    draftExpiryDays: agentsField.draftExpiryDays.default(7),
+  })
+  .meta({ id: "AgentSettings" });
+export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
+const DEFAULT_AGENTS: AgentSettings = AgentSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
     statusLabels: StatusLabelsSchema.default(DEFAULT_STATUS_LABELS),
     planning: PlanningSettingsSchema.default(DEFAULT_PLANNING),
+    agents: AgentSettingsSchema.default(DEFAULT_AGENTS),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -107,6 +129,7 @@ export const TeamSettingsChangeSchema = z
     rag: z.strictObject(ragField).partial().optional(),
     statusLabels: z.strictObject(statusLabelField).partial().optional(),
     planning: z.strictObject(planningField).partial().optional(),
+    agents: z.strictObject(agentsField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -168,7 +191,8 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "planning",
     dropped,
   );
-  return { settings: { rag, statusLabels, planning }, dropped };
+  const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, section("agents"), "agents", dropped);
+  return { settings: { rag, statusLabels, planning, agents }, dropped };
 }
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;

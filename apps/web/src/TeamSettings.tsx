@@ -51,6 +51,7 @@ export function TeamSettingsDialog({
   const [spikeCap, setSpikeCap] = useState(
     settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
   );
+  const [agents, setAgents] = useState(settings.agents);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +79,7 @@ export function TeamSettingsDialog({
           ...(limitChanged && { loadLimit: pctValue / 100 }),
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
+        agents,
       }).then((v) => TeamSettingsSchema.parse((v as { settings: unknown }).settings));
       onClose(true);
     } catch (err) {
@@ -195,6 +197,27 @@ export function TeamSettingsDialog({
                 step={0.5}
                 value={spikeCap}
                 onChange={(e) => setSpikeCap(e.target.value)}
+              />
+            ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Agents (API tokens)</legend>
+            {check(
+              "Let tokens with write:direct write to GitLab and chat at once",
+              agents.allowDirect,
+              (v) => setAgents({ ...agents, allowDirect: v }),
+            )}
+            <p className="-mt-2 text-sm text-muted-foreground">
+              Off: every such write waits in its person's Inbox as a draft.
+            </p>
+            {field("Days a draft waits for approval before it expires", (fid) => (
+              <Input
+                id={fid}
+                type="number"
+                min={1}
+                max={30}
+                value={agents.draftExpiryDays}
+                onChange={(e) => setAgents({ ...agents, draftExpiryDays: Number(e.target.value) })}
               />
             ))}
           </fieldset>

@@ -281,7 +281,18 @@ about drafts to approve come with the drafts flow (#31).
 
 Every write that reaches people or changes GitLab is a **draft** unless the token has
 `write:direct` and the team allows it. Drafts carry a preview, the author (person and
-agent), and an approve / edit / reject action. Every write is in the audit log.
+agent), and an approve / edit / reject action. Every write is in the audit log (#32, to come).
+
+Built so far (#31): an API token's chat posts and ticket comments become drafts for its person
+(`/api/v1/drafts`), unless it has `write:direct` and the team turned on "agents write
+directly" (Team settings → Agents; off by default, and only changeable from a browser).
+The person sees them in the Inbox (`/inbox`, with a count on its nav item): a preview, the
+agent's name, the team, and when it expires (after the team's set days, 7 by default).
+Approving sends it at once as them, from their browser session; it can be sent only once
+(a claim guards against two approvals racing). Text can be edited first; an edited comment's
+quick actions (`/close`…) are escaped. Approving, editing and rejecting are browser-only, so an
+agent can't approve its own drafts. GitLab changes from tokens (retro issues, plan commits,
+session decisions) still need `write:direct` and come under drafts next.
 
 ## GitLab editions
 

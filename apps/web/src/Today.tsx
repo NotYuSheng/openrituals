@@ -744,11 +744,17 @@ export function postedMessage(p: StandupPosted): string {
   const parts = ["Posted."];
   if (p.shared.chat) {
     parts.push(
-      p.shared.chat.ok ? "Sent to the chat." : `The chat post failed: ${p.shared.chat.error}`,
+      p.shared.chat.draftId
+        ? "The chat post is waiting for approval in the Inbox."
+        : p.shared.chat.ok
+          ? "Sent to the chat."
+          : `The chat post failed: ${p.shared.chat.error}`,
     );
   }
   const ok = p.shared.comments.filter((c) => c.ok).map((c) => c.ref);
-  const bad = p.shared.comments.filter((c) => !c.ok);
+  const drafted = p.shared.comments.filter((c) => c.draftId).map((c) => c.ref);
+  const bad = p.shared.comments.filter((c) => !c.ok && !c.draftId);
+  if (drafted.length) parts.push(`Comments on ${drafted.join(", ")} are waiting in the Inbox.`);
   if (ok.length) parts.push(`Commented on ${ok.join(", ")}.`);
   for (const c of bad) parts.push(`No comment on ${c.ref}: ${c.error}.`);
   return parts.join(" ");

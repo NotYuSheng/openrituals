@@ -5,6 +5,7 @@ import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
 import { PgTokenStore } from "../auth/tokens.js";
 import { PgGitLabCache } from "../sprints/cache.js";
+import { PgDraftStore } from "../team/drafts.js";
 import { PgRetroBus } from "../team/retro-bus.js";
 import { PgRetroStore } from "../team/retro-store.js";
 import { PgAvailabilityStore, TypesInUseError } from "../team/store.js";
@@ -477,6 +478,51 @@ describe.skipIf(!url)("Postgres", () => {
       );
     const made = await Promise.all([mk(1), mk(2), mk(3), mk(4)]);
     expect(made.filter(Boolean)).toHaveLength(2);
+  });
+
+  it("stores drafts per person: expiry, editing, and a decision only once (#31)", async () => {
+    const drafts = new PgDraftStore(sql);
+    const now = new Date("2026-12-04T09:00:00Z");
+    const later = (h: number) => new Date(now.getTime() + h * 3_600_000);
+    const base = {
+      gitlabUserId: 3,
+      groupId: 5,
+      group: "my-team",
+      kind: "chat_post" as const,
+      title: "Standup for the team chat",
+      preview: "hello",
+      editable: true,
+      payload: { kind: "chat_post" as const, groupId: 5, text: "hello" },
+      agent: "claude-code",
+      expiresAt: later(24).toISOString(),
+    };
+    const a = await drafts.create(base);
+    expect(a).toMatchObject({ status: "pending", payload: { text: "hello" } });
+    const short = await drafts.create({
+      ...base,
+      title: "short",
+      expiresAt: later(1).toISOString(),
+    });
+
+    const edited = await drafts.edit(3, a.id, "hi there", { ...base.payload, text: "hi there" });
+    expect(edited).toMatchObject({ preview: "hi there", payload: { text: "hi there" } });
+    expect(await drafts.edit(4, a.id, "x", base.payload)).toBeNull(); // not theirs
+
+    // Two approvals at once: one claim wins.
+    const claims = await Promise.all([drafts.claim(3, a.id, now), drafts.claim(3, a.id, now)]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    await drafts.decide(a.id, "approved", "Posted", now);
+    expect(await drafts.edit(3, a.id, "late", base.payload)).toBeNull(); // decided
+
+    // Past its time it expires and can't be claimed.
+    expect(await drafts.claim(3, short.id, later(2))).toBeNull();
+    const all = await drafts.list(3, later(2));
+    expect(all.map((d) => `${d.title} ${d.status}`).sort()).toEqual([
+      "Standup for the team chat approved",
+      "short expired",
+    ]);
+    expect(await drafts.list(3, later(2), "pending")).toEqual([]);
+    expect(await drafts.get(4, a.id)).toBeNull();
   });
 
   it("stores team settings per group", async () => {

@@ -1,9 +1,18 @@
-import { ErrorSchema, type Me, MeSchema, type Meta, MetaSchema } from "@openrituals/shared";
+import {
+  DraftsResponseSchema,
+  ErrorSchema,
+  type Me,
+  MeSchema,
+  type Meta,
+  MetaSchema,
+} from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sidebar, TabBar } from "./AppShell.js";
+import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
+import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
@@ -31,6 +40,32 @@ async function getJson(url: string) {
     body: res.ok ? body : null,
     error: parsed?.success ? parsed.data.message : null,
   };
+}
+
+/**
+ * Drafts waiting for approval (#31), for the Inbox badge: checked on sign-in, every minute,
+ * when the tab comes back into view, and when the Inbox decides one.
+ */
+function usePendingDrafts(on: boolean): [number, () => void] {
+  const [n, setN] = useState(0);
+  const refresh = useCallback(() => {
+    if (!on) return;
+    fetchParsed("/api/v1/drafts?status=pending", (v) => DraftsResponseSchema.parse(v))
+      .then((v) => setN(v.drafts.length))
+      .catch(() => undefined); // the badge is a help; the Inbox shows the truth
+  }, [on]);
+  useEffect(() => {
+    refresh();
+    if (!on) return;
+    const t = setInterval(refresh, 60_000);
+    const seen = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [on, refresh]);
+  return [on ? n : 0, refresh];
 }
 
 export function App() {
@@ -133,6 +168,7 @@ export function App() {
   );
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
+  const [pending, refreshPending] = usePendingDrafts(Boolean(signedIn));
   // Signed out, or we can't tell: the sign-in card says which, with a next step.
   const signInState: SignInState | null =
     meta.kind === "error"
@@ -159,7 +195,9 @@ export function App() {
     </section>
   );
   const pageFor = (instance: string, myId: number) => {
-    if (!group && instance !== "today" && instance !== "settings") return needGroup;
+    if (!group && instance !== "today" && instance !== "settings" && instance !== "inbox") {
+      return needGroup;
+    }
     switch (instance) {
       case "today":
         return <TodayPage key={reload} group={group} myId={myId} />;
@@ -180,6 +218,8 @@ export function App() {
           "Sprint session",
           <SessionSection key={`${reload}:${group}`} group={group} />,
         );
+      case "inbox":
+        return <InboxPage onChange={refreshPending} />;
       case "settings":
         return meta.kind === "ok" ? (
           <SettingsPage key={`${reload}:${group}`} group={group} meta={meta.value} />
@@ -210,6 +250,7 @@ export function App() {
           me={signedIn}
           onGroup={chooseGroup}
           onSignOut={signOut}
+          pending={pending}
         />
       ) : null}
       <div className={signedIn ? "md:pl-60" : undefined}>
@@ -257,7 +298,7 @@ export function App() {
           )}
         </main>
       </div>
-      {signedIn && <TabBar page={page} group={group} go={go} />}
+      {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
     </>
   );
 }
