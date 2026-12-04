@@ -3,6 +3,7 @@ import {
   ApplyResultSchema,
   DEFAULT_AGENDA,
   type Decision,
+  DraftSchema,
   delivery,
   HOURS_PER_DAY,
   type Milestone,
@@ -76,7 +77,14 @@ const applyRoute = createRoute({
   summary: "Carry out the decisions in GitLab: close, move to the next milestone, or backlog",
   description: "Maintainers and Owners, with the api scope. Each ticket reports its own result.",
   request: { query },
-  responses: { 200: json(ApplyResultSchema, "Results"), ...errors },
+  responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
+    200: json(ApplyResultSchema, "Results"),
+    ...errors,
+  },
 });
 
 const exportRoute = createRoute({
@@ -88,7 +96,14 @@ const exportRoute = createRoute({
     "Between OpenRituals' markers: an earlier export is replaced, the rest of the description " +
     "is kept. Maintainers and Owners, with the api scope.",
   request: { query },
-  responses: { 200: json(SessionStateSchema, "The session"), ...errors },
+  responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
+    200: json(SessionStateSchema, "The session"),
+    ...errors,
+  },
 });
 
 class Refusal extends Error {

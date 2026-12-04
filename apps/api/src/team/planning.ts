@@ -3,6 +3,7 @@ import {
   CommitPlanSchema,
   CommitResultSchema,
   DEFAULT_PATTERN,
+  DraftSchema,
   dayAvailability,
   eachDay,
   HOURS_PER_DAY,
@@ -69,6 +70,10 @@ const commitRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: CommitPlanSchema } } },
   },
   responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
     200: json(CommitResultSchema, "Written (see each result)"),
     409: json(z.object({ error: z.string(), message: z.string() }), "Checks failed; give a reason"),
     ...errors,

@@ -1882,6 +1882,94 @@ describe("planning API", () => {
     });
   });
 
+  it("drafts an agent's plan commit for its person, and replays it as them on approval (#31)", async () => {
+    const { as, app, writes } = await setup();
+    await as("jordan").send("PUT", plans, {
+      // Only core#1 changes; core#2 and core#3 stay as they are.
+      items: [
+        {
+          ref: "my-team/core#1",
+          assignees: ["sam"],
+          startDate: "2026-11-17",
+          dueDate: "2026-11-24",
+        },
+        { ref: "my-team/core#2", assignees: ["sam", "jordan"], startDate: null, dueDate: null },
+        { ref: "my-team/core#3", assignees: ["contractor"], startDate: null, dueDate: null },
+      ],
+    });
+    const token = async (who: Who, scopes: string[]) =>
+      (await (await as(who).send("POST", "/api/v1/tokens", { name: "planner-bot", scopes })).json())
+        .token as string;
+    const commit = (tok: string) =>
+      app.request(plans.replace("/plans?", "/plans/commit?"), {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ overrideReason: "Dates come at refinement" }),
+      });
+
+    const res = await commit(await token("jordan", ["write:drafts"]));
+    expect(res.status).toBe(202);
+    const draft = await res.json();
+    expect(draft).toMatchObject({
+      kind: "gitlab_change",
+      title: "Commit the sprint plan to GitLab",
+      editable: false,
+      agent: "planner-bot",
+      status: "pending",
+    });
+    expect(draft.preview).toContain("my-team/core#1 → sam · 2026-11-17 – 2026-11-24");
+    expect(draft.preview).toContain("Override: Dates come at refinement");
+    expect(writes).toEqual([]); // nothing in GitLab yet
+
+    const approved = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`)
+    ).json();
+    expect(approved).toMatchObject({ status: "approved", result: "1 of 1 done in GitLab" });
+    expect(writes).toHaveLength(1);
+    expect((await (await as("jordan").get(plans)).json()).status).toBe("committed");
+
+    // A non-lead's token isn't drafted: the route refuses it as it would anyway.
+    const sams = await commit(await token("sam", ["write:drafts"]));
+    expect(sams.status).toBe(403);
+    expect((await (await as("sam").get("/api/v1/drafts")).json()).drafts).toEqual([]);
+  });
+
+  it("lets write:direct commit at once only when the team allows direct writes", async () => {
+    const { as, app, writes } = await setup();
+    await as("jordan").send("PUT", plans, {
+      // Only core#1 changes; core#2 and core#3 stay as they are.
+      items: [
+        {
+          ref: "my-team/core#1",
+          assignees: ["sam"],
+          startDate: "2026-11-17",
+          dueDate: "2026-11-24",
+        },
+        { ref: "my-team/core#2", assignees: ["sam", "jordan"], startDate: null, dueDate: null },
+        { ref: "my-team/core#3", assignees: ["contractor"], startDate: null, dueDate: null },
+      ],
+    });
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const commit = () =>
+      app.request(plans.replace("/plans?", "/plans/commit?"), {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ overrideReason: "x" }),
+      });
+    expect((await commit()).status).toBe(202);
+    expect(writes).toEqual([]);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      agents: { allowDirect: true },
+    });
+    const direct = await commit();
+    expect(direct.status).toBe(200);
+    expect(writes).toHaveLength(1);
+  });
+
   it("keeps a planned ticket the backlog no longer lists, and says the backlog was cut", async () => {
     const { as, planning } = await setup();
     await as("jordan").send("PUT", plans, plan("2026-11-27"));
@@ -2020,6 +2108,46 @@ describe("retro API", () => {
     await phase(as, id, "actions");
     const counted = await get(as, "sam", id);
     expect(counted.cards.map((c) => c.votes)).toEqual([1, 5, 0]);
+  });
+
+  it("drafts an agent's retro issue, with the action in the preview (#31)", async () => {
+    const { as, app, gl } = await setup();
+    const { retro } = await open(as);
+    await phase(as, retro.id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, {
+      text: "Time-box standups to 15 minutes",
+      owner: "alex",
+    });
+    const actionId = (await get(as, "jordan", retro.id)).actions[0]?.id as string;
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", {
+          name: "retro-bot",
+          scopes: ["write:drafts"],
+        })
+      ).json()
+    ).token as string;
+    const res = await app.request(`/api/v1/retros/${retro.id}/actions/${actionId}/approve?${G}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ project: "my-team/core" }),
+    });
+    expect(res.status).toBe(202);
+    const draft = await res.json();
+    expect(draft).toMatchObject({
+      kind: "gitlab_issue",
+      title: "Create an issue from a retro action",
+    });
+    expect(draft.preview).toBe(
+      "Time-box standups to 15 minutes\nProject: my-team/core · owner: alex",
+    );
+    expect(gl.state.issues).toEqual([]);
+    const done = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`)
+    ).json();
+    expect(done).toMatchObject({ status: "approved", result: "Done in GitLab" });
+    expect(gl.state.issues).toHaveLength(1);
+    expect((await get(as, "jordan", retro.id)).actions[0]).toMatchObject({ status: "approved" });
   });
 
   it("turns approved actions into GitLab issues, and brings them back at the next retro", async () => {

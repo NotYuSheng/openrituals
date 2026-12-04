@@ -3,6 +3,7 @@ import {
   ActionChangeSchema,
   ApproveActionSchema,
   CardChangeSchema,
+  DraftSchema,
   NewActionSchema,
   NewCardSchema,
   RETRO_PHASES,
@@ -168,7 +169,14 @@ const approveRoute = createRoute({
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: ApproveActionSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
+    200: json(RetroStateSchema, "The retro"),
+    ...errors,
+  },
 });
 
 const changeActionRoute = createRoute({

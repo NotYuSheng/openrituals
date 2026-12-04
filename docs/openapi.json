@@ -2728,6 +2728,88 @@
           "committed"
         ]
       },
+      "Draft": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DraftKind"
+          },
+          "group": {
+            "type": "string",
+            "example": "my-team"
+          },
+          "title": {
+            "type": "string",
+            "example": "Standup for the team chat"
+          },
+          "preview": {
+            "type": "string",
+            "description": "What will be sent, as text"
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether its text can be changed before sending"
+          },
+          "agent": {
+            "type": "string",
+            "description": "The token that made it",
+            "example": "claude-code (laptop)"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DraftStatus"
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What sending did, or why it failed"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "group",
+          "title",
+          "preview",
+          "editable",
+          "agent",
+          "createdAt",
+          "expiresAt",
+          "status",
+          "result"
+        ]
+      },
+      "DraftKind": {
+        "type": "string",
+        "enum": [
+          "chat_post",
+          "ticket_comment",
+          "gitlab_issue",
+          "gitlab_change"
+        ]
+      },
+      "DraftStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "failed",
+          "expired"
+        ]
+      },
       "CommitPlan": {
         "type": "object",
         "properties": {
@@ -4237,88 +4319,6 @@
         },
         "required": [
           "drafts"
-        ]
-      },
-      "Draft": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DraftKind"
-          },
-          "group": {
-            "type": "string",
-            "example": "my-team"
-          },
-          "title": {
-            "type": "string",
-            "example": "Standup for the team chat"
-          },
-          "preview": {
-            "type": "string",
-            "description": "What will be sent, as text"
-          },
-          "editable": {
-            "type": "boolean",
-            "description": "Whether its text can be changed before sending"
-          },
-          "agent": {
-            "type": "string",
-            "description": "The token that made it",
-            "example": "claude-code (laptop)"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "status": {
-            "$ref": "#/components/schemas/DraftStatus"
-          },
-          "result": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "What sending did, or why it failed"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "group",
-          "title",
-          "preview",
-          "editable",
-          "agent",
-          "createdAt",
-          "expiresAt",
-          "status",
-          "result"
-        ]
-      },
-      "DraftKind": {
-        "type": "string",
-        "enum": [
-          "chat_post",
-          "ticket_comment",
-          "gitlab_issue",
-          "gitlab_change"
-        ]
-      },
-      "DraftStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "approved",
-          "rejected",
-          "failed",
-          "expired"
         ]
       },
       "DraftEdit": {
@@ -7531,6 +7531,16 @@
               }
             }
           },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request is invalid",
             "content": {
@@ -7946,6 +7956,16 @@
               }
             }
           },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request is invalid",
             "content": {
@@ -8071,6 +8091,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
                 }
               }
             }
@@ -9736,6 +9766,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetroState"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
                 }
               }
             }

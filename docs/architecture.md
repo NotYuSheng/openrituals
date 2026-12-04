@@ -291,8 +291,15 @@ agent's name, the team, and when it expires (after the team's set days, 7 by def
 Approving sends it at once as them, from their browser session; it can be sent only once
 (a claim guards against two approvals racing). Text can be edited first; an edited comment's
 quick actions (`/close`…) are escaped. Approving, editing and rejecting are browser-only, so an
-agent can't approve its own drafts. GitLab changes from tokens (retro issues, plan commits,
-session decisions) still need `write:direct` and come under drafts next.
+agent can't approve its own drafts.
+
+GitLab changes from tokens (plan commits, session decisions and exports, issues from retro
+actions) are drafted the same way: a middleware in front of those four routes saves the
+request (with a readable preview from the stored plan, session or action) and answers 202 with
+the draft. Approving replays the very same request as the approver, from their browser
+session, so the route's own checks (lead, api scope, plan rules) apply at that moment. A
+failed send that's worth retrying (network, GitLab 5xx or 429) leaves the draft waiting with
+the reason; a claim older than ten minutes lapses, so a crash can't strand a draft.
 
 ## GitLab editions
 
