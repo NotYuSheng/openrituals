@@ -12,3 +12,6 @@ compose.override.yaml
 
 # Editor settings (personal; e.g. VS Code window colours).
 .vscode/
+
+# Java caches PlantUML writes when it has no home directory
+**/.java/

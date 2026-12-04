@@ -14,6 +14,7 @@ System_Boundary(system, "OpenRituals (Docker Compose / Helm)") {
   Container(web, "Web app (PWA)", "React, TypeScript, nginx", "Desktop and phone UI; installable, offline cache, push; uses only the public API")
   Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI; GitLab sign-in, rituals, availability, calendar feeds, reminders and chat posts")
   ContainerDb(db, "Database", "PostgreSQL", "Standups, retros, plans, availability, team settings, sessions, feeds, GitLab cache")
+  Container(worker, "Worker", "TypeScript, Node.js", "Scheduled GitLab sync, and drafts carried out after approval", $tags="planned")
   Container(mcp, "MCP server", "TypeScript, Node.js", "Typed agent tools over the public API; writes become drafts", $tags="planned")
 }
 
@@ -36,6 +37,8 @@ Rel(cal, api, "Subscribe to feeds", "HTTPS, .ics")
 Rel(agent, mcp, "Calls tools", "MCP, person's token", $tags="planned")
 Rel(agent, api, "Calls the API", "HTTPS, person's token", $tags="planned")
 Rel(mcp, api, "Calls", "HTTPS, JSON", $tags="planned")
+Rel(worker, db, "Reads jobs, writes cache", "SQL", $tags="planned")
+Rel(worker, gitlab, "Syncs, and carries out approved drafts", "REST, GraphQL", $tags="planned")
 
 SHOW_LEGEND()
 @enduml
