@@ -230,7 +230,11 @@ export function createApp(deps: AppDeps) {
     },
     deps.now,
   );
-  registerStandupRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
+  registerStandupRoutes(
+    app,
+    { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl },
+    deps.now,
+  );
   registerCalendarRoutes(
     app,
     {

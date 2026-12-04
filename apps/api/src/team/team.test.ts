@@ -77,11 +77,39 @@ function fakeGitLab() {
         ...(state.issueDue !== undefined && { due_date: state.issueDue }),
       });
     }
-    if (init?.method === "POST" && /\/issues\/\d+\/notes$/.test(url.pathname)) {
+    if (init?.method === "POST" && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
       state.notes.push({ path: url.pathname, body: JSON.parse(String(init.body)).body });
       return Response.json({ id: 1 }, { status: 201 });
     }
     if (state.down) return new Response("maintenance", { status: 503 });
+    // The person's merge requests in my-team (#112), by scope and state.
+    if (url.pathname === "/api/v4/groups/5/projects") {
+      return Response.json([
+        { path_with_namespace: "my-team/core" },
+        { path_with_namespace: "my-team/infra" },
+      ]);
+    }
+    if (url.pathname === "/api/v4/groups/5/merge_requests") {
+      const mr = (iid: number, title: string, st: string) => ({
+        iid,
+        title,
+        web_url: `${GITLAB}/my-team/core/-/merge_requests/${iid}`,
+        state: st,
+        references: { full: `my-team/core!${iid}` },
+        updated_at: "2026-11-22T10:00:00Z",
+      });
+      const scope = url.searchParams.get("scope");
+      const st = url.searchParams.get("state");
+      if (scope === "created_by_me" && st === "opened")
+        return Response.json([mr(34, "Parser retry", "opened")]);
+      if (scope === "assigned_to_me" && st === "opened")
+        return Response.json([mr(34, "Parser retry", "opened"), mr(35, "Docs", "opened")]);
+      if (scope === "created_by_me" && st === "merged") {
+        expect(url.searchParams.get("merged_after")).toBe("2026-11-20T09:00:00.000Z");
+        return Response.json([mr(30, "Old fix", "merged")]);
+      }
+      return Response.json([]);
+    }
     if (url.pathname === "/api/v4/groups/my-team")
       return Response.json({ id: state.myTeamId, full_path: "my-team", name: "My Team" });
     // my-team/other's full path is "My-Team/other": its top-level group is looked up by that.
@@ -1321,7 +1349,8 @@ describe("sharing standups", () => {
     expect(chat).toHaveLength(1);
     expect(chat[0]?.url).toBe(HOOK);
     expect(chat[0]?.body.text).toBe(
-      "*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: my-team/core#1\nDone: Parser",
+      // The ticket links to GitLab (#112).
+      `*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: <${GITLAB}/my-team/core/-/issues/1|my-team/core#1>\nDone: Parser`,
     );
   });
 
@@ -1375,7 +1404,7 @@ describe("sharing standups", () => {
     const jordan = await (await post("jordan")).json();
     expect(jordan.shared.comments).toEqual([
       { ref: "my-team/core#1", ok: true, error: null },
-      { ref: "not a ref", ok: false, error: "Not a ticket reference" },
+      { ref: "not a ref", ok: false, error: "Not a ticket or merge request reference" },
     ]);
     expect(gl.state.notes).toEqual([
       {
@@ -1383,6 +1412,54 @@ describe("sharing standups", () => {
         body: expect.stringContaining("- **Done:** Reviewed"),
       },
     ]);
+  });
+});
+
+describe("standup references (#112)", () => {
+  it("lists your merge requests to pick (open, or just merged, once each) and the group's projects", async () => {
+    const { as } = await setup();
+    const res = await as("sam").get("/api/v1/standups/references?group=my-team");
+    expect(res.status).toBe(200);
+    expect(
+      (await res.json()).mergeRequests.map(
+        (m: { ref: string; state: string }) => `${m.ref} ${m.state}`,
+      ),
+    ).toEqual(["my-team/core!34 opened", "my-team/core!35 opened", "my-team/core!30 merged"]);
+    const refs = await (await as("sam").get("/api/v1/standups/references?group=my-team")).json();
+    expect(refs.projects).toEqual(["my-team/core", "my-team/infra"]);
+    expect((await as("outsider").get("/api/v1/standups/references?group=my-team")).status).toBe(
+      403,
+    );
+  });
+
+  it("comments on picked merge requests too, and links references in chat posts", async () => {
+    const { as, gl, chat } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-integrations?group=my-team", {
+      chatWebhookUrl: "https://chat.example/hook",
+    });
+    const res = await as("jordan").send(
+      "PUT",
+      "/api/v1/standups/mine?group=my-team&date=2026-11-23",
+      {
+        tickets: ["my-team/core#1", "my-team/core!34"],
+        done: "Merged !34, closed #1, infra!7 next; see `#99`",
+        rag: "green",
+        share: { chat: true, comment: true },
+      },
+    );
+    const body = await res.json();
+    expect(body.shared.comments.map((c: { ok: boolean }) => c.ok)).toEqual([true, true]);
+    expect(gl.state.notes.map((n) => n.path)).toEqual([
+      "/api/v4/projects/my-team%2Fcore/issues/1/notes",
+      "/api/v4/projects/my-team%2Fcore/merge_requests/34/notes",
+    ]);
+    const text = chat[0]?.body.text ?? "";
+    expect(text).toContain(`<${GITLAB}/my-team/core/-/merge_requests/34|!34>`);
+    expect(text).toContain(`<${GITLAB}/my-team/core/-/issues/1|#1>`);
+    // A short project name resolves against the group's projects, as in the app.
+    expect(text).toContain(`<${GITLAB}/my-team/infra/-/merge_requests/7|infra!7>`);
+    // In code, it stays as written.
+    expect(text).toContain("`#99`");
   });
 });
 

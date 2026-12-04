@@ -6,6 +6,7 @@ import {
   type TimeOff,
 } from "./availability.js";
 import { RagLevelSchema } from "./rag.js";
+import { linkRefs, type RefContext } from "./refs.js";
 
 /**
  * Standups (#24): a short daily update checked against tickets. One entry per person, team
@@ -22,11 +23,9 @@ export const StandupInputSchema = z
       .nullable()
       .default(null)
       .meta({ description: "Sprint (milestone global ID); its reported RAG is set too" }),
-    tickets: z
-      .array(z.string().min(1).max(300))
-      .max(50)
-      .default([])
-      .meta({ description: "Tickets touched, as references like my-team/core#5" }),
+    tickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
+      description: "Tickets and merge requests touched: my-team/core#5, my-team/core!34",
+    }),
     done: text("What got done"),
     next: text("What's next"),
     blockers: text("What's in the way"),
@@ -67,6 +66,30 @@ export const StandupSchema = z
   })
   .meta({ id: "Standup" });
 export type Standup = z.infer<typeof StandupSchema>;
+
+/** A merge request someone can pick in their standup (#112): theirs, open or just merged. */
+export const MergeRequestChoiceSchema = z
+  .object({
+    ref: z.string().meta({ example: "my-team/core!34" }),
+    projectPath: z.string(),
+    iid: z.number().int(),
+    title: z.string(),
+    webUrl: z.string(),
+    state: z.enum(["opened", "merged"]),
+  })
+  .meta({ id: "MergeRequestChoice" });
+export type MergeRequestChoice = z.infer<typeof MergeRequestChoiceSchema>;
+
+/** What a standup can mention and link (#112): your merge requests, and the group's projects. */
+export const StandupReferencesSchema = z
+  .object({
+    mergeRequests: z.array(MergeRequestChoiceSchema),
+    projects: z.array(z.string()).meta({
+      description:
+        "Project paths in the team's group (and subgroups), which references resolve against",
+    }),
+  })
+  .meta({ id: "StandupReferences" });
 
 export const STANDUP_MARKS = ["posted", "not_working", "off", "missed", "due", "upcoming"] as const;
 export const StandupMarkSchema = z.enum(STANDUP_MARKS).meta({
@@ -166,14 +189,23 @@ export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
   who: string,
   when: string,
+  /** To link #12 and !34 (#112); without it, text stays plain. */
+  refs?: RefContext,
 ): string {
   const name = chatSafe(who);
   if (s.notWorking) return `*${name}* · ${when}: not working today`;
+  // Slack-format links, <url|text>; everything else made safe for mrkdwn.
+  const chat = (t: string) =>
+    refs
+      ? linkRefs(t, refs)
+          .map((p) => (p.ref ? `<${p.ref.url}|${chatSafe(p.text)}>` : chatSafe(p.text)))
+          .join("")
+      : chatSafe(t);
   const lines = [`*${name}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
-  if (s.tickets.length) lines.push(`Tickets: ${chatSafe(s.tickets.join(", "))}`);
-  if (s.done) lines.push(`Done: ${chatSafe(s.done)}`);
-  if (s.next) lines.push(`Next: ${chatSafe(s.next)}`);
-  if (s.blockers) lines.push(`Blockers: ${chatSafe(s.blockers)}`);
+  if (s.tickets.length) lines.push(`Tickets: ${chat(s.tickets.join(", "))}`);
+  if (s.done) lines.push(`Done: ${chat(s.done)}`);
+  if (s.next) lines.push(`Next: ${chat(s.next)}`);
+  if (s.blockers) lines.push(`Blockers: ${chat(s.blockers)}`);
   return lines.join("\n");
 }
 

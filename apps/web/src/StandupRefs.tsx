@@ -1,0 +1,243 @@
+import { linkRefs, type RefContext, sharedProject, shortRef } from "@openrituals/shared";
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+
+/** Something a standup can mention: an issue (#) or a merge request (!). */
+export interface RefChoice {
+  ref: string;
+  projectPath: string;
+  title: string;
+  webUrl: string;
+  kind: "issue" | "mr";
+  /** The person's own (assigned, or written), listed first. */
+  mine: boolean;
+}
+
+/** GitLab's address, from any item's web URL (…/my-team/core/-/issues/1 → its origin part). */
+function gitlabBase(choices: readonly RefChoice[]): string | null {
+  for (const c of choices) {
+    const at = c.webUrl.indexOf(`/${c.projectPath}/-/`);
+    if (at > 0) return c.webUrl.slice(0, at);
+  }
+  return null;
+}
+
+/**
+ * What references in someone's standup resolve against (#112): the group's projects (the same
+ * list the server uses for chat posts) and the poster's own picked tickets, never the viewer's.
+ */
+export function refContext(
+  team: { choices: readonly RefChoice[]; projects: readonly string[]; groupPath: string },
+  tickets: readonly string[],
+): RefContext {
+  return {
+    gitlabUrl: gitlabBase(team.choices),
+    projects: [...new Set([...team.projects, ...team.choices.map((c) => c.projectPath)])],
+    groupPath: team.groupPath,
+    defaultProject: sharedProject(tickets),
+  };
+}
+
+/** Standup text with #12, !34 and core#12 as links to GitLab. */
+export function LinkedText({ text, ctx }: { text: string; ctx: RefContext }) {
+  return (
+    <>
+      {linkRefs(text, ctx).map((p, i) =>
+        p.ref ? (
+          <a
+            // Parts are positional and never reordered.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            key={i}
+            href={p.ref.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-primary underline underline-offset-2"
+          >
+            {p.text}
+          </a>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: positional text parts
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** The `#query` or `!query` being typed just before the caret, if any. */
+function typedRef(text: string, caret: number) {
+  const m = /(^|[\s(])([#!])([\w-]*)$/.exec(text.slice(0, caret));
+  if (!m) return null;
+  return {
+    kind: m[2] === "!" ? "mr" : "issue",
+    query: m[3] ?? "",
+    start: caret - (m[3] ?? "").length - 1,
+  } as const;
+}
+
+const MAX_SHOWN = 8;
+
+/**
+ * A standup field that suggests issues after `#` and merge requests after `!` (#112), as an
+ * ARIA 1.2 combobox: arrows choose and Enter picks (otherwise Enter is a new line), Tab picks a
+ * single exact number, Escape closes; typing on just carries on.
+ */
+export function RefTextarea({
+  id,
+  value,
+  onChange,
+  placeholder,
+  choices,
+  groupPath,
+  describedBy,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string | undefined;
+  choices: readonly RefChoice[];
+  groupPath: string;
+  describedBy?: string | undefined;
+}) {
+  const listId = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [typed, setTyped] = useState<ReturnType<typeof typedRef>>(null);
+  const [active, setActive] = useState(0);
+  /** Whether the person chose a suggestion with the arrows; else Enter is a new line. */
+  const [chosen, setChosen] = useState(false);
+  /** Where the caret goes once a picked reference is in the value. */
+  const caretAfter = useRef<number | null>(null);
+  // Before the browser paints (so before the next keystroke), not a frame later.
+  useLayoutEffect(() => {
+    if (caretAfter.current === null || !box.current) return;
+    box.current.setSelectionRange(caretAfter.current, caretAfter.current);
+    caretAfter.current = null;
+  }, [value]);
+
+  const q = typed?.query.toLowerCase() ?? "";
+  const iid = (c: RefChoice) => c.ref.slice(c.ref.search(/[#!]\d+$/) + 1);
+  // Best first: the exact number typed, then numbers starting with it, then title matches;
+  // yours before others; lower numbers first. A fixed order, so Enter is predictable.
+  const rank = (c: RefChoice) => (iid(c) === q ? 0 : q && iid(c).startsWith(q) ? 1 : 2);
+  const matches = typed
+    ? choices
+        .filter((c) => c.kind === typed.kind)
+        .filter((c) => !q || iid(c).startsWith(q) || c.title.toLowerCase().includes(q))
+        .sort(
+          (a, b) =>
+            rank(a) - rank(b) || Number(b.mine) - Number(a.mine) || Number(iid(a)) - Number(iid(b)),
+        )
+        .slice(0, MAX_SHOWN)
+    : [];
+  // Enter picks only what the person chose with the arrows (else it's a new line); Tab also
+  // takes the one suggestion with exactly the number typed, if there's just one.
+  const exact = q ? matches.filter((c) => iid(c) === q) : [];
+  const pickFor = (key: string) =>
+    chosen ? matches[active] : key === "Tab" && exact.length === 1 ? exact[0] : undefined;
+  const open = matches.length > 0;
+
+  const look = (el: HTMLTextAreaElement) => {
+    const next = typedRef(el.value, el.selectionStart);
+    // Same reference still being typed: keep the place in the list.
+    if (next?.start !== typed?.start || next?.kind !== typed?.kind) {
+      setActive(0);
+      setChosen(false);
+    }
+    setTyped(next);
+  };
+  const pick = (c: RefChoice) => {
+    const el = box.current;
+    if (!el || !typed) return;
+    const insert = `${shortRef(c.ref, groupPath)} `;
+    const caret = el.selectionStart;
+    // The caret left the reference being typed: don't splice text that isn't there any more.
+    if (caret <= typed.start) {
+      setTyped(null);
+      return;
+    }
+    const next = value.slice(0, typed.start) + insert + value.slice(caret);
+    caretAfter.current = typed.start + insert.length;
+    onChange(next);
+    setTyped(null);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!open) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((a) =>
+        chosen ? (a + step + matches.length) % matches.length : step > 0 ? 0 : matches.length - 1,
+      );
+      setChosen(true);
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      const c = pickFor(e.key);
+      if (c) {
+        e.preventDefault();
+        pick(c);
+      } else {
+        // Nothing chosen: Enter is a new line and Tab moves on, as in any field.
+        setTyped(null);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setTyped(null);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <Textarea
+        ref={box}
+        id={id}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open && chosen ? `${listId}-${active}` : undefined}
+        aria-describedby={describedBy}
+        value={value}
+        maxLength={2000}
+        rows={4}
+        placeholder={placeholder}
+        onChange={(e) => {
+          onChange(e.target.value);
+          look(e.target);
+        }}
+        onKeyDown={onKeyDown}
+        onClick={(e) => look(e.currentTarget)}
+        // Caret moves by arrows, Home or End re-read what's being typed (or close the list).
+        onSelect={(e) => look(e.currentTarget)}
+        onBlur={() => setTyped(null)}
+        className="bg-card text-sm"
+      />
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label={typed?.kind === "mr" ? "Merge requests" : "Issues"}
+        hidden={!open}
+        className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+      >
+        {matches.map((c, i) => (
+          // A listbox option is chosen by pointer as well as by keys; focus stays in the field.
+          // biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled on the combobox
+          <li
+            key={c.ref}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={chosen && i === active}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => pick(c)}
+            className={cn(
+              "flex min-h-11 cursor-pointer flex-col justify-center rounded-sm px-2 py-1",
+              chosen && i === active && "bg-accent text-accent-foreground",
+            )}
+          >
+            <span className="font-mono text-xs">{shortRef(c.ref, groupPath)}</span>
+            <span className="truncate text-[13px]">{c.title}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

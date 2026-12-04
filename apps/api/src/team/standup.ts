@@ -2,13 +2,17 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   addDays,
   DEFAULT_PATTERN,
+  type MergeRequestChoice,
   RECORD_DAYS,
+  type RefContext,
   type Standup,
   StandupFeedSchema,
   StandupInputSchema,
   StandupPostedSchema,
+  StandupReferencesSchema,
   StandupSchema,
   scopesCanWrite,
+  sharedProject,
   standupComment,
   standupDigest,
   standupMarks,
@@ -66,6 +70,77 @@ const postRoute = createRoute({
 
 const groupQuery = z.object({ group: groupParam });
 
+const referencesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/standups/references",
+  tags: ["rituals"],
+  summary:
+    "What a standup can mention: your merge requests in the group (open ones you wrote or are assigned, and ones merged in the last 3 days), and the group's projects",
+  request: { query: groupQuery },
+  responses: { 200: json(StandupReferencesSchema, "Merge requests and projects"), ...errors },
+});
+
+/** At most this many projects read for resolving references. */
+const MAX_PROJECTS = 100;
+
+/** Project paths in the group and its subgroups, as the person sees them. */
+async function groupProjects(gitlab: GitLabClient, session: Session, groupId: number) {
+  const list = await gitlab.json(
+    session,
+    `/api/v4/groups/${groupId}/projects?include_subgroups=true&simple=true&archived=false&per_page=${MAX_PROJECTS}`,
+  );
+  return z
+    .array(z.object({ path_with_namespace: z.string() }))
+    .parse(list)
+    .map((p) => p.path_with_namespace);
+}
+
+const GitLabMr = z.object({
+  iid: z.number().int(),
+  title: z.string(),
+  web_url: z.string(),
+  state: z.string(),
+  references: z.object({ full: z.string() }),
+  updated_at: z.string(),
+});
+
+/** At most this many merge requests offered. */
+const MAX_MRS = 30;
+
+/** The person's merge requests in the group: open (written or assigned), or just merged. */
+async function myMergeRequests(
+  gitlab: GitLabClient,
+  session: Session,
+  groupId: number,
+  now: Date,
+): Promise<MergeRequestChoice[]> {
+  const since = new Date(now.getTime() - 3 * 86_400_000).toISOString();
+  const base = `/api/v4/groups/${groupId}/merge_requests?per_page=${MAX_MRS}&order_by=updated_at`;
+  const lists = await Promise.all([
+    gitlab.json(session, `${base}&scope=created_by_me&state=opened`),
+    gitlab.json(session, `${base}&scope=assigned_to_me&state=opened`),
+    // merged_after, not updated_after: a long-merged MR with a new comment isn't "just merged".
+    gitlab.json(session, `${base}&scope=created_by_me&state=merged&merged_after=${since}`),
+  ]);
+  const seen = new Map<string, MergeRequestChoice>();
+  for (const list of lists) {
+    for (const m of z.array(GitLabMr).parse(list)) {
+      const ref = m.references.full;
+      const projectPath = ref.slice(0, ref.lastIndexOf("!"));
+      if (seen.has(ref) || (m.state !== "opened" && m.state !== "merged")) continue;
+      seen.set(ref, {
+        ref,
+        projectPath,
+        iid: m.iid,
+        title: m.title,
+        webUrl: m.web_url,
+        state: m.state,
+      });
+    }
+  }
+  return [...seen.values()].slice(0, MAX_MRS);
+}
+
 const integrationsRoute = createRoute({
   method: "get",
   path: "/api/v1/team-integrations",
@@ -93,8 +168,8 @@ const setIntegrationsRoute = createRoute({
 /** Whether the person's GitLab sign-in can write (comment), not only read. */
 const canWrite = (session: Session) => scopesCanWrite(session.scopes);
 
-/** A ticket reference such as my-team/core#5, split into project path and IID. */
-const REF = /^([\w.-]+(?:\/[\w.-]+)+)#(\d+)$/;
+/** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
+const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
 /** At most this many ticket comments per standup. */
 const MAX_COMMENTS = 10;
@@ -142,6 +217,8 @@ export function registerStandupRoutes(
     availability: AvailabilityDeps | null;
     sprints: SprintService | null;
     gitlab: GitLabClient | null;
+    /** GitLab's address people open, for links in chat posts (#112). */
+    gitlabUrl?: string | null;
   },
   clock: () => Date = () => new Date(),
 ) {
@@ -153,6 +230,7 @@ export function registerStandupRoutes(
     who: { name: string; lead: boolean },
     saved: Standup,
     ask: { chat: boolean; comment: boolean },
+    refs: RefContext | undefined,
   ) {
     const when = longDate(saved.date);
     let chat: { ok: boolean; error: string | null } | null = null;
@@ -161,7 +239,7 @@ export function registerStandupRoutes(
         const url = await stored(availability.store.chatWebhook(groupId));
         if (!url) throw new Error("This team has no chat webhook set up");
         await (availability.postWebhook ?? postWebhook)(url, {
-          text: standupDigest(saved, who.name, when),
+          text: standupDigest(saved, who.name, when, refs),
         });
         chat = { ok: true, error: null };
       } catch (err) {
@@ -181,7 +259,7 @@ export function registerStandupRoutes(
       for (const ref of saved.tickets.slice(0, MAX_COMMENTS)) {
         const m = REF.exec(ref);
         if (!m) {
-          comments.push({ ref, ok: false, error: "Not a ticket reference" });
+          comments.push({ ref, ok: false, error: "Not a ticket or merge request reference" });
           continue;
         }
         if (!deps.gitlab) {
@@ -199,7 +277,8 @@ export function registerStandupRoutes(
         try {
           const res = await deps.gitlab.fetch(
             session,
-            `/api/v4/projects/${encodeURIComponent(m[1] ?? "")}/issues/${m[2]}/notes`,
+            // Issues and merge requests take notes alike, under their own path.
+            `/api/v4/projects/${encodeURIComponent(m[1] ?? "")}/${m[2] === "!" ? "merge_requests" : "issues"}/${m[3]}/notes`,
             {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -338,6 +417,50 @@ export function registerStandupRoutes(
     }
   });
 
+  /**
+   * What #12 and core!34 resolve against in a chat post: the group's projects (the list the app
+   * uses too, so a post links the same everywhere) and the picked tickets'.
+   */
+  async function refContext(
+    session: Session,
+    group: { id: number; path: string },
+    tickets: readonly string[],
+  ): Promise<RefContext | undefined> {
+    if (!deps.gitlabUrl) return undefined;
+    const projects = new Set(tickets.map((t) => REF.exec(t)?.[1]).filter(Boolean) as string[]);
+    if (deps.gitlab) {
+      try {
+        for (const p of await groupProjects(deps.gitlab, session, group.id)) projects.add(p);
+      } catch {
+        // Links are a help: the post goes out with full paths and the tickets' projects.
+      }
+    }
+    return {
+      gitlabUrl: deps.gitlabUrl,
+      projects: [...projects],
+      groupPath: group.path,
+      defaultProject: sharedProject(tickets),
+    };
+  }
+
+  app.openapi(referencesRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team } = await availability.directory.team(session, group);
+      const [mergeRequests, projects] = await Promise.all([
+        myMergeRequests(deps.gitlab, session, team.group.id, clock()),
+        groupProjects(deps.gitlab, session, team.group.id),
+      ]);
+      return c.json({ mergeRequests, projects }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(postRoute, async (c) => {
     const session = c.get("session");
     const { availability, sprints } = deps;
@@ -398,6 +521,7 @@ export function registerStandupRoutes(
         { name: me.name, lead: me.lead },
         saved,
         input.share,
+        input.share.chat ? await refContext(session, team.group, saved.tickets) : undefined,
       );
       return c.json({ ...saved, shared }, 200);
     } catch (err) {

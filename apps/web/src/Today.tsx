@@ -4,6 +4,7 @@ import {
   addDays,
   type HealthPerson,
   HealthResponseSchema,
+  type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
   type RagLevel,
@@ -15,11 +16,12 @@ import {
   type StandupMark,
   type StandupPosted,
   StandupPostedSchema,
+  StandupReferencesSchema,
   type TeamIntegrations,
   TeamIntegrationsSchema,
 } from "@openrituals/shared";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -31,6 +33,7 @@ import { fetchParsed, send } from "./api.js";
 import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
+import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
 
 /**
@@ -41,6 +44,10 @@ import { currentSprint, dayLabel, MARK, offReason } from "./standupLayout.js";
 interface Context {
   milestone: Milestone | null;
   items: SprintItem[];
+  /** The person's own merge requests to pick and mention (#112). */
+  mergeRequests: MergeRequestChoice[];
+  /** The group's projects, which references resolve against. */
+  projects: string[];
   suggestion: HealthPerson | null;
   availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
@@ -157,7 +164,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         ).catch(() => null);
         const milestone = currentSprint(milestones?.milestones ?? [], today);
         const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
-        const [sprint, health, availability, integrations] = await Promise.all([
+        const [sprint, health, availability, integrations, mrs] = await Promise.all([
           q
             ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
                 () => null,
@@ -175,11 +182,16 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           fetchParsed(`/api/v1/team-integrations?group=${g}`, (v) =>
             TeamIntegrationsSchema.parse(v),
           ).catch(() => null),
+          fetchParsed(`/api/v1/standups/references?group=${g}`, (v) =>
+            StandupReferencesSchema.parse(v),
+          ).catch(() => null),
         ]);
         if (n !== seq.current) return;
         setContext({
           milestone,
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
+          mergeRequests: mrs?.mergeRequests ?? [],
+          projects: mrs?.projects ?? [],
           suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
           availability,
           integrations,
@@ -190,6 +202,8 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           setContext({
             milestone: null,
             items: [],
+            mergeRequests: [],
+            projects: [],
             suggestion: null,
             availability: null,
             integrations: null,
@@ -279,7 +293,18 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             Updates are posted for today. This shows what the team posted on {longDay(day)}.
           </p>
         )}
-        {feed && <TeamToday feed={feed} day={day} availability={context?.availability ?? null} />}
+        {feed && (
+          <TeamToday
+            feed={feed}
+            day={day}
+            availability={context?.availability ?? null}
+            refTeam={{
+              choices: context ? refChoices(context, null) : [],
+              projects: context?.projects ?? [],
+              groupPath: group,
+            }}
+          />
+        )}
       </div>
       <ReminderSetting group={group} />
       {context?.integrations?.editable && (
@@ -330,6 +355,28 @@ function CheckRow({
   );
 }
 
+/** The sprint's open tickets and the person's merge requests, as things a standup mentions. */
+function refChoices(context: Context, myUsername: string | null | undefined): RefChoice[] {
+  return [
+    ...context.items.map((i) => ({
+      ref: i.ref,
+      projectPath: i.projectPath,
+      title: i.title,
+      webUrl: i.webUrl,
+      kind: "issue" as const,
+      mine: Boolean(myUsername && i.assignees.some((a) => a.username === myUsername)),
+    })),
+    ...context.mergeRequests.map((m) => ({
+      ref: m.ref,
+      projectPath: m.projectPath,
+      title: m.title,
+      webUrl: m.webUrl,
+      kind: "mr" as const,
+      mine: true,
+    })),
+  ];
+}
+
 function StandupForm({
   hidden,
   group,
@@ -366,12 +413,17 @@ function StandupForm({
   const [status, setStatus] = useState("");
 
   const myUsername = context.suggestion?.username;
-  const choices = context.items.filter(
-    (i) =>
-      showAll ||
-      tickets.includes(i.ref) ||
-      (myUsername ? i.assignees.some((a) => a.username === myUsername) : true),
-  );
+  const choices: { ref: string; title: string; webUrl: string | null }[] = [
+    ...context.items.filter(
+      (i) =>
+        showAll ||
+        tickets.includes(i.ref) ||
+        (myUsername ? i.assignees.some((a) => a.username === myUsername) : true),
+    ),
+    // Your merge requests (open, or merged in the last few days) can be picked too.
+    ...context.mergeRequests,
+  ];
+  const mentionable = refChoices(context, myUsername);
 
   const post = async () => {
     setBusy(true);
@@ -532,24 +584,37 @@ function StandupForm({
         )}
       </fieldset>
 
+      <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
+        Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
+        for a merge request to mention it; it links to GitLab.
+      </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
           label="Done since last update"
           value={done}
           onChange={setDone}
           placeholder={STANDUP_HINTS.done}
+          choices={mentionable}
+          group={group}
+          hintId={`${id}-refs`}
         />
         <Field
           label="Doing next"
           value={next}
           onChange={setNext}
           placeholder={STANDUP_HINTS.next}
+          choices={mentionable}
+          group={group}
+          hintId={`${id}-refs`}
         />
         <Field
           label="Blockers"
           value={blockers}
           onChange={setBlockers}
           placeholder={STANDUP_HINTS.blockers}
+          choices={mentionable}
+          group={group}
+          hintId={`${id}-refs`}
         />
       </div>
 
@@ -642,11 +707,18 @@ function Field({
   value,
   onChange,
   placeholder,
+  choices,
+  group,
+  hintId,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  choices: RefChoice[];
+  group: string;
+  /** The shared "type # or !" hint. */
+  hintId: string;
 }) {
   const id = useId();
   return (
@@ -654,14 +726,14 @@ function Field({
       <Label htmlFor={id} className="font-semibold">
         {label}
       </Label>
-      <Textarea
+      <RefTextarea
         id={id}
         value={value}
-        maxLength={2000}
-        rows={4}
+        onChange={onChange}
         placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="bg-card text-sm"
+        choices={choices}
+        groupPath={group}
+        describedBy={hintId}
       />
     </div>
   );
@@ -724,10 +796,13 @@ function TeamToday({
   feed,
   day,
   availability,
+  refTeam,
 }: {
   feed: StandupFeed;
   day: string;
   availability: AvailabilityResponse | null;
+  /** What #12 and !34 in their text resolve against (the same for every viewer). */
+  refTeam: Parameters<typeof refContext>[0];
 }) {
   const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
@@ -749,12 +824,15 @@ function TeamToday({
             : null;
         const tag = dayTag(entry, mark, off);
         const lines = entry
-          ? [
-              entry.done && `Done: ${entry.done}`,
-              entry.next && `Next: ${entry.next}`,
-              entry.blockers && `Blockers: ${entry.blockers}`,
-            ].filter(Boolean)
+          ? (
+              [
+                ["Done", entry.done],
+                ["Next", entry.next],
+                ["Blockers", entry.blockers],
+              ] as const
+            ).filter(([, t]) => t)
           : [];
+        const ctx = refContext(refTeam, entry?.tickets ?? []);
         return (
           <article
             key={p.gitlabUserId}
@@ -780,7 +858,12 @@ function TeamToday({
             ) : null}
             <span className="whitespace-pre-line text-ink-2">
               {lines.length
-                ? lines.join("\n")
+                ? lines.map(([label, t], i) => (
+                    <Fragment key={label}>
+                      {i > 0 && "\n"}
+                      {label}: <LinkedText text={t} ctx={ctx} />
+                    </Fragment>
+                  ))
                 : mark === "off" || entry?.notWorking
                   ? isToday
                     ? "No update expected today."
