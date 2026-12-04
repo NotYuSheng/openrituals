@@ -22,7 +22,13 @@ import { gitlabFailure, json, unauthenticated } from "../http.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
 import { IcsError, parseIcs } from "./ics.js";
-import { type AvailabilityStore, type StoredCalendar, TypesInUseError } from "./store.js";
+import {
+  type AvailabilityStore,
+  groupScope,
+  type StoredCalendar,
+  TypesInUseError,
+  UnknownTypeError,
+} from "./store.js";
 
 export interface AvailabilityDeps {
   directory: TeamDirectory;
@@ -160,23 +166,23 @@ export function newTypeId(name: string, taken: Set<string>): string {
 }
 
 /**
- * Whether you can change the scope's types: a lead of the group that owns it (the top-level
- * group, or the team itself while the top-level group can't be seen).
+ * Whether you can change the scope's types: a lead of the group that owns it. That's the
+ * top-level group; while you can't see it, only a scope still the team's own (`group:<id>`),
+ * never the organisation's, which someone else may already have linked it to.
  */
-async function canEditTypes(deps: AvailabilityDeps, session: Session, team: Team, me: Member) {
-  if (team.topGroupId === null || team.topGroupId === team.group.id) return me.lead;
+async function canEditTypes(
+  deps: AvailabilityDeps,
+  session: Session,
+  team: Team,
+  me: Member,
+  scope: string,
+) {
+  if (team.topGroupId === null) return me.lead && scope === groupScope(team.group.id);
+  if (team.topGroupId === team.group.id) return me.lead;
   try {
     return (await deps.directory.team(session, team.scope, { fresh: true })).me.lead;
   } catch {
     return false; // not a member of the top-level group
-  }
-}
-
-/** Time off must name one of the scope's types. */
-async function assertKnownType(deps: AvailabilityDeps, scope: string, kind: string) {
-  const types = await stored(deps.store.timeOffTypes(scope));
-  if (!types.some((x) => x.id === kind)) {
-    throw deny(400, "invalid_request", `"${kind}" isn't one of the team's time-off types`);
   }
 }
 
@@ -347,6 +353,8 @@ export async function stored<T>(p: Promise<T>): Promise<T> {
   try {
     return await p;
   } catch (err) {
+    // The store's own refusals are answers, not storage failures.
+    if (err instanceof TypesInUseError || err instanceof UnknownTypeError) throw err;
     console.error("Availability storage failed", err);
     throw new StorageError(String(err));
   }
@@ -359,6 +367,9 @@ export function plainFail(err: unknown): PlainFail {
 
 function toFail(err: unknown): Fail {
   if (err instanceof HttpError) return err.fail;
+  if (err instanceof UnknownTypeError) {
+    return { status: 400, body: { error: "invalid_request", message: err.message } };
+  }
   if (err instanceof NotAMemberError)
     return { status: 403, body: { error: "not_a_member", message: err.message } };
   if (err instanceof StorageError) {
@@ -454,7 +465,6 @@ export function registerAvailabilityRoutes(
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
       assertCanEdit(me, team, input.gitlabUserId);
       const scope = await scopeOf(deps, team);
-      await assertKnownType(deps, scope, input.kind);
       const created = await stored(
         deps.store.createTimeOff(scope, { ...input, createdBy: me.gitlabUserId }),
       );
@@ -478,8 +488,6 @@ export function registerAvailabilityRoutes(
       // Moving an entry to someone else needs rights over both people.
       assertCanEdit(me, team, existing.gitlabUserId);
       assertCanEdit(me, team, input.gitlabUserId);
-      // An entry may keep a type removed meanwhile only if it isn't changing it.
-      if (input.kind !== existing.kind) await assertKnownType(deps, scope, input.kind);
       const updated = await stored(deps.store.updateTimeOff(scope, id, input));
       if (!updated) throw noEntry();
       return c.json(updated, 200);
@@ -516,7 +524,7 @@ export function registerAvailabilityRoutes(
       const scope = await scopeOf(deps, team);
       const [types, editable] = await Promise.all([
         stored(deps.store.timeOffTypes(scope)),
-        canEditTypes(deps, session, team, me),
+        canEditTypes(deps, session, team, me, scope),
       ]);
       return c.json({ types, editable }, 200);
     } catch (err) {
@@ -532,17 +540,23 @@ export function registerAvailabilityRoutes(
     const change = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
-      if (!(await canEditTypes(deps, session, team, me))) {
+      const scope = await scopeOf(deps, team);
+      if (!(await canEditTypes(deps, session, team, me, scope))) {
         throw deny(
           403,
           "forbidden",
           `Only Maintainers and Owners of ${team.scope} can change its time-off types`,
         );
       }
-      const scope = await scopeOf(deps, team);
-      const taken = new Set(change.types.flatMap((x) => (x.id ? [x.id] : [])));
+      // New ids never reuse a current type's id, even one being removed: its time off would
+      // silently become the new type instead of going where `reassign` says.
+      const current = await stored(deps.store.timeOffTypes(scope));
+      const taken = new Set([
+        ...current.map((x) => x.id),
+        ...change.types.flatMap((x) => (x.id ? [x.id] : [])),
+      ]);
       const types = change.types.map((x) => ({ ...x, id: x.id ?? newTypeId(x.name, taken) }));
-      const saved = await deps.store.replaceTimeOffTypes(scope, types, change.reassign);
+      const saved = await stored(deps.store.replaceTimeOffTypes(scope, types, change.reassign));
       return c.json({ types: saved, editable: true }, 200);
     } catch (err) {
       if (err instanceof TypesInUseError) {

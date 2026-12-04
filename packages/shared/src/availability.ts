@@ -44,8 +44,10 @@ const COLOUR_KEYS = Object.keys(TIME_OFF_COLOURS) as [TimeOffColour, ...TimeOffC
 export const TIME_OFF_PATTERNS = ["solid", "hatched", "outline"] as const;
 export type TimeOffPattern = (typeof TIME_OFF_PATTERNS)[number];
 
-/** Most types a team can have. */
+/** Most types a team adds itself (the editor's limit). */
 export const MAX_TIME_OFF_TYPES = 20;
+/** Hard ceiling, above the editor's limit so a list grown by a scope merge can still be saved. */
+export const MAX_TIME_OFF_TYPES_STORED = 40;
 
 const typeId = z
   .string()
@@ -101,13 +103,58 @@ export function timeOffType(types: readonly TimeOffType[], id: string): TimeOffT
   );
 }
 
+/** A mark not in `used`: the name's first two letters, else its first letter and a digit. */
+export function freeMark(name: string, used: ReadonlySet<string>): string {
+  const letters = name.replace(/[^\p{L}\p{N}]/gu, "");
+  const first = (letters[0] ?? "X").toUpperCase();
+  const candidates = [first, `${first}${(letters[1] ?? "").toLowerCase()}`];
+  for (let n = 2; n <= 9; n++) candidates.push(`${first}${n}`);
+  for (let n = 10; n <= 99; n++) candidates.push(String(n));
+  return candidates.find((c) => c.length <= 2 && !used.has(c.toLowerCase())) ?? "?";
+}
+
+/**
+ * How one scope's types join another's when scopes merge (#55, #95):
+ * - a type with a name the target has is folded into that type (its time off moves);
+ * - a type whose id the target uses for a different name gets a new id (its time off moves);
+ * - a mark the target already uses is replaced, so marks stay unique;
+ * - past the stored ceiling, the rest fold into the target's first type.
+ */
+export function planTypeMerge(
+  into: readonly TimeOffType[],
+  incoming: readonly TimeOffType[],
+): { moves: [from: string, to: string][]; adds: TimeOffType[] } {
+  const moves: [string, string][] = [];
+  const adds: TimeOffType[] = [];
+  const all = () => [...into, ...adds];
+  for (const g of incoming) {
+    const sameName = all().find((e) => e.name.toLowerCase() === g.name.toLowerCase());
+    if (sameName) {
+      if (sameName.id !== g.id) moves.push([g.id, sameName.id]);
+      continue;
+    }
+    if (all().length >= MAX_TIME_OFF_TYPES_STORED && into[0]) {
+      moves.push([g.id, into[0].id]);
+      continue;
+    }
+    const ids = new Set(all().map((e) => e.id));
+    let id = g.id;
+    for (let n = 2; ids.has(id); n++) id = `${g.id.slice(0, 36)}-${n}`;
+    if (id !== g.id) moves.push([g.id, id]);
+    const marks = new Set(all().map((e) => e.mark.toLowerCase()));
+    const mark = marks.has(g.mark.toLowerCase()) ? freeMark(g.name, marks) : g.mark;
+    adds.push({ ...g, id, mark });
+  }
+  return { moves, adds };
+}
+
 /** What a team sends to replace its types: new ones may leave out the id. */
 export const TimeOffTypesChangeSchema = z
   .object({
     types: z
       .array(TimeOffTypeSchema.extend({ id: typeId.optional() }))
       .min(1, "Keep at least one type")
-      .max(MAX_TIME_OFF_TYPES),
+      .max(MAX_TIME_OFF_TYPES_STORED),
     reassign: z.record(typeId, typeId).default({}).meta({
       description:
         "For each removed type that time off still uses: the type to move that time off to",
@@ -115,6 +162,7 @@ export const TimeOffTypesChangeSchema = z
   })
   .superRefine((c, ctx) => {
     const names = new Set<string>();
+    const marks = new Set<string>();
     const ids = new Set<string>();
     c.types.forEach((t, i) => {
       const name = t.name.trim().toLowerCase();
@@ -126,6 +174,16 @@ export const TimeOffTypesChangeSchema = z
         });
       }
       names.add(name);
+      // Marks are what tell types apart without colour, so each is used once.
+      const mark = t.mark.trim().toLowerCase();
+      if (marks.has(mark)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Mark "${t.mark}" is used twice: give each type its own`,
+          path: ["types", i, "mark"],
+        });
+      }
+      marks.add(mark);
       if (t.id) {
         if (ids.has(t.id)) {
           ctx.addIssue({

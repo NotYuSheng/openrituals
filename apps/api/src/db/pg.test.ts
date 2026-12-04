@@ -1,3 +1,4 @@
+import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Sealer } from "../auth/crypto.js";
@@ -149,6 +150,9 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores working patterns and time off", async () => {
     const store = new PgAvailabilityStore(sql);
+    // An organisation from before #95: it has the old fixed kinds.
+    await store.replaceTimeOffTypes("my-team", LEGACY_TIME_OFF_TYPES, {});
+    await store.replaceTimeOffTypes("elsewhere", LEGACY_TIME_OFF_TYPES, {});
     expect((await store.patterns("my-team", [2, 3])).size).toBe(0);
     await store.setPattern("my-team", 3, [1, 1, 1, 1, 0.5, 0, 0], 3);
     await store.setPattern("my-team", 3, [1, 1, 1, 0.5, 0, 0, 0], 4);
@@ -351,13 +355,32 @@ describe.skipIf(!url)("Postgres", () => {
       ],
       { leave: "pto", sick: "pto", training: "pto", other: "pto" },
     );
+    // A clashing id under another name: it's renamed on merge, and keeps its own name.
+    await store.replaceTimeOffTypes(
+      sub,
+      [
+        { id: "pto", name: "leave", mark: "P", colour: "grey", pattern: "solid" },
+        { id: "conf", name: "Conference", mark: "C", colour: "teal", pattern: "solid" },
+        { id: "training", name: "Offsite", mark: "T", colour: "green", pattern: "solid" },
+      ],
+      {},
+    );
     await store.createTimeOff(sub, entry("pto"));
     await store.createTimeOff(sub, entry("conf"));
+    await store.createTimeOff(sub, entry("training"));
     await store.resolveScope({ groupId: 710, topGroupId: 700, topPath: "orgx" });
     const merged = await store.timeOffTypes(scope);
-    expect(merged.map((x) => x.id)).toEqual(["leave", "training", "other", "conf"]);
+    expect(merged.map((x) => [x.id, x.name])).toEqual([
+      ["leave", "Other"],
+      ["training", "Training"],
+      ["other", "Leave"],
+      ["conf", "Conference"],
+      ["training-2", "Offsite"],
+    ]);
+    // Marks stay unique: Conference keeps C, nothing else had it.
+    expect(new Set(merged.map((x) => x.mark.toLowerCase())).size).toBe(merged.length);
     const kinds = (await store.timeOff(scope, [3], "2026-11-01", "2026-11-30")).map((x) => x.kind);
-    expect(kinds.sort()).toEqual(["conf", "leave", "other"]);
+    expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
   it("stores team settings per group", async () => {

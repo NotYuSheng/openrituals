@@ -2353,4 +2353,46 @@ describe("time-off types API (#95)", () => {
       expect((await as("jordan").send("PUT", TYPES, { types })).status).toBe(400);
     }
   });
+
+  it("lets a subgroup's lead who can't see the organisation edit only the subgroup's own types", async () => {
+    const { as, gl, clock } = await setup();
+    const other = "/api/v1/availability/time-off-types?group=my-team%2Fother";
+    gl.state.parentHidden = true;
+    // Not linked to my-team yet: the types are the subgroup's own.
+    expect((await (await as("jordan").get(other)).json()).editable).toBe(true);
+    // Someone who can see my-team opens it: from now on it shares the organisation's types.
+    gl.state.parentHidden = false;
+    clock.t += 120_000;
+    await as("jordan").get(
+      "/api/v1/availability?group=my-team%2Fother&from=2026-11-16&to=2026-11-29",
+    );
+    gl.state.parentHidden = true;
+    clock.t += 120_000;
+    expect((await (await as("jordan").get(other)).json()).editable).toBe(false);
+    expect((await as("jordan").send("PUT", other, { types: legacy })).status).toBe(403);
+  });
+
+  it("never gives a new type the id of one being removed", async () => {
+    const { as } = await setup();
+    await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", exam(3));
+    const res = await as("jordan").send("PUT", TYPES, {
+      types: [
+        ...legacy.filter((x) => x.id !== "exam"),
+        { name: "Exam", mark: "X", colour: "teal", pattern: "solid" },
+      ],
+      reassign: { exam: "study" },
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).types.at(-1).id).toBe("exam-2");
+    const list = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
+    expect(list.timeOff.map((x: { kind: string }) => x.kind)).toEqual(["study"]);
+  });
+
+  it("refuses two types with the same mark", async () => {
+    const { as } = await setup();
+    const res = await as("jordan").send("PUT", TYPES, {
+      types: [...legacy, { name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" }],
+    });
+    expect(res.status).toBe(400);
+  });
 });

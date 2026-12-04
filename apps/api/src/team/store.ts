@@ -7,6 +7,7 @@ import {
   type Holiday,
   type HolidayCalendar,
   type PlanItemInput,
+  planTypeMerge,
   type RagLevel,
   type RagReported,
   type Standup,
@@ -22,6 +23,13 @@ export class TypesInUseError extends Error {
     super(
       `Time off still uses ${inUse.map((u) => `${u.name} (${u.entries})`).join(", ")}: choose a type to move it to`,
     );
+  }
+}
+
+/** Time off naming a type its scope doesn't have (it may have just been removed). */
+export class UnknownTypeError extends Error {
+  constructor(readonly kind: string) {
+    super(`"${kind}" isn't one of the team's time-off types`);
   }
 }
 
@@ -785,26 +793,55 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return row ? fromRow(row) : null;
   }
 
+  /**
+   * Runs a time-off write under the scope's types lock, after checking its type exists, so
+   * it can't land between a type's removal and the move of that type's time off.
+   * `keep` is a type the entry already has, allowed even if removed meanwhile.
+   */
+  async #withType<T>(
+    scope: string,
+    kind: string,
+    keep: string | null,
+    write: (q: Sql) => Promise<T>,
+  ) {
+    await this.timeOffTypes(scope); // a new scope has its defaults first
+    return this.sql.begin(async (tx) => {
+      const q = tx as unknown as Sql;
+      await q`select pg_advisory_xact_lock(hashtext(${`openrituals:types:${scope}`}))`;
+      if (kind !== keep) {
+        const [ok] = await q`select 1 from time_off_types where scope = ${scope} and id = ${kind}`;
+        if (!ok) throw new UnknownTypeError(kind);
+      }
+      return write(q);
+    });
+  }
+
   async createTimeOff(scope: string, t: TimeOffRecord) {
-    const [row] = await this.sql<TimeOffRow[]>`
-      insert into time_off (scope, gitlab_user_id, kind, start_date, end_date, portion,
-        reachable, note, created_by)
-      values (${scope}, ${t.gitlabUserId}, ${t.kind}, ${t.startDate}::date, ${t.endDate}::date,
-        ${t.portion}, ${t.reachable}, ${t.note}, ${t.createdBy})
-      returning ${this.sql.unsafe(COLUMNS)}`;
-    return fromRow(row as TimeOffRow);
+    return this.#withType(scope, t.kind, null, async (q) => {
+      const [row] = await q<TimeOffRow[]>`
+        insert into time_off (scope, gitlab_user_id, kind, start_date, end_date, portion,
+          reachable, note, created_by)
+        values (${scope}, ${t.gitlabUserId}, ${t.kind}, ${t.startDate}::date, ${t.endDate}::date,
+          ${t.portion}, ${t.reachable}, ${t.note}, ${t.createdBy})
+        returning ${q.unsafe(COLUMNS)}`;
+      return fromRow(row as TimeOffRow);
+    });
   }
 
   async updateTimeOff(scope: string, id: string, t: Omit<TimeOffRecord, "createdBy">) {
     if (!UUID.test(id)) return null;
-    const [row] = await this.sql<TimeOffRow[]>`
-      update time_off set gitlab_user_id = ${t.gitlabUserId}, kind = ${t.kind},
-        start_date = ${t.startDate}::date, end_date = ${t.endDate}::date,
-        portion = ${t.portion}, reachable = ${t.reachable}, note = ${t.note},
-        updated_at = now()
-      where scope = ${scope} and id = ${id}::uuid
-      returning ${this.sql.unsafe(COLUMNS)}`;
-    return row ? fromRow(row) : null;
+    const existing = await this.getTimeOff(scope, id);
+    if (!existing) return null;
+    return this.#withType(scope, t.kind, existing.kind, async (q) => {
+      const [row] = await q<TimeOffRow[]>`
+        update time_off set gitlab_user_id = ${t.gitlabUserId}, kind = ${t.kind},
+          start_date = ${t.startDate}::date, end_date = ${t.endDate}::date,
+          portion = ${t.portion}, reachable = ${t.reachable}, note = ${t.note},
+          updated_at = now()
+        where scope = ${scope} and id = ${id}::uuid
+        returning ${q.unsafe(COLUMNS)}`;
+      return row ? fromRow(row) : null;
+    });
   }
 
   async deleteTimeOff(scope: string, id: string) {
@@ -958,18 +995,24 @@ async function mergeScope(q: Sql, from: string, into: string) {
     set days = excluded.days, updated_by = excluded.updated_by, updated_at = excluded.updated_at
     where excluded.updated_at > working_patterns.updated_at`;
   await q`delete from working_patterns where scope = ${from}`;
-  // Types come along. One whose name the target already has under another id is folded into
-  // that type, so its time off keeps a type with the same name.
-  await q`
-    update time_off t set kind = e.id
-    from time_off_types g
-    join time_off_types e on e.scope = ${into} and lower(e.name) = lower(g.name) and e.id <> g.id
-    where g.scope = ${from} and t.scope = ${from} and t.kind = g.id`;
-  await q`
-    insert into time_off_types (scope, id, name, mark, colour, pattern, position)
-    select ${into}, id, name, mark, colour, pattern, position + 1000
-    from time_off_types where scope = ${from}
-    on conflict do nothing`;
+  // Types come along (see planTypeMerge): same names fold, clashing ids and marks are renamed.
+  const theirs = await q<TimeOffType[]>`
+    select id, name, mark, colour, pattern from time_off_types where scope = ${from}
+    order by position, id`;
+  if (theirs.length) {
+    const ours = await q<(TimeOffType & { position: number })[]>`
+      select id, name, mark, colour, pattern, position from time_off_types where scope = ${into}
+      order by position, id`;
+    const plan = planTypeMerge(ours, theirs);
+    for (const [kind, to] of plan.moves) {
+      await q`update time_off set kind = ${to} where scope = ${from} and kind = ${kind}`;
+    }
+    const start = ours.reduce((m, x) => Math.max(m, x.position + 1), 0);
+    for (const [i, x] of plan.adds.entries()) {
+      await q`insert into time_off_types (scope, id, name, mark, colour, pattern, position)
+        values (${into}, ${x.id}, ${x.name}, ${x.mark}, ${x.colour}, ${x.pattern}, ${start + i})`;
+    }
+  }
   await q`delete from time_off_types where scope = ${from}`;
   await q`update time_off set scope = ${into} where scope = ${from}`;
 }
@@ -1208,15 +1251,15 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       this.#patterns.delete(key);
     }
     const theirs = this.#types.get(from) ?? [];
-    const ours = this.#types.get(into) ?? [];
-    for (const g of theirs) {
-      const same = ours.find((e) => e.name.toLowerCase() === g.name.toLowerCase());
-      if (same && same.id !== g.id) {
-        for (const t of this.#timeOff.values())
-          if (t.scope === from && t.kind === g.id) t.kind = same.id;
-      } else if (!ours.some((e) => e.id === g.id)) ours.push({ ...g });
+    if (theirs.length) {
+      const ours = this.#types.get(into) ?? [];
+      const plan = planTypeMerge(ours, theirs);
+      for (const [kind, to] of plan.moves) {
+        for (const x of this.#timeOff.values())
+          if (x.scope === from && x.kind === kind) x.kind = to;
+      }
+      this.#types.set(into, [...ours, ...plan.adds]);
     }
-    if (theirs.length) this.#types.set(into, ours);
     this.#types.delete(from);
     for (const t of this.#timeOff.values()) if (t.scope === from) t.scope = into;
   }
@@ -1303,6 +1346,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return t && t.scope === scope ? strip(t) : null;
   }
   async createTimeOff(scope: string, t: TimeOffRecord) {
+    if (!(await this.timeOffTypes(scope)).some((x) => x.id === t.kind)) {
+      throw new UnknownTypeError(t.kind);
+    }
     const row = { ...t, scope, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
     this.#timeOff.set(row.id, row);
     return strip(row);
@@ -1310,6 +1356,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async updateTimeOff(scope: string, id: string, t: Omit<TimeOffRecord, "createdBy">) {
     const existing = this.#timeOff.get(id);
     if (!existing || existing.scope !== scope) return null;
+    if (
+      t.kind !== existing.kind &&
+      !(await this.timeOffTypes(scope)).some((x) => x.id === t.kind)
+    ) {
+      throw new UnknownTypeError(t.kind);
+    }
     const row = { ...existing, ...t, updatedAt: new Date().toISOString() };
     this.#timeOff.set(id, row);
     return strip(row);

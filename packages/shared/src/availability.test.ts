@@ -5,8 +5,10 @@ import {
   DEFAULT_TIME_OFF_TYPES,
   dayAvailability,
   eachDay,
+  freeMark,
   HolidayImportSchema,
   LEGACY_TIME_OFF_TYPES,
+  planTypeMerge,
   TIME_OFF_COLOURS,
   TimeOffInputSchema,
   TimeOffTypeSchema,
@@ -220,5 +222,33 @@ describe("time-off types (#95)", () => {
   it("reads an unknown id as plain time off", () => {
     expect(timeOffType(LEGACY_TIME_OFF_TYPES, "exam").name).toBe("Exam");
     expect(timeOffType(LEGACY_TIME_OFF_TYPES, "gone").name).toBe("Time off");
+  });
+
+  it("refuses two types with the same mark", () => {
+    const a = { name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" };
+    const b = { name: "Study day", mark: "s", colour: "lilac", pattern: "hatched" };
+    expect(TimeOffTypesChangeSchema.safeParse({ types: [a, b] }).success).toBe(false);
+  });
+
+  it("plans a scope merge: same names fold, clashing ids and marks are renamed", () => {
+    const into = LEGACY_TIME_OFF_TYPES;
+    const plan = planTypeMerge(into, [
+      { id: "pto", name: "leave", mark: "P", colour: "grey", pattern: "solid" },
+      { id: "training", name: "Conference", mark: "C", colour: "teal", pattern: "solid" },
+      { id: "sick", name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" },
+    ]);
+    expect(plan.moves).toEqual([
+      ["pto", "leave"],
+      ["training", "training-2"],
+    ]);
+    expect(plan.adds.map((x) => [x.id, x.name, x.mark])).toEqual([
+      ["training-2", "Conference", "C"],
+      ["sick", "Sick leave", "Si"],
+    ]);
+  });
+
+  it("finds a free mark", () => {
+    expect(freeMark("Sick leave", new Set(["s"]))).toBe("Si");
+    expect(freeMark("Sick leave", new Set(["s", "si"]))).toBe("S2");
   });
 });

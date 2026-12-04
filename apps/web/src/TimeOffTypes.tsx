@@ -132,6 +132,12 @@ function TypesDialog({
 
   const kept = rows.filter((r) => r.id);
   const removed = types.filter((t) => !rows.some((r) => r.id === t.id));
+  // A chosen target that was itself removed since falls back to the first kept type.
+  const target = (from: string) => {
+    const chosen = reassign[from];
+    return chosen && kept.some((k) => k.id === chosen) ? chosen : kept[0]?.id;
+  };
+  const nextKey = useRef(0);
   const change = (key: string, patch: Partial<Draft>) =>
     setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
@@ -140,7 +146,6 @@ function TypesDialog({
     setError(null);
     try {
       // Every removed type gets a target; the server only moves time off that exists.
-      const target = (from: string) => reassign[from] ?? kept[0]?.id;
       const res = TimeOffTypesResponseSchema.parse(
         await send(
           "PUT",
@@ -267,7 +272,7 @@ function TypesDialog({
               setRows([
                 ...rows,
                 {
-                  key: `new-${Date.now()}`,
+                  key: `new-${nextKey.current++}`,
                   name: "",
                   mark: "",
                   colour: "blue",
@@ -290,7 +295,7 @@ function TypesDialog({
                   <select
                     id={`${id}-move-${t.id}`}
                     className={SELECT}
-                    value={reassign[t.id] ?? kept[0]?.id}
+                    value={target(t.id)}
                     onChange={(e) => setReassign({ ...reassign, [t.id]: e.target.value })}
                   >
                     {kept.map((k) => (
