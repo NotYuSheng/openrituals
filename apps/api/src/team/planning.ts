@@ -25,6 +25,7 @@ import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
+import { mustDraft, UNDRAFTED } from "./drafts.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
 
 const query = z.object({
@@ -341,6 +342,10 @@ export function registerPlanningRoutes(
     try {
       const { team, me } = await availability.directory.team(session, q.group, { fresh: true });
       if (!me.lead) return c.json(notLead(team), 403);
+      // A token the team wants drafted never writes here, however the request arrived (#31).
+      if (await mustDraft(availability, session, team)) {
+        return c.json({ error: "drafts_required", message: UNDRAFTED }, 403);
+      }
       if (!canWrite(session)) {
         return c.json(
           {

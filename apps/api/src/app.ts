@@ -271,7 +271,12 @@ export function createApp(deps: AppDeps) {
   );
   registerDraftRoutes(
     app,
-    { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null, drafts },
+    {
+      availability: deps.availability ?? null,
+      gitlab: deps.gitlab ?? null,
+      drafts,
+      retros: deps.retros?.store ?? null,
+    },
     deps.now,
   );
   registerCalendarRoutes(

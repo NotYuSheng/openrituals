@@ -26,6 +26,7 @@ import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
+import { mustDraft, UNDRAFTED } from "./drafts.js";
 import type { RetroBus } from "./retro-bus.js";
 import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
@@ -708,6 +709,10 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        // A token the team wants drafted never writes here, however the request arrived (#31).
+        if (deps.availability && (await mustDraft(deps.availability, session, team))) {
+          throw new Refusal(403, "drafts_required", UNDRAFTED);
+        }
         if (!canWrite(session) || !deps.gitlab) {
           throw new Refusal(
             403,

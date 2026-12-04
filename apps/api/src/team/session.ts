@@ -24,6 +24,7 @@ import type { Session } from "../auth/sessions.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
+import { mustDraft, UNDRAFTED } from "./drafts.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
@@ -247,6 +248,10 @@ export function registerSessionRoutes(
         "forbidden",
         `Only Maintainers and Owners of ${team.group.path} can run its sessions`,
       );
+    }
+    // A token the team wants drafted never writes here, however the request arrived (#31).
+    if (write && (await mustDraft(d.availability, session, team))) {
+      throw new Refusal(403, "drafts_required", UNDRAFTED);
     }
     if (write && !canWrite(session)) {
       throw new Refusal(403, "forbidden", whyCantWrite(session));

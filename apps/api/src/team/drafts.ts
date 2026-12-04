@@ -66,6 +66,8 @@ export interface DraftStore {
   ): Promise<void>;
   /** Puts a claimed draft back to pending after a failure worth retrying, noting why. */
   release(id: string, result: string | null): Promise<void>;
+  /** Back to pending with a new preview: what it would do changed since it was drafted. */
+  repreview(id: string, preview: string, result: string): Promise<void>;
   /** Replaces the person's older pending drafts with this title (no stale copies to approve). */
   supersede(
     gitlabUserId: number,
@@ -193,6 +195,12 @@ export class PgDraftStore implements DraftStore {
       where id = ${id}::uuid and status = 'pending'`;
   }
 
+  async repreview(id: string, preview: string, result: string) {
+    await this.sql`
+      update drafts set decided_at = null, preview = ${preview}, result = ${result}
+      where id = ${id}::uuid and status = 'pending'`;
+  }
+
   async supersede(
     gitlabUserId: number,
     groupId: number,
@@ -261,6 +269,10 @@ export class MemoryDraftStore implements DraftStore {
   async release(id: string, result: string | null) {
     const d = this.#drafts.get(id);
     if (d && d.status === "pending") Object.assign(d, { claimedAt: null, result });
+  }
+  async repreview(id: string, preview: string, result: string) {
+    const d = this.#drafts.get(id);
+    if (d && d.status === "pending") Object.assign(d, { claimedAt: null, preview, result });
   }
   async supersede(gitlabUserId: number, groupId: number, kind: DraftKind, title: string) {
     for (const d of this.#drafts.values()) {
@@ -378,7 +390,12 @@ const rejectRoute = createRoute({
 
 export function registerDraftRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: { availability: AvailabilityDeps | null; gitlab: GitLabClient | null; drafts: DraftStore },
+  deps: {
+    availability: AvailabilityDeps | null;
+    gitlab: GitLabClient | null;
+    drafts: DraftStore;
+    retros?: RetroStore | null;
+  },
   clock: () => Date = () => new Date(),
 ) {
   const { drafts } = deps;
@@ -392,20 +409,51 @@ export function registerDraftRoutes(
     d: StoredDraft,
     /** The approver's browser cookie, so a replayed GitLab change runs as them. */
     cookie: string | undefined,
-  ): Promise<{ outcome: "sent" | "failed" | "retry"; result: string }> {
+  ): Promise<{
+    outcome: "sent" | "failed" | "retry" | "changed";
+    result: string;
+    preview?: string;
+  }> {
     const availability = deps.availability;
     if (!availability)
       return { outcome: "failed", result: "OpenRituals isn't set up to send this" };
     // Still in the team: a person who has left can't send as a member.
     let lead = false;
+    let team: Team;
     try {
-      lead = (await availability.directory.team(session, d.group, { fresh: true })).me.lead;
+      const t = await availability.directory.team(session, d.group, { fresh: true });
+      lead = t.me.lead;
+      team = t.team;
     } catch (err) {
       if (err instanceof NotAMemberError) return { outcome: "failed", result: err.message };
       throw err;
     }
     const p = d.payload;
-    if (p.kind === "replay") return replay(p, cookie);
+    if (p.kind === "replay") {
+      // Send only what the person saw: if the plan, decisions or action changed since, show
+      // them the new preview instead.
+      const url = new URL(p.path, "http://openrituals.invalid");
+      const now = await describeWrite(
+        { availability, retros: deps.retros ?? null },
+        team,
+        url.pathname,
+        url.searchParams,
+        (p.body ?? {}) as Record<string, unknown>,
+      );
+      if (!now)
+        return {
+          outcome: "failed",
+          result: "This can't be done any more (what it changes is gone)",
+        };
+      if (now.preview !== d.preview) {
+        return {
+          outcome: "changed",
+          result: "It changed since it was drafted: check the new preview and approve again",
+          preview: now.preview,
+        };
+      }
+      return replay(p, cookie);
+    }
     if (p.kind === "chat_post") {
       const url = await stored(availability.store.chatWebhook(d.groupId));
       if (!url) return { outcome: "failed", result: "This team has no chat webhook any more" };
@@ -463,20 +511,23 @@ export function registerDraftRoutes(
       body: JSON.stringify(p.body ?? {}),
     });
     const body = (await res.json().catch(() => null)) as {
+      error?: string;
       message?: string;
       results?: { ok: boolean }[];
     } | null;
     if (res.ok) {
       const results = body?.results;
-      return {
-        outcome: "sent",
-        result: results
-          ? `${results.filter((r) => r.ok).length} of ${results.length} done in GitLab`
-          : "Done in GitLab",
-      };
+      if (!results) return { outcome: "sent", result: "Done in GitLab" };
+      const ok = results.filter((r) => r.ok).length;
+      const said = `${ok} of ${results.length} done in GitLab`;
+      // Nothing went through: not "sent", whatever the status code.
+      return { outcome: ok === 0 && results.length > 0 ? "failed" : "sent", result: said };
     }
     const why = body?.message ?? `It answered ${res.status}`;
-    return { outcome: res.status >= 500 || res.status === 429 ? "retry" : "failed", result: why };
+    // GitLab being down or busy (also when a route words it as a refusal) is worth retrying.
+    const busy =
+      res.status >= 500 || res.status === 429 || /answered (5\d\d|429)\b/.test(body?.message ?? "");
+    return { outcome: busy ? "retry" : "failed", result: why };
   }
 
   app.openapi(listRoute, async (c) => {
@@ -539,12 +590,24 @@ export function registerDraftRoutes(
             )
           : c.json({ error: "not_found", message: "No such draft" }, 404);
       }
-      let sent: { outcome: "sent" | "failed" | "retry"; result: string };
+      let sent: Awaited<ReturnType<typeof send>>;
       try {
         sent = await send(session, d, c.req.header("cookie"));
       } catch (err) {
         console.warn(`Sending draft ${d.id} failed:`, (err as Error).message);
         sent = { outcome: "retry", result: "Something went wrong sending it; try again" };
+      }
+      if (sent.outcome === "changed") {
+        await stored(drafts.repreview(d.id, sent.preview ?? d.preview, sent.result));
+        return c.json(
+          present({
+            ...d,
+            status: "pending",
+            preview: sent.preview ?? d.preview,
+            result: sent.result,
+          }),
+          200,
+        );
       }
       if (sent.outcome === "retry") {
         // Not sent: it stays waiting, with why, for another try.
@@ -596,32 +659,12 @@ export function registerDraftRoutes(
   });
 }
 
-/** The GitLab-changing routes an agent's request is drafted from, and how each reads. */
-const GITLAB_WRITES: {
-  match: RegExp;
-  kind: "gitlab_issue" | "gitlab_change";
-  title: string;
-}[] = [
-  {
-    match: /^\/api\/v1\/plans\/commit$/,
-    kind: "gitlab_change",
-    title: "Commit the sprint plan to GitLab",
-  },
-  {
-    match: /^\/api\/v1\/sessions\/apply$/,
-    kind: "gitlab_change",
-    title: "Carry out session decisions in GitLab",
-  },
-  {
-    match: /^\/api\/v1\/sessions\/export$/,
-    kind: "gitlab_change",
-    title: "Write the session summary to the milestone",
-  },
-  {
-    match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/,
-    kind: "gitlab_issue",
-    title: "Create an issue from a retro action",
-  },
+/** The GitLab-changing routes an agent's request is drafted from. */
+const GITLAB_WRITES: { match: RegExp; kind: "gitlab_issue" | "gitlab_change" }[] = [
+  { match: /^\/api\/v1\/plans\/commit$/, kind: "gitlab_change" },
+  { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
+  { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
+  { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
 ];
 
 /** Paths the drafting middleware covers, for app.use. */
@@ -633,10 +676,110 @@ export const GITLAB_WRITE_PATHS = [
 ];
 
 /**
+ * Whether a request must be drafted rather than written (#31): it comes from a token the
+ * team's setting doesn't let write directly. The GitLab-changing routes check this themselves
+ * too, so the drafting middleware is never the only thing standing between a token and GitLab.
+ */
+export async function mustDraft(availability: AvailabilityDeps, session: Session, team: Team) {
+  if (!session.via) return false;
+  return asDraft(session, await settingsOf(availability, team));
+}
+
+/** What a route says when a token's write reached it undrafted: it never writes then. */
+export const UNDRAFTED =
+  "From this token, this change needs its person's approval, and it wasn't drafted; try again";
+
+/** "milestone 3", from gid://gitlab/Milestone/3. */
+const milestoneLabel = (gid: string) => `milestone ${gid.slice(gid.lastIndexOf("/") + 1)}`;
+
+/**
+ * What a GitLab change would do, as a draft's title and preview, from what's stored now; null
+ * when it can't be drafted (the route will refuse it: no plan, not the team's retro, a project
+ * outside the group…). Used when drafting, and again when approving, to send only what was seen.
+ */
+export async function describeWrite(
+  deps: { availability: AvailabilityDeps; retros: RetroStore | null },
+  team: Team,
+  path: string,
+  query: URLSearchParams,
+  body: Record<string, unknown>,
+): Promise<{ kind: "gitlab_issue" | "gitlab_change"; title: string; preview: string } | null> {
+  const write = GITLAB_WRITES.find((w) => w.match.test(path));
+  if (!write) return null;
+  const { store } = deps.availability;
+  const milestone = query.get("milestone") ?? "";
+  const lines: string[] = [];
+  if (path.endsWith("/plans/commit")) {
+    if (!milestone) return null;
+    const plan = await stored(store.getPlan(team.group.id, milestone));
+    if (!plan?.items.length) return null;
+    for (const i of plan.items) {
+      lines.push(
+        `${i.ref} → ${i.assignees.join(", ") || "unassigned"} · ${i.startDate ?? "no start"} – ${i.dueDate ?? "no due date"}`,
+      );
+    }
+    if (typeof body.overrideReason === "string") lines.push(`Override: ${body.overrideReason}`);
+    return {
+      kind: write.kind,
+      title: `Commit the sprint plan to GitLab (${milestoneLabel(milestone)})`,
+      preview: lines.join("\n"),
+    };
+  }
+  if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {
+    if (!milestone) return null;
+    const state = await stored(store.getSession(team.group.id, milestone));
+    if (!state) return null;
+    if (path.endsWith("/apply")) {
+      const decisions = Object.entries(state.decisions);
+      if (!decisions.length) return null;
+      for (const [ref, decision] of decisions)
+        lines.push(`${ref}: ${decision.replaceAll("_", " ")}`);
+      return {
+        kind: write.kind,
+        title: `Carry out session decisions in GitLab (${milestoneLabel(milestone)})`,
+        preview: lines.join("\n"),
+      };
+    }
+    lines.push("Into the milestone's description, between OpenRituals' markers:");
+    if (state.notes) lines.push(state.notes);
+    return {
+      kind: write.kind,
+      title: `Write the session summary to the milestone (${milestoneLabel(milestone)})`,
+      preview: lines.join("\n"),
+    };
+  }
+  // A retro action's issue: only the team's own retro, an action on it, a project in the group.
+  const [, retroId, actionId] = path.match(write.match) ?? [];
+  const project = typeof body.project === "string" ? body.project : "";
+  if (
+    !retroId ||
+    !deps.retros ||
+    !project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)
+  ) {
+    return null;
+  }
+  const retro = await deps.retros.get(retroId);
+  if (!retro || retro.groupId !== team.group.id) return null;
+  const action = (await deps.retros.actions(retroId)).find((a) => a.id === actionId);
+  if (!action) return null;
+  lines.push(action.text);
+  lines.push(
+    `Project: ${project}` +
+      (action.owner ? ` · owner: ${action.owner}` : "") +
+      (action.dueDate ? ` · due: ${action.dueDate}` : ""),
+  );
+  return {
+    kind: write.kind,
+    title: `Create an issue: ${action.text.length > 60 ? `${action.text.slice(0, 59)}…` : action.text}`,
+    preview: lines.join("\n"),
+  };
+}
+
+/**
  * Drafts an agent's GitLab change instead of making it (#31): for a token request the team
  * wants drafted, by a lead whose sign-in can write, the request is saved for them to approve
- * and answered 202 with the draft. Anything else (browser requests, direct-allowed tokens,
- * requests the route would refuse anyway) goes on to the route, which answers as usual.
+ * and answered 202 with the draft. It matches the decoded path the router uses, and fails
+ * closed: an error here is answered, never passed on to a route that might write.
  */
 export function draftGitLabWrites(deps: {
   availability: AvailabilityDeps | null;
@@ -646,74 +789,48 @@ export function draftGitLabWrites(deps: {
 }) {
   return createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
     const session = c.get("session");
-    const url = new URL(c.req.url);
-    const write = GITLAB_WRITES.find((w) => w.match.test(url.pathname));
-    const group = url.searchParams.get("group");
     const availability = deps.availability;
-    if (!session?.via || c.req.method !== "POST" || !write || !group || !availability) {
-      return next();
-    }
-    let team: Team;
-    let lead: boolean;
+    if (!session?.via || c.req.method !== "POST" || !availability) return next();
+    const path = c.req.path; // decoded, as the router matched it
+    if (!GITLAB_WRITES.some((w) => w.match.test(path))) return next();
+    const query = new URL(c.req.url).searchParams;
+    const group = query.get("group");
+    if (!group) return next(); // the route refuses it (no group): nothing is written
     try {
-      const t = await availability.directory.team(session, group, { fresh: true });
-      team = t.team;
-      lead = t.me.lead;
-    } catch {
-      return next(); // the route says why (not a member, GitLab down…)
-    }
-    const settings = await settingsOf(availability, team);
-    // Not drafted: direct writes allowed, or the route will refuse it anyway (and say why).
-    if (!asDraft(session, settings) || !lead || !scopesCanWrite(session.scopes)) return next();
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const milestone = url.searchParams.get("milestone") ?? "";
-    const lines: string[] = [];
-    if (url.pathname.endsWith("/plans/commit")) {
-      const plan = await stored(availability.store.getPlan(team.group.id, milestone));
-      for (const i of plan?.items ?? []) {
-        lines.push(
-          `${i.ref} → ${i.assignees.join(", ") || "unassigned"} · ${i.startDate ?? "no start"} – ${i.dueDate ?? "no due date"}`,
-        );
-      }
-      if (typeof body.overrideReason === "string") lines.push(`Override: ${body.overrideReason}`);
-    } else if (url.pathname.endsWith("/sessions/apply")) {
-      const state = await stored(availability.store.getSession(team.group.id, milestone));
-      for (const [ref, decision] of Object.entries(state?.decisions ?? {})) {
-        lines.push(`${ref}: ${decision.replaceAll("_", " ")}`);
-      }
-    } else if (url.pathname.endsWith("/sessions/export")) {
-      const state = await stored(availability.store.getSession(team.group.id, milestone));
-      lines.push("Into the milestone's description, between OpenRituals' markers:");
-      if (state?.notes) lines.push(state.notes);
-    } else {
-      const [, retroId, actionId] = url.pathname.match(write.match) ?? [];
-      const action =
-        retroId && deps.retros
-          ? (await deps.retros.actions(retroId)).find((a) => a.id === actionId)
-          : undefined;
-      lines.push(action?.text ?? "A retro action");
-      lines.push(
-        `Project: ${String(body.project ?? "")}` +
-          (action?.owner ? ` · owner: ${action.owner}` : "") +
-          (action?.dueDate ? ` · due: ${action.dueDate}` : ""),
-      );
-    }
-    const draft = await stored(
-      saveDraft(
-        deps.drafts,
-        session,
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      const settings = await settingsOf(availability, team);
+      // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
+      if (!asDraft(session, settings) || !me.lead || !scopesCanWrite(session.scopes)) return next();
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const what = await describeWrite(
+        { availability, retros: deps.retros },
         team,
-        settings,
-        {
-          kind: write.kind,
-          title: write.title,
-          preview: lines.join("\n") || write.title,
-          editable: false,
-          payload: { kind: "replay", method: "POST", path: url.pathname + url.search, body },
-        },
-        deps.now(),
-      ),
-    );
-    return c.json(present(draft), 202);
+        path,
+        query,
+        body,
+      );
+      if (!what) return next(); // the route says why; its own check stops any write
+      const url = new URL(c.req.url);
+      const draft = await stored(
+        saveDraft(
+          deps.drafts,
+          session,
+          team,
+          settings,
+          {
+            kind: what.kind,
+            title: what.title,
+            preview: what.preview,
+            editable: false,
+            payload: { kind: "replay", method: "POST", path: url.pathname + url.search, body },
+          },
+          deps.now(),
+        ),
+      );
+      return c.json(present(draft), 202);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
   });
 }

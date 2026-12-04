@@ -1912,7 +1912,7 @@ describe("planning API", () => {
     const draft = await res.json();
     expect(draft).toMatchObject({
       kind: "gitlab_change",
-      title: "Commit the sprint plan to GitLab",
+      title: "Commit the sprint plan to GitLab (milestone 1)",
       editable: false,
       agent: "planner-bot",
       status: "pending",
@@ -1967,6 +1967,76 @@ describe("planning API", () => {
     });
     const direct = await commit();
     expect(direct.status).toBe(200);
+    expect(writes).toHaveLength(1);
+  });
+
+  it("never writes a token's change the team wants drafted, however the path is spelt", async () => {
+    const { as, app, writes } = await setup();
+    await as("jordan").send("PUT", plans, {
+      items: [
+        {
+          ref: "my-team/core#1",
+          assignees: ["sam"],
+          startDate: "2026-11-17",
+          dueDate: "2026-11-24",
+        },
+      ],
+    });
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    // %63 is "c": the router decodes it to /plans/commit.
+    const sneaky = await app.request(plans.replace("/plans?", "/plans/%63ommit?"), {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ overrideReason: "x" }),
+    });
+    expect([202, 403]).toContain(sneaky.status);
+    expect(writes).toEqual([]);
+  });
+
+  it("sends only what the person saw: a changed plan goes back to them first", async () => {
+    const { as, app, writes } = await setup();
+    const save = (assignee: string) =>
+      as("jordan").send("PUT", plans, {
+        items: [
+          {
+            ref: "my-team/core#1",
+            assignees: [assignee],
+            startDate: "2026-11-17",
+            dueDate: "2026-11-24",
+          },
+          { ref: "my-team/core#2", assignees: ["sam", "jordan"], startDate: null, dueDate: null },
+          { ref: "my-team/core#3", assignees: ["contractor"], startDate: null, dueDate: null },
+        ],
+      });
+    await save("sam");
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:drafts"] })
+      ).json()
+    ).token as string;
+    const draft = await (
+      await app.request(plans.replace("/plans?", "/plans/commit?"), {
+        method: "POST",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ overrideReason: "x" }),
+      })
+    ).json();
+    await save("jordan"); // changed after drafting
+    const first = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`)
+    ).json();
+    expect(first).toMatchObject({ status: "pending" });
+    expect(first.result).toContain("changed since it was drafted");
+    expect(first.preview).toContain("my-team/core#1 → jordan");
+    expect(writes).toEqual([]);
+    const second = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`)
+    ).json();
+    expect(second.status).toBe("approved");
     expect(writes).toHaveLength(1);
   });
 
@@ -2136,12 +2206,24 @@ describe("retro API", () => {
     const draft = await res.json();
     expect(draft).toMatchObject({
       kind: "gitlab_issue",
-      title: "Create an issue from a retro action",
+      title: "Create an issue: Time-box standups to 15 minutes",
     });
     expect(draft.preview).toBe(
       "Time-box standups to 15 minutes\nProject: my-team/core · owner: alex",
     );
     expect(gl.state.issues).toEqual([]);
+    // A second action's draft doesn't replace the first.
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, {
+      text: "Rotate the facilitator",
+    });
+    const second = (await get(as, "jordan", retro.id)).actions.find((x) => x.id !== actionId)?.id;
+    const other = await app.request(`/api/v1/retros/${retro.id}/actions/${second}/approve?${G}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ project: "my-team/core" }),
+    });
+    expect(other.status).toBe(202);
+    expect((await (await as("jordan").get("/api/v1/drafts")).json()).drafts).toHaveLength(2);
     const done = await (
       await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`)
     ).json();
