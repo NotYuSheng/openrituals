@@ -13,7 +13,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { browserOnly, canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
-import type { Team } from "./directory.js";
+import { NotAMemberError, type Team } from "./directory.js";
 import { postWebhook } from "./fetch-ics.js";
 import { type AvailabilityDeps, errors, plainFail, stored } from "./routes.js";
 
@@ -39,7 +39,7 @@ export interface DraftStore {
   /** The person's drafts, newest first; pending ones past their time are marked expired first. */
   list(gitlabUserId: number, now: Date, status?: DraftStatus): Promise<StoredDraft[]>;
   get(gitlabUserId: number, id: string): Promise<StoredDraft | null>;
-  /** Changes a pending draft's text; null when it isn't pending (or isn't theirs). */
+  /** Changes a pending draft's text, unless it's being sent; null otherwise (or not theirs). */
   edit(
     gitlabUserId: number,
     id: string,
@@ -47,8 +47,8 @@ export interface DraftStore {
     payload: DraftPayload,
   ): Promise<StoredDraft | null>;
   /**
-   * Claims a pending, unexpired draft for a decision (so it's sent at most once); null when
-   * it was decided already or has expired.
+   * Claims a pending, unexpired draft for a decision, so it's sent at most once; null when it
+   * was decided or is being decided. A claim older than CLAIM_STALE_MS (a crash) can be retaken.
    */
   claim(gitlabUserId: number, id: string, now: Date): Promise<StoredDraft | null>;
   decide(
@@ -57,7 +57,20 @@ export interface DraftStore {
     result: string | null,
     now: Date,
   ): Promise<void>;
+  /** Puts a claimed draft back to pending after a failure worth retrying, noting why. */
+  release(id: string, result: string | null): Promise<void>;
+  /** Replaces the person's older pending drafts with this title (no stale copies to approve). */
+  supersede(
+    gitlabUserId: number,
+    groupId: number,
+    kind: DraftKind,
+    title: string,
+    now: Date,
+  ): Promise<void>;
 }
+
+/** A claim older than this is taken to have crashed, so the draft can be decided again. */
+export const CLAIM_STALE_MS = 10 * 60_000;
 
 interface DraftRow {
   id: string;
@@ -96,6 +109,7 @@ const fromRow = (r: DraftRow): StoredDraft => ({
 const COLUMNS = `id, gitlab_user_id, group_id, group_path, kind, title, preview, editable,
   payload, agent, created_at, expires_at, status, result`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REPLACED = "Replaced by a newer draft";
 
 export class PgDraftStore implements DraftStore {
   constructor(private readonly sql: Sql) {}
@@ -138,18 +152,19 @@ export class PgDraftStore implements DraftStore {
     const [row] = await this.sql<DraftRow[]>`
       update drafts set preview = ${preview}, payload = ${this.sql.json(payload as never)}
       where id = ${id}::uuid and gitlab_user_id = ${gitlabUserId} and status = 'pending'
-        and editable
+        and editable and decided_at is null
       returning ${this.sql.unsafe(COLUMNS)}`;
     return row ? fromRow(row) : null;
   }
 
   async claim(gitlabUserId: number, id: string, now: Date) {
     if (!UUID.test(id)) return null;
-    // 'sending' isn't a status people see: it only stops a second approval racing this one.
+    // A claim is decided_at on a pending draft: it stops a second decision racing this one.
+    const stale = new Date(now.getTime() - CLAIM_STALE_MS);
     const [row] = await this.sql<DraftRow[]>`
       update drafts set decided_at = ${now}
       where id = ${id}::uuid and gitlab_user_id = ${gitlabUserId} and status = 'pending'
-        and expires_at > ${now} and decided_at is null
+        and expires_at > ${now} and (decided_at is null or decided_at < ${stale})
       returning ${this.sql.unsafe(COLUMNS)}`;
     return row ? fromRow(row) : null;
   }
@@ -164,12 +179,34 @@ export class PgDraftStore implements DraftStore {
       update drafts set status = ${status}, result = ${result}, decided_at = ${now}
       where id = ${id}::uuid`;
   }
+
+  async release(id: string, result: string | null) {
+    await this.sql`
+      update drafts set decided_at = null, result = ${result}
+      where id = ${id}::uuid and status = 'pending'`;
+  }
+
+  async supersede(
+    gitlabUserId: number,
+    groupId: number,
+    kind: DraftKind,
+    title: string,
+    now: Date,
+  ) {
+    await this.sql`
+      update drafts set status = 'rejected', result = ${REPLACED}, decided_at = ${now}
+      where gitlab_user_id = ${gitlabUserId} and group_id = ${groupId} and kind = ${kind}
+        and title = ${title} and status = 'pending' and decided_at is null`;
+  }
 }
 
 /** In-memory store for tests and for running without a database. */
 export class MemoryDraftStore implements DraftStore {
-  readonly #drafts = new Map<string, StoredDraft & { claimed: boolean }>();
+  readonly #drafts = new Map<string, StoredDraft & { claimedAt: number | null }>();
 
+  #out({ claimedAt: _c, ...d }: StoredDraft & { claimedAt: number | null }): StoredDraft {
+    return d;
+  }
   async create(d: Omit<StoredDraft, "id" | "createdAt" | "status" | "result">) {
     const row = {
       ...d,
@@ -177,11 +214,10 @@ export class MemoryDraftStore implements DraftStore {
       createdAt: new Date().toISOString(),
       status: "pending" as const,
       result: null,
-      claimed: false,
+      claimedAt: null,
     };
     this.#drafts.set(row.id, row);
-    const { claimed: _c, ...out } = row;
-    return out;
+    return this.#out(row);
   }
   async list(gitlabUserId: number, now: Date, status?: DraftStatus) {
     for (const d of this.#drafts.values()) {
@@ -190,32 +226,48 @@ export class MemoryDraftStore implements DraftStore {
     return [...this.#drafts.values()]
       .filter((d) => d.gitlabUserId === gitlabUserId && (!status || d.status === status))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(({ claimed: _c, ...d }) => d);
+      .map((d) => this.#out(d));
   }
   async get(gitlabUserId: number, id: string) {
     const d = this.#drafts.get(id);
-    if (!d || d.gitlabUserId !== gitlabUserId) return null;
-    const { claimed: _c, ...out } = d;
-    return out;
+    return d && d.gitlabUserId === gitlabUserId ? this.#out(d) : null;
   }
   async edit(gitlabUserId: number, id: string, preview: string, payload: DraftPayload) {
     const d = this.#drafts.get(id);
     if (!d || d.gitlabUserId !== gitlabUserId || d.status !== "pending" || !d.editable) return null;
+    if (d.claimedAt !== null) return null;
     Object.assign(d, { preview, payload });
-    const { claimed: _c, ...out } = d;
-    return out;
+    return this.#out(d);
   }
   async claim(gitlabUserId: number, id: string, now: Date) {
     const d = this.#drafts.get(id);
-    if (!d || d.gitlabUserId !== gitlabUserId || d.status !== "pending" || d.claimed) return null;
+    if (!d || d.gitlabUserId !== gitlabUserId || d.status !== "pending") return null;
     if (Date.parse(d.expiresAt) <= now.getTime()) return null;
-    d.claimed = true;
-    const { claimed: _c, ...out } = d;
-    return out;
+    if (d.claimedAt !== null && now.getTime() - d.claimedAt < CLAIM_STALE_MS) return null;
+    d.claimedAt = now.getTime();
+    return this.#out(d);
   }
   async decide(id: string, status: Exclude<DraftStatus, "pending">, result: string | null) {
     const d = this.#drafts.get(id);
     if (d) Object.assign(d, { status, result });
+  }
+  async release(id: string, result: string | null) {
+    const d = this.#drafts.get(id);
+    if (d && d.status === "pending") Object.assign(d, { claimedAt: null, result });
+  }
+  async supersede(gitlabUserId: number, groupId: number, kind: DraftKind, title: string) {
+    for (const d of this.#drafts.values()) {
+      if (
+        d.gitlabUserId === gitlabUserId &&
+        d.groupId === groupId &&
+        d.kind === kind &&
+        d.title === title &&
+        d.status === "pending" &&
+        d.claimedAt === null
+      ) {
+        Object.assign(d, { status: "rejected", result: REPLACED });
+      }
+    }
   }
 }
 
@@ -238,6 +290,8 @@ export async function saveDraft(
   d: { kind: DraftKind; title: string; preview: string; editable: boolean; payload: DraftPayload },
   now: Date,
 ) {
+  // A newer draft of the same thing (say, a corrected standup) replaces the waiting one.
+  await drafts.supersede(session.gitlabUserId, team.group.id, d.kind, d.title, now);
   return drafts.create({
     ...d,
     gitlabUserId: session.gitlabUserId,
@@ -322,35 +376,67 @@ export function registerDraftRoutes(
 ) {
   const { drafts } = deps;
 
-  /** Sends a claimed draft as the approving person; returns what happened, in words. */
-  async function send(session: Session, d: StoredDraft): Promise<{ ok: boolean; result: string }> {
+  /**
+   * Sends a claimed draft as the approving person. "retry" is a failure worth trying again
+   * (a network error, GitLab 5xx or 429): the draft stays pending. "failed" is for good.
+   */
+  async function send(
+    session: Session,
+    d: StoredDraft,
+  ): Promise<{ outcome: "sent" | "failed" | "retry"; result: string }> {
     const availability = deps.availability;
-    if (!availability) return { ok: false, result: "OpenRituals isn't set up to send this" };
+    if (!availability)
+      return { outcome: "failed", result: "OpenRituals isn't set up to send this" };
     // Still in the team: a person who has left can't send as a member.
-    await availability.directory.team(session, d.group, { fresh: true });
+    let lead = false;
+    try {
+      lead = (await availability.directory.team(session, d.group, { fresh: true })).me.lead;
+    } catch (err) {
+      if (err instanceof NotAMemberError) return { outcome: "failed", result: err.message };
+      throw err;
+    }
     const p = d.payload;
     if (p.kind === "chat_post") {
       const url = await stored(availability.store.chatWebhook(d.groupId));
-      if (!url) return { ok: false, result: "This team has no chat webhook any more" };
-      await (availability.postWebhook ?? postWebhook)(url, { text: p.text });
-      return { ok: true, result: "Posted to the team chat" };
+      if (!url) return { outcome: "failed", result: "This team has no chat webhook any more" };
+      try {
+        await (availability.postWebhook ?? postWebhook)(url, { text: p.text });
+      } catch (err) {
+        // The detail can name the webhook's host, which only leads may see.
+        const detail = (err as Error).message;
+        console.warn(`Chat post for group ${d.groupId} failed:`, detail);
+        return {
+          outcome: "retry",
+          result: lead
+            ? detail
+            : "The chat post failed; ask a lead to check the team's chat webhook",
+        };
+      }
+      return { outcome: "sent", result: "Posted to the team chat" };
     }
     const m = REF.exec(p.ref);
-    if (!m) return { ok: false, result: "Not a ticket or merge request reference" };
-    if (!deps.gitlab) return { ok: false, result: "GitLab isn't connected here" };
-    if (!canWrite(session)) return { ok: false, result: whyCantWrite(session) };
-    const res = await deps.gitlab.fetch(
-      session,
-      `/api/v4/projects/${encodeURIComponent(m[1] ?? "")}/${m[2] === "!" ? "merge_requests" : "issues"}/${m[3]}/notes`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: p.body }),
-      },
-    );
-    return res.ok
-      ? { ok: true, result: `Commented on ${p.ref}` }
-      : { ok: false, result: `GitLab answered ${res.status}` };
+    if (!m) return { outcome: "failed", result: "Not a ticket or merge request reference" };
+    if (!deps.gitlab) return { outcome: "failed", result: "GitLab isn't connected here" };
+    if (!canWrite(session)) return { outcome: "failed", result: whyCantWrite(session) };
+    let res: Response;
+    try {
+      res = await deps.gitlab.fetch(
+        session,
+        `/api/v4/projects/${encodeURIComponent(m[1] ?? "")}/${m[2] === "!" ? "merge_requests" : "issues"}/${m[3]}/notes`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ body: p.body }),
+        },
+      );
+    } catch {
+      return { outcome: "retry", result: "GitLab couldn't be reached; try again" };
+    }
+    if (res.ok) return { outcome: "sent", result: `Commented on ${p.ref}` };
+    return {
+      outcome: res.status >= 500 || res.status === 429 ? "retry" : "failed",
+      result: `GitLab answered ${res.status}`,
+    };
   }
 
   app.openapi(listRoute, async (c) => {
@@ -413,19 +499,26 @@ export function registerDraftRoutes(
             )
           : c.json({ error: "not_found", message: "No such draft" }, 404);
       }
-      let outcome: { ok: boolean; result: string };
+      let sent: { outcome: "sent" | "failed" | "retry"; result: string };
       try {
-        outcome = await send(session, d);
+        sent = await send(session, d);
       } catch (err) {
-        outcome = { ok: false, result: (err as Error).message };
+        console.warn(`Sending draft ${d.id} failed:`, (err as Error).message);
+        sent = { outcome: "retry", result: "Something went wrong sending it; try again" };
       }
-      await stored(
-        drafts.decide(d.id, outcome.ok ? "approved" : "failed", outcome.result, clock()),
-      );
-      return c.json(
-        present({ ...d, status: outcome.ok ? "approved" : "failed", result: outcome.result }),
-        200,
-      );
+      if (sent.outcome === "retry") {
+        // Not sent: it stays waiting, with why, for another try.
+        await stored(drafts.release(d.id, sent.result));
+        return c.json(present({ ...d, status: "pending", result: sent.result }), 200);
+      }
+      const status = sent.outcome === "sent" ? "approved" : "failed";
+      try {
+        await stored(drafts.decide(d.id, status, sent.result, clock()));
+      } catch (err) {
+        // Already sent: say so rather than invite a second send. The claim lapses later.
+        console.error(`Recording draft ${d.id} as ${status} failed:`, (err as Error).message);
+      }
+      return c.json(present({ ...d, status, result: sent.result }), 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -449,7 +542,12 @@ export function registerDraftRoutes(
             )
           : c.json({ error: "not_found", message: "No such draft" }, 404);
       }
-      await stored(drafts.decide(d.id, "rejected", null, clock()));
+      try {
+        await stored(drafts.decide(d.id, "rejected", null, clock()));
+      } catch (err) {
+        await drafts.release(d.id, null).catch(() => undefined);
+        throw err;
+      }
       return c.json(present({ ...d, status: "rejected", result: null }), 200);
     } catch (err) {
       const f = plainFail(err);

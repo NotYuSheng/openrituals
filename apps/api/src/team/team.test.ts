@@ -1618,7 +1618,60 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         headers: { authorization: `Bearer ${await token(["write:drafts"])}` },
       })
     ).json();
-    expect(integrations.comments.available).toBe(false);
+    // Its comments become drafts, so asking for them does something.
+    expect(integrations.comments.available).toBe(true);
+  });
+
+  it("drafts only what could be sent, keeps a failed send waiting, and replaces stale copies", async () => {
+    const { as, chat, standup, token, setupWebhook } = await (async () => {
+      const t = await agentSetup();
+      return {
+        ...t,
+        setupWebhook: (url: string | null) =>
+          t
+            .as("jordan")
+            .send("PATCH", "/api/v1/team-integrations?group=my-team", { chatWebhookUrl: url }),
+      };
+    })();
+    // No webhook: the chat post is refused at once, not drafted.
+    await setupWebhook(null);
+    const none = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(none.chat).toEqual({
+      ok: false,
+      error: "This team has no chat webhook set up",
+      draftId: null,
+    });
+
+    // A webhook that fails: the draft stays waiting with why, and goes out once it works.
+    await setupWebhook("https://broken.example/h");
+    const first = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const tried = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${first.chat.draftId}/approve`)
+    ).json();
+    expect(tried).toMatchObject({
+      status: "pending",
+      result: "The chat webhook answered HTTP 404",
+    });
+    await setupWebhook("https://chat.example/hook");
+    const sent = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${first.chat.draftId}/approve`)
+    ).json();
+    expect(sent.status).toBe("approved");
+    expect(chat).toHaveLength(1);
+
+    // A corrected standup replaces the waiting drafts of the same day.
+    const a = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const b = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const all = (await (await as("jordan").get("/api/v1/drafts?status=all")).json()).drafts as {
+      id: string;
+      status: string;
+      result: string | null;
+    }[];
+    expect(all.find((d) => d.id === a.chat.draftId)).toMatchObject({
+      status: "rejected",
+      result: "Replaced by a newer draft",
+    });
+    expect(all.find((d) => d.id === b.chat.draftId)?.status).toBe("pending");
   });
 });
 

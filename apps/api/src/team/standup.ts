@@ -11,6 +11,7 @@ import {
   StandupPostedSchema,
   StandupReferencesSchema,
   StandupSchema,
+  scopesCanWrite,
   sharedProject,
   standupComment,
   standupDigest,
@@ -170,6 +171,13 @@ const setIntegrationsRoute = createRoute({
 /** A reference such as my-team/core#5 or my-team/core!34: project path, kind, IID. */
 const REF = /^([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)$/;
 
+/**
+ * Whether asking for ticket comments does anything: the sign-in can write to GitLab, and the
+ * request either writes directly or (an API token) its comments become drafts (#31).
+ */
+const commentsAvailable = (session: Session) =>
+  canWrite(session) || Boolean(session.via && scopesCanWrite(session.scopes));
+
 /** At most this many ticket comments per standup. */
 const MAX_COMMENTS = 10;
 
@@ -219,7 +227,7 @@ export function registerStandupRoutes(
     /** GitLab's address people open, for links in chat posts (#112). */
     gitlabUrl?: string | null;
     /** Where an agent's outward writes wait for approval (#31). */
-    drafts?: DraftStore;
+    drafts: DraftStore;
   },
   clock: () => Date = () => new Date(),
 ) {
@@ -236,17 +244,36 @@ export function registerStandupRoutes(
     draft: ((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null,
   ) {
     const when = longDate(saved.date);
+    /** Saves one draft; a failure is that item's error, never the whole request's. */
+    const saveOne = async (save: () => Promise<string>) => {
+      try {
+        return { ok: false, error: null, draftId: await save() };
+      } catch (err) {
+        console.warn("Saving a draft failed:", (err as Error).message);
+        return { ok: false, error: "Couldn't save it as a draft; try again", draftId: null };
+      }
+    };
     let chat: { ok: boolean; error: string | null; draftId: string | null } | null = null;
     if (ask.chat && draft) {
-      const text = standupDigest(saved, who.name, when, refs);
-      const id = await draft({
-        kind: "chat_post",
-        title: "Standup for the team chat",
-        preview: text,
-        editable: true,
-        payload: { kind: "chat_post", groupId, text },
-      });
-      chat = { ok: false, error: null, draftId: id };
+      // Only a draft that could be sent: no webhook means it never could.
+      const hook = await stored(availability.store.chatWebhook(groupId)).catch(() => undefined);
+      if (hook === null) {
+        chat = { ok: false, error: "This team has no chat webhook set up", draftId: null };
+      } else {
+        const text = standupDigest(saved, who.name, when, refs);
+        chat = await saveOne(() =>
+          draft({
+            kind: "chat_post",
+            title: `Standup for the team chat, ${when}`,
+            preview: text,
+            editable: true,
+            payload: { kind: "chat_post", groupId, text },
+          }),
+        );
+      }
+    } else if (ask.chat && session.via && !session.via.scopes.includes("write:direct")) {
+      // No way to draft it here: a token without write:direct never posts directly.
+      chat = { ok: false, error: whyCantWrite(session), draftId: null };
     } else if (ask.chat) {
       try {
         const url = await stored(availability.store.chatWebhook(groupId));
@@ -283,15 +310,29 @@ export function registerStandupRoutes(
           continue;
         }
         if (draft) {
+          // Only a draft that could be sent: GitLab connected and a sign-in that can write.
+          if (!deps.gitlab || !scopesCanWrite(session.scopes)) {
+            comments.push({
+              ref,
+              ok: false,
+              error: deps.gitlab
+                ? "Your GitLab sign-in can only read; OpenRituals needs the api scope"
+                : "GitLab isn't connected here",
+              draftId: null,
+            });
+            continue;
+          }
           const body = standupComment(saved, when);
-          const id = await draft({
-            kind: "ticket_comment",
-            title: `Standup comment on ${ref}`,
-            preview: body,
-            editable: true,
-            payload: { kind: "ticket_comment", ref, body },
-          });
-          comments.push({ ref, ok: false, error: null, draftId: id });
+          const one = await saveOne(() =>
+            draft({
+              kind: "ticket_comment",
+              title: `Standup comment on ${ref}, ${when}`,
+              preview: body,
+              editable: true,
+              payload: { kind: "ticket_comment", ref, body },
+            }),
+          );
+          comments.push({ ref, ...one });
           continue;
         }
         if (!deps.gitlab) {
@@ -340,7 +381,7 @@ export function registerStandupRoutes(
       return c.json(
         {
           chat: { configured: Boolean(url), url: me.lead ? url : null },
-          comments: { available: canWrite(session) },
+          comments: { available: commentsAvailable(session) },
           editable: me.lead,
         },
         200,
@@ -374,7 +415,7 @@ export function registerStandupRoutes(
       return c.json(
         {
           chat: { configured: Boolean(chatWebhookUrl), url: chatWebhookUrl },
-          comments: { available: canWrite(session) },
+          comments: { available: commentsAvailable(session) },
           editable: true,
         },
         200,
@@ -477,10 +518,16 @@ export function registerStandupRoutes(
     team: Team,
     ask: { chat: boolean; comment: boolean },
   ): Promise<((d: Parameters<typeof saveDraft>[4]) => Promise<string>) | null> {
-    if (!session.via || (!ask.chat && !ask.comment) || !deps.availability || !deps.drafts) {
-      return null;
+    if (!session.via || (!ask.chat && !ask.comment) || !deps.availability) return null;
+    let settings: Awaited<ReturnType<typeof settingsOf>>;
+    try {
+      settings = await settingsOf(deps.availability, team);
+    } catch (err) {
+      // Unsure whether it may go direct: it doesn't. Each draft save then reports the failure.
+      return async () => {
+        throw err;
+      };
     }
-    const settings = await settingsOf(deps.availability, team);
     if (!asDraft(session, settings)) return null;
     const drafts = deps.drafts;
     return async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id;

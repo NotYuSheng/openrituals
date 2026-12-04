@@ -196,6 +196,14 @@ function DraftCard({
   const [text, setText] = useState(draft.preview);
   const [busy, setBusy] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
+  /** Set when editing ends, so focus goes back to Edit once it's shown again. */
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!editing && refocus.current) {
+      refocus.current = false;
+      editButton.current?.focus();
+    }
+  }, [editing]);
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -248,9 +256,9 @@ function DraftCard({
                 void act(async () => {
                   try {
                     DraftSchema.parse(await send("PATCH", `/api/v1/drafts/${draft.id}`, { text }));
+                    refocus.current = true;
                     setEditing(false);
                     onEdited();
-                    editButton.current?.focus();
                   } catch (err) {
                     onError((err as Error).message);
                   }
@@ -264,6 +272,7 @@ function DraftCard({
               disabled={busy}
               onClick={() => {
                 setText(draft.preview);
+                refocus.current = true;
                 setEditing(false);
               }}
             >

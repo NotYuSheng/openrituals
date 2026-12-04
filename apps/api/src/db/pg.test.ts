@@ -508,6 +508,21 @@ describe.skipIf(!url)("Postgres", () => {
     expect(edited).toMatchObject({ preview: "hi there", payload: { text: "hi there" } });
     expect(await drafts.edit(4, a.id, "x", base.payload)).toBeNull(); // not theirs
 
+    // Being sent: not editable, and released back to pending on a retryable failure.
+    const c = await drafts.create({ ...base, title: "retry me" });
+    expect(await drafts.claim(3, c.id, now)).not.toBeNull();
+    expect(await drafts.edit(3, c.id, "late edit", base.payload)).toBeNull();
+    expect(await drafts.claim(3, c.id, now)).toBeNull();
+    await drafts.release(c.id, "GitLab answered 502");
+    expect((await drafts.get(3, c.id))?.result).toBe("GitLab answered 502");
+    expect(await drafts.claim(3, c.id, now)).not.toBeNull();
+    // A crashed claim lapses after ten minutes.
+    expect(await drafts.claim(3, c.id, new Date(now.getTime() + 11 * 60_000))).not.toBeNull();
+    // A newer draft with the same title replaces older waiting ones.
+    const old = await drafts.create({ ...base, title: "Standup, Fri 4 Dec" });
+    await drafts.supersede(3, 5, "chat_post", "Standup, Fri 4 Dec", now);
+    expect((await drafts.get(3, old.id))?.status).toBe("rejected");
+
     // Two approvals at once: one claim wins.
     const claims = await Promise.all([drafts.claim(3, a.id, now), drafts.claim(3, a.id, now)]);
     expect(claims.filter(Boolean)).toHaveLength(1);
@@ -519,9 +534,11 @@ describe.skipIf(!url)("Postgres", () => {
     const all = await drafts.list(3, later(2));
     expect(all.map((d) => `${d.title} ${d.status}`).sort()).toEqual([
       "Standup for the team chat approved",
+      "Standup, Fri 4 Dec rejected",
+      "retry me pending",
       "short expired",
     ]);
-    expect(await drafts.list(3, later(2), "pending")).toEqual([]);
+    expect((await drafts.list(3, later(2), "pending")).map((d) => d.title)).toEqual(["retry me"]);
     expect(await drafts.get(4, a.id)).toBeNull();
   });
 
