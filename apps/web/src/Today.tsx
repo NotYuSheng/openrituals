@@ -67,6 +67,7 @@ import {
   viewedAtOf,
   weekdayShort,
 } from "./standupLayout.js";
+import { ticketRefChoices } from "./useTicketChoices.js";
 
 /**
  * Today and Rituals → Standup (#24, rebuilt on the kit in #78): post your update, and see
@@ -271,6 +272,8 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
     projects: context?.projects ?? [],
     groupPath: group,
     people,
+    // What # suggests in your reply boxes: yours first, as in the form (#186).
+    myChoices: context ? refChoices(context, me?.username) : [],
     // Who @ suggests (#186): the team's people, not you.
     peopleChoices: (feed?.people ?? [])
       .filter((p) => p.gitlabUserId !== myId)
@@ -435,24 +438,7 @@ function CheckRow({
 
 /** The sprint's open tickets and the person's merge requests, as things a standup mentions. */
 function refChoices(context: Context, myUsername: string | null | undefined): RefChoice[] {
-  return [
-    ...context.items.map((i) => ({
-      ref: i.ref,
-      projectPath: i.projectPath,
-      title: i.title,
-      webUrl: i.webUrl,
-      kind: "issue" as const,
-      mine: Boolean(myUsername && i.assignees.some((a) => a.username === myUsername)),
-    })),
-    ...context.mergeRequests.map((m) => ({
-      ref: m.ref,
-      projectPath: m.projectPath,
-      title: m.title,
-      webUrl: m.webUrl,
-      kind: "mr" as const,
-      mine: true,
-    })),
-  ];
+  return ticketRefChoices(context.items, context.mergeRequests, myUsername);
 }
 
 function StandupForm({
@@ -468,7 +454,10 @@ function StandupForm({
   refTeam,
 }: {
   /** For previews' links (#179) and @ suggestions (#186). */
-  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
+  refTeam: Parameters<typeof refContext>[0] & {
+    peopleChoices: readonly PersonChoice[];
+    myChoices: readonly RefChoice[];
+  };
   /** My standup days (#133), from the feed; null if not known. */
   myDays: readonly boolean[] | null;
   hidden: boolean;
@@ -1111,7 +1100,10 @@ function TeamToday({
   onChanged: () => void;
   availability: AvailabilityResponse | null;
   /** What #12 and !34 in their text resolve against (the same for every viewer). */
-  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
+  refTeam: Parameters<typeof refContext>[0] & {
+    peopleChoices: readonly PersonChoice[];
+    myChoices: readonly RefChoice[];
+  };
 }) {
   const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
@@ -1282,7 +1274,7 @@ function TeamToday({
                 onChanged={onChanged}
                 ownerUsername={p.username}
                 viewedAt={viewedAt}
-                choices={refTeam.choices}
+                choices={refTeam.myChoices}
                 people={refTeam.peopleChoices}
               />
             )}
@@ -1325,7 +1317,10 @@ function AsksForYou({
 }: {
   feed: StandupFeed;
   asks: Standup[];
-  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
+  refTeam: Parameters<typeof refContext>[0] & {
+    peopleChoices: readonly PersonChoice[];
+    myChoices: readonly RefChoice[];
+  };
 }) {
   const id = useId();
   return (

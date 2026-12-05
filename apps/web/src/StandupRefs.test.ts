@@ -26,3 +26,28 @@ describe("people for @ (#186)", () => {
     expect(peopleMatching(people, "zz")).toEqual([]);
   });
 });
+
+describe("ticket choices (#186)", () => {
+  it("marks your issues and merge requests, from one mapping", async () => {
+    const { ticketRefChoices } = await import("./useTicketChoices.js");
+    const item = (iid: number, who: string) => ({
+      ref: `my-team/core#${iid}`,
+      projectPath: "my-team/core",
+      title: `Issue ${iid}`,
+      webUrl: `https://gitlab.example.com/my-team/core/-/issues/${iid}`,
+      assignees: [{ username: who }],
+    });
+    const mr = {
+      ref: "my-team/core!3",
+      projectPath: "my-team/core",
+      title: "MR",
+      webUrl: "https://gitlab.example.com/my-team/core/-/merge_requests/3",
+    };
+    const out = ticketRefChoices([item(1, "alex"), item(2, "sam")], [mr], "sam");
+    expect(out.map((c) => `${c.kind} ${c.ref} ${c.mine}`)).toEqual([
+      "issue my-team/core#1 false",
+      "issue my-team/core#2 true",
+      "mr my-team/core!3 true",
+    ]);
+  });
+});
