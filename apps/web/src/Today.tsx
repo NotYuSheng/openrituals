@@ -98,24 +98,28 @@ function Avatar({ id, name, size = 32 }: { id: number; name: string; size?: numb
   );
 }
 
+/**
+ * Picked choices keep a 1px border and add a 1px outline outside it: their size never changes
+ * (nothing around them moves), and an outline survives forced-colours (High Contrast) mode.
+ */
 const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: string }> = {
   green: {
     name: "Green",
     hint: "My dates hold",
     ink: "text-ok",
-    on: "border-2 border-ok bg-ok-soft",
+    on: "border border-ok outline outline-ok bg-ok-soft",
   },
   amber: {
     name: "Amber",
     hint: "One will slip, or I'm unsure",
     ink: "text-[#8f5f00]",
-    on: "border-2 border-[#d08a00] bg-[#fff8e6]",
+    on: "border border-[#d08a00] outline outline-[#d08a00] bg-[#fff8e6]",
   },
   red: {
     name: "Red",
     hint: "A commitment won't make it",
     ink: "text-destructive",
-    on: "border-2 border-destructive bg-[#fdecea]",
+    on: "border border-destructive outline outline-destructive bg-[#fdecea]",
   },
 };
 
@@ -579,9 +583,11 @@ function StandupForm({
             return (
               <div
                 key={i.ref}
+                // The same border width either way, and the picked outline drawn outside the
+                // box (see RAG): tapping never changes a chip's size, so nothing around it moves.
                 className={cn(
-                  "flex items-stretch overflow-hidden rounded-[10px]",
-                  on ? "border-2 border-primary bg-accent" : "border border-input bg-card",
+                  "flex items-stretch overflow-hidden rounded-[10px] border",
+                  on ? "border-primary bg-accent outline outline-primary" : "border-input bg-card",
                 )}
               >
                 <button
