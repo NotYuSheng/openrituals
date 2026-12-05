@@ -9,7 +9,7 @@ import { GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
-import { TeamDirectory } from "./directory.js";
+import { notPeopleFrom, TeamDirectory } from "./directory.js";
 import { FetchIcsError } from "./fetch-ics.js";
 import { pushEndpointProblem, remindStandups } from "./push.js";
 import { MemoryRetroBus } from "./retro-bus.js";
@@ -194,7 +194,7 @@ async function setup() {
   const client = new GitLabClient(oauth, sessions, gl.impl);
   const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
   const clock = { t: 1_000_000 };
-  const directory = new TeamDirectory(client, () => clock.t);
+  const directory = new TeamDirectory(client, () => clock.t, notPeopleFrom(store));
   // Push messages the fake sender "sent"; endpoints containing "gone" are dead.
   const pushed: { endpoint: string; payload: { title: string; url: string } }[] = [];
   const pushSender = {
@@ -367,6 +367,47 @@ const exam = (gitlabUserId: number, over: Record<string, unknown> = {}) => ({
 });
 
 describe("availability API", () => {
+  it("leaves out accounts the team says aren't people; they still use OpenRituals (#132)", async () => {
+    const { as } = await setup();
+    const people = async (who: Who) =>
+      (await (await as(who).get(`/api/v1/availability?${RANGE}`)).json()).people.map(
+        (p: { username: string }) => p.username,
+      );
+    expect(
+      (
+        await as("sam").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          members: { notPeople: ["alex"] },
+        })
+      ).status,
+    ).toBe(403); // leads only
+    const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: ["Alex"] },
+    });
+    expect(set.status).toBe(200);
+    expect((await set.json()).settings.members.notPeople).toEqual(["Alex"]);
+    // At once, for everyone (cached teams are dropped), any case.
+    expect(await people("jordan")).toEqual(["jordan", "sam"]);
+    expect(await people("sam")).toEqual(["jordan", "sam"]);
+    // Alex isn't locked out of the team.
+    const alex = await as("alex").get(`/api/v1/availability?${RANGE}`);
+    expect(alex.status).toBe(200);
+    expect((await alex.json()).me).toMatchObject({ lead: false });
+    // Bad or repeated usernames are refused.
+    for (const bad of [["not a name"], ["sam", "SAM"]]) {
+      expect(
+        (
+          await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+            members: { notPeople: bad },
+          })
+        ).status,
+      ).toBe(400);
+    }
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: [] },
+    });
+    expect(await people("sam")).toEqual(["alex", "jordan", "sam"]);
+  });
+
   it("lists the group's people with default patterns, leaving out bots and blocked users", async () => {
     const { as } = await setup();
     const res = await as("sam").get(`/api/v1/availability?${RANGE}`);

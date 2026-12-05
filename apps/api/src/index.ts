@@ -16,7 +16,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
-import { NotAMemberError, TeamDirectory } from "./team/directory.js";
+import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
 import { PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import {
@@ -27,7 +27,7 @@ import {
 } from "./team/push.js";
 import { MemoryRetroBus, PgRetroBus } from "./team/retro-bus.js";
 import { MemoryRetroStore, PgRetroStore } from "./team/retro-store.js";
-import type { AvailabilityDeps } from "./team/routes.js";
+import { type AvailabilityDeps, stored } from "./team/routes.js";
 import { MemoryAvailabilityStore, PgAvailabilityStore } from "./team/store.js";
 
 const config = loadConfig();
@@ -120,9 +120,15 @@ if (auth && sessions && config.gitlab.publicUrl) {
   );
   if (!sql)
     console.warn("No database configured: availability is kept in memory and lost on restart.");
+  const teamStore = sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore();
   availability = {
-    directory: new TeamDirectory(client),
-    store: sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore(),
+    // Through stored(), so a database failure reads as one (503), not as GitLab's (502).
+    directory: new TeamDirectory(
+      client,
+      Date.now,
+      notPeopleFrom({ getSettings: (g) => stored(teamStore.getSettings(g)) }),
+    ),
+    store: teamStore,
     fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),
     postWebhook: (url, body) =>
       postWebhook(url, body, { allowPrivate: config.chatWebhookAllowPrivate }),
@@ -209,8 +215,11 @@ const checkMember: MemberCheck | undefined =
         const session = await sessions?.latestForUser(sub.gitlabUserId);
         if (!session) return "gone";
         try {
-          await availability?.directory.team(session, sub.groupPath, { fresh: true });
-          return "member";
+          const { team, me } = await availability.directory.team(session, sub.groupPath, {
+            fresh: true,
+          });
+          // An account the team says isn't a person (#132) gets no reminders.
+          return team.members.some((m) => m.gitlabUserId === me.gitlabUserId) ? "member" : "gone";
         } catch (err) {
           if (err instanceof NotAMemberError) return "gone";
           throw err; // GitLab unreachable: try again next run

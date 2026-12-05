@@ -1685,6 +1685,9 @@
           },
           "agents": {
             "$ref": "#/components/schemas/AgentSettings"
+          },
+          "members": {
+            "$ref": "#/components/schemas/MemberSettings"
           }
         }
       },
@@ -1917,6 +1920,30 @@
             "gitlab_change": "draft"
           },
           "draftExpiryDays": 7
+        }
+      },
+      "MemberSettings": {
+        "type": "object",
+        "properties": {
+          "notPeople": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[\\w.-]+$"
+            },
+            "maxItems": 100,
+            "default": [],
+            "description": "Usernames that aren't people (integration accounts such as SonarQube or Renovate): left out of the team in OpenRituals; nothing changes in GitLab (#132)",
+            "example": [
+              "sonarqube",
+              "renovate"
+            ]
+          }
+        },
+        "default": {
+          "notPeople": []
         }
       },
       "RagLevel": {
@@ -2346,6 +2373,27 @@
                 "minimum": 1,
                 "maximum": 30,
                 "description": "Days a draft waits for approval before it expires"
+              }
+            },
+            "additionalProperties": false
+          },
+          "members": {
+            "type": "object",
+            "properties": {
+              "notPeople": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[\\w.-]+$"
+                },
+                "maxItems": 100,
+                "description": "Usernames that aren't people (integration accounts such as SonarQube or Renovate): left out of the team in OpenRituals; nothing changes in GitLab (#132)",
+                "example": [
+                  "sonarqube",
+                  "renovate"
+                ]
               }
             },
             "additionalProperties": false

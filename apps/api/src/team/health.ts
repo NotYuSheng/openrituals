@@ -221,12 +221,15 @@ export function registerHealthRoutes(
           ...change.agents,
           writes: { ...current.agents.writes, ...change.agents?.writes },
         },
+        members: { ...current.members, ...change.members },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
       }
       const settings = merged.data;
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
+      // Who counts as a person may have changed (#132).
+      if (change.members) availability.directory.forget(team.group.id);
       return c.json({ settings, editable: true }, 200);
     } catch (err) {
       const f = plainFail(err);

@@ -63,6 +63,8 @@ export function TeamSettingsDialog({
     settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
   );
   const [agents, setAgents] = useState(settings.agents);
+  const savedNotPeople = settings.members.notPeople.join(", ");
+  const [notPeople, setNotPeople] = useState(savedNotPeople);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +93,10 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
+        // Only when changed: it refreshes who's in the team for everyone (#132).
+        ...(notPeople.trim() !== savedNotPeople && {
+          members: { notPeople: splitLabels(notPeople).map((u) => u.replace(/^@/, "")) },
+        }),
       }).then((v) => TeamSettingsSchema.parse((v as { settings: unknown }).settings));
       onClose(true);
     } catch (err) {
@@ -210,6 +216,26 @@ export function TeamSettingsDialog({
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
             ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Members</legend>
+            {field("Accounts that aren't people (usernames, comma-separated)", (fid) => (
+              <Input
+                id={fid}
+                value={notPeople}
+                placeholder="e.g. sonarqube, renovate"
+                onChange={(e) => setNotPeople(e.target.value)}
+                aria-describedby={`${fid}-note`}
+              />
+            ))}
+            <p
+              id={`${id}-${"Accounts that aren't people (usernames, comma-separated)".replace(/\W+/g, "-")}-note`}
+              className="-mt-1 text-sm text-muted-foreground"
+            >
+              Integrations that sign in as ordinary GitLab users (SonarQube, Renovate, a CI user).
+              They're left out of Availability, capacity, Health and reminders here; nothing changes
+              in GitLab. Bot users and access-token accounts are left out already.
+            </p>
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Agents (API tokens)</legend>

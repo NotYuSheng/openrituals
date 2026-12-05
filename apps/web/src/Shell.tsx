@@ -64,6 +64,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Red when work left is over", value: `${s.rag.redLoad} × days left` },
     { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
     { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
+    {
+      name: "Accounts that aren't people",
+      value: s.members.notPeople.length ? s.members.notPeople.join(", ") : "none",
+    },
     ...DRAFT_KINDS.map((kind) => ({
       name: `Agents: ${AGENT_KIND_PLURAL[kind]}`,
       value: AGENT_SUMMARY[s.agents.writes[kind]],

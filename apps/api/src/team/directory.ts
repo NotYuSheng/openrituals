@@ -1,3 +1,4 @@
+import { readTeamSettings } from "@openrituals/shared";
 import { z } from "zod";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -33,7 +34,13 @@ export interface Team {
    * subgroup of a private group). Ties the scope to the group, so it survives renames.
    */
   topGroupId: number | null;
+  /** The team's people: the group's members, less accounts the team says aren't people. */
   members: Member[];
+  /**
+   * Every member, including accounts the team hides (#132): for names on what they wrote and
+   * IDs for GitLab writes, never for listing people.
+   */
+  everyone: Member[];
 }
 
 const GroupJson = z.object({ id: z.number(), full_path: z.string(), name: z.string() });
@@ -58,12 +65,25 @@ export class NotAMemberError extends Error {}
  * per person, so every availability request doesn't call GitLab.
  */
 export class TeamDirectory {
-  readonly #cache = new Map<string, { at: number; team: Team }>();
+  /** `all` keeps everyone, so a person the team hides (#132) can still use their own team. */
+  readonly #cache = new Map<string, { at: number; team: Team; generation: number }>();
+  /** Bumped by forget(), so a read that started before it never caches the old list. */
+  readonly #generations = new Map<number, number>();
 
   constructor(
     private readonly gitlab: GitLabClient,
     private readonly now: () => number = Date.now,
+    /** Usernames a team says aren't people (integration accounts, #132), by group ID. */
+    private readonly notPeople: (groupId: number) => Promise<readonly string[]> = async () => [],
   ) {}
+
+  /** Drops what's cached for a group, e.g. after its settings change. */
+  forget(groupId: number) {
+    this.#generations.set(groupId, (this.#generations.get(groupId) ?? 0) + 1);
+    for (const [key, hit] of this.#cache) {
+      if (hit.team.group.id === groupId) this.#cache.delete(key);
+    }
+  }
 
   /**
    * The team, with the caller among its members; NotAMemberError otherwise. Pass
@@ -76,18 +96,39 @@ export class TeamDirectory {
   ): Promise<{ team: Team; me: Member }> {
     const key = `${session.gitlabUserId}:${groupPath.toLowerCase()}`;
     const hit = fresh ? undefined : this.#cache.get(key);
-    let team = hit && this.now() - hit.at < TTL_MS ? hit.team : null;
-    if (!team) {
-      team = await this.#fetch(session, groupPath);
+    let entry =
+      hit &&
+      this.now() - hit.at < TTL_MS &&
+      hit.generation === (this.#generations.get(hit.team.group.id) ?? 0)
+        ? hit
+        : null;
+    if (!entry) {
+      const fetched = await this.#fetch(session, groupPath);
+      const generation = this.#generations.get(fetched.group.id) ?? 0;
+      const hidden = new Set((await this.notPeople(fetched.group.id)).map((u) => u.toLowerCase()));
+      entry = {
+        at: this.now(),
+        generation,
+        team: {
+          ...fetched,
+          everyone: fetched.members,
+          members: fetched.members.filter((m) => !hidden.has(m.username.toLowerCase())),
+        },
+      };
       if (this.#cache.size > 1000) this.#cache.clear();
-      this.#cache.set(key, { at: this.now(), team });
+      // Not if the list changed while this read ran: the next read fetches afresh.
+      if (generation === (this.#generations.get(fetched.group.id) ?? 0)) {
+        this.#cache.set(key, entry);
+      }
     }
-    const me = team.members.find((m) => m.gitlabUserId === session.gitlabUserId);
+    const team = entry.team;
+    // Found among everyone: a hidden account can still sign in and read (it just isn't listed).
+    const me = team.everyone.find((m) => m.gitlabUserId === session.gitlabUserId);
     if (!me) throw new NotAMemberError(`You're not a member of ${team.group.path}`);
     return { team, me };
   }
 
-  async #fetch(session: Session, groupPath: string): Promise<Team> {
+  async #fetch(session: Session, groupPath: string): Promise<Omit<Team, "everyone">> {
     const g = GroupJson.parse(
       await this.gitlab.json(session, `/api/v4/groups/${encodeURIComponent(groupPath)}`),
     );
@@ -148,3 +189,9 @@ export class TeamDirectory {
     }
   }
 }
+
+/** A directory's notPeople, read from a team settings store (#132). */
+export const notPeopleFrom =
+  (store: { getSettings(groupId: number): Promise<unknown> }) =>
+  async (groupId: number): Promise<readonly string[]> =>
+    readTeamSettings(await store.getSettings(groupId)).settings.members.notPeople;

@@ -136,12 +136,36 @@ export const AgentSettingsSchema = z
 export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 const DEFAULT_AGENTS: AgentSettings = AgentSettingsSchema.parse({});
 
+const username = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .regex(/^[\w.-]+$/, "A GitLab username");
+const membersField = {
+  notPeople: z
+    .array(username)
+    .max(100)
+    .refine((a) => new Set(a.map((u) => u.toLowerCase())).size === a.length, "Each username once")
+    .meta({
+      description:
+        "Usernames that aren't people (integration accounts such as SonarQube or Renovate): left out of the team in OpenRituals; nothing changes in GitLab (#132)",
+      example: ["sonarqube", "renovate"],
+    }),
+};
+export const MemberSettingsSchema = z
+  .object({ notPeople: membersField.notPeople.default([]) })
+  .meta({ id: "MemberSettings" });
+export type MemberSettings = z.infer<typeof MemberSettingsSchema>;
+const DEFAULT_MEMBERS: MemberSettings = MemberSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
     statusLabels: StatusLabelsSchema.default(DEFAULT_STATUS_LABELS),
     planning: PlanningSettingsSchema.default(DEFAULT_PLANNING),
     agents: AgentSettingsSchema.default(DEFAULT_AGENTS),
+    members: MemberSettingsSchema.default(DEFAULT_MEMBERS),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -161,6 +185,7 @@ export const TeamSettingsChangeSchema = z
         draftExpiryDays: agentsField.draftExpiryDays.optional(),
       })
       .optional(),
+    members: z.strictObject(membersField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -246,7 +271,14 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     savedAgents.writes = writes;
   }
   const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, savedAgents, "agents", dropped);
-  return { settings: { rag, statusLabels, planning, agents }, dropped };
+  const members = lenient(
+    MemberSettingsSchema,
+    DEFAULT_MEMBERS,
+    section("members"),
+    "members",
+    dropped,
+  );
+  return { settings: { rag, statusLabels, planning, agents, members }, dropped };
 }
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;
