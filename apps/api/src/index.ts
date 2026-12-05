@@ -4,6 +4,7 @@ import postgres from "postgres";
 // web-push 4 is an ES module with named exports only.
 import { sendNotification } from "web-push";
 import { createApp } from "./app.js";
+import { PgAuditStore } from "./audit.js";
 import { Sealer } from "./auth/crypto.js";
 import type { AuthDeps } from "./auth/routes.js";
 import { MemorySessionStore, PgSessionStore, type SessionStore } from "./auth/sessions.js";
@@ -160,6 +161,8 @@ if (config.vapid) {
   );
 }
 
+const audit = sql ? new PgAuditStore(sql) : null;
+
 const app = createApp({
   version: config.version,
   gitlabUrl: config.gitlab.publicUrl,
@@ -174,6 +177,7 @@ const app = createApp({
   ...(client && { gitlab: client }),
   ...(availability && { availability }),
   ...(sql && { drafts: new PgDraftStore(sql) }),
+  ...(audit && { audit }),
   ...(push && { push }),
   ...(availability && {
     retros: sql
@@ -231,9 +235,16 @@ const reminders =
       }, 60_000)
     : undefined;
 
-const cleanup = sessions
-  ? setInterval(() => void sessions?.deleteExpired().catch(() => undefined), 3_600_000)
-  : undefined;
+const cleanup =
+  sessions || audit
+    ? setInterval(() => {
+        void sessions?.deleteExpired().catch(() => undefined);
+        // Audit entries are kept for the configured days (#32).
+        void audit
+          ?.prune(new Date(Date.now() - config.auditRetentionDays * 86_400_000))
+          .catch((err: Error) => console.warn("Pruning the audit log failed:", err.message));
+      }, 3_600_000)
+    : undefined;
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {

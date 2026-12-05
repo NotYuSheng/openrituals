@@ -1,0 +1,83 @@
+import { z } from "zod";
+
+/**
+ * Audit log (#32): every write through the API, traceable to a person and, if any, the agent
+ * (API token) that made it. No request bodies are kept: what was done, where, and the outcome.
+ */
+export const AUDIT_OUTCOMES = ["done", "drafted", "refused", "failed"] as const;
+export const AuditOutcomeSchema = z.enum(AUDIT_OUTCOMES).meta({ id: "AuditOutcome" });
+export type AuditOutcome = z.infer<typeof AuditOutcomeSchema>;
+
+export const AUDIT_VIA = ["browser", "token", "gitlab_pat"] as const;
+export const AuditViaSchema = z.enum(AUDIT_VIA).meta({ id: "AuditVia" });
+export type AuditVia = z.infer<typeof AuditViaSchema>;
+
+export const AuditEntrySchema = z
+  .object({
+    id: z.string(),
+    at: z.iso.datetime({ offset: true }),
+    username: z.string().meta({ example: "sam" }),
+    via: AuditViaSchema.meta({
+      description: "A browser sign-in, an OpenRituals token, or a GitLab token",
+    }),
+    agent: z
+      .string()
+      .nullable()
+      .meta({ description: "The token's name, when an agent made it", example: "claude-code" }),
+    group: z.string().nullable().meta({ example: "my-team" }),
+    method: z.string().meta({ example: "PUT" }),
+    path: z.string().meta({ example: "/api/v1/standups/mine" }),
+    action: z.string().meta({ example: "Save your standup for a day" }),
+    status: z.number().int().meta({ description: "The HTTP status it was answered with" }),
+    outcome: AuditOutcomeSchema.meta({
+      description: "done, drafted (waits for approval), refused (4xx) or failed (5xx)",
+    }),
+    detail: z
+      .string()
+      .nullable()
+      .meta({ description: "More on what it was, e.g. the draft approved" }),
+  })
+  .meta({ id: "AuditEntry" });
+export type AuditEntry = z.infer<typeof AuditEntrySchema>;
+
+export const AuditResponseSchema = z
+  .object({
+    entries: z.array(AuditEntrySchema).meta({ description: "Newest first" }),
+    lead: z
+      .boolean()
+      .meta({ description: "Whether you see the whole team's entries (a lead) or only yours" }),
+    more: z.boolean().meta({ description: "More match than were returned; narrow the dates" }),
+  })
+  .meta({ id: "AuditResponse" });
+export type AuditResponse = z.infer<typeof AuditResponseSchema>;
+
+/** Days entries are kept by default. */
+export const AUDIT_RETENTION_DAYS = 365;
+
+/** An entry as a CSV row; the header is AUDIT_CSV_HEADER. */
+export const AUDIT_CSV_HEADER = [
+  "at",
+  "username",
+  "via",
+  "agent",
+  "group",
+  "method",
+  "path",
+  "action",
+  "status",
+  "outcome",
+  "detail",
+] as const;
+
+/** A CSV cell: quoted, and never read as a formula by spreadsheets. */
+export function csvCell(value: string | number | null): string {
+  if (value === null) return "";
+  let s = String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r']/.test(s) || s !== String(value) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+export function auditCsv(entries: AuditEntry[]): string {
+  const rows = entries.map((e) => AUDIT_CSV_HEADER.map((k) => csvCell(e[k])).join(","));
+  return `${[AUDIT_CSV_HEADER.join(","), ...rows].join("\r\n")}\r\n`;
+}

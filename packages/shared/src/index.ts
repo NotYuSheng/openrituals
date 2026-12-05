@@ -74,6 +74,7 @@ export const ErrorSchema = z
   .meta({ id: "Error" });
 export type ApiError = z.infer<typeof ErrorSchema>;
 
+export * from "./audit.js";
 export * from "./availability.js";
 export * from "./calendar.js";
 export * from "./capacity.js";

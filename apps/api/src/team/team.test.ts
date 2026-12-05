@@ -1688,6 +1688,71 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(chat).toHaveLength(0);
   });
 
+  it("records every write by person and agent, for leads to filter and export (#32)", async () => {
+    const { as, token, withToken, standup } = await agentSetup();
+    // Jordan in a browser, Jordan's agent (drafted), a read-only token refused, Sam in a browser.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { loadLimit: 0.9 },
+    });
+    await standup(await token(["write:drafts"]));
+    const reader = await token(["read"]);
+    expect((await standup(reader)).status).toBe(403);
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      tickets: [],
+      done: "Docs",
+      rag: "green",
+    });
+    // Reads aren't recorded.
+    await as("jordan").get("/api/v1/team-settings?group=my-team");
+
+    const lead = await (await as("jordan").get("/api/v1/audit?group=my-team")).json();
+    expect(lead.lead).toBe(true);
+    const rows = lead.entries.map(
+      (e: {
+        username: string;
+        via: string;
+        agent: string | null;
+        method: string;
+        outcome: string;
+      }) => `${e.username} ${e.via} ${e.agent ?? "-"} ${e.method} ${e.outcome}`,
+    );
+    expect(rows).toEqual([
+      "sam browser - PUT done",
+      "jordan token claude-code PUT refused",
+      "jordan token claude-code PUT done",
+      "jordan browser - PATCH done",
+      "jordan browser - PATCH done", // agentSetup's chat webhook
+    ]);
+    expect(lead.entries[0]).toMatchObject({
+      group: "my-team",
+      path: "/api/v1/standups/mine",
+      action: expect.stringMatching(/standup/i),
+      status: 200,
+    });
+    // Filters: agents only, one person, an outcome.
+    const agents = await (await as("jordan").get("/api/v1/audit?group=my-team&made=agents")).json();
+    expect(agents.entries).toHaveLength(2);
+    const sam = await (await as("jordan").get("/api/v1/audit?group=my-team&person=sam")).json();
+    expect(sam.entries.map((e: { username: string }) => e.username)).toEqual(["sam"]);
+    const refused = await (
+      await as("jordan").get("/api/v1/audit?group=my-team&outcome=refused")
+    ).json();
+    expect(refused.entries).toHaveLength(1);
+    // Someone who isn't a lead sees only their own, whatever they ask for.
+    const own = await (await as("sam").get("/api/v1/audit?group=my-team&person=jordan")).json();
+    expect(own.lead).toBe(false);
+    expect(own.entries.map((e: { username: string }) => e.username)).toEqual(["sam"]);
+    // Export: CSV with a header, the same entries.
+    const csv = await as("jordan").get("/api/v1/audit?group=my-team&format=csv");
+    expect(csv.headers.get("content-type")).toContain("text/csv");
+    expect(csv.headers.get("content-disposition")).toContain("openrituals-audit-my-team.csv");
+    const lines = (await csv.text()).trim().split("\r\n");
+    expect(lines[0]).toBe("at,username,via,agent,group,method,path,action,status,outcome,detail");
+    expect(lines).toHaveLength(6);
+    // A token can read its person's log.
+    expect((await withToken(reader, "GET", "/api/v1/audit")).status).toBe(200);
+  });
+
   it("keeps a token away from feeds, and the integrations answer honest", async () => {
     const { app, token } = await agentSetup();
     const writer = await token(["write:direct"]);

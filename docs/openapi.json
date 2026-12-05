@@ -4814,6 +4814,118 @@
           "lastUsedAt",
           "url"
         ]
+      },
+      "AuditResponse": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "description": "Newest first"
+          },
+          "lead": {
+            "type": "boolean",
+            "description": "Whether you see the whole team's entries (a lead) or only yours"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More match than were returned; narrow the dates"
+          }
+        },
+        "required": [
+          "entries",
+          "lead",
+          "more"
+        ]
+      },
+      "AuditEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "username": {
+            "type": "string",
+            "example": "sam"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "browser",
+              "token",
+              "gitlab_pat"
+            ],
+            "description": "A browser sign-in, an OpenRituals token, or a GitLab token"
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token's name, when an agent made it",
+            "example": "claude-code"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "my-team"
+          },
+          "method": {
+            "type": "string",
+            "example": "PUT"
+          },
+          "path": {
+            "type": "string",
+            "example": "/api/v1/standups/mine"
+          },
+          "action": {
+            "type": "string",
+            "example": "Save your standup for a day"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status it was answered with"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "done",
+              "drafted",
+              "refused",
+              "failed"
+            ],
+            "description": "done, drafted (waits for approval), refused (4xx) or failed (5xx)"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "More on what it was, e.g. the draft approved"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "username",
+          "via",
+          "agent",
+          "group",
+          "method",
+          "path",
+          "action",
+          "status",
+          "outcome",
+          "detail"
+        ]
       }
     },
     "parameters": {}
@@ -12303,6 +12415,191 @@
           },
           "502": {
             "description": "GitLab could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "The audit log: writes by people and their agents (leads see the team's; others their own)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A team: its leads see everyone's entries for it, others their own. Without it, your own everywhere",
+              "example": "my-team"
+            },
+            "required": false,
+            "description": "A team: its leads see everyone's entries for it, others their own. Without it, your own everywhere",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Username (leads only)"
+            },
+            "required": false,
+            "description": "Username (leads only)",
+            "name": "person",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "agents",
+                "people"
+              ],
+              "description": "agents: only with a token; people: only from a browser"
+            },
+            "required": false,
+            "description": "agents: only with a token; people: only from a browser",
+            "name": "made",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "done",
+                "drafted",
+                "refused",
+                "failed"
+              ]
+            },
+            "required": false,
+            "name": "outcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-01",
+              "description": "First day (UTC), inclusive"
+            },
+            "required": false,
+            "description": "First day (UTC), inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-01",
+              "description": "Last day (UTC), inclusive"
+            },
+            "required": false,
+            "description": "Last day (UTC), inclusive",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "default": "json"
+            },
+            "required": false,
+            "name": "format",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entries, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
             "content": {
               "application/json": {
                 "schema": {

@@ -118,7 +118,10 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 **Agents: the same API, with people in charge (in progress)**
 
 - A documented [OpenAPI](docs/openapi.json) API for everything the web app does.
-- Coming next: scoped tokens tied to a person, [drafts and approvals](docs/architecture.md#writes-and-approvals) for outward writes, an audit log and an MCP server.
+- Personal API tokens with scopes, tied to a person and never with more access than they have in GitLab.
+- [Drafts and approvals](docs/architecture.md#writes-and-approvals): what an agent would post or change in GitLab waits in its person's Inbox; each team chooses, kind by kind, what agents may do at once, only with approval, or not at all.
+- An [audit log](docs/architecture.md#audit-log) of every write by people and their agents, to filter and export.
+- Coming next: an MCP server.
 
 ## See it in action
 

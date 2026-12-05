@@ -32,6 +32,8 @@ describe("navigation", () => {
     expect(sectionOf("planning")).toBe("rituals");
     expect(sectionOf("calendar")).toBe("sprint");
     expect(sectionOf("settings")).toBe("team");
+    expect(sectionOf("audit")).toBe("team");
+    expect(pageOf("/team/audit")).toBe("audit");
     const all = SECTIONS.flatMap((s) => s.pages);
     expect(new Set(all).size).toBe(all.length);
   });
