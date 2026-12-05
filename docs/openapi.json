@@ -4891,13 +4891,13 @@
             "type": "string",
             "maxLength": 2000,
             "default": "",
-            "description": "What got done"
+            "description": "What got done; required on a working day unless the team turned that off (#157)"
           },
           "next": {
             "type": "string",
             "maxLength": 2000,
             "default": "",
-            "description": "What's next"
+            "description": "What's next; required on a working day unless the team turned that off (#157)"
           },
           "blockers": {
             "type": "string",

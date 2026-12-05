@@ -75,6 +75,8 @@ interface Context {
   integrations: TeamIntegrations | null;
   /** The team's standup prompts (#134). */
   standup: StandupSettings;
+  /** Whether the team's settings loaded: if not, the server decides what's required. */
+  settingsLoaded: boolean;
 }
 
 /** "Tue 1 Dec". */
@@ -227,6 +229,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           availability,
           integrations,
           standup: settings?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
+          settingsLoaded: settings !== null,
         });
       } catch (err) {
         if (n === seq.current) {
@@ -240,6 +243,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             availability: null,
             integrations: null,
             standup: DEFAULT_TEAM_SETTINGS.standup,
+            settingsLoaded: false,
           });
         }
       }
@@ -507,6 +511,8 @@ function StandupForm({
   // Amber or red: the third field asks what would help (#134).
   const asking = rag === "amber" || rag === "red" ? rag : null;
   const helpRequired = rag === "red" && context.standup.requireHelpOnRed;
+  // Only when the team's settings are known; otherwise the server says (#157).
+  const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
   const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
@@ -514,7 +520,7 @@ function StandupForm({
 
   const post = async () => {
     // Done and Doing next are the update (#157); blockers only when there are some.
-    if (context.standup.requireDoneNext && (!done.trim() || !next.trim())) {
+    if (needDoneNext && (!done.trim() || !next.trim())) {
       setStatus("Say what got done and what's next before posting (blockers are optional).");
       return;
     }
@@ -744,7 +750,8 @@ function StandupForm({
       </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
-          label={`Done since last update${context.standup.requireDoneNext ? " (required)" : ""}`}
+          label={`Done since last update${needDoneNext ? " (required)" : ""}`}
+          required={needDoneNext}
           value={done}
           onChange={setDone}
           placeholder={STANDUP_HINTS.done}
@@ -753,7 +760,8 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
         <Field
-          label={`Doing next${context.standup.requireDoneNext ? " (required)" : ""}`}
+          label={`Doing next${needDoneNext ? " (required)" : ""}`}
+          required={needDoneNext}
           value={next}
           onChange={setNext}
           placeholder={STANDUP_HINTS.next}
@@ -902,6 +910,7 @@ function Field({
   choices,
   group,
   hintId,
+  required = false,
 }: {
   label: string;
   value: string;
@@ -911,6 +920,7 @@ function Field({
   group: string;
   /** The shared "type # or !" hint. */
   hintId: string;
+  required?: boolean;
 }) {
   const id = useId();
   return (
@@ -926,6 +936,7 @@ function Field({
         choices={choices}
         groupPath={group}
         describedBy={hintId}
+        required={required}
       />
     </div>
   );

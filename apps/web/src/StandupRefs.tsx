@@ -98,6 +98,7 @@ export function RefTextarea({
   choices,
   groupPath,
   describedBy,
+  required = false,
 }: {
   id: string;
   value: string;
@@ -106,6 +107,8 @@ export function RefTextarea({
   choices: readonly RefChoice[];
   groupPath: string;
   describedBy?: string | undefined;
+  /** Announced as required (#157). */
+  required?: boolean;
 }) {
   const listId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -203,6 +206,7 @@ export function RefTextarea({
         aria-controls={listId}
         aria-activedescendant={open && chosen ? `${listId}-${active}` : undefined}
         aria-describedby={describedBy}
+        aria-required={required || undefined}
         value={value}
         maxLength={2000}
         rows={4}

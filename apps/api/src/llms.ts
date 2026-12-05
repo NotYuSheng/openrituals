@@ -56,8 +56,9 @@ const WORKFLOWS = `## Example workflows
 ### Post your person's standup
 1. GET /api/v1/standups/references?group=G -> their merge requests and the group's projects,
    to mention as #12 or !34.
-2. PUT /api/v1/standups/mine?group=G&date=D&tz=ZONE with done, next, blockers, rag
-   (green|amber|red) and tickets. With share.chat or share.comment, those become drafts for
+2. PUT /api/v1/standups/mine?group=G&date=D&tz=ZONE with done and next (both required on a
+   working day, unless the team turned that off), blockers (optional), rag (green|amber|red)
+   and tickets. With share.chat or share.comment, those become drafts for
    their approval unless the team lets this token post at once.
 `;
 
