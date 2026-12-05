@@ -100,6 +100,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
       ],
     },
     {
+      name: "Reactions",
+      value: s.standup.reactions.length ? s.standup.reactions.join(" ") : "off",
+    },
+    {
       name: "Done and Doing next required",
       value: s.standup.requireDoneNext ? "yes" : "no",
     },

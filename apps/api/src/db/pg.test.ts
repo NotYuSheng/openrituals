@@ -9,7 +9,7 @@ import { PgGitLabCache } from "../sprints/cache.js";
 import { PgDraftStore } from "../team/drafts.js";
 import { PgRetroBus } from "../team/retro-bus.js";
 import { PgRetroStore } from "../team/retro-store.js";
-import { PgAvailabilityStore, TypesInUseError } from "../team/store.js";
+import { MissingReplyError, PgAvailabilityStore, TypesInUseError } from "../team/store.js";
 import { migrate } from "./migrate.js";
 
 /** Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it). */
@@ -628,7 +628,7 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores standup replies, help and seen (#146)", async () => {
     const store = new PgAvailabilityStore(sql);
-    const r = { owner: 3, date: "2026-11-23", author: 4, text: "" };
+    const r = { owner: 3, date: "2026-11-23", author: 4, text: "", on: null };
     const help = await store.addStandupResponse(5, { ...r, kind: "help" });
     expect(help).toMatchObject({ kind: "help", owner: 3, date: "2026-11-23" });
     expect(await store.addStandupResponse(5, { ...r, kind: "help" })).toBeNull(); // once
@@ -640,6 +640,29 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.deleteStandupResponse(5, help?.id as string, 9)).toBe(false); // not theirs
     expect(await store.deleteStandupResponse(5, help?.id as string, 4)).toBe(true);
     expect(await store.standupResponses(6, "2026-11-01", "2026-11-30")).toEqual([]);
+  });
+
+  it("stores reactions once per emoji per target, and drops them with their reply (#172)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = { owner: 3, date: "2026-11-24", author: 4, on: null };
+    const reply = await store.addStandupResponse(7, { ...base, kind: "reply", text: "Nice" });
+    const thumbs = { ...base, kind: "reaction" as const, text: "👍" };
+    expect(await store.addStandupResponse(7, thumbs)).toMatchObject({ text: "👍", on: null });
+    expect(await store.addStandupResponse(7, thumbs)).toBeNull(); // once on the update
+    expect(await store.addStandupResponse(7, { ...thumbs, text: "🎉" })).not.toBeNull();
+    const onReply = { ...thumbs, on: reply?.id as string };
+    expect(await store.addStandupResponse(7, onReply)).toMatchObject({ on: reply?.id });
+    expect(await store.addStandupResponse(7, onReply)).toBeNull(); // once on the reply
+    expect(
+      await store.addStandupResponse(7, { ...onReply, author: 5 }), // someone else's
+    ).not.toBeNull();
+    const all = await store.standupResponses(7, "2026-11-24", "2026-11-24");
+    expect(all.filter((x) => x.on === reply?.id)).toHaveLength(2);
+    expect(await store.deleteStandupResponse(7, reply?.id as string, 4)).toBe(true);
+    const left = await store.standupResponses(7, "2026-11-24", "2026-11-24");
+    expect(left.map((x) => x.text)).toEqual(["👍", "🎉"]);
+    // Its reply gone before the insert: a plain "not found", not a storage failure.
+    await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
   it("stores team settings per group", async () => {

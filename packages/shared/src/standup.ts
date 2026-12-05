@@ -6,7 +6,7 @@ import {
   type TimeOff,
   weekdayIndex,
 } from "./availability.js";
-import { RagLevelSchema } from "./rag.js";
+import { isOneEmoji, RagLevelSchema } from "./rag.js";
 import { linkRefs, type RefContext } from "./refs.js";
 
 /**
@@ -326,9 +326,9 @@ export const StandupDaysChangeSchema = z
 
 /**
  * Responses to a standup (#146): a reply in its thread, "I'll help" on an amber or red ask,
- * or "Seen" (a read receipt, #171). Each is one person's, on one person's standup for a day.
+ * "Seen" (a read receipt, #171) or a reaction (one emoji, on the update or a reply, #172). Each is one person's, on one person's standup for a day.
  */
-export const STANDUP_RESPONSE_KINDS = ["reply", "help", "seen"] as const;
+export const STANDUP_RESPONSE_KINDS = ["reply", "help", "seen", "reaction"] as const;
 export const StandupResponseKindSchema = z
   .enum(STANDUP_RESPONSE_KINDS)
   .meta({ id: "StandupResponseKind" });
@@ -341,7 +341,14 @@ export const StandupResponseSchema = z
     date: z.iso.date().meta({ description: "The standup's day" }),
     author: z.number().int().meta({ description: "Who responded (GitLab user ID)" }),
     kind: StandupResponseKindSchema,
-    text: z.string().meta({ description: "A reply's text; empty for help and seen" }),
+    text: z
+      .string()
+      .meta({ description: "A reply's text, or a reaction's emoji; empty for help and seen" }),
+    on: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "For a reaction: the reply it reacts to; null for the update (#172)" }),
     createdAt: z.iso.datetime({ offset: true }),
   })
   .meta({ id: "StandupResponse" });
@@ -353,10 +360,22 @@ export const StandupResponseInputSchema = z
     date: z.iso.date(),
     kind: StandupResponseKindSchema,
     text: z.string().trim().max(1000).default(""),
+    // Ids are stored lower-case; an upper-case one still finds its reply.
+    on: z.uuid().toLowerCase().nullable().default(null).meta({
+      description: "For a reaction: the reply to react to; null or left out for the update",
+    }),
   })
   .refine((r) => r.kind !== "reply" || r.text.length > 0, {
     message: "A reply needs some text",
     path: ["text"],
+  })
+  .refine((r) => r.kind !== "reaction" || isOneEmoji(r.text), {
+    message: "A reaction is one emoji",
+    path: ["text"],
+  })
+  .refine((r) => r.kind === "reaction" || r.on === null, {
+    message: "Only a reaction can be on a reply",
+    path: ["on"],
   })
   .meta({ id: "StandupResponseInput" });
 export type StandupResponseInput = z.input<typeof StandupResponseInputSchema>;
@@ -367,6 +386,9 @@ export const StandupConversationSchema = z
     readReceipts: z.enum(["auto", "manual", "off"]).meta({
       description:
         "auto: seen is recorded on opening or viewing; manual: a Seen button; off (#171)",
+    }),
+    reactions: z.array(z.string()).meta({
+      description: "The team's quick set of reaction emoji; empty when reactions are off",
     }),
   })
   .meta({ id: "StandupConversation" });

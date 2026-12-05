@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { Reactions, reactionGroups } from "./StandupReactions.js";
 import { LinkedText, type refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
 
@@ -138,7 +139,13 @@ export function responsesForMe(feed: StandupFeed, today: string): StandupRespons
   const since = days[Math.max(0, days.length - 2)] ?? today;
   const me = feed.me.gitlabUserId;
   return feed.responses
-    .filter((r) => r.owner === me && r.author !== me && r.kind !== "seen" && r.date >= since)
+    .filter(
+      (r) =>
+        r.owner === me &&
+        r.author !== me &&
+        (r.kind === "reply" || r.kind === "help") &&
+        r.date >= since,
+    )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -289,20 +296,40 @@ export function StandupResponses({
       setBusy(false);
     }
   };
-  const add = (kind: StandupResponse["kind"], body = "") =>
+  const add = (kind: StandupResponse["kind"], body = "", on: string | null = null) =>
     act(() =>
       send("POST", `/api/v1/standups/responses?${q}`, {
         owner: entry.gitlabUserId,
         date: entry.date,
         kind,
         text: body,
+        on,
       }),
     );
+  const reactionsOn = (on: string | null, what: string, inline = false) => (
+    <Reactions
+      groups={reactionGroups(all, on, me)}
+      choices={feed.conversation.reactions}
+      // Accounts the team lists as not people (#132) can't react: they only see who did.
+      readOnly={!canReact}
+      nameOf={(a) => nameOf(feed, a)}
+      what={what}
+      busy={busy}
+      onAdd={(emoji) => void add("reaction", emoji, on)}
+      onRemove={(x) => void remove(x)}
+      inline={inline}
+    />
+  );
+  const owner = mine ? "your" : `${nameOf(feed, entry.gitlabUserId)}'s`;
+  const canReact = feed.people.some((p) => p.gitlabUserId === me);
+  const what = (r: StandupResponse) =>
+    `${r.author === me ? "your" : `${nameOf(feed, r.author)}'s`} reply`;
   const remove = (r: StandupResponse) =>
     act(() => send("DELETE", `/api/v1/standups/responses/${r.id}?${q}`));
 
   return (
     <div ref={root} className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
+      {reactionsOn(null, `${owner} update`)}
       {/* Also after it turned green, so offers stay visible (and can be taken back). */}
       {(asking || helping.length > 0) && (
         <p className={helping.length ? "text-ok-ink" : "text-amber-ink"}>
@@ -314,19 +341,24 @@ export function StandupResponses({
       {replies.length > 0 && (
         <ul aria-label="Replies" className="flex flex-col gap-1.5">
           {replies.map((r) => (
-            <li key={r.id} className="whitespace-pre-line text-ink-2">
-              <strong>{nameOf(feed, r.author)}:</strong> <LinkedText text={r.text} ctx={ctx} />
-              {r.author === me && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="ml-1 h-auto min-h-11 px-1 align-baseline"
-                  disabled={busy}
-                  onClick={() => void deleteReply(window.confirm.bind(window), () => remove(r))}
-                >
-                  Delete<span className="sr-only"> your reply</span>
-                </Button>
-              )}
+            <li key={r.id} className="flex flex-col gap-0.5">
+              <p className="whitespace-pre-line text-ink-2">
+                <strong>{nameOf(feed, r.author)}:</strong> <LinkedText text={r.text} ctx={ctx} />
+                {r.author === me && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="ml-1 h-auto min-h-11 px-1 align-baseline"
+                    disabled={busy}
+                    onClick={() => void deleteReply(window.confirm.bind(window), () => remove(r))}
+                  >
+                    Delete<span className="sr-only"> your reply</span>
+                  </Button>
+                )}
+                {/* No reactions yet: the add button ends the line instead of a row (#172). */}
+                {!reactionGroups(all, r.id, me).length && <> {reactionsOn(r.id, what(r), true)}</>}
+              </p>
+              {reactionGroups(all, r.id, me).length > 0 && reactionsOn(r.id, what(r))}
             </li>
           ))}
         </ul>

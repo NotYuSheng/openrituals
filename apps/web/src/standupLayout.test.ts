@@ -285,7 +285,7 @@ describe("asks for help (#134)", () => {
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
     entries,
     responses: [],
-    conversation: { readReceipts: "auto" as const },
+    conversation: { readReceipts: "auto" as const, reactions: [] },
   });
   const ids = (asks: { gitlabUserId: number; date: string }[]) =>
     asks.map((e) => `${e.gitlabUserId} ${e.date}`);
@@ -339,7 +339,7 @@ describe("responses to standups (#146)", () => {
     },
     days: ["2026-11-20", "2026-11-23", "2026-11-24"],
     people: [],
-    conversation: { readReceipts: "auto" as const },
+    conversation: { readReceipts: "auto" as const, reactions: [] },
   };
   const entry = (gitlabUserId: number, rag: "green" | "amber" | "red") => ({
     gitlabUserId,
@@ -365,6 +365,7 @@ describe("responses to standups (#146)", () => {
     author,
     kind,
     text: kind === "reply" ? "ok" : "",
+    on: null,
     createdAt: `${date}T10:00:00Z`,
   });
   it("finds asks nobody helps with, and what others left on your update", () => {

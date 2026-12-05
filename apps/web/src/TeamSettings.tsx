@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { send } from "./api.js";
+import { parseReactionSet } from "./StandupReactions.js";
 
 /** Agent write modes (#128), in words for leads. */
 export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
@@ -79,6 +80,7 @@ export function TeamSettingsDialog({
   });
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
+  const [reactions, setReactions] = useState(settings.standup.reactions.join(" "));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -118,6 +120,7 @@ export function TeamSettingsDialog({
           ...standup,
           amberPrompt: standup.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
           redPrompt: standup.redPrompt.trim() || DEFAULT_RED_PROMPT,
+          reactions: parseReactionSet(reactions),
         },
         // Only when changed: it refreshes who's in the team for everyone (#132).
         ...(notPeople.trim() !== savedNotPeople && {
@@ -374,6 +377,14 @@ export function TeamSettingsDialog({
                 <option value="manual">Manual: a Seen button</option>
                 <option value="off">Off</option>
               </select>
+            ))}
+            {field("Reaction emoji (empty turns reactions off)", (fid) => (
+              <Input
+                id={fid}
+                value={reactions}
+                placeholder="e.g. 👍 🎉 👀"
+                onChange={(e) => setReactions(e.target.value)}
+              />
             ))}
             {check(
               "Let standups be added as comments on their tickets",
