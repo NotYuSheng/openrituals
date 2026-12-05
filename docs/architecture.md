@@ -342,13 +342,14 @@ none); deleting an older one, or a status changed in Health since, is left alone
 ticket comments already sent stay; drafts of them made by an agent can no longer be approved.
 The audit log records it ("standup <day> deleted").
 
-People can also write their update ahead for their next standup day (#214): the next day after
-today that's one of their standup days and that they work (not off for time off, a holiday or
-their pattern), within two weeks. `PUT /api/v1/standups/mine` takes that date too; anything
-further ahead, or earlier than today, is refused, and so is "not working" (that's time off).
-An update written ahead is kept apart (`standups_ahead`, one per person per team), so nobody else
-sees it or is told about it before its day; the feed shows it to its author only (`me.ahead`,
-with `me.nextDay`). They can change it (write it again) or delete it until then. When its day starts, in the team's time zone (or the
+People can also write their update ahead (#214), for any of their standup days in the next two
+weeks (#253): a day after today that's one of their standup days and that they work (not off
+for time off, a holiday or their pattern). Today offers them in a list, the next one first.
+`PUT /api/v1/standups/mine` takes those dates too; any other day, or one earlier than today, is
+refused, and so is "not working" (that's time off). Updates written ahead are kept apart
+(`standups_ahead`, one per person per team per day), so nobody else sees them or is told about
+them before their day; the feed shows them to their author only (`me.aheads`, with the days
+they can write for in `me.aheadDays`; `me.ahead` and `me.nextDay` are the first of each). They can change it (write it again) or delete it until then. When its day starts, in the team's time zone (or the
 author's, for a team without one), the worker posts it as the author, through their latest
 sign-in: the same as posting on the day, so @mentions are told, the sprint's reported status is
 set, and the chat post and ticket comments asked for go out then. Signed out everywhere, it's

@@ -2601,15 +2601,40 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await as("sam").send("PUT", P("2026-11-24"), { ...body, done: "Parser, merged" })).status,
     ).toBe(200);
 
-    // Only the next standup day; never an earlier day; not "not working".
+    // Any of Sam's standup days in the next two weeks (#253): Wednesday too, each its own.
+    expect((await feed("sam", "2026-11-23")).me.aheadDays.slice(0, 4)).toEqual([
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+    ]);
+    expect(
+      (await as("sam").send("PUT", P("2026-11-25"), { ...body, done: "Wednesday's" })).status,
+    ).toBe(200);
+    const both = (await feed("sam", "2026-11-23")).me;
+    expect(both.aheads.map((x: { date: string; done: string }) => [x.date, x.done])).toEqual([
+      ["2026-11-24", "Parser, merged"],
+      ["2026-11-25", "Wednesday's"],
+    ]);
+    expect(both.ahead.date).toBe("2026-11-24");
+    expect(
+      (
+        await as("sam").send(
+          "DELETE",
+          "/api/v1/standups/mine?group=my-team&date=2026-11-25&ahead=true",
+        )
+      ).status,
+    ).toBe(204);
+    // Only those days; never an earlier day; not "not working".
     const refused = async (date: string, b: unknown) => {
       const r = await as("sam").send("PUT", P(date), b);
       return [r.status, (await r.json()).message];
     };
-    expect(await refused("2026-11-25", body)).toEqual([
-      400,
-      "You can write ahead for your next standup day only: Tue 24 Nov",
-    ]);
+    const [code, why] = await refused("2026-11-28", body); // a Saturday
+    expect(code).toBe(400);
+    expect(why).toMatch(
+      /^You can write ahead for your standup days in the next two weeks: Tue 24 Nov, Wed 25 Nov/,
+    );
     expect((await refused("2026-11-20", body))[0]).toBe(400);
     expect((await refused("2026-11-24", { notWorking: true }))[0]).toBe(400);
 

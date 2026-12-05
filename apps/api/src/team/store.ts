@@ -236,9 +236,11 @@ export interface AvailabilityStore {
     itemId: string,
     done: boolean,
   ): Promise<void>;
-  /** Someone's update written ahead for a team (#214), or null. */
+  /** Someone's first update written ahead for a team (#214), or null. */
   aheadOf(groupId: number, gitlabUserId: number): Promise<StoredAhead | null>;
-  /** Keeps an update written ahead, replacing theirs for that team. */
+  /** Everything someone has written ahead for a team, by day (#253). */
+  aheadsOf(groupId: number, gitlabUserId: number): Promise<StoredAhead[]>;
+  /** Keeps an update written ahead, replacing theirs for that team and day (#253). */
   saveAhead(a: Omit<StoredAhead, "updatedAt">): Promise<StoredAhead>;
   /** Every update written ahead, for the worker to post on its day. */
   allAhead(): Promise<StoredAhead[]>;
@@ -1307,10 +1309,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async aheadOf(groupId: number, gitlabUserId: number) {
-    const [row] = await this.sql<AheadRow[]>`
+    return (await this.aheadsOf(groupId, gitlabUserId))[0] ?? null;
+  }
+
+  async aheadsOf(groupId: number, gitlabUserId: number) {
+    const rows = await this.sql<AheadRow[]>`
       select ${this.sql.unsafe(AHEAD_COLUMNS)} from standups_ahead
-      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId}`;
-    return row ? fromAheadRow(row) : null;
+      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId}
+      order by date`;
+    return rows.map(fromAheadRow);
   }
 
   async saveAhead(a: Omit<StoredAhead, "updatedAt">) {
@@ -1319,8 +1326,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
         agent, token_id)
       values (${a.groupId}, ${a.gitlabUserId}, ${a.groupPath}, ${a.date}::date,
         ${this.sql.json(aheadInput(a) as never)}, ${a.timeZone}, ${a.agent}, ${a.tokenId})
-      on conflict (group_id, gitlab_user_id) do update set group_path = excluded.group_path,
-        date = excluded.date, input = excluded.input, time_zone = excluded.time_zone,
+      on conflict (group_id, gitlab_user_id, date) do update set group_path = excluded.group_path,
+        input = excluded.input, time_zone = excluded.time_zone,
         agent = excluded.agent, token_id = excluded.token_id, updated_at = now()
       returning ${this.sql.unsafe(AHEAD_COLUMNS)}`;
     return fromAheadRow(row as AheadRow);
@@ -2205,12 +2212,17 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
 
   readonly #ahead = new Map<string, StoredAhead>();
   async aheadOf(groupId: number, gitlabUserId: number) {
-    const a = this.#ahead.get(`${groupId}:${gitlabUserId}`);
-    return a ? structuredClone(a) : null;
+    return (await this.aheadsOf(groupId, gitlabUserId))[0] ?? null;
+  }
+  async aheadsOf(groupId: number, gitlabUserId: number) {
+    return [...this.#ahead.values()]
+      .filter((a) => a.groupId === groupId && a.gitlabUserId === gitlabUserId)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((a) => structuredClone(a));
   }
   async saveAhead(a: Omit<StoredAhead, "updatedAt">) {
     const saved = { ...structuredClone(a), updatedAt: new Date().toISOString() };
-    this.#ahead.set(`${a.groupId}:${a.gitlabUserId}`, saved);
+    this.#ahead.set(`${a.groupId}:${a.gitlabUserId}:${a.date}`, saved);
     return structuredClone(saved);
   }
   async allAhead() {
@@ -2219,9 +2231,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .map((a) => structuredClone(a));
   }
   async takeAhead(groupId: number, gitlabUserId: number, date: string) {
-    const key = `${groupId}:${gitlabUserId}`;
+    const key = `${groupId}:${gitlabUserId}:${date}`;
     const a = this.#ahead.get(key);
-    if (!a || a.date !== date) return null;
+    if (!a) return null;
     this.#ahead.delete(key);
     return structuredClone(a);
   }

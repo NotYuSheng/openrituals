@@ -176,7 +176,15 @@ export const StandupFeedSchema = z
         .lazy(() => StandupAheadSchema)
         .nullable()
         .default(null)
-        .meta({ description: "What you've written ahead, not yet posted (#214)" }),
+        .meta({ description: "The first of what you've written ahead, not yet posted (#214)" }),
+      aheads: z
+        .array(z.lazy(() => StandupAheadSchema))
+        .default([])
+        .meta({ description: "Everything you've written ahead, by day (#253)" }),
+      aheadDays: z.array(z.iso.date()).default([]).meta({
+        description:
+          "Your standup days after today, within two weeks, which you can write ahead for (#253)",
+      }),
     }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
     people: z.array(

@@ -959,8 +959,27 @@ export function registerStandupRoutes(
       );
       const members = new Set(ids);
       const mine = entries.filter((e) => members.has(e.gitlabUserId));
-      // Yours, written ahead (#214): only you see it, until its day.
-      const ahead = await stored(availability.store.aheadOf(team.group.id, me.gitlabUserId));
+      // Yours, written ahead (#214, #253): only you see them, each until its day.
+      const aheads = await stored(availability.store.aheadsOf(team.group.id, me.gitlabUserId));
+      const aheadDays = await aheadDaysFor(
+        availability,
+        team,
+        me.gitlabUserId,
+        day,
+        settings.standup.days,
+      );
+      const shown = (a: StoredAhead) => ({
+        date: a.date,
+        milestone: a.milestone,
+        tickets: a.tickets,
+        done: a.done,
+        next: a.next,
+        blockers: a.blockers,
+        notes: a.notes,
+        rag: a.rag,
+        share: a.share,
+        updatedAt: a.updatedAt,
+      });
       // The team as seen now, for the deadline run when nobody's signed in (#183).
       await keepRoster(availability, team, scope);
       const marks = standupMarks({
@@ -983,25 +1002,10 @@ export function registerStandupRoutes(
             gitlabUserId: me.gitlabUserId,
             standupDays: [...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId))],
             ownDays: ownDays.has(me.gitlabUserId),
-            nextDay: await nextStandupDay(
-              availability,
-              team,
-              me.gitlabUserId,
-              day,
-              settings.standup.days,
-            ),
-            ahead: ahead && {
-              date: ahead.date,
-              milestone: ahead.milestone,
-              tickets: ahead.tickets,
-              done: ahead.done,
-              next: ahead.next,
-              blockers: ahead.blockers,
-              notes: ahead.notes,
-              rag: ahead.rag,
-              share: ahead.share,
-              updatedAt: ahead.updatedAt,
-            },
+            nextDay: aheadDays[0] ?? null,
+            ahead: aheads[0] ? shown(aheads[0]) : null,
+            aheads: aheads.map(shown),
+            aheadDays,
           },
           days,
           people: team.members.map((m) => ({
@@ -1585,13 +1589,20 @@ export function registerStandupRoutes(
         // Today where it'll be posted: the team's time zone, else yours (#214).
         const today =
           todayIn(aheadZone(standup.timeZone, yours ? (tz ?? null) : null), now) ?? utcToday(now);
-        const next = await nextStandupDay(availability, team, me.gitlabUserId, today, standup.days);
-        if (date !== next) {
+        // Any of your standup days in the next two weeks (#253).
+        const allowed = await aheadDaysFor(
+          availability,
+          team,
+          me.gitlabUserId,
+          today,
+          standup.days,
+        );
+        if (!allowed.includes(date)) {
           return c.json(
             {
               error: "invalid_request",
-              message: next
-                ? `You can write ahead for your next standup day only: ${longDate(next)}`
+              message: allowed.length
+                ? `You can write ahead for your standup days in the next two weeks: ${allowed.map(longDate).join(", ")}`
                 : "You have no standup day in the next two weeks to write ahead for",
             },
             400,
@@ -1670,6 +1681,19 @@ async function standupDayFrom(
   last: string,
   teamDays: readonly boolean[],
 ): Promise<string | null> {
+  return (await standupDaysIn(availability, team, userId, first, last, teamDays))[0] ?? null;
+}
+
+/** Someone's standup days from `first` to `last`: their days, less time off and holidays. */
+async function standupDaysIn(
+  availability: AvailabilityDeps,
+  team: Team,
+  userId: number,
+  first: string,
+  last: string,
+  teamDays: readonly boolean[],
+): Promise<string[]> {
+  const out: string[] = [];
   const scope = await scopeOf(availability, team);
   const { paths, own } = await teamHolidays(availability, team);
   const [patterns, ownDays, timeOff, holidays] = await stored(
@@ -1690,20 +1714,20 @@ async function standupDayFrom(
       timeOff.filter((t) => t.gitlabUserId === userId),
       holidaySet,
     );
-    if (day.available > 0) return d;
+    if (day.available > 0) out.push(d);
   }
-  return null;
+  return out;
 }
 
-/** Someone's next standup day after `today`, within two weeks (#214). */
-const nextStandupDay = (
+/** Someone's standup days after `today`, within two weeks: the days to write ahead for (#253). */
+const aheadDaysFor = (
   availability: AvailabilityDeps,
   team: Team,
   userId: number,
   today: string,
   teamDays: readonly boolean[],
 ) =>
-  standupDayFrom(
+  standupDaysIn(
     availability,
     team,
     userId,

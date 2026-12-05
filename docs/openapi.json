@@ -6699,7 +6699,24 @@
                   }
                 ],
                 "default": null,
-                "description": "What you've written ahead, not yet posted (#214)"
+                "description": "The first of what you've written ahead, not yet posted (#214)"
+              },
+              "aheads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StandupAhead"
+                },
+                "default": [],
+                "description": "Everything you've written ahead, by day (#253)"
+              },
+              "aheadDays": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "default": [],
+                "description": "Your standup days after today, within two weeks, which you can write ahead for (#253)"
               }
             },
             "required": [
