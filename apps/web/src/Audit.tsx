@@ -122,13 +122,20 @@ export function AuditPage({ group }: { group: string }) {
         </div>
         {data?.lead && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-person`}>Person (username)</Label>
-            <Input
+            <Label htmlFor={`${id}-person`}>Person</Label>
+            <select
               id={`${id}-person`}
-              className="w-40"
+              className={SELECT}
               value={filters.person}
               onChange={(e) => set("person", e.target.value)}
-            />
+            >
+              <option value="">Everyone</option>
+              {data.people.map((p) => (
+                <option key={p.username} value={p.username}>
+                  {p.name} (@{p.username})
+                </option>
+              ))}
+            </select>
           </div>
         )}
         <div className="flex flex-col gap-1.5">

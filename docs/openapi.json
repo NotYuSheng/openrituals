@@ -4880,12 +4880,32 @@
           "more": {
             "type": "boolean",
             "description": "More match than were returned; narrow the dates"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "name"
+              ]
+            },
+            "description": "For leads, the team's members to filter by (accounts hidden as not people too); empty otherwise"
           }
         },
         "required": [
           "entries",
           "lead",
-          "more"
+          "more",
+          "people"
         ]
       },
       "AuditEntry": {

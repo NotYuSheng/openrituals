@@ -301,6 +301,7 @@ export function registerAuditRoutes(
     try {
       let lead = false;
       let group: string | undefined;
+      let people: { username: string; name: string }[] = [];
       if (q.group) {
         if (!deps.availability) {
           return c.json(
@@ -311,6 +312,8 @@ export function registerAuditRoutes(
         const { team, me } = await deps.availability.directory.team(session, q.group);
         lead = me.lead;
         group = team.group.path;
+        // Everyone, hidden accounts too (#132): a bot's writes are what an audit is for.
+        if (lead) people = team.everyone.map((m) => ({ username: m.username, name: m.name }));
       }
 
       const limit = q.format === "csv" ? EXPORT : PAGE;
@@ -337,7 +340,7 @@ export function registerAuditRoutes(
           ...(more && { "x-audit-truncated": String(EXPORT) }),
         });
       }
-      return c.json({ entries: shown, lead, more }, 200);
+      return c.json({ entries: shown, lead, more, people }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

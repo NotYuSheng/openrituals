@@ -1754,6 +1754,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
 
     const lead = await (await as("jordan").get("/api/v1/audit?group=my-team")).json();
     expect(lead.lead).toBe(true);
+    // Leads pick from the team's members (#143).
+    expect(lead.people.map((p: { username: string }) => p.username)).toEqual([
+      "alex",
+      "jordan",
+      "sam",
+    ]);
     const rows = lead.entries.map(
       (e: {
         username: string;
@@ -1796,6 +1802,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // Someone who isn't a lead sees only their own, whatever they ask for.
     const own = await (await as("sam").get("/api/v1/audit?group=my-team&person=jordan")).json();
     expect(own.lead).toBe(false);
+    expect(own.people).toEqual([]);
     expect(own.entries.map((e: { username: string }) => e.username)).toEqual(["sam"]);
     // Export: CSV with a header, the same entries.
     const csv = await as("jordan").get("/api/v1/audit?group=my-team&format=csv");

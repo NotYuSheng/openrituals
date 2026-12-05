@@ -47,6 +47,10 @@ export const AuditResponseSchema = z
       .boolean()
       .meta({ description: "Whether you see the whole team's entries (a lead) or only yours" }),
     more: z.boolean().meta({ description: "More match than were returned; narrow the dates" }),
+    people: z.array(z.object({ username: z.string(), name: z.string() })).meta({
+      description:
+        "For leads, the team's members to filter by (accounts hidden as not people too); empty otherwise",
+    }),
   })
   .meta({ id: "AuditResponse" });
 export type AuditResponse = z.infer<typeof AuditResponseSchema>;
