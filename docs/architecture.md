@@ -16,8 +16,13 @@
 - **API service.** Holds the GitLab sign-in, calls GitLab on behalf of the person, caches
   GitLab data, stores ritual data, and generates the OpenAPI spec from code.
 - **Web app.** The UI. Uses only the public API. Installable as a PWA.
-- **Worker.** Background jobs: GitLab sync and cache, scheduled refresh, reminders, and
-  chat posts and GitLab writes once a draft is approved. Jobs are queued in Postgres.
+- **Worker.** Background jobs (#194): the GitLab sync refresh of recently viewed sprints,
+  standup reminders, deadline notices, and session and audit cleanup. Same image as the API
+  (`node dist/worker.js`); each job runs in one place at a time (a Postgres advisory lock per
+  job), so several workers are safe. With `BACKGROUND_JOBS=worker` the API leaves the jobs to
+  it; by default (`api`) the API runs them itself, so a single container is enough. Chat
+  posts and GitLab writes are carried out by the API when a draft is approved, and
+  notifications are pushed as they're made.
 - **MCP server.** A thin wrapper over the public API so agents get typed tools
   (`get_sprint_health`, `list_overdue`, `draft_standup_summary`, …).
 - **Postgres.** Only data GitLab cannot hold. Tickets are never copied as a source of truth;

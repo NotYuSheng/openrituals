@@ -29,6 +29,11 @@ const ConfigSchema = z
     LLM_API_KEY: z.string().min(1).optional(),
     LLM_MODEL: z.string().min(1).optional(),
     LLM_TIMEOUT: z.coerce.number().positive().default(120),
+    /**
+     * Where background jobs run (#194): "api" (in the API process: one container is enough) or
+     * "worker" (the worker container runs them; the API only serves).
+     */
+    BACKGROUND_JOBS: z.enum(["api", "worker"]).default("api"),
     /** Days audit log entries are kept (#32). */
     AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
     /** Let leads import holiday calendars from private network addresses (internal servers). */
@@ -66,6 +71,7 @@ const ConfigSchema = z
       sessionSecret: env.SESSION_SECRET ?? null,
       sessionTtlDays: env.SESSION_TTL_DAYS,
       auditRetentionDays: env.AUDIT_RETENTION_DAYS,
+      backgroundJobs: env.BACKGROUND_JOBS,
       llm:
         env.LLM_API_BASE_URL && env.LLM_MODEL
           ? {

@@ -1,20 +1,16 @@
 @startuml
 !includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
 
-AddElementTag("planned", $borderStyle=DashedLine(), $bgColor="#ffffff", $fontColor="#3b4350", $borderColor="#6b7280", $legendText="planned, not built yet")
-AddRelTag("planned", $lineStyle=DashedLine(), $legendText="planned")
-
-
-title OpenRituals — C4 Container Diagram v1.1.0
+title OpenRituals — C4 Container Diagram v1.2.0
 
 Person(member, "Team member", "Posts standups, adds time off, votes in retros, on desktop or phone")
 Person(lead, "Team lead", "Runs planning, health checks and the sprint session; sets team rules")
 
 System_Boundary(system, "OpenRituals (Docker Compose / Helm)") {
   Container(web, "Web app (PWA)", "React, TypeScript, nginx", "Desktop and phone UI; installable, offline cache, push; uses only the public API")
-  Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI, and MCP tools at /mcp; GitLab sign-in, rituals, availability, calendar feeds, reminders and chat posts")
+  Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI, and MCP tools at /mcp; GitLab sign-in, rituals, availability, calendar feeds, notifications, chat posts, and drafts carried out on approval")
   ContainerDb(db, "Database", "PostgreSQL", "Standups, retros, plans, availability, team settings, sessions, feeds, GitLab cache")
-  Container(worker, "Worker", "TypeScript, Node.js", "Scheduled GitLab sync, and drafts carried out after approval", $tags="planned")
+  Container(worker, "Worker", "TypeScript, Node.js (same image as the API)", "Background jobs: GitLab sync refresh, standup reminders, deadline notices, cleanup; one run at a time per job")
 }
 
 System_Ext(gitlab, "GitLab (Free or paid)", "Source of truth for tickets, milestones and people; signs people in (OAuth 2.0 / OIDC)", $type="external system")
@@ -30,12 +26,13 @@ Rel(web, api, "Calls", "HTTPS, JSON")
 Rel(api, db, "Reads and writes", "SQL")
 Rel(api, gitlab, "Signs people in; reads, and writes when they act, as that person", "OAuth 2.0, REST, GraphQL")
 Rel(api, chat, "Posts standups when asked", "HTTPS webhook")
-Rel(api, push, "Sends standup reminders", "Web Push")
+Rel(api, push, "Pushes notifications as they're made", "Web Push")
 Rel(api, cal, "Imports holiday feeds", "HTTPS, .ics")
 Rel(cal, api, "Subscribe to feeds", "HTTPS, .ics")
 Rel(agent, api, "Calls the API and MCP tools", "HTTPS, MCP, person's token")
-Rel(worker, db, "Reads jobs, writes cache", "SQL", $tags="planned")
-Rel(worker, gitlab, "Syncs, and carries out approved drafts", "REST, GraphQL", $tags="planned")
+Rel(worker, db, "Reads and writes the cache, reminders and notices; a lock per job", "SQL")
+Rel(worker, gitlab, "Refreshes recently viewed sprints, as the people who viewed them", "REST, GraphQL")
+Rel(worker, push, "Sends standup reminders and late notices", "Web Push")
 
 SHOW_LEGEND()
 @enduml

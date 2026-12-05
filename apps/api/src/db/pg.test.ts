@@ -5,6 +5,7 @@ import { PgAuditStore } from "../audit.js";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
 import { PgTokenStore } from "../auth/tokens.js";
+import { runExclusive } from "../jobs.js";
 import { PgGitLabCache } from "../sprints/cache.js";
 import { PgDraftStore } from "../team/drafts.js";
 import { PgRetroBus } from "../team/retro-bus.js";
@@ -853,6 +854,32 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.notifications(3, 10)).toEqual([]);
     await store.addNotifications([n]);
     expect(await store.notifications(3, 10)).toEqual([]);
+  });
+
+  it("runs a job in one place at a time (#194)", async () => {
+    // A pool of its own, big enough for every run to hold its lock connection at once.
+    const db = postgres(url as string, { max: 5, onnotice: () => {} });
+    try {
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      let started = 0;
+      const held = runExclusive(db, "test-job", async () => {
+        started++;
+        await gate; // held open until the others have tried
+      });
+      // Wait until the first holds the lock.
+      while (started === 0) await new Promise((r) => setTimeout(r, 5));
+      expect(await runExclusive(db, "test-job", async () => {})).toBe(false);
+      expect(await runExclusive(db, "other-job", async () => {})).toBe(true);
+      release();
+      expect(await held).toBe(true);
+      // Once it's done, it can run again.
+      expect(await runExclusive(db, "test-job", async () => {})).toBe(true);
+    } finally {
+      await db.end();
+    }
   });
 
   it("stores team settings per group", async () => {
