@@ -197,3 +197,82 @@ export function newnessOf(
 
 /** How many replies a card in Team today shows: the latest few; the rest are on the page. */
 export const REPLIES_SHOWN = 3;
+
+/** What your standup needs today (#189): to be posted, nothing (posted), or not due. */
+export type StandupTodo = "due" | "posted" | "not_due";
+
+/**
+ * Whether your standup is due today: one of your standup days, a day you work, and not posted
+ * yet. Posted: it's done (a line, not the form).
+ */
+export function standupTodo(input: {
+  posted: boolean;
+  standupDays: readonly boolean[] | null;
+  weekday: number;
+  off: boolean;
+}): StandupTodo {
+  if (input.posted) return "posted";
+  if (input.off || !(input.standupDays?.[input.weekday] ?? true)) return "not_due";
+  return "due";
+}
+
+/**
+ * Asks for help that still need you (#189): mentioned in someone's amber or red update and you
+ * haven't replied, offered help, or opened it since.
+ */
+export function openAsks(
+  feed: Pick<StandupFeed, "responses" | "views"> & { me: { gitlabUserId: number } },
+  asks: readonly Standup[],
+): Standup[] {
+  const me = feed.me.gitlabUserId;
+  return asks.filter(
+    (e) =>
+      !feed.responses.some(
+        (r) =>
+          r.owner === e.gitlabUserId &&
+          r.date === e.date &&
+          r.author === me &&
+          (r.kind === "reply" || r.kind === "help"),
+      ) && !viewedAtOf(feed, e.gitlabUserId, e.date),
+  );
+}
+
+/** Your open tickets in the sprint past their due date (#189). */
+export function overdueFor<
+  T extends { state: string; dueDate: string | null; assignees: readonly { username: string }[] },
+>(items: readonly T[], username: string | null | undefined, today: string): T[] {
+  if (!username) return [];
+  return items.filter(
+    (i) =>
+      i.state === "open" &&
+      i.dueDate !== null &&
+      i.dueDate < today &&
+      i.assignees.some((a) => a.username === username),
+  );
+}
+
+/**
+ * Unread notifications that aren't on Today's list already (#189): a mention on an ask that's
+ * listed, or a late notice for a standup that's listed, isn't counted twice. Returns the ones
+ * to show and how many unread are left in all (the server's total, less those).
+ */
+export function unreadToShow<
+  N extends { read: boolean; kind: string; update: { gitlabUserId: number; date: string } },
+>(
+  fetched: readonly N[],
+  total: number,
+  asks: readonly { gitlabUserId: number; date: string }[],
+  standupDue: boolean,
+  today: string,
+): { list: N[]; count: number } {
+  const unread = fetched.filter((n) => !n.read);
+  const list = unread.filter(
+    (n) =>
+      !(
+        (n.kind === "mention" &&
+          asks.some((a) => a.gitlabUserId === n.update.gitlabUserId && a.date === n.update.date)) ||
+        (n.kind === "late" && n.update.date === today && standupDue)
+      ),
+  );
+  return { list, count: Math.max(0, total - (unread.length - list.length)) };
+}

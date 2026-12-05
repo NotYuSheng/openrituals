@@ -420,3 +420,106 @@ describe("what's new to you (#182)", () => {
     expect(viewedAtOf(feed, 2, "2026-11-24")).toBeNull();
   });
 });
+
+describe("Today's to-do list (#189)", () => {
+  it("says whether your standup is due, done or not today", async () => {
+    const { standupTodo } = await import("./standupLayout.js");
+    const days = [true, true, true, true, true, false, false];
+    expect(standupTodo({ posted: false, standupDays: days, weekday: 0, off: false })).toBe("due");
+    expect(standupTodo({ posted: true, standupDays: days, weekday: 0, off: false })).toBe("posted");
+    expect(standupTodo({ posted: false, standupDays: days, weekday: 5, off: false })).toBe(
+      "not_due",
+    );
+    expect(standupTodo({ posted: false, standupDays: days, weekday: 0, off: true })).toBe(
+      "not_due",
+    );
+  });
+
+  it("keeps asks you haven't answered or opened, and your overdue tickets", async () => {
+    const { openAsks, overdueFor } = await import("./standupLayout.js");
+    const ask = (owner: number) =>
+      ({ gitlabUserId: owner, date: "2026-11-24" }) as unknown as Parameters<typeof openAsks>[1][0];
+    const feed = {
+      me: { gitlabUserId: 3 },
+      responses: [
+        {
+          id: "r",
+          owner: 1,
+          date: "2026-11-24",
+          author: 3,
+          kind: "help" as const,
+          text: "",
+          on: null,
+          editedAt: null,
+          createdAt: "2026-11-24T10:00:00Z",
+        },
+      ],
+      views: [{ owner: 2, date: "2026-11-24", viewedAt: "2026-11-24T11:00:00Z" }],
+    };
+    expect(openAsks(feed, [ask(1), ask(2), ask(4)]).map((e) => e.gitlabUserId)).toEqual([4]);
+    const item = (dueDate: string | null, who: string, state = "open") => ({
+      state,
+      dueDate,
+      assignees: [{ username: who }],
+    });
+    expect(
+      overdueFor(
+        [
+          item("2026-11-20", "sam"),
+          item("2026-11-30", "sam"),
+          item("2026-11-20", "alex"),
+          item("2026-11-20", "sam", "closed"),
+          item(null, "sam"),
+        ],
+        "sam",
+        "2026-11-24",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("what's next when all's clear (#189)", () => {
+  it("names the soonest ritual from today on", async () => {
+    const { nextRitualLine } = await import("./Today.js");
+    const sprint = { id: "m", title: "Sprint 3" };
+    expect(
+      nextRitualLine(
+        {
+          retro: { milestone: sprint, date: "2026-12-11", every: 1 },
+          session: { milestone: sprint, date: "2026-12-10", every: 1 },
+        },
+        "2026-12-07",
+      ),
+    ).toMatch(/^Next: Sprint session on .+ \(Sprint 3\)\.$/);
+    expect(
+      nextRitualLine(
+        { retro: { milestone: sprint, date: "2026-12-07", every: 1 }, session: null },
+        "2026-12-07",
+      ),
+    ).toBe("Next: Retro today (Sprint 3).");
+    expect(nextRitualLine(null, "2026-12-07")).toBeNull();
+  });
+});
+
+describe("unread on Today, counted once (#189)", () => {
+  it("leaves out an ask's mention and a late notice already listed", async () => {
+    const { unreadToShow } = await import("./standupLayout.js");
+    const n = (kind: string, owner: number, read = false) => ({
+      kind,
+      read,
+      update: { gitlabUserId: owner, date: "2026-11-24" },
+    });
+    const fetched = [n("mention", 1), n("late", 3), n("reply", 3), n("reply", 3, true)];
+    const out = unreadToShow(
+      fetched,
+      5,
+      [{ gitlabUserId: 1, date: "2026-11-24" }],
+      true,
+      "2026-11-24",
+    );
+    expect(out.list.map((x) => x.kind)).toEqual(["reply"]);
+    // 5 unread in all, less the 2 already listed elsewhere.
+    expect(out.count).toBe(3);
+    expect(unreadToShow(fetched, 3, [], false, "2026-11-24").list).toHaveLength(3);
+  });
+});

@@ -256,6 +256,17 @@ if the team asks, its leads who is late. Because that runs when nobody may be si
 team's people are kept as last seen (refreshed when someone loads the team, at most every ten
 minutes).
 
+**Today** is a list to clear (#189): a card only for what needs you now (your standup when
+it's due and not posted, asks for help that mention you and you haven't answered or opened,
+unread notifications, drafts waiting for your approval, and your overdue tickets in the
+sprint), each gone once it's done. A posted standup is one line with Edit. With nothing left
+it says **All clear** and names the next ritual. Team today stays beside the list. Rituals →
+Standup keeps the full standup page and the standup settings (reminders, your standup days,
+team chat), with
+replies and offers of help on your update; on Today they come as notifications. A "not
+working today" answer counts as done, and nothing is counted twice (an ask's mention, or a
+late notice for a standup already listed).
+
 ### Notifications
 
 People hear about conversations on standups (#173): a reply, an offer of help or a reaction
