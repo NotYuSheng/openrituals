@@ -215,7 +215,8 @@ export function registerHealthRoutes(
           change.standup ||
           change.cadence ||
           change.assist ||
-          change.prep) &&
+          change.prep ||
+          change.session) &&
         session.via
       ) {
         return c.json(
@@ -254,6 +255,7 @@ export function registerHealthRoutes(
         cadence: { ...current.cadence, ...change.cadence },
         assist: { ...current.assist, ...change.assist },
         prep: { ...current.prep, ...change.prep },
+        session: { ...current.session, ...change.session },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);

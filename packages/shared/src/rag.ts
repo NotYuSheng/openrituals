@@ -10,6 +10,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
+import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
@@ -366,6 +367,24 @@ export const AssistSettingsSchema = z
 export type AssistSettings = z.infer<typeof AssistSettingsSchema>;
 const DEFAULT_ASSIST: AssistSettings = AssistSettingsSchema.parse({});
 
+/** The team's sprint session (#235): the agenda a new session starts from. */
+const sessionField = {
+  agenda: z
+    .array(AgendaItemSchema)
+    .min(1)
+    .max(20)
+    .refine((a) => new Set(a.map((i) => i.id)).size === a.length, {
+      message: "Each part needs its own ID",
+    })
+    .refine(uniqueSteps, { message: "Each step needs its own ID, across the agenda" })
+    .meta({ description: "The parts, their times and steps, that a new session starts from" }),
+};
+export const SessionSettingsSchema = z
+  .object({ agenda: sessionField.agenda.default(DEFAULT_AGENDA) })
+  .meta({ id: "SessionSettings" });
+export type SessionSettings = z.infer<typeof SessionSettingsSchema>;
+const DEFAULT_SESSION: SessionSettings = SessionSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
@@ -377,6 +396,7 @@ export const TeamSettingsSchema = z
     cadence: CadenceSettingsSchema.default(DEFAULT_CADENCE),
     assist: AssistSettingsSchema.default(DEFAULT_ASSIST),
     prep: PrepSettingsSchema.default(DEFAULT_PREP),
+    session: SessionSettingsSchema.default(DEFAULT_SESSION),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -401,6 +421,7 @@ export const TeamSettingsChangeSchema = z
     cadence: z.strictObject(cadenceField).partial().optional(),
     assist: z.strictObject(assistField).partial().optional(),
     prep: PrepSettingsChangeSchema.optional(),
+    session: z.strictObject(sessionField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -523,8 +544,26 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     dropped,
   );
   const prep = lenient(PrepSettingsSchema, DEFAULT_PREP, section("prep"), "prep", dropped);
+  const session = lenient(
+    SessionSettingsSchema,
+    DEFAULT_SESSION,
+    section("session"),
+    "session",
+    dropped,
+  );
   return {
-    settings: { rag, statusLabels, planning, agents, members, standup, cadence, assist, prep },
+    settings: {
+      rag,
+      statusLabels,
+      planning,
+      agents,
+      members,
+      standup,
+      cadence,
+      assist,
+      prep,
+      session,
+    },
     dropped,
   };
 }

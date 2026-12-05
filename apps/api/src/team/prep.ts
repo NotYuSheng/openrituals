@@ -60,10 +60,11 @@ export function registerPrepRoutes(
       settingsOf(availability, team),
       nextRituals({ availability, sprints, retros: deps.retros }, session, team, day, zone),
     ]);
-    // The first of the two still to come; the retro first when they fall on the same day.
+    // The first of the two still to come; on the same day, the sprint session (#235), which the
+    // retro is part of.
     const coming = [
-      next.retro && { kind: "retro" as const, name: "Retro", ...next.retro },
       next.session && { kind: "session" as const, name: "Sprint session", ...next.session },
+      next.retro && { kind: "retro" as const, name: "Retro", ...next.retro },
     ]
       .filter((r): r is NonNullable<typeof r> => Boolean(r))
       .filter((r) => r.date >= day)

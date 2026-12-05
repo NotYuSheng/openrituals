@@ -343,7 +343,7 @@ export function TeamSettingsDialog({
             ))}
           </fieldset>
           <fieldset className={GROUP}>
-            <legend className={LEGEND}>Getting ready for the next retro or session</legend>
+            <legend className={LEGEND}>Getting ready for the sprint session</legend>
             <p className="text-sm text-muted-foreground">
               A checklist on Today in the days before the next retro or sprint session, each person
               ticking off their own. Prep done beforehand keeps the session itself short. Remove
@@ -374,7 +374,7 @@ export function TeamSettingsDialog({
                       onChange={(e) => setPrepItem(i, { text: e.target.value })}
                     />
                   ))}
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
                     {field(`Item ${i + 1}: for`, (fid) => (
                       <select
                         id={fid}
@@ -386,6 +386,27 @@ export function TeamSettingsDialog({
                       >
                         <option value="everyone">Everyone</option>
                         <option value="leads">Leads only</option>
+                      </select>
+                    ))}
+                    {field(`Item ${i + 1}: prepares`, (fid) => (
+                      <select
+                        id={fid}
+                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                        value={item.part ?? ""}
+                        onChange={(e) =>
+                          setPrepItem(i, {
+                            part:
+                              (["review", "retro", "refine", "plan"] as const).find(
+                                (p) => p === e.target.value,
+                              ) ?? null,
+                          })
+                        }
+                      >
+                        <option value="">The whole session</option>
+                        <option value="review">Sprint Review</option>
+                        <option value="retro">Retro</option>
+                        <option value="refine">Backlog refinement</option>
+                        <option value="plan">Sprint Planning</option>
                       </select>
                     ))}
                     {field(`Item ${i + 1}: done in`, (fid) => (
@@ -435,6 +456,7 @@ export function TeamSettingsDialog({
                       text: "",
                       who: "everyone",
                       link: null,
+                      part: null,
                     },
                   ])
                 }

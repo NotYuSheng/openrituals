@@ -414,7 +414,13 @@ proxies pass events straight through, and a `ping` every 25 seconds.
 ## Sprint session
 
 Rituals → Sprint session runs review, retro, refinement and planning from one timed agenda
-(leads edit it and start each item; its timer shows the overrun). Planned vs delivered comes
+(leads edit it and start each item; its timer shows the overrun). By default the agenda is the
+four parts (#235), each with its steps: Sprint Review (30 min), Retro (30), Backlog refinement
+(20), Sprint Planning (30). The running part's steps (before it starts, the first part's) show
+beside the agenda, in present mode too; leads tick them as the team goes (kept per session,
+`step` on `PATCH /api/v1/sessions`), and each links to where it's done. Leads change the parts,
+times and steps for a session, and can make that agenda the team's for new sessions (the
+`session` team setting). Planned vs delivered comes
 from GitLab, read fresh: "planned" is the plan written in Plan (#26), or the milestone's
 tickets when there was none; tickets added during the sprint and taken out of it are counted
 apart. The lead sets when the session is held (its length is the agenda's total). Tiles
@@ -580,14 +586,18 @@ it.
 
 In the working days before the next retro or sprint session (2 by default), Today shows a
 checklist for getting ready (#204), which each person ticks off on their own: prep done
-beforehand keeps the session short. The suggested items follow common end-of-sprint practice:
+beforehand keeps the session short. On the day a retro and the session share, it's the sprint session's (#235), and items are
+grouped by the part they prepare (Sprint Review, Retro, Backlog refinement, Sprint Planning).
+The suggested items, so anything that can be done alone is done beforehand:
 
-- everyone: bring your tickets' status up to date (dropped work is closed with a comment,
-  never done), write your retro notes, check your actions from the last retro are done, be
-  ready to show finished tickets against their acceptance criteria, comment on and roughly
-  estimate next sprint's tickets, add time off for the next sprint;
-- leads: refine the backlog (acceptance criteria, estimate, priority), draft the next sprint
-  goal, invite stakeholders to the review or plan a written summary.
+- everyone: tickets' status up to date (done means merged; dropped work is closed with a
+  comment, never done) and time logged; done tickets' acceptance criteria ticked, deployed
+  where they'll be shown, deviations noted; unfinished tickets commented with where they stand,
+  the blocker and what's left; retro notes written; last retro's own actions checked; next
+  sprint's likely tickets commented and roughly estimated; availability updated;
+- leads: the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
+  written summary planned; the backlog refined (background, acceptance criteria, priority, in
+  order, flagged items in); a draft sprint goal checked against the product goal, and capacity.
 
 Each item says who it's for and, where OpenRituals has a page for it (your tickets, the retro,
 Availability, Planning, the sprint session), links there. Ticking is always the person's own.
