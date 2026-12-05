@@ -693,6 +693,14 @@ export function registerStandupRoutes(
             username: m.username,
             name: m.name,
           })),
+          // What references link against, as Team today has it; links are a help, so a
+          // GitLab failure only leaves them plain.
+          refs: {
+            gitlabUrl: deps.gitlabUrl ?? null,
+            projects: deps.gitlab
+              ? await groupProjects(deps.gitlab, session, team.group.id).catch(() => [])
+              : [],
+          },
         },
         200,
       );

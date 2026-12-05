@@ -4827,6 +4827,28 @@
               ]
             },
             "description": "The team's people, for names"
+          },
+          "refs": {
+            "type": "object",
+            "properties": {
+              "gitlabUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "gitlabUrl",
+              "projects"
+            ],
+            "description": "What #12, !34 and core#12 in the text link against"
           }
         },
         "required": [
@@ -4835,7 +4857,8 @@
           "person",
           "entry",
           "responses",
-          "people"
+          "people",
+          "refs"
         ]
       },
       "StandupResponseInput": {

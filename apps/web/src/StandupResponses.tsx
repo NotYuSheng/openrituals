@@ -7,7 +7,6 @@ import { send } from "./api.js";
 import { LinkedText, type refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
 
-/** Responses on one person's update for a day (#146). */
 /** What responses need to know: who's who, who you are, and the responses. */
 export type ResponsesSource = {
   me: { gitlabUserId: number };
@@ -15,6 +14,7 @@ export type ResponsesSource = {
   responses: readonly StandupResponse[];
 };
 
+/** Responses on one person's update for a day (#146). */
 export function responsesOn(feed: ResponsesSource, owner: number, date: string): StandupResponse[] {
   return feed.responses.filter((r) => r.owner === owner && r.date === date);
 }
@@ -66,16 +66,7 @@ export function ResponsesForYou({
       <ul className="flex flex-col gap-1.5">
         {responses.map((r) => (
           <li key={r.id} className="whitespace-pre-line text-ink-2">
-            <UpdateLink
-              group={feed.group.path}
-              username={
-                feed.people.find((p) => p.gitlabUserId === feed.me.gitlabUserId)?.username ?? ""
-              }
-              date={r.date}
-              className="font-bold text-primary underline"
-            >
-              {nameOf(feed, r.author)}
-            </UpdateLink>
+            <strong>{nameOf(feed, r.author)}</strong>
             {r.kind === "help" ? (
               " will help."
             ) : (
@@ -83,7 +74,17 @@ export function ResponsesForYou({
                 {" replied: "}
                 <LinkedText text={r.text} ctx={ctx} />
               </>
-            )}
+            )}{" "}
+            <UpdateLink
+              group={feed.group.path}
+              username={
+                feed.people.find((p) => p.gitlabUserId === feed.me.gitlabUserId)?.username ?? ""
+              }
+              date={r.date}
+              className="inline-flex min-h-11 items-center text-primary underline"
+            >
+              Open your update
+            </UpdateLink>
           </li>
         ))}
       </ul>

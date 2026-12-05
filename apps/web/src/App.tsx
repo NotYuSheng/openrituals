@@ -221,7 +221,7 @@ export function App() {
           <SessionSection key={`${reload}:${group}`} group={group} />,
         );
       case "update":
-        return <StandupUpdatePage group={group} />;
+        return <StandupUpdatePage key={`${reload}:${group}`} group={group} />;
       case "inbox":
         return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
       case "audit":

@@ -1,18 +1,26 @@
-import { helpLabel, type StandupEntry, StandupEntrySchema } from "@openrituals/shared";
+import {
+  helpLabel,
+  type StandupEntry,
+  StandupEntrySchema,
+  sharedProject,
+} from "@openrituals/shared";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
 import { openPage, pageHref } from "./nav.js";
-import { LinkedText, refContext } from "./StandupRefs.js";
+import { LinkedText } from "./StandupRefs.js";
 import { StandupResponses } from "./StandupResponses.js";
 
 /** A link to one update's page (#162). */
 export const updateHref = (group: string, username: string, date: string) =>
   pageHref("update", group, { person: username, date });
 
-/** Opens one update's page in place. */
-export const openUpdate = (group: string, username: string, date: string) =>
-  openPage("update", group, { person: username, date });
+/** Opens one update's page in place, marking that it was reached from inside the app. */
+export function openUpdate(group: string, username: string, date: string) {
+  window.history.pushState({ fromApp: true }, "", updateHref(group, username, date));
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.scrollTo(0, 0);
+}
 
 const RAG_NAME = { green: "Green", amber: "Amber", red: "Red" } as const;
 
@@ -48,21 +56,26 @@ export function StandupUpdatePage({ group }: { group: string }) {
   const [data, setData] = useState<StandupEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const seq = useRef(0);
   const valid = person !== "" && /^\d{4}-\d{2}-\d{2}$/.test(date);
 
   const load = useCallback(() => {
     if (!valid) return;
     const q = new URLSearchParams({ group, person, date });
+    // Only the newest request counts: a slower one for another update never lands.
+    const n = ++seq.current;
     fetchParsed(`/api/v1/standups/entry?${q}`, (v) => StandupEntrySchema.parse(v))
       .then((v) => {
+        if (n !== seq.current) return;
         setData(v);
         setError(null);
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group, person, date, valid]);
 
   useEffect(() => {
     setData(null);
+    setError(null);
     load();
   }, [load]);
   // Arriving here: the heading takes focus, so screen readers start at the update.
@@ -77,9 +90,10 @@ export function StandupUpdatePage({ group }: { group: string }) {
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        // Back where you came from, if that was in the app.
-        if (window.history.length > 1) window.history.back();
-        else openPage("standup", group);
+        // Back where you came from, only if that was in the app (not GitLab or chat).
+        if ((window.history.state as { fromApp?: boolean } | null)?.fromApp) {
+          window.history.back();
+        } else openPage("standup", group);
       }}
     >
       <ArrowLeft className="size-4" aria-hidden="true" />
@@ -95,7 +109,8 @@ export function StandupUpdatePage({ group }: { group: string }) {
       </section>
     );
   }
-  if (error) {
+  // A failed refresh keeps the update on screen, with the error above it.
+  if (error && !data) {
     return (
       <section className="flex flex-col gap-3 py-6">
         {back}
@@ -108,15 +123,13 @@ export function StandupUpdatePage({ group }: { group: string }) {
   if (!data) return <p className="py-6">Loading the update…</p>;
 
   const { entry } = data;
-  const ctx = refContext(
-    {
-      choices: [],
-      projects: [],
-      groupPath: data.group.path,
-      people: data.people.map((p) => p.username),
-    },
-    entry?.tickets ?? [],
-  );
+  const ctx = {
+    gitlabUrl: data.refs.gitlabUrl,
+    projects: data.refs.projects,
+    groupPath: data.group.path,
+    defaultProject: sharedProject(entry?.tickets ?? []),
+    people: data.people.map((p) => p.username),
+  };
   const lines = entry
     ? (
         [
@@ -144,6 +157,11 @@ export function StandupUpdatePage({ group }: { group: string }) {
             })}`}
         </p>
       </div>
+      {error && (
+        <p role="alert" className="text-warn-ink">
+          {error}
+        </p>
+      )}
       {!entry && <p>Nothing was posted that day.</p>}
       {entry?.notWorking && <p>Not working that day.</p>}
       {entry && !entry.notWorking && (
