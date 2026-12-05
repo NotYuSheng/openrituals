@@ -1,7 +1,29 @@
 # OpenRituals with published images. Copy this folder, fill in .env (see .env.example),
 # then: docker compose up -d
 # Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of `web` for HTTPS.
+# With a new GitLab alongside: export COMPOSE_FILE=compose.yaml:with-gitlab.yaml, then
+# ./gitlab-setup.sh, then docker compose up -d (see with-gitlab.yaml).
 name: openrituals
+
+x-api-env: &api-env
+  PGHOST: postgres
+  PGUSER: openrituals
+  PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  PGDATABASE: openrituals
+  PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+  GITLAB_URL: ${GITLAB_URL:?set GITLAB_URL in .env}
+  GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-}
+  GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:?set GITLAB_CLIENT_ID in .env}
+  GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:?set GITLAB_CLIENT_SECRET in .env}
+  GITLAB_SCOPES: ${GITLAB_SCOPES:-}
+  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+  DEFAULT_GROUP: ${DEFAULT_GROUP:-}
+  OUTSIDE_AVATARS: ${OUTSIDE_AVATARS:-on}
+  HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
+  CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
 services:
   postgres:
@@ -22,23 +44,20 @@ services:
     image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:?set OPENRITUALS_TAG in .env}
     restart: unless-stopped
     environment:
-      PGHOST: postgres
-      PGUSER: openrituals
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: openrituals
-      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
-      GITLAB_URL: ${GITLAB_URL:?set GITLAB_URL in .env}
-      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-}
-      GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:?set GITLAB_CLIENT_ID in .env}
-      GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:?set GITLAB_CLIENT_SECRET in .env}
-      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
-      DEFAULT_GROUP: ${DEFAULT_GROUP:-}
-      OUTSIDE_AVATARS: ${OUTSIDE_AVATARS:-on}
-      HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
-      CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      <<: *api-env
+      # The worker runs the background jobs (#194); the API only serves.
+      BACKGROUND_JOBS: worker
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Background jobs (#194): GitLab sync refresh, standup reminders, deadline notices, posting
+  # updates written ahead, cleanup. Same image as the API.
+  worker:
+    image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:?set OPENRITUALS_TAG in .env}
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *api-env
     depends_on:
       postgres: { condition: service_healthy }
 

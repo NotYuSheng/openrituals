@@ -77,9 +77,18 @@ Use it for:
 
 ## Quick start
 
-You need **Docker with Docker Compose v2.20+**, plus `curl` and `jq` on the host for the seed
-script. This starts OpenRituals next to a throwaway GitLab CE with a sample team (Alex, Sam and
-Jordan) to try it on:
+You need **Docker with Docker Compose v2.20+**. Pick where you're starting from:
+
+| You want to…                                  | Do this                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| Look around with sample data                  | [Try the demo](#try-the-demo)                                            |
+| Use it with GitLab you already have           | [Connect your GitLab](#connect-your-gitlab) (gitlab.com or self-managed) |
+| Start from nothing, with a new GitLab as well | [GitLab and OpenRituals together](#gitlab-and-openrituals-together)      |
+
+### Try the demo
+
+A throwaway GitLab CE with a sample team (Alex, Sam and Jordan), on your machine only. Also needs
+`curl` and `jq` for the seed script.
 
 ```bash
 git clone https://github.com/NotYuSheng/openrituals.git
@@ -101,13 +110,56 @@ Open **http://127.0.0.1:8080** and sign in with GitLab.
 | API (and `/docs`, `/openapi.json`)     | http://127.0.0.1:3100 |
 | GitLab (root / `openrituals-dev-only`) | http://127.0.0.1:8929 |
 
-**Next steps**
+### Connect your GitLab
 
-- **Use your own GitLab, or run it for a team:** register an OAuth application on your GitLab
-  ([setup-gitlab-oauth.md](docs/setup-gitlab-oauth.md)), then use the production Compose file in
-  `deploy/compose/`, where `GITLAB_URL` and the rest come from `.env`, or the Helm chart in
-  `deploy/helm/`. See [Self-hosting](docs/self-hosting.md). (The quick start's `compose.yaml` is
-  wired to the throwaway GitLab.)
+For your team's real GitLab. Register OpenRituals as an OAuth application on it
+([how](docs/setup-gitlab-oauth.md); redirect URI `<PUBLIC_URL>/auth/callback`), then:
+
+```bash
+mkdir openrituals && cd openrituals
+curl -fsSLO https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/.env.example
+# fill in .env: PUBLIC_URL, GITLAB_URL, the OAuth app's ID and secret, SESSION_SECRET, POSTGRES_PASSWORD
+docker compose up -d
+```
+
+Put a reverse proxy with TLS in front of it. Details, and Helm for Kubernetes:
+[Self-hosting](docs/self-hosting.md).
+
+### GitLab and OpenRituals together
+
+For a team starting from nothing: a new GitLab CE next to OpenRituals, with sign-in set up for
+you and no sample data. Also needs `jq`, and about 4 GB of memory for GitLab.
+
+```bash
+mkdir openrituals && cd openrituals
+for f in compose.yaml with-gitlab.yaml gitlab-setup.sh; do
+  curl -fsSLO "https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/$f"
+done
+chmod +x gitlab-setup.sh
+curl -fsSL -o .env https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/.env.example
+# fill in .env: OPENRITUALS_TAG, PUBLIC_URL, GITLAB_PUBLIC_URL, GITLAB_ROOT_PASSWORD
+export COMPOSE_FILE=compose.yaml:with-gitlab.yaml
+./gitlab-setup.sh       # starts GitLab, registers sign-in, writes the rest of .env
+docker compose up -d
+```
+
+Then sign in to GitLab as `root`, create your team's group and invite people. See
+[Self-hosting](docs/self-hosting.md#with-a-new-gitlab-alongside).
+
+> No release is published yet, so for the last two, build the images from a clone first
+> ([how](docs/self-hosting.md#either-way)).
+
+### Once you're in
+
+1. Pick your team: a team is a GitLab group, and its Maintainers and Owners are its leads.
+2. A lead opens **Team settings**: standup days and time, the posting deadline and time zone,
+   and any accounts that aren't people (a CI user, say).
+3. Everyone sets their working pattern and time off in **Availability**, so planning sees real
+   capacity.
+
+**More**
+
 - **Install it on a phone:** it's a PWA; over HTTPS, add it to the home screen. Standup reminders
   also need Web Push keys (`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`); see
   [Self-hosting](docs/self-hosting.md#configuration-api).
