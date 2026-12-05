@@ -9,7 +9,7 @@ import {
   type TeamMember,
   type TimeOffType,
 } from "@openrituals/shared";
-import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Palmtree, Plus } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -122,7 +122,7 @@ export function entryView(
 }
 
 /** The Calendar page: the team for the people chips, then the month. */
-export function CalendarPage({ group }: { group: string }) {
+export function CalendarPage({ group, myId = null }: { group: string; myId?: number | null }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
   /** Whether you can change the team's holidays; null until known. */
   const [lead, setLead] = useState<boolean | null>(null);
@@ -150,7 +150,7 @@ export function CalendarPage({ group }: { group: string }) {
   }, [group]);
   return (
     <>
-      <CalendarView group={group} people={people} refresh={holidaysChanged} />
+      <CalendarView group={group} people={people} refresh={holidaysChanged} myId={myId} />
       {/* Holidays are dates, so they're managed here (#141); they also count in capacity. */}
       {lead !== null && (
         <HolidayCalendars
@@ -167,14 +167,18 @@ export function CalendarView({
   group,
   people,
   refresh = 0,
+  myId = null,
 }: {
   group: string;
   people: TeamMember[];
+  /** You, so the time-off link shows only to someone in the team (#222). */
+  myId?: number | null;
   /** Changes when something shown (holidays) changed elsewhere on the page. */
   refresh?: number;
 }) {
   const today = localToday();
   const [month, setMonth] = useState(today.slice(0, 7));
+  const awayWeek = month === today.slice(0, 7) ? undefined : { week: `${month}-01` };
   const [person, setPerson] = useState("");
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -457,6 +461,26 @@ export function CalendarView({
           <CalendarPlus aria-hidden="true" />
           Subscribe (.ics)
         </Button>
+        {/* Time off is entered in Availability; the calendar only shows it (#222). For the
+            team's people, on the month in view (another month opens on its first week). It
+            wraps on a narrow phone rather than running off the screen. */}
+        {people.some((p) => p.gitlabUserId === myId) && (
+          <a
+            href={pageHref("availability", group, awayWeek)}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "h-auto min-h-11 py-2 text-left whitespace-normal",
+            )}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage("availability", group, awayWeek);
+            }}
+          >
+            <Palmtree aria-hidden="true" />
+            Away? Add time off in Availability
+          </a>
+        )}
         {people.length > 0 && (
           <div role="group" aria-label="People" className="flex flex-wrap gap-1.5 sm:ml-auto">
             {[{ username: "", name: "Everyone" }, ...people].map((p) => {
