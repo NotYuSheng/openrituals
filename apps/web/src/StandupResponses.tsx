@@ -179,7 +179,11 @@ export function StandupResponses({
                   size="sm"
                   className="ml-1 h-auto min-h-11 px-1 align-baseline"
                   disabled={busy}
-                  onClick={() => void remove(r)}
+                  onClick={() => {
+                    // Like other deletes in the app: a reply can't be brought back (#169).
+                    if (!window.confirm("Delete your reply? This can't be undone.")) return;
+                    void remove(r);
+                  }}
                 >
                   Delete<span className="sr-only"> your reply</span>
                 </Button>
