@@ -7,6 +7,7 @@ import {
   type RefContext,
   type Standup,
   StandupDaysChangeSchema,
+  StandupEntrySchema,
   StandupFeedSchema,
   StandupInputSchema,
   StandupPostedSchema,
@@ -76,6 +77,21 @@ const postRoute = createRoute({
 });
 
 const groupQuery = z.object({ group: groupParam });
+
+const entryRoute = createRoute({
+  method: "get",
+  path: "/api/v1/standups/entry",
+  tags: ["rituals"],
+  summary: "One person's standup for a day, with its replies, help and seen (#162)",
+  request: {
+    query: z.object({
+      group: groupParam,
+      person: z.string().min(1).meta({ description: "Username" }),
+      date: z.iso.date(),
+    }),
+  },
+  responses: { 200: json(StandupEntrySchema, "The update and its conversation"), ...errors },
+});
 
 const respondRoute = createRoute({
   method: "post",
@@ -638,6 +654,61 @@ export function registerStandupRoutes(
       save: async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id,
     };
   }
+
+  app.openapi(entryRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, person, date } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const who = team.members.find((m) => m.username.toLowerCase() === person.toLowerCase());
+      if (!who) {
+        return c.json(
+          { error: "not_found", message: `${person} isn't one of ${team.group.path}'s people` },
+          404,
+        );
+      }
+      const [entries, responses] = await stored(
+        Promise.all([
+          availability.store.standups(team.group.id, date, date),
+          availability.store.standupResponses(team.group.id, date, date),
+        ]),
+      );
+      const members = new Set(team.members.map((m) => m.gitlabUserId));
+      return c.json(
+        {
+          group: team.group,
+          me: { gitlabUserId: me.gitlabUserId },
+          person: {
+            gitlabUserId: who.gitlabUserId,
+            username: who.username,
+            name: who.name,
+            avatarUrl: who.avatarUrl,
+          },
+          entry: entries.find((e) => e.gitlabUserId === who.gitlabUserId) ?? null,
+          responses: responses.filter((r) => r.owner === who.gitlabUserId && members.has(r.author)),
+          people: team.members.map((m) => ({
+            gitlabUserId: m.gitlabUserId,
+            username: m.username,
+            name: m.name,
+          })),
+          // What references link against, as Team today has it; links are a help, so a
+          // GitLab failure only leaves them plain.
+          refs: {
+            gitlabUrl: deps.gitlabUrl ?? null,
+            projects: deps.gitlab
+              ? await groupProjects(deps.gitlab, session, team.group.id).catch(() => [])
+              : [],
+          },
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
 
   app.openapi(respondRoute, async (c) => {
     const session = c.get("session");

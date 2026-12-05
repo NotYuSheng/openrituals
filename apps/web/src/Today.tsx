@@ -38,7 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
-import { openPage, pageHref } from "./nav.js";
+import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
@@ -49,6 +49,7 @@ import {
   StandupResponses,
   unhelpedAsks,
 } from "./StandupResponses.js";
+import { UpdateLink } from "./StandupUpdate.js";
 import {
   asksFor,
   currentSprint,
@@ -172,6 +173,17 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       })
       .catch((err: Error) => n === feedSeq.current && setError(err.message));
   }, [group, today]);
+
+  // Back on Today (from an update's page, say): fresh replies and help, since Today stays
+  // mounted while hidden (#162).
+  useEffect(() => {
+    const onPop = () => {
+      const page = pageOf(window.location.pathname, window.location.search);
+      if (group && (page === "today" || page === "standup")) loadFeed();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [group, loadFeed]);
 
   useEffect(() => {
     // Another team or day: nothing of the last one's feed may reach the form.
@@ -1096,7 +1108,20 @@ function TeamToday({
           >
             <div className="flex items-center gap-2.5">
               <Avatar id={p.gitlabUserId} name={p.name} size={28} />
-              <span className="font-bold">{p.name}</span>
+              {entry ? (
+                // The update's own page, with its whole conversation (#162).
+                <UpdateLink
+                  group={feed.group.path}
+                  username={p.username}
+                  date={day}
+                  className="inline-flex min-h-11 items-center font-bold text-foreground underline-offset-2 hover:underline"
+                >
+                  {p.name}
+                  <span className="sr-only">: open the update and its conversation</span>
+                </UpdateLink>
+              ) : (
+                <span className="font-bold">{p.name}</span>
+              )}
               <span
                 className={cn(
                   "ml-auto rounded-full px-2 py-0.5 text-xs font-semibold",
@@ -1208,7 +1233,16 @@ function AsksForYou({
           const who = feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone";
           return (
             <li key={`${e.gitlabUserId}:${e.date}`} className="text-ink-2">
-              <strong>{who}</strong>{" "}
+              <UpdateLink
+                group={feed.group.path}
+                username={
+                  feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.username ?? ""
+                }
+                date={e.date}
+                className="inline-flex min-h-11 items-center font-bold text-primary underline"
+              >
+                {who}
+              </UpdateLink>{" "}
               <span className="text-sm">
                 ({RAG[e.rag ?? "amber"].name}, {e.date === feed.today ? "today" : longDay(e.date)})
               </span>

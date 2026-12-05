@@ -359,3 +359,26 @@ export const StandupResponseInputSchema = z
   })
   .meta({ id: "StandupResponseInput" });
 export type StandupResponseInput = z.input<typeof StandupResponseInputSchema>;
+
+/** One update with its conversation (#162): for its own page. */
+export const StandupEntrySchema = z
+  .object({
+    group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
+    me: z.object({ gitlabUserId: z.number().int() }),
+    person: z.object({
+      gitlabUserId: z.number().int(),
+      username: z.string(),
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+    }),
+    entry: StandupSchema.nullable().meta({ description: "Null when nothing was posted that day" }),
+    responses: z.array(StandupResponseSchema).meta({ description: "Oldest first" }),
+    people: z
+      .array(z.object({ gitlabUserId: z.number().int(), username: z.string(), name: z.string() }))
+      .meta({ description: "The team's people, for names" }),
+    refs: z
+      .object({ gitlabUrl: z.string().nullable(), projects: z.array(z.string()) })
+      .meta({ description: "What #12, !34 and core#12 in the text link against" }),
+  })
+  .meta({ id: "StandupEntry" });
+export type StandupEntry = z.infer<typeof StandupEntrySchema>;

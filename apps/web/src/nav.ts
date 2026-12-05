@@ -16,7 +16,8 @@ export type Page =
   | "availability"
   | "settings"
   | "audit"
-  | "inbox";
+  | "inbox"
+  | "update";
 
 export type Section = "sprint" | "rituals" | "team";
 
@@ -33,6 +34,7 @@ export const PAGE_PATH: Record<Page, string> = {
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
+  update: "/rituals/standup/update",
 };
 
 export const PAGE_NAME: Record<Page, string> = {
@@ -48,6 +50,7 @@ export const PAGE_NAME: Record<Page, string> = {
   settings: "Settings",
   audit: "Audit log",
   inbox: "Inbox",
+  update: "Standup update",
 };
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
@@ -58,7 +61,8 @@ export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
 
 /** The section a page belongs to; Today belongs to none. */
 export const sectionOf = (page: Page): Section | null =>
-  SECTIONS.find((s) => s.pages.includes(page))?.id ?? null;
+  // One update's page (#162) belongs with the standups, though it isn't listed itself.
+  page === "update" ? "rituals" : (SECTIONS.find((s) => s.pages.includes(page))?.id ?? null);
 
 /** Where a section's link goes. */
 export const SECTION_HOME: Record<Section, Page> = {
