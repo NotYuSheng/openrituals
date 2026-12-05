@@ -497,6 +497,8 @@ const PUSH_COLUMNS = `id, gitlab_user_id, group_id, group_path, scope, endpoint,
 export type SessionChange = Partial<StoredSession> & {
   decisionChanges?: Record<string, Decision | null>;
   sendBackChanges?: Record<string, boolean>;
+  /** Steps ticked (true) or unticked (false), by ID (#235). */
+  stepChanges?: Record<string, boolean>;
 };
 
 export interface StoredSession {
@@ -513,6 +515,8 @@ export interface StoredSession {
   goalNote: string;
   /** Done tickets the review sent back (decided while closed): only these get reopened. */
   sendBack: string[];
+  /** Agenda steps ticked so far (#235). */
+  stepsDone: string[];
 }
 
 /** Saved send-backs with changes applied (true adds, false removes). */
@@ -551,6 +555,7 @@ const NEW_SESSION: StoredSession = {
   goalOutcome: null,
   goalNote: "",
   sendBack: [],
+  stepsDone: [],
 };
 
 interface SessionRow {
@@ -566,6 +571,7 @@ interface SessionRow {
   goal_outcome: GoalOutcome | null;
   goal_note: string;
   send_back: string[];
+  steps_done: string[];
 }
 
 const fromSessionRow = (r: SessionRow): StoredSession => ({
@@ -581,10 +587,11 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   goalOutcome: r.goal_outcome,
   goalNote: r.goal_note,
   sendBack: r.send_back,
+  stepsDone: r.steps_done ?? [],
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back`;
+  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -855,31 +862,32 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const { decisionChanges, sendBackChanges, ...rest } = change;
+      const { decisionChanges, sendBackChanges, stepChanges, ...rest } = change;
       const base = row ? fromSessionRow(row) : NEW_SESSION;
       const next = {
         ...base,
         ...rest,
         decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
         sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
+        stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
       };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
           notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
-          goal_outcome, goal_note, send_back, updated_by)
+          goal_outcome, goal_note, send_back, steps_done, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
           ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
           ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote},
-          ${q.json(next.sendBack as never)}, ${by})
+          ${q.json(next.sendBack as never)}, ${q.json(next.stepsDone as never)}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
           next_milestone = excluded.next_milestone, exported_at = excluded.exported_at,
           planned_refs = excluded.planned_refs, scheduled_at = excluded.scheduled_at,
           goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
-          send_back = excluded.send_back,
+          send_back = excluded.send_back, steps_done = excluded.steps_done,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);
@@ -1838,13 +1846,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
-    const { decisionChanges, sendBackChanges, ...rest } = structuredClone(change);
+    const { decisionChanges, sendBackChanges, stepChanges, ...rest } = structuredClone(change);
     const base = this.#sessions.get(key) ?? NEW_SESSION;
     const next = {
       ...base,
       ...rest,
       decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
       sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
+      stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
     };
     this.#sessions.set(key, next);
     return structuredClone(next);

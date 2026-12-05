@@ -25,6 +25,7 @@ import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
+import { settingsOf } from "./health.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
@@ -209,8 +210,8 @@ export function registerSessionRoutes(
     const state: SessionState = {
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
-      // A first look shows the default agenda without saving anything.
-      agenda: saved?.agenda ?? DEFAULT_AGENDA,
+      // A first look shows the team's agenda (#235) without saving anything.
+      agenda: saved?.agenda ?? settings.session.agenda,
       current: saved?.current ?? -1,
       itemStartedAt: saved?.itemStartedAt ?? null,
       notes: saved?.notes ?? "",
@@ -220,6 +221,7 @@ export function registerSessionRoutes(
       tickets,
       unfinished,
       sendBack: saved?.sendBack ?? [],
+      stepsDone: saved?.stepsDone ?? [],
       exportedAt: saved?.exportedAt ?? null,
       scheduledAt: saved?.scheduledAt ?? null,
       // Only a committed plan's goal is the sprint goal; a draft's isn't.
@@ -295,6 +297,20 @@ export function registerSessionRoutes(
       if (current !== undefined && current >= agenda.length) {
         throw new Refusal(400, "invalid_request", "There's no such agenda item");
       }
+      // A step ticked (#235): one of this agenda's.
+      if (body.step && !agenda.some((a) => a.steps.some((s) => s.id === body.step?.id))) {
+        throw new Refusal(400, "invalid_request", "There's no such step in this session's agenda");
+      }
+      // Making an agenda the team's default is a team setting: from a browser only.
+      if (body.saveAsTeamDefault && session.via) {
+        throw new Refusal(
+          403,
+          "browser_only",
+          "Change the team's default agenda from a signed-in browser",
+        );
+      }
+      // The first change to a session keeps the agenda it started from (the team's, then).
+      const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
       if (body.nextMilestone) {
         if (body.nextMilestone === m.id) {
           throw new Refusal(
@@ -323,7 +339,8 @@ export function registerSessionRoutes(
           m.id,
           {
             // Only what changed: decisions as changes, merged with the saved ones under a lock.
-            ...(body.agenda && { agenda: body.agenda }),
+            ...(body.agenda ? { agenda: body.agenda } : !saved && { agenda: now.agenda }),
+            ...(body.step && { stepChanges: { [body.step.id]: body.step.done } }),
             ...(body.decisions && { decisionChanges: body.decisions, sendBackChanges }),
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),
@@ -338,6 +355,16 @@ export function registerSessionRoutes(
           me.gitlabUserId,
         ),
       );
+      if (body.saveAsTeamDefault && body.agenda) {
+        const before = await settingsOf(d.availability, team);
+        await stored(
+          d.availability.store.setSettings(
+            team.group.id,
+            { ...before, session: { ...before.session, agenda: body.agenda } },
+            me.gitlabUserId,
+          ),
+        );
+      }
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);

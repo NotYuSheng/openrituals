@@ -8,21 +8,114 @@ import { type StatusLabels, ticketStatus } from "./status.js";
  * a present mode, and the summary exported to the milestone's description.
  */
 
+/** Where in OpenRituals a session step is done (#235). */
+export const SESSION_STEP_LINKS = [
+  "session",
+  "roadmap",
+  "retro",
+  "planning",
+  "tickets",
+  "health",
+] as const;
+
+/** A step of a session part (#235): what the team does, in order; ticked as it goes. */
+export const AgendaStepSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    text: z.string().trim().min(1).max(200),
+    link: z.enum(SESSION_STEP_LINKS).nullable().default(null),
+  })
+  .meta({ id: "AgendaStep" });
+export type AgendaStep = z.infer<typeof AgendaStepSchema>;
+
 export const AgendaItemSchema = z
   .object({
     id: z.string().min(1).max(40),
     title: z.string().trim().min(1).max(100),
     minutes: z.number().int().min(1).max(240),
+    steps: z.array(AgendaStepSchema).max(15).default([]).meta({
+      description: "The part's steps, in order (#235)",
+    }),
   })
   .meta({ id: "AgendaItem" });
 export type AgendaItem = z.infer<typeof AgendaItemSchema>;
 
+const step = (id: string, text: string, link: AgendaStep["link"] = null): AgendaStep => ({
+  id,
+  text,
+  link,
+});
+
+/**
+ * The sprint session's four parts (#235): Sprint Review, Retro, Backlog refinement and Sprint
+ * Planning, about two hours with prep done beforehand. Teams change the times and steps.
+ */
 export const DEFAULT_AGENDA: AgendaItem[] = [
-  { id: "review", title: "Review: planned vs delivered", minutes: 20 },
-  { id: "decide", title: "Decide on unfinished tickets", minutes: 10 },
-  { id: "retro", title: "Retro", minutes: 30 },
-  { id: "refine", title: "Refinement", minutes: 20 },
-  { id: "plan", title: "Planning", minutes: 30 },
+  {
+    id: "review",
+    title: "Sprint Review",
+    minutes: 30,
+    steps: [
+      step("review-goal", "Restate the sprint goal, and what was committed to", "session"),
+      step(
+        "review-demo",
+        "Demo the Done tickets against their acceptance criteria; note any deviation from the requirements",
+        "session",
+      ),
+      step(
+        "review-incomplete",
+        "Present incomplete work and its blockers; decide each: close, move or back to the backlog",
+        "session",
+      ),
+      step("review-feedback", "Take feedback as comments or new tickets", "tickets"),
+      step("review-roadmap", "Review the impact on the roadmap and priorities", "roadmap"),
+      step("review-flag", "Flag items for refinement or the next planning"),
+      step("review-followups", "Confirm owners and timelines for follow-ups"),
+    ],
+  },
+  {
+    id: "retro",
+    title: "Retro",
+    minutes: 30,
+    steps: [
+      step("retro-actions", "Check the last retro's actions were done", "retro"),
+      step("retro-read", "Read the notes written beforehand", "retro"),
+      step("retro-vote", "Group the notes and vote", "retro"),
+      step("retro-discuss", "Discuss the top few, a few minutes each"),
+      step("retro-act", "Agree actions, each with an owner and a due date", "retro"),
+    ],
+  },
+  {
+    id: "refine",
+    title: "Backlog refinement",
+    minutes: 20,
+    steps: [
+      step("refine-present", "Present the tickets proposed for the next sprint", "planning"),
+      step(
+        "refine-each",
+        "For each: why we're doing it, its link to the goal and roadmap, acceptance criteria, actions needed, an estimate",
+      ),
+      step("refine-more", "Ask for other tickets to discuss or add"),
+      step("refine-ready", "Set priorities; move ready tickets to Ready"),
+    ],
+  },
+  {
+    id: "plan",
+    title: "Sprint Planning",
+    minutes: 30,
+    steps: [
+      step("plan-direction", "Recap the product goal and direction", "planning"),
+      step("plan-close", "Close the last sprint: rollovers and accomplishments", "session"),
+      step("plan-goal", "Set the sprint goal", "planning"),
+      step("plan-capacity", "Check capacity: part-time days, leave, events", "planning"),
+      step(
+        "plan-pick",
+        "Review the proposed tickets; pick from Ready within capacity; balance the load",
+        "planning",
+      ),
+      step("plan-start", "Estimate and assign each ticket, check the workload, start the sprint", "planning"),
+    ],
+  },
 ];
 
 export const DECISIONS = ["close", "move", "backlog"] as const;
@@ -127,6 +220,10 @@ export const SessionStateSchema = z
     notes: z.string(),
     nextMilestone: z.string().nullable().meta({ description: "Where 'move' sends tickets" }),
     decisions: z.record(z.string(), DecisionSchema).meta({ description: "By ticket reference" }),
+    stepsDone: z
+      .array(z.string())
+      .default([])
+      .meta({ description: "The agenda steps ticked so far (#235), by step ID" }),
     delivery: DeliverySchema,
     tickets: z.array(SessionTicketSchema),
     unfinished: z.array(z.string()).meta({
@@ -160,6 +257,13 @@ export const SessionChangeSchema = z
       description: "Start this agenda item now (its timer starts); -1 stops",
     }),
     scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    step: z
+      .object({ id: z.string().min(1).max(40), done: z.boolean() })
+      .optional()
+      .meta({ description: "Tick or untick one of the agenda's steps (#235)" }),
+    saveAsTeamDefault: z.boolean().optional().meta({
+      description: "Also make this agenda the team's default for sessions not yet changed (#235)",
+    }),
     goalOutcome: GoalOutcomeSchema.nullable().optional(),
     goalNote: z.string().trim().max(500).optional(),
   })
