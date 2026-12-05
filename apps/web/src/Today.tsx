@@ -425,12 +425,16 @@ export function TodayPage({
     setEditingStandupState(v);
     if (v) setOpenSignal((n) => n + 1);
   };
-  // Writing ahead for your next standup day (#214), as editing today's opens its form.
+  // Writing ahead for one of your standup days (#214, #253), as editing today's opens its form.
   const [editingAhead, setEditingAheadState] = useState(false);
+  // The day chosen to write for; none: your next standup day.
+  const [aheadPick, setAheadPick] = useState<string | null>(null);
   const [aheadSignal, setAheadSignal] = useState(0);
   const setEditingAhead = (v: boolean) => {
     setEditingAheadState(v);
     if (v) setAheadSignal((n) => n + 1);
+    // Done or cancelled: back to your next standup day, here and on the Standup page.
+    else setAheadPick(null);
   };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
@@ -442,18 +446,20 @@ export function TodayPage({
     weekday: weekdayIndex(today),
     off: offToday,
   });
-  const aheadDay = feed?.me.nextDay ?? null;
-  // Prefilled only for the day it was written for: if that's no longer your next standup
-  // day (time off since), the line says so and it can be deleted (#214).
-  const aheadExisting: Standup | null =
-    feed?.me.ahead && feed.me.ahead.date === aheadDay
-      ? {
-          ...feed.me.ahead,
-          gitlabUserId: myId,
-          notWorking: false,
-          editedAt: null,
-        }
-      : null;
+  const aheadDays = feed?.me.aheadDays ?? [];
+  const aheads = feed?.me.aheads ?? [];
+  // Kept while you write, even if it stops being one of your days (time off added, say):
+  // saving then says why, instead of the form switching days and dropping your draft.
+  const aheadDay =
+    aheadPick && (editingAhead || aheadDays.includes(aheadPick))
+      ? aheadPick
+      : (feed?.me.nextDay ?? null);
+  // Prefilled for the day it was written for, while that's still one of your standup days;
+  // if it isn't any more (time off since), its line says so and it can be deleted (#214).
+  const aheadFor = aheads.find((a) => a.date === aheadDay) ?? null;
+  const aheadExisting: Standup | null = aheadFor
+    ? { ...aheadFor, gitlabUserId: myId, notWorking: false, editedAt: null }
+    : null;
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const overdue = overdueFor(context?.items ?? [], me?.username, today);
   // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
@@ -619,15 +625,20 @@ export function TodayPage({
               </p>
             )}
             {todo &&
-              (aheadDay || feed.me.ahead) &&
+              (aheadDays.length > 0 || aheads.length > 0) &&
               standupState !== "due" &&
               !editingStandup &&
               !editingAhead && (
                 <AheadLine
-                  ahead={feed.me.ahead}
-                  day={aheadDay}
+                  aheads={aheads}
+                  days={aheadDays}
+                  today={today}
+                  todayIsStandupDay={standupState !== "not_due"}
                   group={group}
-                  onEdit={() => setEditingAhead(true)}
+                  onWrite={(date) => {
+                    setAheadPick(date);
+                    setEditingAhead(true);
+                  }}
                   onDeleted={loadFeed}
                 />
               )}
@@ -637,7 +648,7 @@ export function TodayPage({
                 className="self-start"
                 onClick={() => setEditingAhead(false)}
               >
-                Cancel{feed.me.ahead ? " editing" : ""}
+                Cancel{aheadFor ? " editing" : ""}
               </Button>
             )}
             {todo && editingStandup && (
@@ -674,7 +685,7 @@ export function TodayPage({
               // Your next standup day's update, written ahead (#214): on the Standup page once
               // today's is done or not due; on Today when you ask to write or edit it.
               <StandupForm
-                key={`${group}:ahead:${aheadDay}:${feed.me.ahead?.updatedAt ?? ""}`}
+                key={`${group}:ahead:${aheadDay}:${aheadFor?.updatedAt ?? ""}`}
                 hidden={
                   day !== today ||
                   standupState === "due" ||
@@ -688,7 +699,7 @@ export function TodayPage({
                 myId={myId}
                 context={context}
                 existing={aheadExisting}
-                ahead={{ share: aheadExisting ? (feed.me.ahead?.share ?? null) : null }}
+                ahead={{ share: aheadFor?.share ?? null, next: aheadDay === feed.me.nextDay }}
                 onPosted={() => {
                   loadFeed();
                   setEditingAhead(false);
@@ -1030,42 +1041,96 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
  * write it now.
  */
 function AheadLine({
+  aheads,
+  days,
+  today,
+  todayIsStandupDay,
+  group,
+  onWrite,
+  onDeleted,
+}: {
+  /** What you've written ahead, by day. */
+  aheads: readonly StandupAhead[];
+  /** Your standup days in the next two weeks: the days you can write for (#253). */
+  days: readonly string[];
+  today: string;
+  /** Today is one of your working standup days: one written for today still posts. */
+  todayIsStandupDay: boolean;
+  group: string;
+  onWrite: (date: string) => void;
+  onDeleted: () => void;
+}) {
+  const id = useId();
+  const free = days.filter((d) => !aheads.some((a) => a.date === d));
+  const [pick, setPick] = useState(free[0] ?? "");
+  const chosen = free.includes(pick) ? pick : (free[0] ?? "");
+  return (
+    <div className="flex flex-col gap-2">
+      {aheads.map((a) => (
+        <AheadRow
+          key={a.date}
+          ahead={a}
+          standupDay={days.includes(a.date) || (a.date === today && todayIsStandupDay)}
+          group={group}
+          onEdit={() => onWrite(a.date)}
+          onDeleted={onDeleted}
+        />
+      ))}
+      {free.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <Label htmlFor={`${id}-day`} className="font-normal">
+            {aheads.length
+              ? "Busy on another standup day? Write ahead for"
+              : "Busy on a standup day? Write your update ahead for"}
+          </Label>
+          <select
+            id={`${id}-day`}
+            className="h-11 rounded-md border border-input bg-card px-2 text-foreground"
+            value={chosen}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            {free.map((d) => (
+              <option key={d} value={d}>
+                {longDay(d)}
+              </option>
+            ))}
+          </select>
+          <Button variant="outline" className="min-h-11" onClick={() => onWrite(chosen)}>
+            Write it now
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One update written ahead: when it posts, with Edit and Delete. */
+function AheadRow({
   ahead,
-  day,
+  standupDay,
   group,
   onEdit,
   onDeleted,
 }: {
-  ahead: StandupAhead | null;
-  /** Your next standup day; null when there's none in two weeks. */
-  day: string | null;
+  ahead: StandupAhead;
+  /** Its day is still one of your standup days (no time off since). */
+  standupDay: boolean;
   group: string;
   onEdit: () => void;
   onDeleted: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  if (!ahead) {
-    if (!day) return null;
-    return (
-      <p className="text-sm text-muted-foreground">
-        Busy when your next standup comes round?{" "}
-        <Button variant="link" className="h-auto min-h-11 px-0 align-baseline" onClick={onEdit}>
-          Write your update for {longDay(day)} now
-        </Button>
-      </p>
-    );
-  }
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-2">
       <span>
         <span aria-hidden="true">✓ </span>
-        {ahead.date === day
+        {standupDay
           ? `Your update for ${longDay(ahead.date)} is written: only you see it until that day starts, when it posts.`
           : `You wrote an update for ${longDay(ahead.date)}, which isn't one of your working standup days any more: it won't be posted unless that changes.`}
       </span>
       <span className="flex flex-wrap gap-1">
-        {ahead.date === day && (
+        {standupDay && (
           <IconAction
             icon={Pencil}
             label={`Edit your update for ${longDay(ahead.date)}`}
@@ -1200,10 +1265,10 @@ function StandupForm({
   ahead = null,
 }: {
   /**
-   * Written ahead for your next standup day (#214): `today` is that day; what it shares is
-   * kept until it posts.
+   * Written ahead for one of your standup days (#214, #253): `today` is that day; what it
+   * shares is kept until it posts. `next`: it's your next standup day.
    */
-  ahead?: { share: { chat: boolean; comment: boolean } | null } | null;
+  ahead?: { share: { chat: boolean; comment: boolean } | null; next?: boolean } | null;
   /** Opens the form each time it changes (someone asked to edit or post). */
   openSignal?: number;
   /** Folded by its own Hide (Today then stops editing). */
@@ -1245,7 +1310,9 @@ function StandupForm({
   const folded = ahead
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
-      : `For ${longDay(today)}, your next standup day`
+      : ahead.next
+        ? `For ${longDay(today)}, your next standup day`
+        : `For ${longDay(today)}`
     : existing
       ? existing.notWorking
         ? "Marked not working today"

@@ -170,13 +170,21 @@ export const StandupFeedSchema = z
       ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
       nextDay: z.iso.date().nullable().default(null).meta({
         description:
-          "Your next standup day after today (by your standup days, time off and holidays, within two weeks), which you can write ahead for (#214)",
+          "Your next standup day after today (by your standup days, time off and holidays, within two weeks), the first you can write ahead for (#214)",
       }),
       ahead: z
         .lazy(() => StandupAheadSchema)
         .nullable()
         .default(null)
-        .meta({ description: "What you've written ahead, not yet posted (#214)" }),
+        .meta({ description: "The first of what you've written ahead, not yet posted (#214)" }),
+      aheads: z
+        .array(z.lazy(() => StandupAheadSchema))
+        .default([])
+        .meta({ description: "Everything you've written ahead, by day (#253)" }),
+      aheadDays: z.array(z.iso.date()).default([]).meta({
+        description:
+          "Your standup days after today, within two weeks, which you can write ahead for (#253)",
+      }),
     }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
     people: z.array(
@@ -229,11 +237,11 @@ export const StandupPostedSchema = StandupSchema.extend({
   }),
   ahead: z.boolean().default(false).meta({
     description:
-      "Written ahead for your next standup day (#214): kept for you only, and posted (with its sharing) when that day starts",
+      "Written ahead for one of your standup days in the next two weeks (#214, #253): kept for you only, and posted (with its sharing) when that day starts",
   }),
 }).meta({ id: "StandupPosted" });
 
-/** An update written ahead for the author's next standup day (#214); only they see it. */
+/** An update written ahead for one of the author's standup days (#214, #253); only they see it. */
 export const StandupAheadSchema = z
   .object({
     date: z.iso.date().meta({ description: "The day it posts on" }),

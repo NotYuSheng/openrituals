@@ -781,14 +781,17 @@ describe.skipIf(!url)("Postgres", () => {
     };
     expect(await store.aheadOf(22, 32)).toBeNull();
     await store.saveAhead(a);
-    await store.saveAhead({ ...a, date: "2026-11-25", done: "Again" }); // replaces it
-    expect(await store.aheadOf(22, 32)).toMatchObject({
-      date: "2026-11-25",
-      done: "Again",
-      notes: "**n**",
-    });
-    expect((await store.allAhead()).filter((x) => x.groupId === 22)).toHaveLength(1);
-    expect(await store.takeAhead(22, 32, "2026-11-24")).toBeNull(); // another day
+    // One per day (#253): another day is its own; the same day again replaces it.
+    await store.saveAhead({ ...a, date: "2026-11-25", done: "Wednesday" });
+    await store.saveAhead({ ...a, date: "2026-11-25", done: "Again" });
+    expect((await store.aheadsOf(22, 32)).map((x) => [x.date, x.done])).toEqual([
+      ["2026-11-24", "Parser"],
+      ["2026-11-25", "Again"],
+    ]);
+    expect(await store.aheadOf(22, 32)).toMatchObject({ date: "2026-11-24", notes: "**n**" });
+    expect((await store.allAhead()).filter((x) => x.groupId === 22)).toHaveLength(2);
+    expect(await store.takeAhead(22, 32, "2026-11-24")).toMatchObject({ done: "Parser" });
+    expect(await store.takeAhead(22, 32, "2026-11-26")).toBeNull(); // nothing that day
     expect(await store.takeAhead(22, 32, "2026-11-25")).toMatchObject({
       share: { chat: true },
       agent: "claude-code",

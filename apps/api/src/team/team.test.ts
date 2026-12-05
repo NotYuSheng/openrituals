@@ -2601,15 +2601,40 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await as("sam").send("PUT", P("2026-11-24"), { ...body, done: "Parser, merged" })).status,
     ).toBe(200);
 
-    // Only the next standup day; never an earlier day; not "not working".
+    // Any of Sam's standup days in the next two weeks (#253): Wednesday too, each its own.
+    expect((await feed("sam", "2026-11-23")).me.aheadDays.slice(0, 4)).toEqual([
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+    ]);
+    expect(
+      (await as("sam").send("PUT", P("2026-11-25"), { ...body, done: "Wednesday's" })).status,
+    ).toBe(200);
+    const both = (await feed("sam", "2026-11-23")).me;
+    expect(both.aheads.map((x: { date: string; done: string }) => [x.date, x.done])).toEqual([
+      ["2026-11-24", "Parser, merged"],
+      ["2026-11-25", "Wednesday's"],
+    ]);
+    expect(both.ahead.date).toBe("2026-11-24");
+    expect(
+      (
+        await as("sam").send(
+          "DELETE",
+          "/api/v1/standups/mine?group=my-team&date=2026-11-25&ahead=true",
+        )
+      ).status,
+    ).toBe(204);
+    // Only those days; never an earlier day; not "not working".
     const refused = async (date: string, b: unknown) => {
       const r = await as("sam").send("PUT", P(date), b);
       return [r.status, (await r.json()).message];
     };
-    expect(await refused("2026-11-25", body)).toEqual([
-      400,
-      "You can write ahead for your next standup day only: Tue 24 Nov",
-    ]);
+    const [code, why] = await refused("2026-11-28", body); // a Saturday
+    expect(code).toBe(400);
+    expect(why).toMatch(
+      /^You can write ahead for your standup days in the next two weeks: Tue 24 Nov, Wed 25 Nov/,
+    );
     expect((await refused("2026-11-20", body))[0]).toBe(400);
     expect((await refused("2026-11-24", { notWorking: true }))[0]).toBe(400);
 
@@ -2669,6 +2694,51 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // No status: said so, not "time off".
     const noRag = await as("sam").send("PUT", P("2026-11-24"), { done: "a", next: "b" });
     expect(noRag.status).toBe(400);
+  });
+
+  it("offers the days to write ahead for by the team's today, as saving judges them (#253)", async () => {
+    const { as, standups, sessions } = await setup();
+    // 09:00 UTC on Mon 23 Nov is still Sun 22 Nov in the team's time zone.
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          standup: { timeZone: "Pacific/Pago_Pago" },
+        })
+      ).status,
+    ).toBe(200);
+    const days: string[] = (
+      await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json()
+    ).me.aheadDays;
+    // Two weeks from the team's today, and never the browser's today or earlier.
+    expect(days[0]).toBe("2026-11-24");
+    expect(days.at(-1)).toBe("2026-12-04");
+    const put = (date: string) =>
+      as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${date}&tz=Europe/London`, {
+        done: "a",
+        next: "b",
+        rag: "green",
+      });
+    for (const d of [days[0], days.at(-1)]) expect((await put(d as string)).status).toBe(200);
+    // Mon 7 Dec is two weeks from the browser's today, not the team's: not offered, refused.
+    expect((await put("2026-12-07")).status).toBe(400);
+
+    // Each posts when its own day starts in the team's time zone (UTC-11), and not before.
+    const run = (at: string) => standups.publishAhead(new Date(at), { sessions });
+    expect(await run("2026-11-24T10:55:00Z")).toBe(0);
+    expect(await run("2026-11-24T11:05:00Z")).toBe(1);
+    const left = async () =>
+      (
+        (await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-24")).json()).me
+          .aheads as { date: string }[]
+      ).map((a) => a.date);
+    expect(await left()).toEqual(["2026-12-04"]);
+    expect(await run("2026-12-04T10:55:00Z")).toBe(0);
+    expect(await run("2026-12-04T11:05:00Z")).toBe(1);
+    expect(await left()).toEqual([]);
+    const posted = async (day: string) =>
+      (await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json()).entries
+        .length;
+    expect([await posted("2026-11-24"), await posted("2026-12-04")]).toEqual([1, 1]);
   });
 
   it("doesn't post an update written ahead for a day the author no longer works (#214)", async () => {
