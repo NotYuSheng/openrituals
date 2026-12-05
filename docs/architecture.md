@@ -227,7 +227,11 @@ would help before they're posted (off by default).
 
 Teammates respond to each other's updates in Team today (#146): a reply (a short thread, with
 the same links and @mentions), **I'll help** on an amber or red update (shown to the asker and
-the team as "Helping: …"; once per person, and can be taken back) and **Seen**. The author sees
+the team as "Helping: …"; once per person, and can be taken back) and **Seen**, a read receipt
+(#171). The team chooses read receipts in Team settings → Standups: **automatic** (the default:
+opening someone's update on its page, or having it on screen in Team today for two seconds,
+records that you saw it), **manual** (a Seen button) or **off** (none are recorded or shown, and
+the API refuses new ones). Your own updates and days off are never marked seen. The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page

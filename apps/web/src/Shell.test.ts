@@ -17,6 +17,7 @@ describe("team rules on Settings", () => {
       { name: "Retros", value: "every sprint, on its last day" },
       { name: "Sprint sessions", value: "every sprint, on its last day" },
       { name: "Standups on tickets", value: "allowed" },
+      { name: "Read receipts on updates", value: "automatic" },
       { name: "Done and Doing next required", value: "yes" },
       { name: "Red standups must say what would help", value: "no, asked" },
       { name: "Accounts that aren't people", value: "none" },

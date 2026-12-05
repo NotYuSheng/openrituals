@@ -2024,6 +2024,16 @@
             "type": "boolean",
             "default": true,
             "description": "Whether a standup may be added as a comment on its tickets"
+          },
+          "readReceipts": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual",
+              "off"
+            ],
+            "default": "auto",
+            "description": "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing"
           }
         },
         "default": {
@@ -2043,7 +2053,8 @@
           "time": null,
           "timeZone": null,
           "mode": "async",
-          "ticketComments": true
+          "ticketComments": true,
+          "readReceipts": "auto"
         }
       },
       "StandupDays": {
@@ -2651,6 +2662,15 @@
               "requireDoneNext": {
                 "type": "boolean",
                 "description": "Whether a working-day standup must say what got done and what's next"
+              },
+              "readReceipts": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "manual",
+                  "off"
+                ],
+                "description": "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing"
               }
             },
             "additionalProperties": false
@@ -4533,6 +4553,9 @@
             },
             "default": [],
             "description": "Replies, help and seen on those updates (#146), oldest first"
+          },
+          "conversation": {
+            "$ref": "#/components/schemas/StandupConversation"
           }
         },
         "required": [
@@ -4541,7 +4564,8 @@
           "me",
           "days",
           "people",
-          "entries"
+          "entries",
+          "conversation"
         ]
       },
       "StandupMark": {
@@ -4668,6 +4692,23 @@
           "reply",
           "help",
           "seen"
+        ]
+      },
+      "StandupConversation": {
+        "type": "object",
+        "properties": {
+          "readReceipts": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual",
+              "off"
+            ],
+            "description": "auto: seen is recorded on opening or viewing; manual: a Seen button; off (#171)"
+          }
+        },
+        "required": [
+          "readReceipts"
         ]
       },
       "StandupEntry": {
@@ -4805,6 +4846,9 @@
             },
             "description": "Oldest first"
           },
+          "conversation": {
+            "$ref": "#/components/schemas/StandupConversation"
+          },
           "people": {
             "type": "array",
             "items": {
@@ -4857,6 +4901,7 @@
           "person",
           "entry",
           "responses",
+          "conversation",
           "people",
           "refs"
         ]
