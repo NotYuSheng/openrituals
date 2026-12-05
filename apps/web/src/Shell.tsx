@@ -13,6 +13,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button";
 import { fetchParsed } from "./api.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
+import { LlmConnectionCard } from "./LlmConnection.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
 import { TimeOffTypesCard } from "./TimeOffTypes.js";
 
@@ -293,6 +294,10 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
         </section>
 
         {group && <TimeOffTypesCard key={group} group={group} />}
+        {/* Leads only: the team's model for assistance (#202). */}
+        {group && settings?.editable && (
+          <LlmConnectionCard key={`llm:${group}`} group={group} className={CARD} />
+        )}
       </div>
       <EditionFeatures edition={ed.edition} />
       {editing && settings && (

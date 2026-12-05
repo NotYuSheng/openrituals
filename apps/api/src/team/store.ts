@@ -50,6 +50,16 @@ export interface StoredAhead extends StandupAhead {
   tokenId: string | null;
 }
 
+/** A team's own LLM connection (#202); the key as stored (sealed), never in the clear here. */
+export interface TeamLlm {
+  provider: "openai" | "anthropic";
+  baseUrl: string;
+  apiKeySealed: string | null;
+  model: string;
+  timeoutSeconds: number;
+  updatedAt?: string;
+}
+
 /** What deleting an update does to the sprint's reported RAG (#203). */
 export interface ReportChange {
   milestoneId: string;
@@ -208,6 +218,10 @@ export interface AvailabilityStore {
   rosters(): Promise<Roster[]>;
   /** Claims a team's deadline run for a day; false if it's been done (#183). */
   claimDeadline(groupId: number, date: string): Promise<boolean>;
+  /** A team's own LLM connection (#202), or null to use the instance's. */
+  teamLlm(groupId: number): Promise<TeamLlm | null>;
+  /** Sets or (null) clears a team's LLM connection. */
+  setTeamLlm(groupId: number, c: TeamLlm | null, by: number): Promise<void>;
   /** The prep items someone has ticked for a sprint (#204). */
   prepTicks(groupId: number, milestoneId: string, gitlabUserId: number): Promise<string[]>;
   /** Ticks or unticks one prep item. */
@@ -1175,6 +1189,44 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count;
   }
 
+  async teamLlm(groupId: number) {
+    const [row] = await this.sql<
+      {
+        provider: "openai" | "anthropic";
+        base_url: string;
+        api_key_enc: string | null;
+        model: string;
+        timeout_s: number;
+        updated_at: Date;
+      }[]
+    >`select provider, base_url, api_key_enc, model, timeout_s, updated_at
+      from team_llm where group_id = ${groupId}`;
+    return row
+      ? {
+          provider: row.provider,
+          baseUrl: row.base_url,
+          apiKeySealed: row.api_key_enc,
+          model: row.model,
+          timeoutSeconds: row.timeout_s,
+          updatedAt: row.updated_at.toISOString(),
+        }
+      : null;
+  }
+
+  async setTeamLlm(groupId: number, c: TeamLlm | null, by: number) {
+    if (!c) {
+      await this.sql`delete from team_llm where group_id = ${groupId}`;
+      return;
+    }
+    await this.sql`
+      insert into team_llm (group_id, provider, base_url, api_key_enc, model, timeout_s, updated_by)
+      values (${groupId}, ${c.provider}, ${c.baseUrl}, ${c.apiKeySealed}, ${c.model},
+        ${c.timeoutSeconds}, ${by})
+      on conflict (group_id) do update set provider = excluded.provider,
+        base_url = excluded.base_url, api_key_enc = excluded.api_key_enc, model = excluded.model,
+        timeout_s = excluded.timeout_s, updated_by = excluded.updated_by, updated_at = now()`;
+  }
+
   async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
     const rows = await this.sql<{ item_id: string }[]>`
       select item_id from prep_ticks
@@ -2067,6 +2119,16 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
     return true;
+  }
+
+  readonly #llm = new Map<number, TeamLlm>();
+  async teamLlm(groupId: number) {
+    const c = this.#llm.get(groupId);
+    return c ? { ...c } : null;
+  }
+  async setTeamLlm(groupId: number, c: TeamLlm | null, _by: number) {
+    if (c) this.#llm.set(groupId, { ...c, updatedAt: new Date().toISOString() });
+    else this.#llm.delete(groupId);
   }
 
   readonly #prep = new Set<string>();

@@ -15,6 +15,9 @@ export const AssistStatusSchema = z
     includeNames: z
       .boolean()
       .meta({ description: "Whether people's names are sent; otherwise they're replaced" }),
+    problem: z.string().nullable().default(null).meta({
+      description: "Why the team's own connection can't be used (#202), e.g. its key can't be read",
+    }),
   })
   .meta({ id: "AssistStatus" });
 export type AssistStatus = z.infer<typeof AssistStatusSchema>;
@@ -152,3 +155,62 @@ export function keptTokens(text: string): string[] {
     .map((m) => m[0])
     .sort();
 }
+
+/**
+ * A team's own LLM connection (#202), used for its assistance instead of the instance's. The
+ * key is never sent back, only whether one is set.
+ */
+export const LlmProviderSchema = z.enum(["openai", "anthropic"]).meta({
+  id: "LlmProvider",
+  description: "openai: any OpenAI-compatible endpoint (OpenAI, vLLM, Ollama, LM Studio…)",
+});
+
+export const TeamLlmSchema = z
+  .object({
+    source: z.enum(["team", "instance", "none"]).meta({
+      description: "Whose connection assistance uses: the team's, the instance's, or none",
+    }),
+    team: z
+      .object({
+        provider: LlmProviderSchema,
+        baseUrl: z.string(),
+        model: z.string(),
+        timeoutSeconds: z.number().int(),
+        keySet: z.boolean().meta({ description: "Whether an API key is stored (never shown)" }),
+      })
+      .nullable(),
+    instance: z.object({ model: z.string().nullable() }).meta({
+      description: "The instance's own connection, used when the team sets none",
+    }),
+    allowPrivate: z.boolean().meta({
+      description: "Whether this instance lets teams use endpoints on private network addresses",
+    }),
+  })
+  .meta({ id: "TeamLlm" });
+export type TeamLlm = z.infer<typeof TeamLlmSchema>;
+
+const llmFields = {
+  provider: LlmProviderSchema,
+  baseUrl: z.url().max(500).meta({ example: "https://api.openai.com/v1" }),
+  apiKey: z.string().max(500).nullable().optional().meta({
+    description: "A new key; null clears it; left out keeps the stored one",
+  }),
+  timeoutSeconds: z.number().int().min(5).max(600).default(120),
+};
+
+export const TeamLlmInputSchema = z
+  .object({ ...llmFields, model: z.string().trim().min(1).max(200) })
+  .meta({ id: "TeamLlmInput" });
+
+export const LlmTestInputSchema = z
+  .object({ ...llmFields, model: z.string().trim().max(200).optional() })
+  .meta({ id: "LlmTestInput" });
+
+export const LlmTestSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string().meta({ description: "What happened, in plain words" }),
+    models: z.array(z.string()).meta({ description: "The models the endpoint offers" }),
+  })
+  .meta({ id: "LlmTest" });
+export type LlmTest = z.infer<typeof LlmTestSchema>;
