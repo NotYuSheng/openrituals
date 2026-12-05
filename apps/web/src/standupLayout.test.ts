@@ -292,6 +292,7 @@ describe("asks for help (#134)", () => {
     entries,
     responses: [],
     conversation: { readReceipts: "auto" as const, reactions: [] },
+    views: [],
   });
   const ids = (asks: { gitlabUserId: number; date: string }[]) =>
     asks.map((e) => `${e.gitlabUserId} ${e.date}`);
@@ -346,6 +347,7 @@ describe("responses to standups (#146)", () => {
     days: ["2026-11-20", "2026-11-23", "2026-11-24"],
     people: [],
     conversation: { readReceipts: "auto" as const, reactions: [] },
+    views: [],
   };
   const entry = (gitlabUserId: number, rag: "green" | "amber" | "red") => ({
     gitlabUserId,
@@ -395,5 +397,25 @@ describe("responses to standups (#146)", () => {
       "1 reply",
       "2 help",
     ]);
+  });
+});
+
+describe("what's new to you (#182)", () => {
+  it("is everything until you open it, then what's posted or edited since", async () => {
+    const { newnessOf, viewedAtOf } = await import("./standupLayout.js");
+    const at = (createdAt: string, editedAt: string | null = null) => ({ createdAt, editedAt });
+    expect(newnessOf(at("2026-11-24T09:00:00Z"), null, false)).toBe("new");
+    expect(newnessOf(at("2026-11-24T09:00:00Z"), null, true)).toBeNull();
+    const seen = "2026-11-24T10:00:00Z";
+    expect(newnessOf(at("2026-11-24T09:00:00Z"), seen, false)).toBeNull();
+    // The same millisecond as the view may be just after it.
+    expect(newnessOf(at(seen), seen, false)).toBe("new");
+    expect(newnessOf(at("2026-11-24T11:00:00Z"), seen, false)).toBe("new");
+    expect(newnessOf(at("2026-11-24T09:00:00Z", "2026-11-24T10:30:00Z"), seen, false)).toBe(
+      "edited",
+    );
+    const feed = { views: [{ owner: 1, date: "2026-11-24", viewedAt: seen }] };
+    expect(viewedAtOf(feed, 1, "2026-11-24")).toBe(seen);
+    expect(viewedAtOf(feed, 2, "2026-11-24")).toBeNull();
   });
 });

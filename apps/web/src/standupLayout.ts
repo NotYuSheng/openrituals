@@ -63,6 +63,15 @@ export function currentSprint<
   return upcoming[0] ?? active[0] ?? null;
 }
 
+/** "Mon", for the record's squares (#182). */
+export const weekdayShort = (iso: string) =>
+  iso
+    ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+        weekday: "short",
+        timeZone: "UTC",
+      })
+    : "";
+
 export const dayLabel = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
     weekday: "short",
@@ -156,3 +165,35 @@ export function asksFor(feed: StandupFeed, username: string, today: string): Sta
     )
     .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 }
+
+/** What's new to you on an update (#182): since you last opened its page. */
+export type Newness = "new" | "edited" | null;
+
+/** When you last opened this update's page, if ever. */
+export function viewedAtOf(
+  feed: { views?: readonly { owner: number; date: string; viewedAt: string }[] },
+  owner: number,
+  date: string,
+): string | null {
+  return feed.views?.find((v) => v.owner === owner && v.date === date)?.viewedAt ?? null;
+}
+
+/**
+ * Whether something is new to you: posted (or edited) by someone else since you last opened
+ * the update's page; never opened, it's all new. Your own is never new to you.
+ */
+export function newnessOf(
+  item: { createdAt: string; editedAt: string | null },
+  viewedAt: string | null,
+  mine: boolean,
+): Newness {
+  if (mine) return null;
+  // Equal counts as new: times are to the millisecond, and one in the same millisecond as the
+  // view may have come just after it.
+  if (!viewedAt || item.createdAt >= viewedAt) return "new";
+  if (item.editedAt && item.editedAt >= viewedAt) return "edited";
+  return null;
+}
+
+/** How many replies a card in Team today shows: the latest few; the rest are on the page. */
+export const REPLIES_SHOWN = 3;

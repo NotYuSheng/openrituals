@@ -40,12 +40,14 @@ import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
+import { viewsRecorded } from "./Notifications.js";
 import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
+  NewBadge,
   ResponsesForYou,
   responsesForMe,
   StandupResponses,
@@ -57,9 +59,12 @@ import {
   currentSprint,
   dayLabel,
   MARK,
+  newnessOf,
   offReason,
   TICKET_CHOICES_SHOWN,
   ticketChoices,
+  viewedAtOf,
+  weekdayShort,
 } from "./standupLayout.js";
 
 /**
@@ -150,9 +155,13 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
   // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
     const n = ++feedSeq.current;
-    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
-      StandupFeedSchema.parse(v),
-    )
+    // After any update just opened is recorded, so it isn't still marked new (#182).
+    viewsRecorded()
+      .then(() =>
+        fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
+          StandupFeedSchema.parse(v),
+        ),
+      )
       .then((v) => {
         if (n !== feedSeq.current) return;
         setFeed(v);
@@ -1100,6 +1109,26 @@ function TeamToday({
       <h3 id="su-team-h" className="text-base font-bold">
         Team {isToday ? "today" : `on ${longDay(day)}`}
       </h3>
+      {/* What the squares on each card mean, before the cards (#182). */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="font-semibold">Standups, last {feed.days.length} days:</span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.posted)} />
+          Posted
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.missed)} />
+          Missed
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.off)} />
+          Off (no update expected)
+        </span>
+        <span className="flex items-center gap-1">
+          <span className={cn("size-3 rounded-sm", DOT.due)} />
+          Not posted yet
+        </span>
+      </div>
       {lead && unhelpedAsks(feed, day).length > 0 && (
         <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
           {unhelpedAsks(feed, day).length === 1
@@ -1137,11 +1166,25 @@ function TeamToday({
             ).filter(([, t]) => t)
           : [];
         const ctx = refContext(refTeam, entry?.tickets ?? []);
+        // New to you until you open the update's page (#182).
+        const viewedAt = entry ? viewedAtOf(feed, entry.gitlabUserId, entry.date) : null;
+        const fresh =
+          entry && !entry.notWorking
+            ? newnessOf(
+                { createdAt: entry.postedAt ?? entry.updatedAt, editedAt: entry.editedAt },
+                viewedAt,
+                entry.gitlabUserId === feed.me.gitlabUserId,
+              )
+            : null;
         return (
           <article
             key={p.gitlabUserId}
             aria-label={p.name}
-            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3.5"
+            className={cn(
+              "flex flex-col gap-2 rounded-xl border bg-card px-4 py-3.5",
+              "border-border",
+              fresh && "border-l-4 border-l-primary",
+            )}
           >
             <div className="flex items-center gap-2.5">
               <Avatar id={p.gitlabUserId} name={p.name} size={28} />
@@ -1159,9 +1202,15 @@ function TeamToday({
               ) : (
                 <span className="font-bold">{p.name}</span>
               )}
+              {fresh && (
+                <span className="ml-auto">
+                  <NewBadge kind={fresh} />
+                </span>
+              )}
               <span
                 className={cn(
-                  "ml-auto rounded-full px-2 py-0.5 text-xs font-semibold",
+                  "rounded-full px-2 py-0.5 text-xs font-semibold",
+                  !fresh && "ml-auto",
                   TONE[tag.tone],
                 )}
               >
@@ -1205,16 +1254,23 @@ function TeamToday({
                 entry={entry}
                 ctx={ctx}
                 onChanged={onChanged}
+                ownerUsername={p.username}
+                viewedAt={viewedAt}
               />
             )}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <span className="mr-1">Last {feed.days.length} days</span>
+            {/* Their standup record (not time off): each working day's square, its weekday under it. */}
+            <div className="flex items-end gap-1.5 text-xs text-muted-foreground">
+              <span className="mr-1 pb-3">Standups, last {feed.days.length} days</span>
               {p.marks.map((m, i) => (
                 <span
                   key={feed.days[i]}
                   title={`${dayLabel(feed.days[i] ?? "")}: ${MARK[m].label}`}
-                  className={cn("size-3.5 rounded", DOT[m])}
+                  className="flex flex-col items-center gap-0.5"
                 >
+                  <span className={cn("size-3.5 rounded", DOT[m])} />
+                  <span aria-hidden="true" className="text-[10px] leading-none">
+                    {weekdayShort(feed.days[i] ?? "")}
+                  </span>
                   <span className="sr-only">
                     {dayLabel(feed.days[i] ?? "")}: {MARK[m].label}
                   </span>
@@ -1224,24 +1280,6 @@ function TeamToday({
           </article>
         );
       })}
-      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.posted)} />
-          Posted
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.missed)} />
-          Missed
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.off)} />
-          Off (no update expected)
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.due)} />
-          Not posted yet
-        </span>
-      </div>
     </aside>
   );
 }

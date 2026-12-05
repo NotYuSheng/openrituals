@@ -8,11 +8,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { send } from "./api.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { Reactions, reactionGroups } from "./StandupReactions.js";
 import { type refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
+import { newnessOf, REPLIES_SHOWN } from "./standupLayout.js";
 
 /** What responses need to know: who's who, who you are, and the responses. */
 export type ResponsesSource = {
@@ -198,6 +200,15 @@ export function ResponsesForYou({
   );
 }
 
+/** "New" or "Edited" since you last opened the update (#182). */
+export function NewBadge({ kind }: { kind: "new" | "edited" }) {
+  return (
+    <span className="mr-1.5 rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">
+      {kind === "new" ? "New" : "Edited"}
+    </span>
+  );
+}
+
 export const DELETE_REPLY_QUESTION = "Delete your reply? This can't be undone.";
 
 /**
@@ -366,12 +377,18 @@ export function StandupResponses({
   entry,
   ctx,
   onChanged,
+  ownerUsername,
+  viewedAt = null,
 }: {
   feed: ResponsesSource;
   group: string;
   entry: Standup;
   ctx: ReturnType<typeof refContext>;
   onChanged: () => void;
+  /** For the link to the update's page, where every reply is (#182). */
+  ownerUsername: string;
+  /** When you last opened the update's page: what's since is marked new (#182). */
+  viewedAt?: string | null;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -398,6 +415,10 @@ export function StandupResponses({
   } = useConversation({ feed, group, entry, onChanged, onPage: false, root });
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
+  // Replies past the latest few that are new or edited to you (#182).
+  const hiddenNew = replies
+    .slice(0, Math.max(0, replies.length - REPLIES_SHOWN))
+    .filter((r) => newnessOf(r, viewedAt, r.author === me)).length;
 
   return (
     <div ref={root} className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
@@ -412,29 +433,59 @@ export function StandupResponses({
       )}
       {replies.length > 0 && (
         <ul aria-label="Replies" className="flex flex-col gap-1.5">
-          {replies.map((r) => (
-            <li key={r.id} className="flex flex-col gap-0.5">
-              <p className="text-ink-2">
-                <strong>{nameOf(feed, r.author)}:</strong>
-                {r.author === me && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="ml-1 h-auto min-h-11 px-1 align-baseline"
-                    disabled={busy}
-                    onClick={() => void deleteReply(window.confirm.bind(window), () => remove(r))}
-                  >
-                    Delete<span className="sr-only"> your reply</span>
-                  </Button>
-                )}
-                {/* No reactions yet: the add button ends the line instead of a row (#172). */}
-                {!reactionGroups(all, r.id, me).length && <> {reactionsOn(r.id, what(r), true)}</>}
-              </p>
-              {/* Markdown (#179), under the name and its actions. */}
-              <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
-              {reactionGroups(all, r.id, me).length > 0 && reactionsOn(r.id, what(r))}
+          {/* The latest few; every reply is on the update's page (#182). */}
+          {replies.length > REPLIES_SHOWN && (
+            <li>
+              <UpdateLink
+                group={group}
+                username={ownerUsername}
+                date={entry.date}
+                className="inline-flex min-h-11 items-center text-primary underline"
+              >
+                {replies.length - REPLIES_SHOWN} earlier{" "}
+                {replies.length - REPLIES_SHOWN === 1 ? "reply" : "replies"}
+                {/* New ones among them still say so (#182). */}
+                {hiddenNew > 0 && `, ${hiddenNew} new`}
+                <span className="sr-only"> on {owner} update</span>
+              </UpdateLink>
             </li>
-          ))}
+          )}
+          {replies.slice(-REPLIES_SHOWN).map((r) => {
+            const fresh = newnessOf(r, viewedAt, r.author === me);
+            return (
+              <li
+                key={r.id}
+                className={cn(
+                  "flex flex-col gap-0.5",
+                  // New to you until you open the update (#182): a mark and a word, not colour alone.
+                  fresh && "-mx-2 rounded-md border-l-4 border-primary bg-accent/40 px-2 py-1",
+                )}
+              >
+                <p className="text-ink-2">
+                  {fresh && <NewBadge kind={fresh} />}
+                  <strong>{nameOf(feed, r.author)}:</strong>
+                  {r.author === me && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="ml-1 h-auto min-h-11 px-1 align-baseline"
+                      disabled={busy}
+                      onClick={() => void deleteReply(window.confirm.bind(window), () => remove(r))}
+                    >
+                      Delete<span className="sr-only"> your reply</span>
+                    </Button>
+                  )}
+                  {/* No reactions yet: the add button ends the line instead of a row (#172). */}
+                  {!reactionGroups(all, r.id, me).length && (
+                    <> {reactionsOn(r.id, what(r), true)}</>
+                  )}
+                </p>
+                {/* Markdown (#179), under the name and its actions. */}
+                <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
+                {reactionGroups(all, r.id, me).length > 0 && reactionsOn(r.id, what(r))}
+              </li>
+            );
+          })}
         </ul>
       )}
       {receipts !== "off" && seen.length > 0 && (

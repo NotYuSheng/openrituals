@@ -238,6 +238,15 @@ set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any si
 API); an empty set turns reactions off. Accounts the team lists as not people can't react.
 Deleting a reply removes its reactions.
 
+In Team today each card shows the latest three replies, with a link to the rest on the update's
+page (#182). What's new to you is marked **New** (or **Edited**): someone else's update or reply
+posted or changed since you last opened that update's page, or all of it if you never have. It
+stays marked however long it's on screen, until you open the page (`POST
+/api/v1/standups/views`, recorded per person and update; the feed returns yours as `views`).
+Each card's record row names its days, and the legend above the cards says what the squares
+mean (posted, missed, no update expected, not posted yet): it's the standup record, not time
+off.
+
 ### Notifications
 
 People hear about conversations on standups (#173): a reply, an offer of help or a reaction

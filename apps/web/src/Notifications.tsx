@@ -9,12 +9,25 @@ import { UpdateLink } from "./StandupUpdate.js";
 export const NOTIFICATIONS_CHANGED = "openrituals:notifications";
 export const notificationsChanged = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
 
-/** Marks everything about one update read, as its page is opened. Quiet on failure. */
-export function readUpdate(group: string, gitlabUserId: number, date: string) {
+/**
+ * Opening an update's page: its notifications are read, and what's new in it is seen (#182),
+ * so Team today stops highlighting it. Quiet on failure.
+ */
+export function readUpdate(group: string, gitlabUserId: number, date: string, at?: string) {
   void send("POST", "/api/v1/notifications/read", { update: { group, gitlabUserId, date } })
     .then(notificationsChanged)
     .catch(() => undefined);
+  const view = send("POST", `/api/v1/standups/views?group=${encodeURIComponent(group)}`, {
+    owner: gitlabUserId,
+    date,
+    ...(at && { at }),
+  }).catch(() => undefined);
+  pending = Promise.all([pending, view]).then(() => undefined);
 }
+
+let pending: Promise<void> = Promise.resolve();
+/** Settles once views being recorded are stored, so Team today reads them back (#182). */
+export const viewsRecorded = () => pending;
 
 /** What happened, as a sentence (without the actor, who comes first in bold). */
 export function notificationSentence(n: Notification, me: number): string {

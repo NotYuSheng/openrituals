@@ -2287,6 +2287,49 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("remembers when you opened each update, for what's new to you (#182)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "Tests",
+      rag: "green",
+    });
+    const feed = async () =>
+      await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json();
+    const first = await feed();
+    expect(first.views).toEqual([]);
+    const sam = (first.people as { username: string; gitlabUserId: number }[]).find(
+      (p) => p.username === "sam",
+    )?.gitlabUserId;
+    const V = "/api/v1/standups/views?group=my-team";
+    const once = await (await as("jordan").send("POST", V, { owner: sam, date: day })).json();
+    expect((await feed()).views).toEqual([{ owner: sam, date: day, viewedAt: once.viewedAt }]);
+    // An earlier time never moves it back; a given time is used (the page's read time).
+    const earlier = await (
+      await as("jordan").send("POST", V, { owner: sam, date: day, at: "2026-11-23T08:00:00Z" })
+    ).json();
+    expect(earlier.viewedAt).toBe(once.viewedAt);
+    // Yours only; only an update that's there; ids in range.
+    expect(
+      (await (await as("alex").get(`/api/v1/standups?group=my-team&today=${day}`)).json()).views,
+    ).toEqual([]);
+    expect((await as("jordan").send("POST", V, { owner: sam, date: "2026-11-20" })).status).toBe(
+      404,
+    );
+    expect((await as("jordan").send("POST", V, { owner: 99999, date: day })).status).toBe(404);
+    expect((await as("jordan").send("POST", V, { owner: 1e20, date: day })).status).toBe(400);
+    // The update's page says when it was read, to send back.
+    const page = await (
+      await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+    ).json();
+    expect(typeof page.loadedAt).toBe("string");
+    const audited = (await (await as("jordan").get("/api/v1/audit")).json()).entries as {
+      path: string;
+    }[];
+    expect(audited.some((e) => e.path === "/api/v1/standups/views")).toBe(false);
+  });
+
   it("keeps what an edit leaves out, and today's status when an old day is edited (#178)", async () => {
     const { as, store } = await setup();
     const M = "gid://gitlab/Milestone/1";
