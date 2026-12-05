@@ -1,6 +1,7 @@
 import {
   CommitResultSchema,
   isSpike,
+  type LastSprint,
   type Milestone,
   MilestonesResponseSchema,
   type PlanItemInput,
@@ -290,8 +291,12 @@ export function PlanView({ group }: { group: string }) {
   };
 
   const planned = new Set(items.map((i) => i.ref));
-  const ready = (data?.candidates ?? []).filter((t) => !planned.has(t.ref) && t.remaining > 0);
-  const unrefined = (data?.candidates ?? []).filter((t) => !planned.has(t.ref) && !t.remaining);
+  // Ready first (#239): marked ready in refinement, then estimated but not marked, then the
+  // ones with no estimate (folded away).
+  const open = (data?.candidates ?? []).filter((t) => !planned.has(t.ref));
+  const ready = open.filter((t) => t.ready);
+  const notReady = open.filter((t) => !t.ready && t.remaining > 0);
+  const unrefined = open.filter((t) => !t.ready && !t.remaining);
   const days = (sec: number) => Math.round((sec / 3600 / (data?.hoursPerDay ?? 8)) * 10) / 10;
   const nameOf = (u: string) => data?.checks.people.find((p) => p.username === u)?.name ?? u;
   // Steps done so far, for the progress row.
@@ -391,6 +396,7 @@ export function PlanView({ group }: { group: string }) {
               Only Maintainers and Owners can change the plan.
             </p>
           )}
+          {data.lastSprint && <LastSprintCard last={data.lastSprint} group={group} />}
           <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold [&_input]:h-11 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-3">
             <label htmlFor="plan-goal">Sprint goal</label>
             <input
@@ -429,8 +435,8 @@ export function PlanView({ group }: { group: string }) {
               aria-labelledby="plan-ready-h"
             >
               <h4 id="plan-ready-h">
-                Ready backlog{" "}
-                <span className="text-sm text-muted-foreground">refined, with estimates</span>
+                Ready{" "}
+                <span className="text-sm text-muted-foreground">marked ready in refinement</span>
               </h4>
               {data.backlogTruncated && (
                 <p className="text-sm text-muted-foreground">
@@ -438,20 +444,44 @@ export function PlanView({ group }: { group: string }) {
                 </p>
               )}
               {ready.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nothing estimated left to plan.</p>
+                <p className="text-sm text-muted-foreground">
+                  None marked ready yet: mark them in the sprint session's backlog refinement.
+                </p>
               )}
               <ul className="mt-2 flex flex-col gap-2">
                 {ready.map((t) => (
                   <BacklogCard
                     key={t.ref}
                     t={t}
-                    est={`${days(t.remaining)} d`}
+                    est={t.remaining ? `${days(t.remaining)} d` : "no estimate"}
                     people={people}
                     lead={lead}
                     onAssign={(u) => assign(t.ref, u)}
                   />
                 ))}
               </ul>
+              {notReady.length > 0 && (
+                <>
+                  <h5 className="mt-4 mb-1 font-semibold" id="plan-notready-h">
+                    Not ready{" "}
+                    <span className="text-sm font-normal text-muted-foreground">
+                      estimated, not marked ready
+                    </span>
+                  </h5>
+                  <ul className="flex flex-col gap-2" aria-labelledby="plan-notready-h">
+                    {notReady.map((t) => (
+                      <BacklogCard
+                        key={t.ref}
+                        t={t}
+                        est={`${days(t.remaining)} d`}
+                        people={people}
+                        lead={lead}
+                        onAssign={(u) => assign(t.ref, u)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
               {lead && (
                 <p className="text-sm text-muted-foreground">
                   Drag a ticket onto a person to assign it.
@@ -466,7 +496,7 @@ export function PlanView({ group }: { group: string }) {
                     >
                       ▸
                     </span>
-                    Not estimated yet ({unrefined.length})
+                    Not ready, no estimate ({unrefined.length})
                   </summary>
                   <ul className="mt-2 flex flex-col gap-2">
                     {unrefined.map((t) => (
@@ -837,6 +867,15 @@ function BacklogCard({
         {t.title}
       </a>
       <div className="flex flex-wrap gap-1">
+        {t.ready ? (
+          <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok-ink">
+            Ready
+          </span>
+        ) : (
+          <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">
+            Not ready
+          </span>
+        )}
         {t.carryOver && (
           <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-ink-2">
             Carry-over
@@ -1062,5 +1101,71 @@ function PlanRow({
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * The sprint before, closed out (#239): what it delivered and where its unfinished tickets went
+ * by its session's decisions. Planning starts here.
+ */
+function LastSprintCard({ last, group }: { last: LastSprint; group: string }) {
+  const list = (label: string, items: LastSprint["delivered"]) =>
+    items.length > 0 && (
+      <div className="flex flex-col gap-0.5">
+        <span className="font-semibold">
+          {label} ({items.length})
+        </span>
+        <ul className="flex flex-col text-ink-2">
+          {items.map((t) => (
+            <li key={t.ref}>
+              {t.webUrl ? (
+                <a href={t.webUrl} target="_blank" rel="noreferrer noopener" className="underline">
+                  {t.ref}
+                </a>
+              ) : (
+                t.ref
+              )}{" "}
+              {t.title}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  const outcome =
+    last.goalOutcome && { met: "met", partly: "partly met", not_met: "not met" }[last.goalOutcome];
+  const session = new URLSearchParams({ group, milestone: last.milestone.id });
+  return (
+    <section
+      aria-labelledby="plan-last-h"
+      className="flex max-w-[720px] flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm"
+    >
+      <h4 id="plan-last-h" className="font-bold">
+        Closing {last.milestone.title}
+      </h4>
+      {last.goal && (
+        <p>
+          <span className="font-semibold">Its goal:</span> {last.goal}
+          {outcome ? ` (${outcome}${last.goalNote ? `: ${last.goalNote}` : ""})` : ""}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {list("Delivered", last.delivered)}
+        {list("Moved to this sprint", last.moved)}
+        {list("Back to the backlog", last.backlog)}
+        {list("Dropped (closed unfinished)", last.dropped)}
+      </div>
+      {last.undecided.length > 0 && (
+        <p className="rounded-md bg-warn-soft px-2.5 py-2 text-warn-ink">
+          {last.undecided.length} still open in {last.milestone.title} with no decision:{" "}
+          {last.undecided.map((t) => t.ref).join(", ")}.{" "}
+          <a href={`/rituals?${session}`} className="font-semibold underline">
+            Decide them in its sprint session
+          </a>
+        </p>
+      )}
+      {!last.sessionHeld && last.undecided.length === 0 && last.delivered.length === 0 && (
+        <p className="text-muted-foreground">Nothing recorded for it.</p>
+      )}
+    </section>
   );
 }

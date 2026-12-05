@@ -7,6 +7,7 @@ import {
   dayAvailability,
   eachDay,
   HOURS_PER_DAY,
+  type LastSprint,
   PlanInputSchema,
   type PlanItemInput,
   PlanningResponseSchema,
@@ -98,11 +99,12 @@ async function carriedOver(
   session: Session,
   team: Team,
   milestone: { id: string; startDate: string | null },
-): Promise<{ refs: Set<string>; open: SprintItem[] }> {
+): Promise<{ refs: Set<string>; open: SprintItem[]; last: LastSprint | null }> {
   const refs = new Set<string>();
   const open: SprintItem[] = [];
+  let last: LastSprint | null = null;
   const start = milestone.startDate;
-  if (!start) return { refs, open };
+  if (!start) return { refs, open, last };
   // Only the team's own milestones: a parent group's release isn't the last sprint.
   const own = (m: { webUrl: string | null }) => ownMilestone(m, team.group.path);
   try {
@@ -110,7 +112,7 @@ async function carriedOver(
     const previous = all
       .filter((m) => m.id !== milestone.id && m.dueDate && m.dueDate < start && own(m))
       .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""))[0];
-    if (!previous) return { refs, open };
+    if (!previous) return { refs, open, last };
     const { data } = await deps.sprints.sprint(session, team.group.path, previous.id);
     for (const i of data.items) {
       if (i.state !== "open") continue;
@@ -121,10 +123,39 @@ async function carriedOver(
     if (s?.nextMilestone === milestone.id) {
       for (const [ref, d] of Object.entries(s.decisions)) if (d === "move") refs.add(ref);
     }
+    // Closing it out (#239): what it delivered, and where its unfinished tickets went.
+    const plan = await stored(deps.availability.store.getPlan(team.group.id, previous.id));
+    const decisions = s?.decisions ?? {};
+    const byRef = new Map(data.items.map((i) => [i.ref, i]));
+    const brief = (ref: string) => {
+      const i = byRef.get(ref);
+      return { ref, title: i?.title ?? ref, webUrl: i?.webUrl ?? "" };
+    };
+    const decided = (d: string) =>
+      Object.entries(decisions)
+        .filter(([, x]) => x === d)
+        .map(([ref]) => brief(ref));
+    last = {
+      milestone: { id: previous.id, title: previous.title },
+      goal: plan?.status === "committed" ? plan.goal : "",
+      goalOutcome: s?.goalOutcome ?? null,
+      goalNote: s?.goalNote ?? "",
+      // Decisions are only made on unfinished tickets: a closed one decided "close" was dropped.
+      delivered: data.items
+        .filter((i) => i.state === "closed" && decisions[i.ref] !== "close")
+        .map((i) => brief(i.ref)),
+      moved: decided("move"),
+      backlog: decided("backlog"),
+      dropped: decided("close"),
+      undecided: data.items
+        .filter((i) => i.state === "open" && !decisions[i.ref])
+        .map((i) => brief(i.ref)),
+      sessionHeld: Object.keys(decisions).length > 0,
+    };
   } catch {
     // A help, not a must: planning works without it.
   }
-  return { refs, open };
+  return { refs, open, last };
 }
 
 /** Everything a plan is worked out from, read as the person. */
@@ -141,9 +172,14 @@ async function loadPlanning(
   });
   const backlog = await sprints.backlog(session, q.group);
   const carried = await carriedOver(deps, session, team, sprint.milestone);
+  const { settings } = readTeamSettings(
+    await stored(availability.store.getSettings(team.group.id)),
+  );
+  // Ready for a sprint, by the team's labels (#238): those go first in the picker (#239).
+  const readyLabels = settings.session.ready.labels;
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref)));
+    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels));
   for (const i of sprint.items) if (i.state === "open") add(i, true);
   // Tickets left open in the previous sprint can be planned too (they're carry-overs).
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
@@ -185,9 +221,6 @@ async function loadPlanning(
           (d) => dayAvailability(d, DEFAULT_PATTERN, [], input.holidays).available > 0,
         ).length
       : null;
-  const { settings } = readTeamSettings(
-    await stored(availability.store.getSettings(team.group.id)),
-  );
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
   // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
   // a long backlog never drops them from the plan.
@@ -231,6 +264,7 @@ async function loadPlanning(
     changes: planChanges(items, tickets),
     backlogTruncated: backlog.truncated,
     workingDays,
+    lastSprint: carried.last,
   };
 }
 
@@ -249,6 +283,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     canWrite: canWrite(session),
     hoursPerDay: HOURS_PER_DAY,
     backlogTruncated: p.backlogTruncated,
+    lastSprint: p.lastSprint,
     workingDays: p.workingDays,
   };
 }

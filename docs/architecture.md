@@ -379,11 +379,19 @@ tickets and the group's backlog), assignees and dates, and drop order (the last 
 first). Each person's planned work is measured against their available days and the team's
 load limit (`planning.loadLimit`, default 80%). The same checks and the list of GitLab changes
 (added to or taken out of the sprint, assignees, dates) update as the plan is edited, from the
-shared `planChecks` and `planChanges`. The board follows the design draft: a ready backlog
-(estimated tickets) to drag onto a person (or assign from each ticket's menu), a column per
+shared `planChecks` and `planChanges`. The board follows the design draft: the backlog to
+drag onto a person (or assign from each ticket's menu), Ready first (#239: tickets with one of
+the team's `session.ready` labels, then estimated ones marked "not ready", then unestimated
+ones folded away), a column per
 person with their availability in words and load line, badges (carry-over from the previous
 sprint, needs dates, drop first, spike over `planning.spikeCapDays`), and advisory checks
 (working patterns entered, a "drop first" ticket per person) that don't block writing.
+
+Planning opens by closing the last sprint (#239, `lastSprint` on `GET /api/v1/plans`): the
+team's milestone that ended last before this one starts, with its committed goal and the
+outcome its session gave it, what it delivered (closed, and not dropped by a "close"
+decision), and where its unfinished tickets went by its session's decisions (moved here,
+back to the backlog, dropped), plus any still open there with no decision.
 
 Plans are saved as drafts (`PUT /api/v1/plans`, leads only) and written with
 `POST /api/v1/plans/commit`: refused while a planned ticket has no dates or someone is over

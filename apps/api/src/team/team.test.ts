@@ -296,7 +296,8 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
   const milestones = [sprint2];
   // Writes the planning flow made, and the backlog it plans from.
   const writes: { id: string; change: unknown }[] = [];
-  const backlog = [ticket(7, [], 9 * 8 * H)];
+  // core#7 is marked ready for a sprint (#239).
+  const backlog = [{ ...ticket(7, [], 9 * 8 * H), labels: ["Workflow::Ready"] }];
   // planning.backlogCut hides the backlog (as if past its cap); onWrite runs during a write.
   const planning = {
     backlogCut: false,
@@ -3794,6 +3795,18 @@ describe("planning API", () => {
     expect(carry["my-team/core#9"]).toBe(true);
     expect(carry["my-team/core#7"]).toBe(false);
     expect(body.checks.spikeCapDays).toBe(2);
+    // Closing out Sprint 1 (#239): its session's decisions and what's left undecided.
+    expect(body.lastSprint).toMatchObject({
+      milestone: { title: "Sprint 1" },
+      moved: [{ ref: "my-team/core#3" }],
+      backlog: [],
+      dropped: [],
+      undecided: [{ ref: "my-team/core#9", title: "Ticket 9" }],
+      sessionHeld: true,
+    });
+    // Ready first (#239): a ticket with the team's Ready label says so.
+    const ready = body.candidates.filter((c: { ready: boolean }) => c.ready);
+    expect(ready.map((c: { ref: string }) => c.ref)).toEqual(["my-team/core#7"]);
     // Drop-first marks are saved and count per person.
     const saved = await (
       await as("jordan").send("PUT", plans, {
