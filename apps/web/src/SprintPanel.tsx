@@ -596,6 +596,7 @@ export function laneTimeOff(
           : ""
       }`,
       dates: from === to ? from : `${from} to ${to}`,
+      type: timeOffType(data.types, t.kind),
     });
     out.set(key, lane);
   }

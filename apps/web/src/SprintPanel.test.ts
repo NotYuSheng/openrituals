@@ -48,10 +48,27 @@ describe("roadmap lane extras", () => {
       },
     );
     expect(off.get("@alex")).toEqual([
-      { id: "a", startCol: 3, endCol: 6, row: 1, label: "Exam", dates: "2026-12-02 to 2026-12-04" },
+      expect.objectContaining({
+        id: "a",
+        startCol: 3,
+        endCol: 6,
+        row: 1,
+        label: "Exam",
+        dates: "2026-12-02 to 2026-12-04",
+      }),
       // Overlaps the exam: the next row down.
-      { id: "d", startCol: 4, endCol: 5, row: 2, label: "Leave (morning)", dates: "2026-12-03" },
+      expect.objectContaining({
+        id: "d",
+        startCol: 4,
+        endCol: 5,
+        row: 2,
+        label: "Leave (morning)",
+        dates: "2026-12-03",
+      }),
     ]);
+    // Each in its type's look (#150).
+    // Found among the team's types (a stand-in would have the plain "?" mark).
+    expect(off.get("@alex")?.map((o) => o.type.mark)).toEqual(["E", "L"]);
     expect(off.size).toBe(1);
   });
 
