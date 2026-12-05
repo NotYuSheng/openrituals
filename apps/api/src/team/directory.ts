@@ -1,3 +1,4 @@
+import { readTeamSettings } from "@openrituals/shared";
 import { z } from "zod";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -58,12 +59,22 @@ export class NotAMemberError extends Error {}
  * per person, so every availability request doesn't call GitLab.
  */
 export class TeamDirectory {
-  readonly #cache = new Map<string, { at: number; team: Team }>();
+  /** `all` keeps everyone, so a person the team hides (#132) can still use their own team. */
+  readonly #cache = new Map<string, { at: number; team: Team; all: Member[] }>();
 
   constructor(
     private readonly gitlab: GitLabClient,
     private readonly now: () => number = Date.now,
+    /** Usernames a team says aren't people (integration accounts, #132), by group ID. */
+    private readonly notPeople: (groupId: number) => Promise<readonly string[]> = async () => [],
   ) {}
+
+  /** Drops what's cached for a group, e.g. after its settings change. */
+  forget(groupId: number) {
+    for (const [key, hit] of this.#cache) {
+      if (hit.team.group.id === groupId) this.#cache.delete(key);
+    }
+  }
 
   /**
    * The team, with the caller among its members; NotAMemberError otherwise. Pass
@@ -76,13 +87,23 @@ export class TeamDirectory {
   ): Promise<{ team: Team; me: Member }> {
     const key = `${session.gitlabUserId}:${groupPath.toLowerCase()}`;
     const hit = fresh ? undefined : this.#cache.get(key);
-    let team = hit && this.now() - hit.at < TTL_MS ? hit.team : null;
-    if (!team) {
-      team = await this.#fetch(session, groupPath);
+    let entry = hit && this.now() - hit.at < TTL_MS ? hit : null;
+    if (!entry) {
+      const fetched = await this.#fetch(session, groupPath);
+      const hidden = new Set((await this.notPeople(fetched.group.id)).map((u) => u.toLowerCase()));
+      entry = {
+        at: this.now(),
+        all: fetched.members,
+        team: {
+          ...fetched,
+          members: fetched.members.filter((m) => !hidden.has(m.username.toLowerCase())),
+        },
+      };
       if (this.#cache.size > 1000) this.#cache.clear();
-      this.#cache.set(key, { at: this.now(), team });
+      this.#cache.set(key, entry);
     }
-    const me = team.members.find((m) => m.gitlabUserId === session.gitlabUserId);
+    const team = entry.team;
+    const me = entry.all.find((m) => m.gitlabUserId === session.gitlabUserId);
     if (!me) throw new NotAMemberError(`You're not a member of ${team.group.path}`);
     return { team, me };
   }
@@ -148,3 +169,9 @@ export class TeamDirectory {
     }
   }
 }
+
+/** A directory's notPeople, read from a team settings store (#132). */
+export const notPeopleFrom =
+  (store: { getSettings(groupId: number): Promise<unknown> }) =>
+  async (groupId: number): Promise<readonly string[]> =>
+    readTeamSettings(await store.getSettings(groupId)).settings.members.notPeople;

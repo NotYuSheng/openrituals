@@ -16,7 +16,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
-import { NotAMemberError, TeamDirectory } from "./team/directory.js";
+import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
 import { PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import {
@@ -120,9 +120,10 @@ if (auth && sessions && config.gitlab.publicUrl) {
   );
   if (!sql)
     console.warn("No database configured: availability is kept in memory and lost on restart.");
+  const teamStore = sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore();
   availability = {
-    directory: new TeamDirectory(client),
-    store: sql ? new PgAvailabilityStore(sql) : new MemoryAvailabilityStore(),
+    directory: new TeamDirectory(client, Date.now, notPeopleFrom(teamStore)),
+    store: teamStore,
     fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),
     postWebhook: (url, body) =>
       postWebhook(url, body, { allowPrivate: config.chatWebhookAllowPrivate }),

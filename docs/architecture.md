@@ -65,6 +65,13 @@ ones, as the signed-in person sees them (bots and blocked users are left out). R
 from GitLab: **Maintainers and Owners are leads**, everyone else is a member. Membership is
 cached for a minute per person for reads.
 
+Bots are left out by what GitLab says: its bot flag, and project, group and service-account
+token users (`project_12_bot_…`). Integrations that sign in as ordinary users (SonarQube,
+Renovate, a CI user) can't be told apart, so a lead lists them in Team settings → Members
+("accounts that aren't people", #132). They're then left out of the team everywhere
+OpenRituals lists people (Availability, capacity, Health, standups, reminders); nothing changes
+in GitLab, and such an account can still sign in and use its own team.
+
 Availability (working pattern, time off) is stored per person **within an organisation**:
 the top-level group. Someone in two teams under `my-org/` has one calendar, visible to the
 members of each of those teams, notes included. Anyone can change their own; leads can
