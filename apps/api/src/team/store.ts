@@ -174,6 +174,8 @@ export interface AvailabilityStore {
     date: string,
     keep: readonly number[],
   ): Promise<void>;
+  /** Withdraws a reply's mention notifications from people an edit took out (#178). */
+  dropReplyMentions(responseId: string, keep: readonly number[]): Promise<void>;
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
   /** Saves (or replaces) someone's standup for a day. */
@@ -932,6 +934,14 @@ export class PgAvailabilityStore implements AvailabilityStore {
         and response_id is null and not (recipient_id = any(${keep as number[]}::bigint[]))`;
   }
 
+  async dropReplyMentions(responseId: string, keep: readonly number[]) {
+    if (!UUID.test(responseId)) return;
+    await this.sql`
+      delete from notifications
+      where response_id = ${responseId}::uuid and kind = 'mention'
+        and not (recipient_id = any(${keep as number[]}::bigint[]))`;
+  }
+
   async notifications(recipient: number, limit: number) {
     const rows = await this.sql<NotificationRow[]>`
       select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
@@ -985,7 +995,10 @@ export class PgAvailabilityStore implements AvailabilityStore {
       on conflict (group_id, gitlab_user_id, date) do update set
         milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, rag = excluded.rag,
-        not_working = excluded.not_working, updated_at = now(), edited_at = now()
+        not_working = excluded.not_working, updated_at = now(),
+        -- After a "not working" mark, this is the first real post, not an edit.
+        posted_at = case when standups.not_working then now() else standups.posted_at end,
+        edited_at = case when standups.not_working then null else now() end
       returning ${this.sql.unsafe(STANDUP_COLUMNS)}`;
     return fromStandupRow(row as StandupRow);
   }
@@ -1648,6 +1661,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
   }
+  async dropReplyMentions(responseId: string, keep: readonly number[]) {
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      const n = this.#notifications[j];
+      if (n && n.responseId === responseId && n.kind === "mention" && !keep.includes(n.recipient)) {
+        this.#notifications.splice(j, 1);
+      }
+    }
+  }
   async unreadNotifications(recipient: number) {
     return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
   }
@@ -1718,8 +1739,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       ...s,
       tickets: [...s.tickets],
       updatedAt: now,
-      postedAt: before?.postedAt ?? now,
-      editedAt: before ? now : null,
+      // After a "not working" mark, this is the first real post, not an edit.
+      postedAt: before && !before.notWorking ? (before.postedAt ?? now) : now,
+      editedAt: before && !before.notWorking ? now : null,
     };
     this.#standups.set(key, { ...saved, groupId });
     return saved;

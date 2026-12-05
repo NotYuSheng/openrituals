@@ -448,7 +448,6 @@ export function StandupResponses({
             void add("reply", text).then((ok) => {
               if (!ok) return;
               setText("");
-              // On the update's own page the box stays open for the back and forth.
               setReplying(false);
             });
           }}

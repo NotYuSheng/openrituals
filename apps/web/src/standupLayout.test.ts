@@ -48,7 +48,6 @@ describe("offReason", () => {
       note: "",
       createdBy: 3,
       updatedAt: "2026-11-01T00:00:00Z",
-      editedAt: null,
     };
     expect(offReason(data({ timeOff: [exam] }), 3, "2026-11-25")).toBe("exam");
     // A morning off still leaves the afternoon to work.
@@ -67,7 +66,6 @@ describe("offReason", () => {
       note: "",
       createdBy: 3,
       updatedAt: "2026-11-01T00:00:00Z",
-      editedAt: null,
     };
     expect(offReason(data({ timeOff: [leave] }), 3, "2026-11-27")).toBe(
       "not one of your working days",

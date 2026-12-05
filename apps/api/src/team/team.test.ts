@@ -2234,6 +2234,10 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(
       alexNow.map((n: { kind: string; inReply: boolean }) => `${n.kind} ${n.inReply}`),
     ).toEqual(["mention true", "mention false"]);
+    // Taking the mention out of the reply withdraws it.
+    await as("jordan").send("PATCH", R, { text: "On it" });
+    const alexAfter = (await (await as("alex").get("/api/v1/notifications")).json()).notifications;
+    expect(alexAfter.map((n: { inReply: boolean }) => n.inReply)).toEqual([false]);
     // Only replies are edited.
     const help = await (
       await as("jordan").send("POST", "/api/v1/standups/responses?group=my-team", {
@@ -2249,6 +2253,60 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  it("keeps what an edit leaves out, and today's status when an old day is edited (#178)", async () => {
+    const { as, store } = await setup();
+    const M = "gid://gitlab/Milestone/1";
+    const put = await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      milestone: M,
+      done: "Parser",
+      next: "Tests",
+      blockers: "Today's note",
+      rag: "green",
+    });
+    expect(put.status).toBe(200);
+    const feed = await (
+      await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    const groupId = feed.group.id as number;
+    const sam = feed.me.gitlabUserId as number;
+    // An older day in the same sprint (posting only takes today, so it's stored directly).
+    await store.saveStandup(groupId, {
+      gitlabUserId: sam,
+      date: "2026-11-20",
+      milestone: M,
+      tickets: [],
+      done: "Old",
+      next: "Old next",
+      blockers: "Old blocker",
+      rag: "red",
+      notWorking: false,
+    });
+    const edit = await as("sam").send(
+      "PATCH",
+      "/api/v1/standups/mine/text?group=my-team&date=2026-11-20",
+      { blockers: "Old blocker, typo fixed" },
+    );
+    expect(edit.status).toBe(200);
+    // Left out: kept.
+    expect(await edit.json()).toMatchObject({
+      done: "Old",
+      next: "Old next",
+      blockers: "Old blocker, typo fixed",
+    });
+    // Today's status still stands.
+    expect((await store.reports(groupId, M)).get(sam)).toMatchObject({
+      level: "green",
+      note: "Today's note",
+    });
+    // Editing today's does update it.
+    await as("sam").send("PATCH", "/api/v1/standups/mine/text?group=my-team&date=2026-11-23", {
+      blockers: "Today's note, clearer",
+    });
+    expect((await store.reports(groupId, M)).get(sam)).toMatchObject({
+      note: "Today's note, clearer",
+    });
   });
 
   it("refuses a reaction whose reply is gone by the time it's saved (#172)", async () => {

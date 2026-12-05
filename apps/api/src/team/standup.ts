@@ -4,6 +4,7 @@ import {
   clip,
   DEFAULT_PATTERN,
   type MergeRequestChoice,
+  mentionsIn,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
@@ -867,7 +868,13 @@ export function registerStandupRoutes(
       }
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `reply on ${edited.date} edited`);
-      // Someone newly @mentioned hears about it (once: one notification per reply each).
+      // Someone newly @mentioned hears about it (once: one notification per reply each); someone
+      // the edit took out has theirs withdrawn.
+      const still = mentionsIn(
+        edited.text,
+        team.members.map((m) => m.username),
+      ).flatMap((u) => team.members.filter((m) => m.username === u).map((m) => m.gitlabUserId));
+      await stored(availability.store.dropReplyMentions(edited.id, still));
       await notifyResponse(availability, team, me, edited, true);
       return c.json(edited, 200);
     } catch (err) {
@@ -881,15 +888,23 @@ export function registerStandupRoutes(
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group, date } = c.req.valid("query");
-    const input = c.req.valid("json");
+    const body = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group);
-      const [before] = (
-        await stored(availability.store.standups(team.group.id, date, date))
+      // From that day on: the update itself, and whether a newer one has replaced it.
+      const mine = (
+        await stored(availability.store.standups(team.group.id, date, "9999-12-31"))
       ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+      const before = mine.find((e) => e.date === date);
       if (!before || before.notWorking) {
         return c.json({ error: "not_found", message: "You have no update that day to edit" }, 404);
       }
+      // A field left out keeps what it says.
+      const input = {
+        done: body.done ?? before.done,
+        next: body.next ?? before.next,
+        blockers: body.blockers ?? before.blockers,
+      };
       // The same rules as posting (#157, #134).
       const { standup } = await settingsOf(availability, team);
       if (standup.requireDoneNext && (!input.done.trim() || !input.next.trim())) {
@@ -918,8 +933,12 @@ export function registerStandupRoutes(
       }
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `standup ${date} edited`);
-      // Its blockers are the sprint's reported note, as when posting.
-      if (saved.milestone && saved.rag && saved.blockers) {
+      // Its blockers are the sprint's reported note, as when posting, unless a newer update in
+      // the sprint has said something since (editing an old day mustn't undo today's).
+      const newer = mine.some(
+        (e) => e.date > date && !e.notWorking && e.milestone === saved.milestone,
+      );
+      if (saved.milestone && saved.rag && saved.blockers && !newer) {
         await stored(
           availability.store.setReport(team.group.id, saved.milestone, me.gitlabUserId, {
             level: saved.rag,

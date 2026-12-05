@@ -21,7 +21,6 @@ const leave: TimeOff = {
   note: "",
   createdBy: 2,
   updatedAt: "2026-11-01T00:00:00Z",
-  editedAt: null,
 };
 const days = ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23", "2026-11-24"];
 

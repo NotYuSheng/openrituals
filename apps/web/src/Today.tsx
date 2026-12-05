@@ -586,7 +586,7 @@ function StandupForm({
       {existing && (
         <p className="text-sm text-muted-foreground">
           Posted at{" "}
-          {new Date(existing.updatedAt).toLocaleTimeString("en-GB", {
+          {new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
             hour: "2-digit",
             minute: "2-digit",
           })}
@@ -1014,7 +1014,8 @@ export function dayTag(
 ): { text: string; tone: "amber" | "red" | "green" | "plain" | "accent" } {
   if (entry?.notWorking) return { text: "Not working", tone: "plain" };
   if (entry?.rag) {
-    const t = new Date(entry.updatedAt).toLocaleTimeString("en-GB", {
+    // When it was posted; an edit later doesn't make it look late (#178).
+    const t = new Date(entry.postedAt ?? entry.updatedAt).toLocaleTimeString("en-GB", {
       hour: "2-digit",
       minute: "2-digit",
     });

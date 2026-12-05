@@ -468,7 +468,7 @@ export function UpdateThread({
             value={text}
             maxLength={1000}
             rows={3}
-            placeholder="Type # for an issue, ! for a merge request, @name to ask someone"
+            placeholder="#12 and !34 link to GitLab; @name asks someone"
             onChange={(e) => setText(e.target.value)}
           />
           {c.error && (

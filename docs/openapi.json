@@ -5219,20 +5219,17 @@
           "done": {
             "type": "string",
             "maxLength": 2000,
-            "default": "",
-            "description": "What got done"
+            "description": "What got done; left out: kept"
           },
           "next": {
             "type": "string",
             "maxLength": 2000,
-            "default": "",
-            "description": "What's next"
+            "description": "What's next; left out: kept"
           },
           "blockers": {
             "type": "string",
             "maxLength": 2000,
-            "default": "",
-            "description": "What's in the way, or what would help"
+            "description": "What's in the way, or what would help; left out: kept"
           }
         }
       },

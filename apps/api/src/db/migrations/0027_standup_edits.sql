@@ -1,5 +1,6 @@
 -- Editing standups and replies (#178): when an update was first posted (updated_at moves with
--- each change), and when an update or a reply was last edited.
+-- each change), and when an update or a reply was last edited. Existing updates get their last
+-- change as their posted time (the first one wasn't kept), with no edited mark.
 
 alter table standups add column posted_at timestamptz;
 update standups set posted_at = updated_at;

@@ -1,15 +1,9 @@
-import {
-  helpLabel,
-  type StandupEntry,
-  StandupEntrySchema,
-  sharedProject,
-} from "@openrituals/shared";
+import { type StandupEntry, StandupEntrySchema, sharedProject } from "@openrituals/shared";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
 import { readUpdate } from "./Notifications.js";
 import { openPage, pageHref } from "./nav.js";
-import { LinkedText } from "./StandupRefs.js";
 import { UpdateThread } from "./StandupThread.js";
 
 /** A link to one update's page (#162). */
@@ -22,8 +16,6 @@ export function openUpdate(group: string, username: string, date: string) {
   window.dispatchEvent(new PopStateEvent("popstate"));
   window.scrollTo(0, 0);
 }
-
-const RAG_NAME = { green: "Green", amber: "Amber", red: "Red" } as const;
 
 const longDay = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -141,15 +133,6 @@ export function StandupUpdatePage({ group }: { group: string }) {
     defaultProject: sharedProject(entry?.tickets ?? []),
     people: data.people.map((p) => p.username),
   };
-  const lines = entry
-    ? (
-        [
-          ["Done", entry.done],
-          ["Next", entry.next],
-          [helpLabel(entry.rag), entry.blockers],
-        ] as const
-      ).filter(([, t]) => t)
-    : [];
   return (
     <section aria-labelledby="update-h" className="flex max-w-[760px] flex-col gap-4 py-6">
       {back}

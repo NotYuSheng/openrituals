@@ -687,6 +687,10 @@ describe.skipIf(!url)("Postgres", () => {
     expect(edited).toMatchObject({ done: "a, more", blockers: "c", rag: "amber" });
     expect(edited?.editedAt).not.toBeNull();
     expect(await store.editStandupText(9, 4, "2026-11-26", base)).toBeNull();
+    // A real post after a "not working" mark is the first post, not an edit.
+    await store.saveStandup(9, { ...base, date: "2026-11-27", rag: null, notWorking: true });
+    const real = await store.saveStandup(9, { ...base, date: "2026-11-27" });
+    expect(real.editedAt).toBeNull();
     const reply = await store.addStandupResponse(9, {
       owner: 3,
       date: "2026-11-26",

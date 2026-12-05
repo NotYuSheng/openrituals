@@ -78,11 +78,18 @@ export const StandupSchema = z
 export type Standup = z.infer<typeof StandupSchema>;
 
 /** Changing what an update says, on any day (#178): due dates and tickets stay as posted. */
+const changed = (description: string) =>
+  z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .meta({ description: `${description}; left out: kept` });
 export const StandupTextEditSchema = z
   .object({
-    done: text("What got done"),
-    next: text("What's next"),
-    blockers: text("What's in the way, or what would help"),
+    done: changed("What got done"),
+    next: changed("What's next"),
+    blockers: changed("What's in the way, or what would help"),
   })
   .meta({ id: "StandupTextEdit" });
 export type StandupTextEdit = z.input<typeof StandupTextEditSchema>;
