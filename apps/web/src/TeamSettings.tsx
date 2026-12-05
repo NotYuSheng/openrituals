@@ -107,7 +107,7 @@ export function TeamSettingsDialog({
   const [accounts, setAccounts] = useState<TeamAccount[]>([]);
   useEffect(() => {
     let live = true;
-    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
+    fetchParsed(`/api/v1/team-settings/accounts?group=${encodeURIComponent(group)}`, (v) =>
       TeamAccountSchema.array().parse((v as { accounts?: unknown }).accounts ?? []),
     )
       .then((a) => live && setAccounts(a))
@@ -699,22 +699,32 @@ export function TeamSettingsDialog({
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Members</legend>
             {accounts.length > 0 && (
-              <div className="flex flex-col">
-                <span className="text-sm font-medium">
+              <fieldset className="flex flex-col">
+                <legend className="text-sm font-medium">
                   Accounts that aren't people (tick to leave out of the team)
-                </span>
+                </legend>
                 <ul className="flex max-h-60 flex-col overflow-y-auto">
-                  {accounts.map((a) => (
-                    <li key={a.username}>
-                      {check(
-                        `${a.name} (@${a.username})${a.looksLikeBot ? " · looks like a bot" : ""}`,
-                        listed.has(a.username.toLowerCase()),
-                        (on) => toggleAccount(a.username, on),
-                      )}
-                    </li>
-                  ))}
+                  {accounts.map((a, i) => {
+                    // Ids from the position, not the label: two labels can read alike.
+                    const aid = `${id}-acct-${i}`;
+                    return (
+                      <li key={a.username} className="flex min-h-11 items-center gap-3">
+                        <Checkbox
+                          id={aid}
+                          checked={listed.has(a.username.toLowerCase())}
+                          onCheckedChange={(v) => toggleAccount(a.username, v === true)}
+                        />
+                        <Label htmlFor={aid} className="font-normal">
+                          {a.name} (@{a.username})
+                          {a.looksLikeBot && (
+                            <span className="text-muted-foreground"> · looks like a bot</span>
+                          )}
+                        </Label>
+                      </li>
+                    );
+                  })}
                 </ul>
-              </div>
+              </fieldset>
             )}
             {field("Usernames left out (comma-separated)", (fid) => (
               <Input

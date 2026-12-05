@@ -174,11 +174,15 @@ export function looksLikeBot(username: string, name = ""): boolean {
   const u = username.toLowerCase();
   const n = name.toLowerCase();
   return (
-    /(^|[-_.])?bot$|[-_.]bot[-_.]|^bot[-_.]/.test(u) ||
+    // "bot" as its own part of the username (review-bot, ci_bot, bot.ci): not talbot or cabot.
+    /(^|[-_.])bot($|[-_.])/.test(u) ||
     /\bbot\b/.test(n) ||
-    /^(sonar(qube|cloud)?|renovate|dependabot|snyk|jenkins|gitlab[-_]?ci|ci[-_]?user|deploy(er)?|release[-_]?bot|semantic[-_]?release|danger)([-_.]|$)/.test(
+    // Tools whose names aren't also people's names, with any suffix (sonarqube-ci)...
+    /^(sonar(qube|cloud)?|renovate(bot)?|dependabot|snyk|gitlab[-_]?ci|ci[-_]?user|semantic[-_]?release)([-_.]|$)/.test(
       u,
-    )
+    ) ||
+    // ...and ones that are, only as the whole username (jenkins, not jenkins.mary).
+    /^(jenkins|danger|deploy(er)?)$/.test(u)
   );
 }
 

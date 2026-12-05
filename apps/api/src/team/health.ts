@@ -83,12 +83,21 @@ const SettingsResponseSchema = z
   .object({
     settings: TeamSettingsSchema,
     editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
-    accounts: z.array(TeamAccountSchema).default([]).meta({
-      description:
-        "The group's accounts (#68), people and those listed as not people, for leads to choose from",
-    }),
   })
   .meta({ id: "TeamSettingsResponse" });
+
+const accountsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/team-settings/accounts",
+  tags: ["team"],
+  summary:
+    "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+  request: { query: groupQuery },
+  responses: {
+    200: json(z.object({ accounts: z.array(TeamAccountSchema) }), "The accounts"),
+    ...errors,
+  },
+});
 
 const getSettingsRoute = createRoute({
   method: "get",
@@ -197,6 +206,31 @@ export function registerHealthRoutes(
     }
   });
 
+  // Only for leads' Team settings, on request: not with every settings read (#68).
+  app.openapi(accountsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      if (!me.lead) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: `Only Maintainers and Owners of ${team.group.path} can see this`,
+          },
+          403,
+        );
+      }
+      const settings = await settingsOf(availability, team);
+      return c.json({ accounts: teamAccounts(team, settings) }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(getSettingsRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -204,8 +238,7 @@ export function registerHealthRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group);
-      const settings = await settingsOf(availability, team);
-      return c.json({ settings, editable: me.lead, accounts: teamAccounts(team, settings) }, 200);
+      return c.json({ settings: await settingsOf(availability, team), editable: me.lead }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -290,7 +323,7 @@ export function registerHealthRoutes(
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       // Who counts as a person may have changed (#132).
       if (change.members) availability.directory.forget(team.group.id);
-      return c.json({ settings, editable: true, accounts: teamAccounts(team, settings) }, 200);
+      return c.json({ settings, editable: true }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

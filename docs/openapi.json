@@ -3225,30 +3225,6 @@
           "level"
         ]
       },
-      "TeamSettingsResponse": {
-        "type": "object",
-        "properties": {
-          "settings": {
-            "$ref": "#/components/schemas/TeamSettings"
-          },
-          "editable": {
-            "type": "boolean",
-            "description": "True for the group's Maintainers and Owners"
-          },
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TeamAccount"
-            },
-            "default": [],
-            "description": "The group's accounts (#68), people and those listed as not people, for leads to choose from"
-          }
-        },
-        "required": [
-          "settings",
-          "editable"
-        ]
-      },
       "TeamAccount": {
         "type": "object",
         "properties": {
@@ -3279,6 +3255,22 @@
           "avatarUrl",
           "notPerson",
           "looksLikeBot"
+        ]
+      },
+      "TeamSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/TeamSettings"
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "True for the group's Maintainers and Owners"
+          }
+        },
+        "required": [
+          "settings",
+          "editable"
         ]
       },
       "TeamSettingsChange": {
@@ -11134,6 +11126,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RagReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team-settings/accounts": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TeamAccount"
+                      }
+                    }
+                  },
+                  "required": [
+                    "accounts"
+                  ]
                 }
               }
             }

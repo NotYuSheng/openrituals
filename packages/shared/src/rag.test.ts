@@ -330,7 +330,16 @@ describe("accounts that look like integrations (#68)", () => {
       expect(looksLikeBot(u)).toBe(true);
     }
     expect(looksLikeBot("qa", "Quality Bot")).toBe(true);
-    for (const u of ["alex", "sam", "jordan", "abbott", "robotics-lead"]) {
+    for (const u of [
+      "alex",
+      "sam",
+      "jordan",
+      "talbot",
+      "cabot",
+      "robotics-lead",
+      "jenkins.mary",
+      "deploy.lee",
+    ]) {
       expect(looksLikeBot(u, "A person")).toBe(false);
     }
   });
