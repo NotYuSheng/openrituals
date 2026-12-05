@@ -532,7 +532,7 @@ export function registerDraftRoutes(
       return { outcome: "failed", result: `${AGENTS_OFF[d.kind]} any more` };
     }
     // Or stopped adding standups to tickets (#133).
-    if (d.kind === "ticket_comment" && !settings.standup.ticketComments) {
+    if (d.payload.kind === "ticket_comment" && !settings.standup.ticketComments) {
       return {
         outcome: "failed",
         result: "This team doesn't add standups to its tickets any more",
@@ -860,7 +860,7 @@ export function registerDraftRoutes(
   });
 }
 
-type GitLabWriteKind = "gitlab_issue" | "gitlab_change";
+type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment";
 
 /** The GitLab-changing routes an agent's request is drafted from, and what kind each is. */
 const GITLAB_WRITES: {
@@ -868,10 +868,11 @@ const GITLAB_WRITES: {
   kind: GitLabWriteKind | ((body: Record<string, unknown>) => GitLabWriteKind);
 }[] = [
   { match: /^\/api\/v1\/plans\/commit$/, kind: "gitlab_change" },
-  // The review's feedback (#236): a new ticket is an issue; a comment changes one.
+  // The review's feedback (#236): a new ticket is an issue; a comment is a ticket comment, so
+  // the team's setting for agents' comments applies.
   {
     match: /^\/api\/v1\/sessions\/feedback$/,
-    kind: (body) => (body.kind === "ticket" ? "gitlab_issue" : "gitlab_change"),
+    kind: (body) => (body.kind === "ticket" ? "gitlab_issue" : "ticket_comment"),
   },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
@@ -887,6 +888,12 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/retros/:id/actions/:actionId/approve",
 ];
 
+/** The start of a text, on one line, for a draft's title. */
+const excerpt = (text: string, n = 60) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > n ? `${line.slice(0, n - 1)}…` : line;
+};
+
 const kindOf = (w: (typeof GITLAB_WRITES)[number], body: Record<string, unknown>) =>
   typeof w.kind === "function" ? w.kind(body) : w.kind;
 
@@ -900,7 +907,7 @@ export async function agentRefusal(
   availability: AvailabilityDeps,
   session: Session,
   team: Team,
-  kind: "gitlab_issue" | "gitlab_change",
+  kind: GitLabWriteKind,
 ): Promise<{ error: "drafts_required" | "agents_off"; message: string } | null> {
   if (!session.via) return null;
   const mode = agentWrite(session, await settingsOf(availability, team), kind);
@@ -960,11 +967,12 @@ export async function describeWrite(
       if (!title) return null;
       return {
         kind,
-        title: `Create an issue from the review: ${title.length > 60 ? `${title.slice(0, 59)}…` : title}`,
+        title: `Create an issue from the review: ${excerpt(title)} (${excerpt(text, 30)})`,
         preview: `In the project of ${ref}\n\n${text}`,
       };
     }
-    return { kind, title: `Comment on ${ref} from the review`, preview: text };
+    // The text in the title: drafts with the same title replace each other.
+    return { kind, title: `Comment on ${ref} from the review: ${excerpt(text)}`, preview: text };
   }
   if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {
     if (!milestone) return null;

@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
 import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
+import { useUrlRequest } from "./nav.js";
 import { PlanView } from "./Plan.js";
 import {
   CopyMermaid,
@@ -154,6 +155,15 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     };
   }, [group]);
 
+  // A link can ask for a sprint (?milestone=, e.g. from the session's review, #236): opened
+  // once, then taken out of the address so the person's own choice sticks.
+  const [wanted, wantedDone] = useUrlRequest("milestone", "roadmap");
+  useEffect(() => {
+    if (!wanted || milestones.kind !== "ok") return;
+    if (milestones.value.milestones.some((m) => m.id === wanted)) setMilestone(wanted);
+    wantedDone();
+  }, [wanted, wantedDone, milestones]);
+
   const loadMilestones = useCallback((g: string) => {
     if (!g) return;
     const seq = ++milestonesSeq.current;
@@ -164,12 +174,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
       .then((value) => {
         if (seq !== milestonesSeq.current) return;
         setMilestones({ kind: "ok", value });
-        // A link can ask for a sprint (?milestone=, e.g. from the session's review, #236).
-        const asked = new URLSearchParams(window.location.search).get("milestone");
-        const first =
-          value.milestones.find((m) => m.id === asked) ??
-          value.milestones.find((m) => m.state === "active") ??
-          value.milestones[0];
+        const first = value.milestones.find((m) => m.state === "active") ?? value.milestones[0];
         setMilestone((current) =>
           value.milestones.some((m) => m.id === current) ? current : (first?.id ?? ""),
         );

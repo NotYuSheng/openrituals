@@ -443,8 +443,9 @@ unfinished tickets show the blocker last said in a standup since the sprint star
 roadmap on the sprint's overdue tickets (the roadmap takes `?milestone=`), and the tickets
 being moved on are listed. Feedback is taken as a comment on the shown ticket or as a new ticket
 in its project (`POST /api/v1/sessions/feedback`, by a lead, with the api scope; audited).
-From an API token it's drafted for approval like other GitLab changes (a comment as
-`gitlab_change`, a new ticket as `gitlab_issue`), unless the team lets agents write at once. Follow-ups get an owner from the team and a date, and are ticked off. All of
+From an API token it's drafted for approval like other GitLab writes (a comment as a ticket
+comment, a new ticket as an issue, each under the team's setting for agents), unless the team
+lets agents write that at once. Follow-ups get an owner from the team and a date, and are ticked off. All of
 it is kept with the session (`review`, changed under the session's lock) and goes in the
 summary, which the panel also copies for stakeholders who weren't there.
 

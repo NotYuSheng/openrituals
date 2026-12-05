@@ -335,7 +335,7 @@ export function registerSessionRoutes(
     group: string,
     milestone: string,
     write = false,
-    kind: "gitlab_issue" | "gitlab_change" = "gitlab_change",
+    kind: "gitlab_issue" | "gitlab_change" | "ticket_comment" = "gitlab_change",
   ) {
     const d = ready();
     if (!d) return null;
@@ -411,14 +411,12 @@ export function registerSessionRoutes(
         group,
         milestone,
         true,
-        body.kind === "ticket" ? "gitlab_issue" : "gitlab_change",
+        body.kind === "ticket" ? "gitlab_issue" : "ticket_comment",
       );
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
       const now = await load(d, session, team, me, m, false, timeZone);
-      const from = body.ref ?? now.tickets[0]?.ref;
-      if (!from)
-        throw new Refusal(400, "invalid_request", "Say which ticket (or project) it's about");
+      const from = body.ref;
       // About this session's work: a comment on one of its tickets, a new ticket in one of
       // its tickets' projects.
       if (!now.tickets.some((t) => t.ref === from)) {
@@ -426,52 +424,59 @@ export function registerSessionRoutes(
       }
       const t = ticketPath(from);
       const footer = `\n\n_From the sprint review of ${m.title}, via OpenRituals._`;
-      let ref: string;
-      let url: string | null;
-      if (body.kind === "comment") {
-        const res = await deps.gitlab.fetch(
-          session,
-          `/api/v4/projects/${t.project}/${t.kind}/${t.iid}/notes`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ body: `${body.text}${footer}` }),
-          },
-        );
-        if (!res.ok)
-          throw new Refusal(
-            400,
-            "invalid_request",
-            `GitLab didn't take the comment (${res.status})`,
-          );
-        ref = from;
-        url = now.tickets.find((x) => x.ref === from)?.webUrl ?? null;
-      } else {
-        if (!body.title) throw new Refusal(400, "invalid_request", "A new ticket needs a title");
-        const res = await deps.gitlab.fetch(session, `/api/v4/projects/${t.project}/issues`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ title: body.title, description: `${body.text}${footer}` }),
-        });
-        if (!res.ok)
-          throw new Refusal(
-            400,
-            "invalid_request",
-            `GitLab didn't create the ticket (${res.status})`,
-          );
-        const made = (await res.json()) as { iid: number; web_url?: string };
-        ref = `${t.projectPath}#${made.iid}`;
-        url = made.web_url ?? null;
+      if (body.kind === "ticket" && !body.title) {
+        throw new Refusal(400, "invalid_request", "A new ticket needs a title");
       }
-      // GitLab has it now: a failure to record it mustn't read as "not taken", or a retry
-      // would write it twice.
-      let recorded = true;
+      const res =
+        body.kind === "comment"
+          ? await deps.gitlab.fetch(
+              session,
+              `/api/v4/projects/${t.project}/${t.kind}/${t.iid}/notes`,
+              {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ body: `${body.text}${footer}` }),
+              },
+            )
+          : await deps.gitlab.fetch(session, `/api/v4/projects/${t.project}/issues`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ title: body.title, description: `${body.text}${footer}` }),
+            });
+      if (!res.ok) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          body.kind === "comment"
+            ? `GitLab didn't take the comment (${res.status})`
+            : `GitLab didn't create the ticket (${res.status})`,
+        );
+      }
+      // GitLab has it now: nothing after this may read as "not taken", or a retry would write
+      // it twice. A failure from here on is said in the answer, with the session as it was.
+      let ref = from;
+      let url = now.tickets.find((x) => x.ref === from)?.webUrl ?? null;
+      c.set("auditGroup", team.group.path);
       try {
+        if (body.kind === "ticket") {
+          const made = (await res.json()) as { iid: number; web_url?: string };
+          ref = `${t.projectPath}#${made.iid}`;
+          url = made.web_url ?? null;
+        }
+        c.set(
+          "auditDetail",
+          body.kind === "comment"
+            ? `review feedback on ${ref}`
+            : `review feedback: new ticket ${ref}`,
+        );
+        // The first change to a session keeps the agenda it started from (the team's), as PATCH.
+        const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
         await stored(
           d.availability.store.saveSession(
             team.group.id,
             m.id,
             {
+              ...(!saved && { agenda: now.agenda }),
               reviewChange: {
                 feedback: {
                   id: crypto.randomUUID(),
@@ -486,22 +491,20 @@ export function registerSessionRoutes(
             me.gitlabUserId,
           ),
         );
+        return c.json(
+          { ...(await load(d, session, team, me, m, false, timeZone)), notice: null },
+          200,
+        );
       } catch {
-        recorded = false;
+        c.set("auditDetail", `review feedback (${body.kind}) on ${from}, not recorded`);
+        return c.json(
+          {
+            ...now,
+            notice: `GitLab has it${ref === from && body.kind === "ticket" ? "" : ` (${ref})`}, but it couldn't be added to the session's record`,
+          },
+          200,
+        );
       }
-      c.set("auditGroup", team.group.path);
-      c.set(
-        "auditDetail",
-        body.kind === "comment"
-          ? `review feedback on ${ref}`
-          : `review feedback: new ticket ${ref}`,
-      );
-      // Unrecorded, the session as it was (the store may be down): said, never an error.
-      const state = recorded ? await load(d, session, team, me, m, false, timeZone) : now;
-      const notice = recorded
-        ? null
-        : `GitLab has it (${ref}), but it couldn't be added to the session's record`;
-      return c.json({ ...state, notice }, 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
@@ -577,9 +580,14 @@ export function registerSessionRoutes(
           ),
         );
       }
-      // The review's record (#236): about tickets in this session; owners from the team.
+      // The review's record (#236): what's added is about tickets in this session; taking a
+      // flag or note off is always allowed, even for a ticket that has left it since.
       const inSession = (ref: string) => now.tickets.some((t) => t.ref === ref);
-      for (const ref of [body.deviation?.ref, body.flag?.ref].filter(Boolean) as string[]) {
+      const adding = [
+        body.deviation?.note.trim() ? body.deviation.ref : null,
+        body.flag?.on ? body.flag.ref : null,
+      ];
+      for (const ref of adding.filter(Boolean) as string[]) {
         if (!inSession(ref))
           throw new Refusal(400, "invalid_request", `${ref} isn't in ${m.title}`);
       }

@@ -51,6 +51,19 @@ export function ReviewPanel({
   const [deviation, setDeviation] = useState("");
   const [feedback, setFeedback] = useState("");
   const [title, setTitle] = useState("");
+  // Where a new ticket goes: a project of the sprint's tickets, the shown ticket's by default.
+  const projects = new Map<string, string>();
+  for (const x of s.tickets.filter((x) => x.inMilestone)) {
+    const path = x.ref.replace(/[#!]\d+$/, "");
+    if (!projects.has(path)) projects.set(path, x.ref);
+  }
+  const [project, setProject] = useState("");
+  const shownProject = t?.ref.replace(/[#!]\d+$/, "") ?? "";
+  const target = projects.has(project)
+    ? project
+    : projects.has(shownProject)
+      ? shownProject
+      : ([...projects.keys()][0] ?? "");
   const [status, setStatus] = useState("");
   const name = (u: string | null) =>
     u ? (s.people.find((p) => p.username === u)?.name ?? u) : null;
@@ -71,7 +84,11 @@ export function ReviewPanel({
       CriteriaSchema.parse(v),
     )
       .then((c) => setCriteria((x) => ({ ...x, [shown]: c })))
-      .catch(() => setCriteria((x) => ({ ...x, [shown]: "failed" })));
+      .catch(() => {
+        // Asked again the next time it's shown: the failure may have passed.
+        asked.current.delete(shown);
+        setCriteria((x) => ({ ...x, [shown]: "failed" }));
+      });
   }, [shown, q]);
 
   const give = async (kind: "comment" | "ticket", ref: string) => {
@@ -303,6 +320,21 @@ export function ReviewPanel({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
+          <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
+            New ticket in
+          </Label>
+          <select
+            id={`${id}-proj`}
+            className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+            value={target}
+            onChange={(e) => setProject(e.target.value)}
+          >
+            {[...projects.keys()].map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -319,9 +351,12 @@ export function ReviewPanel({
               variant="outline"
               className="min-h-11"
               disabled={
-                busy || !feedback.trim() || !title.trim() || !s.canWrite || !(t ?? s.tickets[0])
+                busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
               }
-              onClick={() => void give("ticket", (t ?? s.tickets[0])?.ref ?? "")}
+              onClick={() => {
+                const ref = projects.get(target);
+                if (ref) void give("ticket", ref);
+              }}
             >
               New ticket
             </Button>

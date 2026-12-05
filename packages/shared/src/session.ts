@@ -284,7 +284,6 @@ export const FeedbackInputSchema = z
       .string()
       .min(1)
       .max(300)
-      .optional()
       .meta({ description: "For a comment, the ticket; for a new ticket, one in its project" }),
     title: z
       .string()

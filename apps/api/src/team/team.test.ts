@@ -4785,10 +4785,21 @@ describe("sprint session API", () => {
     expect(viaToken.status).toBe(202);
     const draft = await viaToken.json();
     expect(draft).toMatchObject({
-      kind: "gitlab_change",
-      title: `Comment on ${core1} from the review`,
+      kind: "ticket_comment",
+      title: `Comment on ${core1} from the review: From the bot`,
       changeIn: { page: "session" },
     });
+    // A second comment on the same ticket is its own draft, not a replacement.
+    const second = await app.request(FB, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "comment", ref: core1, text: "Another point" }),
+    });
+    expect(second.status).toBe(202);
+    const pending = (await (await as("jordan").get("/api/v1/drafts")).json()).drafts.filter(
+      (x: { status: string }) => x.status === "pending",
+    );
+    expect(pending.length).toBe(2);
     expect(gl.state.notes.length).toBe(notesBefore);
     // Approved from the lead's browser, it's written as them.
     const approved = await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`, {});
@@ -4802,6 +4813,8 @@ describe("sprint session API", () => {
       text: "x",
     });
     expect(elsewhere.status).toBe(400);
+    // Without a ticket it's refused, never put on an arbitrary one.
+    expect((await as("jordan").send("POST", FB, { kind: "comment", text: "x" })).status).toBe(400);
     // Ticking a follow-up resends its owner; unchanged, it isn't checked again.
     await patch(as, "jordan", { followup: { ...f, id: "f4" } });
     const ticked = await patch(as, "jordan", { followup: { ...f, id: "f4", done: true } });

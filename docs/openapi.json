@@ -4428,6 +4428,7 @@
         },
         "required": [
           "kind",
+          "ref",
           "text"
         ]
       },
