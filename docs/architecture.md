@@ -235,8 +235,11 @@ the same links and @mentions), **I'll help** on an amber or red update (shown to
 the team as "Helping: …"; once per person, and can be taken back) and **Seen**, a read receipt
 (#171). The team chooses read receipts in Team settings → Standups: **automatic** (the default:
 opening someone's update on its page, or having it on screen in Team today for two seconds,
-records that you saw it), **manual** (a Seen button) or **off** (none are recorded or shown, and
-the API refuses new ones). Your own updates and days off are never marked seen. Anyone in the team can
+records that you saw it), **manual** (a Mark as seen button) or **off** (none are recorded or
+shown, and the API refuses new ones). Your own updates and days off are never marked seen. As
+in email, the action says what it will do: **Mark as seen** or **Mark as unseen** (#193), and
+"Seen by" says when each person saw it ("Jordan at 14:40", with the day when it wasn't the
+update's own). Anyone in the team can
 **react** with an emoji to an update or to a reply on it (#172): once per emoji per person,
 clicked again to take back, each showing who reacted. The add button offers the team's quick
 set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any single emoji is accepted from the

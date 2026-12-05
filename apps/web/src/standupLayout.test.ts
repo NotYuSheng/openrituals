@@ -268,7 +268,7 @@ describe("asks for help (#134)", () => {
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
     entries,
     responses: [],
-    conversation: { readReceipts: "auto" as const, reactions: [], deadline: null },
+    conversation: { readReceipts: "auto" as const, reactions: [], deadline: null, timeZone: null },
     views: [],
   });
   const ids = (asks: { gitlabUserId: number; date: string }[]) =>
@@ -323,7 +323,7 @@ describe("responses to standups (#146)", () => {
     },
     days: ["2026-11-20", "2026-11-23", "2026-11-24"],
     people: [],
-    conversation: { readReceipts: "auto" as const, reactions: [], deadline: null },
+    conversation: { readReceipts: "auto" as const, reactions: [], deadline: null, timeZone: null },
     views: [],
   };
   const entry = (gitlabUserId: number, rag: "green" | "amber" | "red") => ({
@@ -548,7 +548,12 @@ describe("Team today's roster (#199)", () => {
       ],
       entries: [entry(2, "green"), entry(3, "amber")],
       responses: [],
-      conversation: { readReceipts: "auto" as const, reactions: [], deadline: "09:30" },
+      conversation: {
+        readReceipts: "auto" as const,
+        reactions: [],
+        deadline: "09:30",
+        timeZone: null,
+      },
       views: [],
     } as unknown as Parameters<typeof rosterGroups>[0];
     const g = rosterGroups(feed, "2026-12-07", () => null);

@@ -504,6 +504,11 @@ export const StandupConversationSchema = z
       .nullable()
       .default(null)
       .meta({ description: "The team's standup deadline, HH:MM in its time zone (#183)" }),
+    timeZone: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "The team's time zone, for which day a time falls on (#193)" }),
   })
   .meta({ id: "StandupConversation" });
 export type StandupConversation = z.infer<typeof StandupConversationSchema>;

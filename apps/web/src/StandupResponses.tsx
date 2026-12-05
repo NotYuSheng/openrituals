@@ -47,6 +47,23 @@ export function shouldRecordSeen(
   );
 }
 
+/**
+ * Whether the Mark as seen / unseen button shows (#171, #193): always in manual mode; in
+ * automatic mode, to take yours back, to mark it again after that, or where this browser can't
+ * tell what's on screen.
+ */
+export function seenToggleShown(s: {
+  receipts: StandupConversation["readReceipts"];
+  seen: boolean;
+  undone: boolean;
+  onPage: boolean;
+  canWatch: boolean;
+}): boolean {
+  if (s.receipts === "manual") return true;
+  if (s.receipts !== "auto") return false;
+  return s.seen || s.undone || (!s.onPage && !s.canWatch);
+}
+
 /** Whether this browser can tell when an update is on screen (else: the Seen button). */
 export const canWatchViews = () => typeof IntersectionObserver !== "undefined";
 
@@ -242,7 +259,9 @@ export function useConversation({
   const [ownSeen, setOwnSeen] = useState<StandupResponse | null>(null);
   // Once you take your receipt back, it isn't sent again for this update.
   const [undone, setUndone] = useState(false);
-  const stored = all.filter((r) => r.kind === "seen");
+  // Your receipt as just taken back, hidden at once (before the feed reloads, #193).
+  const [removed, setRemoved] = useState<string | null>(null);
+  const stored = all.filter((r) => r.kind === "seen" && r.id !== removed);
   const seen = ownSeen && !stored.some((r) => r.author === me) ? [...stored, ownSeen] : stored;
   const replies = all.filter((r) => r.kind === "reply");
   const myHelp = helping.find((r) => r.author === me);
@@ -272,9 +291,13 @@ export function useConversation({
   });
   // The Seen toggle: always in manual mode; in automatic mode, to take yours back, or where
   // this browser can't tell what's on screen.
-  const seenToggle =
-    receipts === "manual" ||
-    (receipts === "auto" && (Boolean(mySeen) || (!onPage && !canWatchViews())));
+  const seenToggle = seenToggleShown({
+    receipts,
+    seen: Boolean(mySeen),
+    undone,
+    onPage,
+    canWatch: canWatchViews(),
+  });
 
   /** Whether it worked: a failed send keeps what was typed. */
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {
@@ -322,11 +345,29 @@ export function useConversation({
   const remove = (r: StandupResponse) =>
     act(() => send("DELETE", `/api/v1/standups/responses/${r.id}?${q}`));
 
+  // Each way, the button follows what the server said, at once (#193); a failure changes nothing.
   const toggleSeen = () => {
-    if (!mySeen) return void add("seen");
-    setUndone(true);
-    setOwnSeen(null);
-    void remove(mySeen);
+    if (busy) return;
+    if (!mySeen) {
+      void act(async () => {
+        const r = (await send("POST", `/api/v1/standups/responses?${q}`, {
+          owner: entry.gitlabUserId,
+          date: entry.date,
+          kind: "seen",
+          text: "",
+        })) as StandupResponse;
+        setOwnSeen(r);
+        setRemoved(null);
+      });
+      return;
+    }
+    const target = mySeen;
+    void act(() => send("DELETE", `/api/v1/standups/responses/${target.id}?${q}`)).then((ok) => {
+      if (!ok) return;
+      setUndone(true);
+      setOwnSeen(null);
+      setRemoved(target.id);
+    });
   };
   return {
     me,
