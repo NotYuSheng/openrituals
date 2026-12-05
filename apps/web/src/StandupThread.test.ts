@@ -26,3 +26,20 @@ describe("the thread (#178)", () => {
     expect(items.map((i) => i.id)).toEqual(["a", "b", "c"]);
   });
 });
+
+describe("seen, and when (#193)", () => {
+  it("says the time on the update's day, and the day too otherwise", async () => {
+    const { seenWhen } = await import("./StandupThread.js");
+    const at = (iso: string) => {
+      const d = new Date(iso);
+      return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    };
+    const local = (iso: string) => {
+      const d = new Date(iso);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const iso = "2026-12-07T06:40:00Z";
+    expect(seenWhen(iso, local(iso))).toBe(`at ${at(iso)}`);
+    expect(seenWhen(iso, "2026-01-01")).toMatch(new RegExp(`^on .+ at ${at(iso)}$`));
+  });
+});

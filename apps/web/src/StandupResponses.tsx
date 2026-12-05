@@ -274,7 +274,8 @@ export function useConversation({
   // this browser can't tell what's on screen.
   const seenToggle =
     receipts === "manual" ||
-    (receipts === "auto" && (Boolean(mySeen) || (!onPage && !canWatchViews())));
+    // …and after you unmark it, to mark it seen again (#193).
+    (receipts === "auto" && (Boolean(mySeen) || undone || (!onPage && !canWatchViews())));
 
   /** Whether it worked: a failed send keeps what was typed. */
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {

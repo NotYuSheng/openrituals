@@ -4,7 +4,7 @@ import {
   type StandupResponse,
   StandupSchema,
 } from "@openrituals/shared";
-import { Eye, HandHelping } from "lucide-react";
+import { Eye, EyeOff, HandHelping } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -39,6 +39,16 @@ export function stamp(iso: string, day: string): string {
   const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   if (local === day) return time;
   return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+}
+
+/**
+ * Who has seen an update and when (#193): "Jordan at 14:40", or "Alex on Tue 8 Dec at 09:05"
+ * when it wasn't the update's own day.
+ */
+export function seenWhen(at: string, day: string): string {
+  const s = stamp(at, day);
+  const comma = s.lastIndexOf(", ");
+  return comma < 0 ? `at ${s}` : `on ${s.slice(0, comma)} at ${s.slice(comma + 2)}`;
 }
 
 /** The whole time, for a title (hover) and screen readers. */
@@ -508,7 +518,15 @@ export function UpdateThread({
         {c.receipts !== "off" && c.seen.length > 0 && (
           <li className="flex items-center gap-2 pl-1 text-sm text-muted-foreground sm:pl-12">
             <Eye className="size-4" aria-hidden="true" />
-            Seen by {c.seen.map((r) => name(r.author)).join(", ")}
+            <span>
+              Seen by{" "}
+              {c.seen.map((r, i) => (
+                <span key={r.id} title={full(r.createdAt)}>
+                  {i > 0 && ", "}
+                  {name(r.author)} {seenWhen(r.createdAt, entry.date)}
+                </span>
+              ))}
+            </span>
           </li>
         )}
       </ol>
@@ -570,11 +588,21 @@ export function UpdateThread({
                 variant="outline"
                 size="sm"
                 className="min-h-11"
-                aria-pressed={Boolean(c.mySeen)}
                 disabled={c.busy}
                 onClick={c.toggleSeen}
               >
-                {c.mySeen ? (c.receipts === "auto" ? "Seen ✓ (undo)" : "Seen ✓") : "Seen"}
+                {/* As in email: the action says what it will do (#193). */}
+                {c.mySeen ? (
+                  <>
+                    <EyeOff aria-hidden="true" />
+                    Mark as unseen
+                  </>
+                ) : (
+                  <>
+                    <Eye aria-hidden="true" />
+                    Mark as seen
+                  </>
+                )}
               </Button>
             )}
             <Button
