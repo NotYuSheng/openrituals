@@ -59,6 +59,10 @@ export type NotificationsRead = z.input<typeof NotificationsReadSchema>;
 /** How long a reply's text is kept in its notification. */
 export const NOTIFICATION_TEXT = 200;
 
+/** Text cut to a length in characters, never inside an emoji's surrogate pair. */
+export const clip = (text: string, n = NOTIFICATION_TEXT) =>
+  text.length <= n ? text : Array.from(text).slice(0, n).join("");
+
 /**
  * Who hears about a new response, and as what: one notification each, the most specific
  * winning (a mention over a reply to your update over a reply in a conversation you're in).
@@ -110,7 +114,7 @@ export function updateMentions(
   for (const p of people) {
     if (p.gitlabUserId === author) continue;
     const where = fields.find((f) => mentionsIn(f, [p.username]).length > 0);
-    if (where) out.push({ gitlabUserId: p.gitlabUserId, text: where.slice(0, NOTIFICATION_TEXT) });
+    if (where) out.push({ gitlabUserId: p.gitlabUserId, text: clip(where) });
   }
   return out;
 }

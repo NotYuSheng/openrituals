@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationRecipients, updateMentions } from "./notifications.js";
+import { clip, notificationRecipients, updateMentions } from "./notifications.js";
 
 const people = [
   { gitlabUserId: 1, username: "alex" },
@@ -68,5 +68,12 @@ describe("mentions in an update (#173)", () => {
       { gitlabUserId: 3, text: "Review from @jordan and @alex" },
     ]);
     expect(updateMentions(["Talked to @sam"], 2, people)).toEqual([]); // yourself
+  });
+});
+
+describe("clip (#173)", () => {
+  it("cuts by characters, never inside an emoji", () => {
+    expect(clip(`${"a".repeat(199)}🎉🎉`)).toBe(`${"a".repeat(199)}🎉`);
+    expect(clip("short")).toBe("short");
   });
 });

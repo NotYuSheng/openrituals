@@ -2136,6 +2136,31 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(
       (await as("alex").send("POST", "/api/v1/notifications/read", { all: true, ids: [] })).status,
     ).toBe(400);
+    // Reading your notifications changes only your own view: no audit entries.
+    const audited = (await (await as("alex").get("/api/v1/audit")).json()).entries as {
+      path: string;
+    }[];
+    expect(audited.some((e) => e.path === "/api/v1/notifications/read")).toBe(false);
+
+    // An edit that takes a mention out withdraws it; so does a day that becomes not working.
+    const put = (blockers: string, notWorking = false) =>
+      as("jordan").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        next: "Tests",
+        blockers,
+        rag: notWorking ? null : "green",
+        notWorking,
+      });
+    const fromJordan = async (who: Who) =>
+      ((await list(who)).notifications as { kind: string; update: { username: string } }[]).filter(
+        (n) => n.kind === "mention" && n.update.username === "jordan",
+      ).length;
+    expect((await put("@alex and @sam")).status).toBe(200);
+    expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([1, 1]);
+    await put("@sam only");
+    expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([0, 1]);
+    await put("", true);
+    expect(await fromJordan("sam")).toBe(0);
   });
 
   it("refuses a reaction whose reply is gone by the time it's saved (#172)", async () => {

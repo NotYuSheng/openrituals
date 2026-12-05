@@ -80,7 +80,10 @@ export function StandupUpdatePage({ group }: { group: string }) {
     load();
   }, [load]);
   // Opening an update reads its notifications (#173).
-  const readKey = data ? `${data.group.path}\n${data.person.gitlabUserId}\n${date}` : null;
+  // Only from what's loaded: while the next update loads, `data` is still the last one.
+  const readKey = data?.entry
+    ? `${data.group.path}\n${data.person.gitlabUserId}\n${data.entry.date}`
+    : null;
   useEffect(() => {
     if (!readKey) return;
     const [g = "", id = "", d = ""] = readKey.split("\n");

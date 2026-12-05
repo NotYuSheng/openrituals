@@ -1,9 +1,9 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   addDays,
+  clip,
   DEFAULT_PATTERN,
   type MergeRequestChoice,
-  NOTIFICATION_TEXT,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
@@ -978,7 +978,7 @@ export function registerStandupRoutes(
           notWorking: input.notWorking,
         }),
       );
-      if (!saved.notWorking) await notifyMentions(availability, team, me, saved);
+      await notifyMentions(availability, team, me, saved);
       // The standup's answer is what Health shows as reported for the sprint.
       // Blockers become its note; with none, a note written in Health stays.
       if (milestone && saved.rag) {
@@ -1086,7 +1086,8 @@ async function notifyResponse(
     );
     const onThis = day.filter((x) => x.owner === saved.owner && x.id !== saved.id);
     const reply = saved.on ? onThis.find((x) => x.id === saved.on) : undefined;
-    const owner = team.members.find((m) => m.gitlabUserId === saved.owner);
+    // Among everyone: a hidden account's update still has a conversation (#132).
+    const owner = team.everyone.find((m) => m.gitlabUserId === saved.owner);
     if (!owner) return;
     const who = notificationRecipients({
       kind: saved.kind,
@@ -1109,7 +1110,7 @@ async function notifyResponse(
           date: saved.date,
           responseId: saved.id,
           onReply: Boolean(reply),
-          text: saved.text.slice(0, NOTIFICATION_TEXT),
+          text: clip(saved.text),
         })),
       ),
     );
@@ -1126,10 +1127,17 @@ async function notifyMentions(
   saved: Standup,
 ): Promise<void> {
   try {
-    const found = updateMentions(
-      [saved.done, saved.next, saved.blockers],
-      author.gitlabUserId,
-      team.members,
+    const found = saved.notWorking
+      ? []
+      : updateMentions([saved.done, saved.next, saved.blockers], author.gitlabUserId, team.members);
+    // Mentions an edit took out (or a day now off) are withdrawn.
+    await stored(
+      availability.store.dropUpdateMentions(
+        team.group.id,
+        author.gitlabUserId,
+        saved.date,
+        found.map((m) => m.gitlabUserId),
+      ),
     );
     if (!found.length) return;
     await stored(

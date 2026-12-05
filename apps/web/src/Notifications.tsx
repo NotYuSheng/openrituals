@@ -58,9 +58,12 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
         NotificationsSchema.parse(x),
       );
       setList(v.notifications);
-      if (v.unread > 0) {
-        await send("POST", "/api/v1/notifications/read", { all: true });
-        notificationsChanged();
+      // Only those shown: any arriving meanwhile, or past this list, stay unread.
+      const shown = v.notifications.filter((n) => !n.read).map((n) => n.id);
+      if (shown.length > 0) {
+        void send("POST", "/api/v1/notifications/read", { ids: shown })
+          .then(notificationsChanged)
+          .catch(() => undefined); // quiet: they stay unread and show again
       }
     } catch (err) {
       setError((err as Error).message);

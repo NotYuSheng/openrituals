@@ -56,7 +56,7 @@ export interface NewNotification {
 export type NotificationsWhich =
   | { ids: readonly string[] }
   | { all: true }
-  | { update: { groupPath: string; owner: number; date: string } };
+  | { update: { groupId: number; owner: number; date: string } };
 
 export class UnknownTypeError extends Error {
   constructor(readonly kind: string) {
@@ -150,6 +150,16 @@ export interface AvailabilityStore {
   notifications(recipient: number, limit: number): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
+  /**
+   * Withdraws an update's mention notifications from people it no longer mentions (an edit
+   * took them out, or the day became not working).
+   */
+  dropUpdateMentions(
+    groupId: number,
+    owner: number,
+    date: string,
+    keep: readonly number[],
+  ): Promise<void>;
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
   /** Saves (or replaces) someone's standup for a day. */
@@ -875,6 +885,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
     }
   }
 
+  async dropUpdateMentions(groupId: number, owner: number, date: string, keep: readonly number[]) {
+    await this.sql`
+      delete from notifications
+      where group_id = ${groupId} and owner_id = ${owner} and date = ${date}::date
+        and response_id is null and not (recipient_id = any(${keep as number[]}::bigint[]))`;
+  }
+
   async notifications(recipient: number, limit: number) {
     const rows = await this.sql<NotificationRow[]>`
       select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
@@ -905,7 +922,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
           : await this.sql`
               update notifications set read_at = now()
               where recipient_id = ${recipient} and read_at is null
-                and lower(group_path) = lower(${which.update.groupPath})
+                and group_id = ${which.update.groupId}
                 and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
     return res.count;
   }
@@ -1554,6 +1571,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         }),
       );
   }
+  async dropUpdateMentions(groupId: number, owner: number, date: string, keep: readonly number[]) {
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      const n = this.#notifications[j];
+      if (
+        n &&
+        n.responseId === null &&
+        n.groupId === groupId &&
+        n.owner.gitlabUserId === owner &&
+        n.date === date &&
+        !keep.includes(n.recipient)
+      ) {
+        this.#notifications.splice(j, 1);
+      }
+    }
+  }
   async unreadNotifications(recipient: number) {
     return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
   }
@@ -1566,7 +1598,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           ? which.ids.includes(n.id)
           : "all" in which
             ? true
-            : n.groupPath.toLowerCase() === which.update.groupPath.toLowerCase() &&
+            : n.groupId === which.update.groupId &&
               n.owner.gitlabUserId === which.update.owner &&
               n.date === which.update.date;
       if (hit) {

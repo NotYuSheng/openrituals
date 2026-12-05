@@ -62,18 +62,18 @@ export function registerNotificationRoutes(
     const body = c.req.valid("json");
     try {
       const me = session.gitlabUserId;
+      // By the group's id, so it still matches after the group is renamed.
+      const groupId = body.update
+        ? (await availability.directory.team(session, body.update.group)).team.group.id
+        : null;
       await stored(
         availability.store.readNotifications(
           me,
           body.ids
             ? { ids: body.ids }
-            : body.update
+            : body.update && groupId !== null
               ? {
-                  update: {
-                    groupPath: body.update.group,
-                    owner: body.update.gitlabUserId,
-                    date: body.update.date,
-                  },
+                  update: { groupId, owner: body.update.gitlabUserId, date: body.update.date },
                 }
               : { all: true },
         ),

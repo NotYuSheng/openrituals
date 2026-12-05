@@ -699,12 +699,17 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.unreadNotifications(3)).toBe(1);
     expect(
       await store.readNotifications(3, {
-        update: { groupPath: "MY-TEAM", owner: 3, date: "2026-11-25" },
+        update: { groupId: 8, owner: 3, date: "2026-11-25" },
       }),
     ).toBe(1);
     expect(await store.unreadNotifications(3)).toBe(0);
     expect(await store.readNotifications(5, { ids: ["not-a-uuid"] })).toBe(0);
     expect(await store.readNotifications(5, { all: true })).toBe(1);
+    // A mention an edit took out is withdrawn; ones kept stay.
+    await store.addNotifications([{ ...mention, recipient: 6 }]);
+    await store.dropUpdateMentions(8, 3, "2026-11-25", [6]);
+    expect(await store.notifications(5, 10)).toEqual([]);
+    expect(await store.notifications(6, 10)).toHaveLength(1);
     // The reply goes, and its notification with it; adding for a gone response adds nothing.
     await store.deleteStandupResponse(8, reply?.id as string, 4);
     expect(await store.notifications(3, 10)).toEqual([]);
