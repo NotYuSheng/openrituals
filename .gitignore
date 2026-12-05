@@ -19,3 +19,6 @@ compose.override.yaml
 # A local run of the GitLab API probe; the recorded results are named per edition
 scripts/gitlab-probe/results-local*.txt
 ui-audit/
+
+# Stray screenshots at the repo root (#217)
+/*.png
