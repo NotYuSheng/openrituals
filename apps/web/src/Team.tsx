@@ -497,8 +497,8 @@ function Patterns({
 }) {
   const rows = buildGrid(data, today).rows;
   const mark = (v: number) => (v === 1 ? "Works" : v === 0.5 ? "Half" : "Off");
-  // Saturday and Sunday only when someone works them.
-  const shown = rows.some((r) => r.person.pattern[5] || r.person.pattern[6]) ? 7 : 5;
+  // Every day, the weekend too, so it's clear it can be set (Off unless someone works it).
+  const shown = 7;
   return (
     <section
       aria-labelledby="pat-h"
