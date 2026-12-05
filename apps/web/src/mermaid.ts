@@ -4,7 +4,7 @@ import {
   type SprintItem,
   type StatusLabels,
 } from "@openrituals/shared";
-import { statusOf } from "./roadmapLayout.js";
+import { hiddenSet, personOf, statusOf } from "./roadmapLayout.js";
 
 /**
  * A Mermaid gantt chart of the sprint, grouped by person, for pasting into a GitLab milestone
@@ -19,7 +19,10 @@ export function toMermaid(
   today: string,
   items: SprintItem[] = sprint.items,
   statusLabels: StatusLabels = DEFAULT_STATUS_LABELS,
+  /** Accounts that aren't people (#132): grouped as the Roadmap groups them. */
+  notPeople: readonly string[] = [],
 ): string {
+  const hidden = hiddenSet(notPeople);
   const lines = [
     "```mermaid",
     "gantt",
@@ -32,7 +35,7 @@ export function toMermaid(
   const byPerson = new Map<string, { name: string; items: SprintItem[] }>();
   for (const item of items) {
     if (!item.dueDate) continue;
-    const person = item.assignees[0];
+    const person = personOf(item, hidden);
     const key = person ? `@${person.username}` : "";
     const entry = byPerson.get(key) ?? {
       name: person?.name || person?.username || "Unassigned",

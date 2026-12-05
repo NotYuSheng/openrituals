@@ -131,6 +131,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     if (!group) return;
     let live = true;
     setStatusLabels(DEFAULT_STATUS_LABELS);
+    setNotPeople([]);
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
     )
@@ -563,6 +564,7 @@ function RoadmapSection({
             // The whole filtered view, closed tickets included: the toggle only tidies the chart.
             full.lanes.flatMap((l) => l.bars.map((b) => b.item)),
             statusLabels,
+            notPeople,
           )}
           filtered={view.filter !== "all"}
         />

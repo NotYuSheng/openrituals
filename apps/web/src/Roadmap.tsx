@@ -135,7 +135,8 @@ export function Roadmap({
   groupBy?: GroupBy;
   filter?: Filter;
   /** Precomputed layout, when the caller already built one. */
-  layout?: RoadmapLayout;
+  /** Built by the caller with the team's status labels and people (buildRoadmap). */
+  layout: RoadmapLayout;
   /** Time off per lane key (person lanes), drawn on the lane's header row. */
   offByLane?: ReadonlyMap<string, LaneOff[]> | undefined;
   /** Capacity line per lane key (person lanes). */
@@ -143,7 +144,7 @@ export function Roadmap({
   /** Closed tickets left off the chart by the toggle. */
   hiddenClosed?: number;
 }) {
-  const r = layout ?? buildRoadmap(sprint, today, { groupBy, filter });
+  const r = layout;
   const n = r.days.length;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))

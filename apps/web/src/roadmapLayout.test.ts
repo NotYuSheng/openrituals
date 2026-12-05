@@ -275,5 +275,7 @@ describe("accounts that aren't people (#132)", () => {
       "Alex: 1",
       "Unassigned: 2",
     ]);
+    // A bot-only ticket is a planning gap: nobody (who's a person) has it.
+    expect(r.tray.map((t) => `${t.item.iid} ${t.missing.join(",")}`)).toEqual(["2 assignee"]);
   });
 });
