@@ -591,6 +591,8 @@ function Agenda({
                         disabled={busy}
                         onClick={() =>
                           void onChange({
+                            // Refused if a lead started the session since this showed.
+                            ifNotStarted: true,
                             agenda: s.agenda.map((x) =>
                               x.id === a.id ? { ...x, minutes: suggest } : x,
                             ),
@@ -804,6 +806,10 @@ function Header({
   const [slotBad, setSlotBad] = useState(false);
   const [slotHint, setSlotHint] = useState("");
   useEffect(() => setSlot(saved), [saved]);
+  // The slot as last saved, for putting back after a failed save (another lead may have
+  // saved a newer one meanwhile).
+  const latest = useRef(saved);
+  latest.current = saved;
   const message = [
     status || (s.exportedAt ? `Notes last exported ${exportedText(s.exportedAt)}.` : ""),
     s.lead && !s.canWrite ? "Exporting needs OpenRituals to have write access to GitLab." : "",
@@ -851,17 +857,19 @@ function Header({
               setSlotBad(e.target.validity.badInput);
             }}
             onBlur={() => {
-              const n = slot.trim() === "" ? null : Math.round(Number(slot));
-              if (slotBad || (n !== null && (Number.isNaN(n) || n < 5 || n > 480))) {
+              // Checked as typed, before rounding: 4.6 isn't a 5-minute slot.
+              const raw = slot.trim() === "" ? null : Number(slot);
+              if (slotBad || (raw !== null && (Number.isNaN(raw) || raw < 5 || raw > 480))) {
                 setSlot(saved);
                 setSlotBad(false);
                 setSlotHint("A slot is 5 to 480 minutes; kept as it was.");
                 return;
               }
               setSlotHint("");
+              const n = raw === null ? null : Math.round(raw);
               if (n !== s.slotMinutes) {
                 void onChange({ slotMinutes: n }).then((ok) => {
-                  if (!ok) setSlot(saved);
+                  if (!ok) setSlot(latest.current);
                 });
               }
             }}

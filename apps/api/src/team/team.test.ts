@@ -4947,7 +4947,7 @@ describe("sprint session API", () => {
   });
 
   it("suggests the review's time from presenters and stakeholders, against the slot (#240)", async () => {
-    const { as, planning } = await setup();
+    const { as, planning, store } = await setup();
     // core#1 (sam), core#2 (sam, jordan) and core#3 (a contractor outside the team) done.
     planning.closed = [1, 2, 3];
     const before = await (await as("jordan").get(S)).json();
@@ -4962,6 +4962,15 @@ describe("sprint session API", () => {
     // A suggestion only: the agenda is the lead's.
     expect(after.agenda[0].minutes).toBe(30);
     expect((await patch(as, "jordan", { slotMinutes: 2 })).status).toBe(400);
+    // Use, after another lead started the session: refused, and the session keeps running.
+    await patch(as, "jordan", { current: 0 });
+    const late = await patch(as, "jordan", { ifNotStarted: true, agenda: after.agenda });
+    expect(late.status).toBe(400);
+    expect((await (await as("jordan").get(S)).json()).current).toBe(0);
+    // And under the store's lock, for a start that lands between the check and the save.
+    await expect(
+      store.saveSession(5, "gid://gitlab/Milestone/1", { ifNotStarted: true, notes: "x" }, 4),
+    ).rejects.toThrow("The session has started");
     expect((await patch(as, "sam", { stakeholders: false })).status).toBe(403);
   });
 

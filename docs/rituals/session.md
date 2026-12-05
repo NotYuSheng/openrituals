@@ -40,7 +40,10 @@ session is held; if it has to move (a day off), schedule it for another day and 
 They also give the **slot** booked (in minutes) and whether **stakeholders are coming**: the
 agenda shows its total against the slot, warning before it overruns, and suggests the
 Review's time (15 minutes, about 3 more per person with finished work to show, at most 45;
-10 more with stakeholders). **Use** takes the suggestion; the agenda can always be edited.
+10 more with stakeholders). **Use** takes the suggestion. It shows to the lead before the
+session starts (not in present mode), once someone has finished work to show, and when the
+Review's time differs from it. After the session starts, change times with **Edit agenda**;
+saving an edited agenda stops the running part.
 
 **1. Sprint Review (~30 min).** Stakeholders join if they can.
 

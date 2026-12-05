@@ -374,6 +374,10 @@ export const SessionChangeSchema = z
     }),
     scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
     stakeholders: z.boolean().optional().meta({ description: "Stakeholders are coming (#240)" }),
+    ifNotStarted: z.boolean().optional().meta({
+      description:
+        "Refuse the change if the session has started (#240): a suggestion taken from a screen that didn't know",
+    }),
     slotMinutes: z.number().int().min(5).max(480).nullable().optional().meta({
       description: "The slot booked for the session, in minutes; null clears (#240)",
     }),

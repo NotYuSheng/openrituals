@@ -5246,6 +5246,10 @@
             "type": "boolean",
             "description": "Stakeholders are coming (#240)"
           },
+          "ifNotStarted": {
+            "type": "boolean",
+            "description": "Refuse the change if the session has started (#240): a suggestion taken from a screen that didn't know"
+          },
           "slotMinutes": {
             "type": [
               "integer",

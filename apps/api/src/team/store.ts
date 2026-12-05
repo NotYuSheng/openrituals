@@ -505,7 +505,12 @@ export type SessionChange = Partial<StoredSession> & {
   stepChanges?: Record<string, boolean>;
   /** One change to the review's record (#236), applied under the lock. */
   reviewChange?: ReviewChange;
+  /** Only while the session hasn't started (#240): checked under the lock. */
+  ifNotStarted?: boolean;
 };
+
+/** A change sent with `ifNotStarted` met a session that had started (#240). */
+export class SessionStartedError extends Error {}
 
 export interface StoredSession {
   agenda: AgendaItem[];
@@ -888,8 +893,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ...rest } = change;
+      const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ifNotStarted, ...rest } =
+        change;
       const base = row ? fromSessionRow(row) : NEW_SESSION;
+      if (ifNotStarted && base.current >= 0) {
+        throw new SessionStartedError("The session has started");
+      }
       const next = {
         ...base,
         ...rest,
@@ -1877,9 +1886,10 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
-    const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ...rest } =
+    const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ifNotStarted, ...rest } =
       structuredClone(change);
     const base = this.#sessions.get(key) ?? NEW_SESSION;
+    if (ifNotStarted && base.current >= 0) throw new SessionStartedError("The session has started");
     const next = {
       ...base,
       ...rest,
