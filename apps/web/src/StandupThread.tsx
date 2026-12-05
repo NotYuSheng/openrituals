@@ -5,13 +5,14 @@ import {
   StandupSchema,
   zonedNow,
 } from "@openrituals/shared";
-import { Eye, EyeOff, HandHelping } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { Eye, EyeOff, HandHelping, Pencil, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
+import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { reactionGroups } from "./StandupReactions.js";
 import {
@@ -122,7 +123,7 @@ function Edited({ at }: { at: string | null }) {
   );
 }
 
-/** A small text button in a card's header (Edit, Delete). */
+/** A small text button in a card's header (Undo on an offer of help). */
 function HeaderButton({
   children,
   onClick,
@@ -337,7 +338,19 @@ export function UpdateThread({
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const c = useConversation({ feed: data, group, entry, onChanged, onPage: true, root });
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditingState] = useState<string | null>(null);
+  // Done editing: focus goes back to that card's Edit button, not to the page (#223).
+  const lastEdited = useRef<string | null>(null);
+  const setEditing = (v: string | null) => {
+    if (v === null) lastEdited.current = editing;
+    setEditingState(v);
+  };
+  useEffect(() => {
+    if (editing !== null || !lastEdited.current) return;
+    const id = lastEdited.current;
+    lastEdited.current = null;
+    root.current?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(id)}"]`)?.focus();
+  }, [editing]);
   const [text, setText] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -417,14 +430,20 @@ export function UpdateThread({
               <>
                 {!reacted(null) && c.reactionsOn(null, `${c.owner} update`, true)}
                 {c.mine && editing !== "update" && (
-                  <>
-                    <HeaderButton onClick={() => setEditing("update")}>
-                      Edit<span className="sr-only"> your update</span>
-                    </HeaderButton>
-                    <HeaderButton onClick={() => void removeUpdate()} disabled={deleting}>
-                      Delete<span className="sr-only"> your update</span>
-                    </HeaderButton>
-                  </>
+                  <span className="flex gap-1">
+                    <IconAction
+                      icon={Pencil}
+                      label="Edit your update"
+                      onClick={() => setEditing("update")}
+                      editFor="update"
+                    />
+                    <IconAction
+                      icon={Trash2}
+                      label="Delete your update"
+                      onClick={() => void removeUpdate()}
+                      disabled={deleting}
+                    />
+                  </span>
                 )}
               </>
             }
@@ -511,19 +530,22 @@ export function UpdateThread({
                   <>
                     {!reacted(r.id) && c.reactionsOn(r.id, c.what(r), true)}
                     {r.author === c.me && editing !== r.id && (
-                      <>
-                        <HeaderButton onClick={() => setEditing(r.id)}>
-                          Edit<span className="sr-only"> your reply</span>
-                        </HeaderButton>
-                        <HeaderButton
+                      <span className="flex gap-1">
+                        <IconAction
+                          icon={Pencil}
+                          label="Edit your reply"
+                          onClick={() => setEditing(r.id)}
+                          editFor={r.id}
+                        />
+                        <IconAction
+                          icon={Trash2}
+                          label="Delete your reply"
                           disabled={c.busy}
                           onClick={() =>
                             void deleteReply(window.confirm.bind(window), () => c.remove(r))
                           }
-                        >
-                          Delete<span className="sr-only"> your reply</span>
-                        </HeaderButton>
-                      </>
+                        />
+                      </span>
                     )}
                   </>
                 }

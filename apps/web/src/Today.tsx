@@ -34,7 +34,7 @@ import {
   TeamSettingsSchema,
   weekdayIndex,
 } from "@openrituals/shared";
-import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Info, Pencil, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf } from "./nav.js";
@@ -518,11 +519,14 @@ export function TodayPage({
                     : `Your standup is posted (${new Date(mine.postedAt ?? mine.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})`}
                 </span>
                 <span className="flex flex-wrap gap-1">
-                  <Button variant="link" onClick={() => setEditingStandup(true)}>
-                    Edit<span className="sr-only"> your standup</span>
-                  </Button>
-                  <Button
-                    variant="link"
+                  <IconAction
+                    icon={Pencil}
+                    label="Edit your standup"
+                    onClick={() => setEditingStandup(true)}
+                  />
+                  <IconAction
+                    icon={Trash2}
+                    label="Delete your standup"
                     disabled={deleting}
                     onClick={() => {
                       setDeleteError(null);
@@ -536,9 +540,7 @@ export function TodayPage({
                         )
                         .finally(() => setDeleting(false));
                     }}
-                  >
-                    Delete<span className="sr-only"> your standup</span>
-                  </Button>
+                  />
                 </span>
                 {deleteError && (
                   <p role="alert" className="basis-full text-sm text-warn-ink">
@@ -813,12 +815,15 @@ function AheadLine({
       </span>
       <span className="flex flex-wrap gap-1">
         {ahead.date === day && (
-          <Button variant="link" onClick={onEdit}>
-            Edit<span className="sr-only"> your update for {longDay(ahead.date)}</span>
-          </Button>
+          <IconAction
+            icon={Pencil}
+            label={`Edit your update for ${longDay(ahead.date)}`}
+            onClick={onEdit}
+          />
         )}
-        <Button
-          variant="link"
+        <IconAction
+          icon={Trash2}
+          label={`Delete your update for ${longDay(ahead.date)}`}
           disabled={deleting}
           onClick={() => {
             setError(null);
@@ -830,9 +835,7 @@ function AheadLine({
               )
               .finally(() => setDeleting(false));
           }}
-        >
-          Delete<span className="sr-only"> your update for {longDay(ahead.date)}</span>
-        </Button>
+        />
       </span>
       {error && (
         <p role="alert" className="basis-full text-sm text-warn-ink">
