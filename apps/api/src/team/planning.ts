@@ -7,6 +7,7 @@ import {
   dayAvailability,
   eachDay,
   HOURS_PER_DAY,
+  type LastSprint,
   PlanInputSchema,
   type PlanItemInput,
   PlanningResponseSchema,
@@ -98,11 +99,12 @@ async function carriedOver(
   session: Session,
   team: Team,
   milestone: { id: string; startDate: string | null },
-): Promise<{ refs: Set<string>; open: SprintItem[] }> {
+): Promise<{ refs: Set<string>; open: SprintItem[]; last: LastSprint | null }> {
   const refs = new Set<string>();
   const open: SprintItem[] = [];
+  let last: LastSprint | null = null;
   const start = milestone.startDate;
-  if (!start) return { refs, open };
+  if (!start) return { refs, open, last };
   // Only the team's own milestones: a parent group's release isn't the last sprint.
   const own = (m: { webUrl: string | null }) => ownMilestone(m, team.group.path);
   try {
@@ -110,7 +112,7 @@ async function carriedOver(
     const previous = all
       .filter((m) => m.id !== milestone.id && m.dueDate && m.dueDate < start && own(m))
       .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""))[0];
-    if (!previous) return { refs, open };
+    if (!previous) return { refs, open, last };
     const { data } = await deps.sprints.sprint(session, team.group.path, previous.id);
     for (const i of data.items) {
       if (i.state !== "open") continue;
@@ -121,10 +123,53 @@ async function carriedOver(
     if (s?.nextMilestone === milestone.id) {
       for (const [ref, d] of Object.entries(s.decisions)) if (d === "move") refs.add(ref);
     }
+    // Closing it out (#239): what it delivered, and where its unfinished tickets went, by
+    // where each ticket is now. A decision is only done once it's been carried out.
+    const plan = await stored(deps.availability.store.getPlan(team.group.id, previous.id));
+    const decisions = s?.decisions ?? {};
+    const sendBack = new Set(s?.sendBack ?? []);
+    const byRef = new Map(data.items.map((i) => [i.ref, i]));
+    // Titles of tickets that left the milestone are filled in by the caller.
+    const brief = (ref: string) => {
+      const i = byRef.get(ref);
+      return { ref, title: i?.title ?? ref, webUrl: i?.webUrl ?? "" };
+    };
+    const out: Omit<LastSprint, "milestone" | "goal" | "goalOutcome" | "goalNote" | "sessionHeld"> =
+      { delivered: [], moved: [], backlog: [], dropped: [], pending: [], undecided: [] };
+    for (const i of data.items) {
+      const d = decisions[i.ref];
+      if (i.state === "open") {
+        // Still open here: decided but not carried out yet, or not decided at all.
+        (d ? out.pending : out.undecided).push(brief(i.ref));
+      } else if (d === "close") {
+        out.dropped.push(brief(i.ref)); // closed unfinished by the decision
+      } else if (d && sendBack.has(i.ref)) {
+        out.pending.push(brief(i.ref)); // sent back by the review, not reopened yet
+      } else {
+        // Closed: done, including one finished after a move or backlog decision (apply
+        // leaves those where they are).
+        out.delivered.push(brief(i.ref));
+      }
+    }
+    // Decided and gone from the milestone: carried out.
+    for (const [ref, d] of Object.entries(decisions)) {
+      if (byRef.has(ref)) continue;
+      // Moves to another sprint than this one aren't this sprint's rollovers.
+      if (d === "move" && s?.nextMilestone === milestone.id) out.moved.push(brief(ref));
+      if (d === "backlog") out.backlog.push(brief(ref));
+    }
+    last = {
+      milestone: { id: previous.id, title: previous.title },
+      goal: plan?.status === "committed" ? plan.goal : "",
+      goalOutcome: s?.goalOutcome ?? null,
+      goalNote: s?.goalNote ?? "",
+      ...out,
+      sessionHeld: Object.keys(decisions).length > 0,
+    };
   } catch {
     // A help, not a must: planning works without it.
   }
-  return { refs, open };
+  return { refs, open, last };
 }
 
 /** Everything a plan is worked out from, read as the person. */
@@ -141,9 +186,14 @@ async function loadPlanning(
   });
   const backlog = await sprints.backlog(session, q.group);
   const carried = await carriedOver(deps, session, team, sprint.milestone);
+  const { settings } = readTeamSettings(
+    await stored(availability.store.getSettings(team.group.id)),
+  );
+  // Ready for a sprint, by the team's labels (#238): those go first in the picker (#239).
+  const readyLabels = settings.session.ready.labels;
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref)));
+    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels));
   for (const i of sprint.items) if (i.state === "open") add(i, true);
   // Tickets left open in the previous sprint can be planned too (they're carry-overs).
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
@@ -185,9 +235,6 @@ async function loadPlanning(
           (d) => dayAvailability(d, DEFAULT_PATTERN, [], input.holidays).available > 0,
         ).length
       : null;
-  const { settings } = readTeamSettings(
-    await stored(availability.store.getSettings(team.group.id)),
-  );
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
   // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
   // a long backlog never drops them from the plan.
@@ -212,6 +259,31 @@ async function loadPlanning(
         dueDate: t.dueDate,
         dropFirst: false,
       }));
+  // The last sprint's tickets that left its milestone: titles from what's loaded, else GitLab.
+  const last = carried.last;
+  if (last) {
+    const lists = [last.moved, last.backlog];
+    const unknown = lists.flat().filter((t) => !t.webUrl && !tickets.has(t.ref));
+    const found = new Map<string, { title: string; webUrl: string }>();
+    if (unknown.length) {
+      try {
+        for (const i of await sprints.workItemsByRef(
+          session,
+          unknown.map((t) => t.ref),
+        )) {
+          found.set(i.ref, i);
+        }
+      } catch {
+        // Refs alone, then.
+      }
+    }
+    for (const list of lists) {
+      for (const t of list) {
+        const k = tickets.get(t.ref) ?? found.get(t.ref);
+        if (!t.webUrl && k) Object.assign(t, { title: k.title, webUrl: k.webUrl });
+      }
+    }
+  }
   const checks = planChecks({
     items,
     tickets,
@@ -231,6 +303,7 @@ async function loadPlanning(
     changes: planChanges(items, tickets),
     backlogTruncated: backlog.truncated,
     workingDays,
+    lastSprint: carried.last,
   };
 }
 
@@ -249,6 +322,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     canWrite: canWrite(session),
     hoursPerDay: HOURS_PER_DAY,
     backlogTruncated: p.backlogTruncated,
+    lastSprint: p.lastSprint,
     workingDays: p.workingDays,
   };
 }

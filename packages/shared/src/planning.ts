@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PortionSchema, TimeOffKindSchema } from "./availability.js";
+import { GoalOutcomeSchema } from "./session.js";
 import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
 
 /**
@@ -54,6 +55,10 @@ export const PlanTicketSchema = z
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
     remaining: z.number().int().meta({ description: "Estimate not yet spent, in seconds" }),
+    ready: z
+      .boolean()
+      .default(false)
+      .meta({ description: "Carries one of the team's Ready labels (#239, set in refinement)" }),
   })
   .meta({ id: "PlanTicket" });
 export type PlanTicket = z.infer<typeof PlanTicketSchema>;
@@ -123,6 +128,35 @@ export const PlanChecksSchema = z
   .meta({ id: "PlanChecks" });
 export type PlanChecks = z.infer<typeof PlanChecksSchema>;
 
+const LastTicketSchema = z.object({ ref: z.string(), title: z.string(), webUrl: z.string() });
+
+/**
+ * The sprint before, closed out (#239): what it delivered, and where its unfinished tickets
+ * went by its session's decisions. Planning starts from it.
+ */
+export const LastSprintSchema = z
+  .object({
+    milestone: z.object({ id: z.string(), title: z.string() }),
+    goal: z.string().meta({ description: "Its committed plan's goal; empty when none" }),
+    goalOutcome: GoalOutcomeSchema.nullable(),
+    goalNote: z.string(),
+    delivered: z
+      .array(LastTicketSchema)
+      .meta({ description: "Closed in it: not dropped, and not waiting to be sent back" }),
+    moved: z.array(LastTicketSchema).meta({ description: "Moved to this sprint" }),
+    backlog: z.array(LastTicketSchema).meta({ description: "Sent back to the backlog" }),
+    dropped: z.array(LastTicketSchema).meta({ description: "Closed unfinished (dropped)" }),
+    pending: z.array(LastTicketSchema).meta({
+      description: "Decided in its session but not carried out in GitLab yet",
+    }),
+    undecided: z
+      .array(LastTicketSchema)
+      .meta({ description: "Still open in it with no decision from its session" }),
+    sessionHeld: z.boolean().meta({ description: "Its sprint session made decisions" }),
+  })
+  .meta({ id: "LastSprint" });
+export type LastSprint = z.infer<typeof LastSprintSchema>;
+
 export const PlanningResponseSchema = z
   .object({
     group: z.string(),
@@ -145,6 +179,9 @@ export const PlanningResponseSchema = z
       description: "The backlog has more open tickets than are listed (planned ones still are)",
     }),
     hoursPerDay: z.number(),
+    lastSprint: LastSprintSchema.nullable()
+      .default(null)
+      .meta({ description: "The sprint before, closed out; null when there's none" }),
   })
   .meta({ id: "PlanningResponse" });
 export type PlanningResponse = z.infer<typeof PlanningResponseSchema>;
@@ -171,7 +208,13 @@ export const isSpike = (t: Pick<PlanTicket, "labels" | "title" | "type">) =>
   /^spike\b/i.test(t.title);
 
 /** A ticket as the planning screen lists it. */
-export function planTicket(i: SprintItem, inSprint: boolean, carryOver = false): PlanTicket {
+export function planTicket(
+  i: SprintItem,
+  inSprint: boolean,
+  carryOver = false,
+  readyLabels: readonly string[] = [],
+): PlanTicket {
+  const ready = new Set(readyLabels.map((l) => l.toLowerCase()));
   return {
     ref: i.ref,
     workItemId: i.workItemId ?? null,
@@ -185,6 +228,7 @@ export function planTicket(i: SprintItem, inSprint: boolean, carryOver = false):
     startDate: i.startDate,
     dueDate: i.dueDate,
     remaining: Math.max(0, i.timeEstimate - i.timeSpent),
+    ready: i.labels.some((l) => ready.has(l.toLowerCase())),
   };
 }
 

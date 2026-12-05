@@ -3703,6 +3703,196 @@
           },
           "hoursPerDay": {
             "type": "number"
+          },
+          "lastSprint": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              },
+              "goal": {
+                "type": "string",
+                "description": "Its committed plan's goal; empty when none"
+              },
+              "goalOutcome": {
+                "$ref": "#/components/schemas/GoalOutcome"
+              },
+              "goalNote": {
+                "type": "string"
+              },
+              "delivered": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Closed in it: not dropped, and not waiting to be sent back"
+              },
+              "moved": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Moved to this sprint"
+              },
+              "backlog": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Sent back to the backlog"
+              },
+              "dropped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Closed unfinished (dropped)"
+              },
+              "pending": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Decided in its session but not carried out in GitLab yet"
+              },
+              "undecided": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Still open in it with no decision from its session"
+              },
+              "sessionHeld": {
+                "type": "boolean",
+                "description": "Its sprint session made decisions"
+              }
+            },
+            "default": null,
+            "required": [
+              "milestone",
+              "goal",
+              "goalOutcome",
+              "goalNote",
+              "delivered",
+              "moved",
+              "backlog",
+              "dropped",
+              "pending",
+              "undecided",
+              "sessionHeld"
+            ],
+            "description": "The sprint before, closed out; null when there's none"
           }
         },
         "required": [
@@ -3826,6 +4016,11 @@
           "remaining": {
             "type": "integer",
             "description": "Estimate not yet spent, in seconds"
+          },
+          "ready": {
+            "type": "boolean",
+            "default": false,
+            "description": "Carries one of the team's Ready labels (#239, set in refinement)"
           }
         },
         "required": [
@@ -4044,6 +4239,18 @@
           "kind",
           "from",
           "to"
+        ]
+      },
+      "GoalOutcome": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "met",
+          "partly",
+          "not_met",
+          null
         ]
       },
       "PlanInput": {
@@ -4540,18 +4747,6 @@
           "not_started"
         ],
         "description": "done: closed; partly: open with time logged or a status label; not_started: neither"
-      },
-      "GoalOutcome": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "met",
-          "partly",
-          "not_met",
-          null
-        ]
       },
       "FeedbackInput": {
         "type": "object",

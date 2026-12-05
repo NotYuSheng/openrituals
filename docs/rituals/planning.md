@@ -23,7 +23,11 @@ time off and holidays is a wish.
 
 1. **Open Planning** for the next sprint (its GitLab milestone). It shows the dates and the
    working days after public holidays.
-2. **Write the sprint goal**: what this sprint is for, in a sentence. A good one is **one
+2. **Close the last sprint**: the **Closing** card above the goal shows what the sprint before
+   delivered, its goal and how it went, and where its unfinished tickets went by its sprint
+   session's decisions: moved here, back to the backlog, or dropped. Tickets still open there
+   with no decision are flagged, with a link to decide them.
+3. **Write the sprint goal**: what this sprint is for, in a sentence. A good one is **one
    objective**, an **outcome** (not a list of tickets), **attainable** with the days there are,
    leaves **scope flexible** (tickets can be traded and it still holds), and says how you'll
    know it's met: "Our focus is reliable imports; we'll know when a 10k-row import survives a
@@ -31,12 +35,14 @@ time off and holidays is a wish.
    turned on assistance, the **goal coach** asks what it needs to know (the product goal, what
    matters most, anything fixed in time) and then suggests goals with the tickets that serve
    them; the **goal check** rates the one you wrote.
-3. **Pick tickets** from the backlog and assign them. Each person's load (planned days against
+4. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
+   first; estimated tickets not marked ready are listed under **Not ready**, and ones with no
+   estimate are folded away. Assign them. Each person's load (planned days against
    available days) shows as you go; the team's **load limit** keeps a margin for the unexpected.
-4. **Set a drop order**: if the sprint runs short, what goes first.
-5. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
+5. **Set a drop order**: if the sprint runs short, what goes first.
+6. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
    has dates, nobody over their load, spikes within their timebox.
-6. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
+7. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
    sprint's milestone, assignees and dates. Nothing changes in GitLab until you do. While a planned ticket has no dates or
    someone is over their load, it asks for a reason to go ahead, so that's a decision, not an
    accident.
