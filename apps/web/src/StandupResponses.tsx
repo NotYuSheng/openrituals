@@ -92,6 +92,21 @@ export function ResponsesForYou({
   );
 }
 
+export const DELETE_REPLY_QUESTION = "Delete your reply? This can't be undone.";
+
+/**
+ * Deletes a reply only once its author confirms, like other deletes in the app (#169): a reply
+ * can't be brought back. False when they cancel.
+ */
+export async function deleteReply(
+  confirm: (question: string) => boolean,
+  remove: () => Promise<unknown>,
+): Promise<boolean> {
+  if (!confirm(DELETE_REPLY_QUESTION)) return false;
+  await remove();
+  return true;
+}
+
 const nameOf = (feed: ResponsesSource, id: number) =>
   feed.people.find((p) => p.gitlabUserId === id)?.name ?? "Someone";
 
@@ -179,11 +194,7 @@ export function StandupResponses({
                   size="sm"
                   className="ml-1 h-auto min-h-11 px-1 align-baseline"
                   disabled={busy}
-                  onClick={() => {
-                    // Like other deletes in the app: a reply can't be brought back (#169).
-                    if (!window.confirm("Delete your reply? This can't be undone.")) return;
-                    void remove(r);
-                  }}
+                  onClick={() => void deleteReply(window.confirm.bind(window), () => remove(r))}
                 >
                   Delete<span className="sr-only"> your reply</span>
                 </Button>
