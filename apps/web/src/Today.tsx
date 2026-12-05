@@ -461,8 +461,9 @@ export function TodayPage({
         <div className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
-            // The form is full width; the list's cards keep a readable width (#201).
-            className="flex w-full min-w-0 flex-col gap-4 [&>:not(form)]:max-w-[920px]"
+            // Full width, like the form and Team today (#213); text inside keeps a readable
+            // line length.
+            className="flex w-full min-w-0 flex-col gap-4"
           >
             {todo && (
               <>
@@ -721,7 +722,7 @@ function TodoCard({
       <h3 id={id} className="font-bold">
         {title}
       </h3>
-      {children}
+      <div className="max-w-prose">{children}</div>
       <a
         href={pageHref(to, group)}
         className="inline-flex min-h-11 items-center self-start text-primary underline"
