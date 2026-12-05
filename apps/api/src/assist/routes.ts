@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   AssistStatusSchema,
+  addDays,
   GOAL_CRITERIA,
   GoalAnswerSchema,
   GoalCheckInputSchema,
@@ -22,7 +23,7 @@ import type { Context } from "hono";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
 import { settingsOf } from "../team/health.js";
-import { type AvailabilityDeps, errors, groupParam, plainFail } from "../team/routes.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "../team/routes.js";
 import { type LlmConnectionDeps, llmFor } from "./connection.js";
 import { EndpointError } from "./guarded-fetch.js";
 import { jsonIn, type Llm } from "./llm.js";
@@ -414,6 +415,31 @@ export function registerAssistRoutes(
     return { ...(parsed.success ? parsed.data : {}), answers };
   }
 
+  /** Another route's answer, as the caller, or its own error (a lapsed sign-in stays a 401). */
+  async function required(c: Context<{ Variables: AuthVariables }>, path: string) {
+    const headers: Record<string, string> = {};
+    for (const h of ["cookie", "authorization"]) {
+      const v = c.req.header(h);
+      if (v) headers[h] = v;
+    }
+    const res = await app.request(path, { headers });
+    const body = (await res.json().catch(() => null)) as {
+      error?: string;
+      message?: string;
+    } | null;
+    if (!res.ok) {
+      const status = [401, 403, 404, 429, 503].includes(res.status)
+        ? (res.status as 401 | 403 | 404 | 429 | 503)
+        : 502;
+      throw new AssistFailure(
+        status,
+        body?.error ?? "unavailable",
+        body?.message ?? `It answered ${res.status}`,
+      );
+    }
+    return body as unknown;
+  }
+
   /** Another route's answer, as the caller; null when it can't be had (it's only context). */
   async function internal(c: Context<{ Variables: AuthVariables }>, path: string) {
     const headers: Record<string, string> = {};
@@ -718,25 +744,27 @@ export function registerAssistRoutes(
       const g = encodeURIComponent(group);
       // The retro and its sprint, as the caller sees them.
       const state = RetroStateSchema.safeParse(
-        await internal(c, `/api/v1/retros/${encodeURIComponent(retro)}?group=${g}`),
+        await required(c, `/api/v1/retros/${encodeURIComponent(retro)}?group=${g}`),
       );
-      if (!state.success) throw new AssistFailure(404, "not_found", "No such retro");
+      if (!state.success)
+        throw new AssistFailure(502, "model_failed", "The retro couldn't be read");
       const milestone = state.data.retro.milestone;
       const q = new URLSearchParams({ group, milestone: milestone.id });
+      // Both are needed to say anything true about the sprint: their errors are said as such.
       const [list, sprint] = await Promise.all([
-        internal(c, `/api/v1/milestones?group=${g}`).then((v) =>
+        required(c, `/api/v1/milestones?group=${g}`).then((v) =>
           MilestonesResponseSchema.safeParse(v),
         ),
-        internal(c, `/api/v1/sessions?${q}`).then((v) => SessionStateSchema.safeParse(v)),
+        required(c, `/api/v1/sessions?${q}`).then((v) => SessionStateSchema.safeParse(v)),
       ]);
       const m = list.success ? list.data.milestones.find((x) => x.id === milestone.id) : undefined;
       // Only this person's own data: their standups and the tickets they're on (#237).
       const { team } = await deps.availability.directory.team(session, group);
-      const from = m?.startDate ?? null;
-      const to = m?.dueDate ?? null;
-      const mine = (
-        from && to ? await deps.availability.store.standups(team.group.id, from, to) : []
-      )
+      // The sprint's days; without a start, the month before its end (as the session does).
+      const today = new Date().toISOString().slice(0, 10);
+      const to = m?.dueDate ?? today;
+      const from = m?.startDate ?? addDays(to, -31);
+      const mine = (await stored(deps.availability.store.standups(team.group.id, from, to)))
         .filter((u) => u.gitlabUserId === session.gitlabUserId && !u.notWorking)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-30);
@@ -755,7 +783,7 @@ export function registerAssistRoutes(
         : aliasNames(people);
       const clip = (t: string) => names.hide(t.replace(/\s+/g, " ").trim()).slice(0, 300);
       const sent = [
-        `Sprint: ${milestone.title}${from && to ? ` (${from} to ${to})` : ""}`,
+        `Sprint: ${names.hide(milestone.title)} (${from} to ${to})`,
         "My standups:",
         ...(mine.length
           ? mine.map(

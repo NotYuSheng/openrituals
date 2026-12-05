@@ -3593,6 +3593,11 @@ describe("ritual assistance (#145)", () => {
     expect(body.sent).not.toContain("Alex's secret work");
     expect(body.sent).not.toContain("@jordan");
     expect(model.sent.at(-1)).toContain(body.sent);
+    // A retro that isn't there says so (the retro route's own answer).
+    expect(
+      (await as("sam").send("POST", "/api/v1/assist/retro/notes?group=my-team&retro=nope", {}))
+        .status,
+    ).toBe(404);
     // Nothing was posted for them.
     const view = await (await as("sam").get(`/api/v1/retros/${retro.id}?group=my-team`)).json();
     expect(view.cards).toEqual([]);

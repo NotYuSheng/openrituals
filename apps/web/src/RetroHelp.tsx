@@ -52,7 +52,8 @@ export function RetroHelp({
       const next = RETRO_COLUMNS.flatMap((column) =>
         r[column].map((text, i) => ({ id: `${column}-${Date.now()}-${i}`, column, text })),
       );
-      setDrafts(next);
+      // Added to what's there: drafts being edited are never thrown away.
+      setDrafts((x) => [...x, ...next]);
       setSent(r.sent);
       setStatus(next.length ? "Drafts below: only you see them." : "Nothing to suggest this time.");
     } catch (err) {
