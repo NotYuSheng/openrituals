@@ -4,6 +4,7 @@ import {
   type DraftKind,
   describeDays,
   type Meta,
+  type RitualDay,
   STATUS_NAMES,
   type TeamSettings,
   TeamSettingsSchema,
@@ -32,7 +33,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 
 const DAY_NAME = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** "every sprint, on its last day", "every 2 sprints, Thu of its last week". */
-const ritualCadence = (every: number, day: "last" | number) =>
+const ritualCadence = (every: number, day: RitualDay) =>
   `${every === 1 ? "every sprint" : `every ${every} sprints`}, ${day === "last" ? "on its last day" : day === "first" ? "on the first day of the next sprint" : `${DAY_NAME[day]} of its last week`}`;
 
 const AGENT_KIND_PLURAL: Record<DraftKind, string> = {
