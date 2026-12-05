@@ -579,9 +579,11 @@ function StandupForm({
             return (
               <div
                 key={i.ref}
+                // The same border width either way, and the selected ring drawn outside the
+                // box: tapping never changes a chip's size, so nothing around it moves.
                 className={cn(
-                  "flex items-stretch overflow-hidden rounded-[10px]",
-                  on ? "border-2 border-primary bg-accent" : "border border-input bg-card",
+                  "flex items-stretch overflow-hidden rounded-[10px] border",
+                  on ? "border-primary bg-accent ring-1 ring-primary" : "border-input bg-card",
                 )}
               >
                 <button
