@@ -73,13 +73,14 @@ export function StandupUpdatePage({ group }: { group: string }) {
   }, [load]);
   // Opening an update reads its notifications (#173).
   // Only from what's loaded: while the next update loads, `data` is still the last one.
+  // Each load (a refresh too) records what it showed, as of when it was read (#182).
   const readKey = data?.entry
-    ? `${data.group.path}\n${data.person.gitlabUserId}\n${data.entry.date}`
+    ? `${data.group.path}\n${data.person.gitlabUserId}\n${data.entry.date}\n${data.loadedAt ?? ""}`
     : null;
   useEffect(() => {
     if (!readKey) return;
-    const [g = "", id = "", d = ""] = readKey.split("\n");
-    readUpdate(g, Number(id), d);
+    const [g = "", id = "", d = "", at = ""] = readKey.split("\n");
+    readUpdate(g, Number(id), d, at || undefined);
   }, [readKey]);
   // Arriving here: the heading takes focus, so screen readers start at the update.
   useEffect(() => {

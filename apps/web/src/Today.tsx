@@ -40,6 +40,7 @@ import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
+import { viewsRecorded } from "./Notifications.js";
 import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
@@ -154,9 +155,13 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
   // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
     const n = ++feedSeq.current;
-    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
-      StandupFeedSchema.parse(v),
-    )
+    // After any update just opened is recorded, so it isn't still marked new (#182).
+    viewsRecorded()
+      .then(() =>
+        fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today })}`, (v) =>
+          StandupFeedSchema.parse(v),
+        ),
+      )
       .then((v) => {
         if (n !== feedSeq.current) return;
         setFeed(v);
@@ -1177,7 +1182,8 @@ function TeamToday({
             aria-label={p.name}
             className={cn(
               "flex flex-col gap-2 rounded-xl border bg-card px-4 py-3.5",
-              fresh ? "border-l-4 border-primary" : "border-border",
+              "border-border",
+              fresh && "border-l-4 border-l-primary",
             )}
           >
             <div className="flex items-center gap-2.5">

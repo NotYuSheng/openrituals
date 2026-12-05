@@ -188,8 +188,10 @@ export function newnessOf(
   mine: boolean,
 ): Newness {
   if (mine) return null;
-  if (!viewedAt || item.createdAt > viewedAt) return "new";
-  if (item.editedAt && item.editedAt > viewedAt) return "edited";
+  // Equal counts as new: times are to the millisecond, and one in the same millisecond as the
+  // view may have come just after it.
+  if (!viewedAt || item.createdAt >= viewedAt) return "new";
+  if (item.editedAt && item.editedAt >= viewedAt) return "edited";
   return null;
 }
 

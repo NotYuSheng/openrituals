@@ -415,6 +415,10 @@ export function StandupResponses({
   } = useConversation({ feed, group, entry, onChanged, onPage: false, root });
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
+  // Replies past the latest few that are new or edited to you (#182).
+  const hiddenNew = replies
+    .slice(0, Math.max(0, replies.length - REPLIES_SHOWN))
+    .filter((r) => newnessOf(r, viewedAt, r.author === me)).length;
 
   return (
     <div ref={root} className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
@@ -440,6 +444,8 @@ export function StandupResponses({
               >
                 {replies.length - REPLIES_SHOWN} earlier{" "}
                 {replies.length - REPLIES_SHOWN === 1 ? "reply" : "replies"}
+                {/* New ones among them still say so (#182). */}
+                {hiddenNew > 0 && `, ${hiddenNew} new`}
                 <span className="sr-only"> on {owner} update</span>
               </UpdateLink>
             </li>

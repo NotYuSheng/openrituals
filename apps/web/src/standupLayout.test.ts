@@ -408,6 +408,8 @@ describe("what's new to you (#182)", () => {
     expect(newnessOf(at("2026-11-24T09:00:00Z"), null, true)).toBeNull();
     const seen = "2026-11-24T10:00:00Z";
     expect(newnessOf(at("2026-11-24T09:00:00Z"), seen, false)).toBeNull();
+    // The same millisecond as the view may be just after it.
+    expect(newnessOf(at(seen), seen, false)).toBe("new");
     expect(newnessOf(at("2026-11-24T11:00:00Z"), seen, false)).toBe("new");
     expect(newnessOf(at("2026-11-24T09:00:00Z", "2026-11-24T10:30:00Z"), seen, false)).toBe(
       "edited",

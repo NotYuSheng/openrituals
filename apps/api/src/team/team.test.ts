@@ -2305,13 +2305,25 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const V = "/api/v1/standups/views?group=my-team";
     const once = await (await as("jordan").send("POST", V, { owner: sam, date: day })).json();
     expect((await feed()).views).toEqual([{ owner: sam, date: day, viewedAt: once.viewedAt }]);
-    // Opening it again moves the time; it's yours only; it isn't audited.
-    await new Promise((r) => setTimeout(r, 5));
-    const again = await (await as("jordan").send("POST", V, { owner: sam, date: day })).json();
-    expect(again.viewedAt > once.viewedAt).toBe(true);
+    // An earlier time never moves it back; a given time is used (the page's read time).
+    const earlier = await (
+      await as("jordan").send("POST", V, { owner: sam, date: day, at: "2026-11-23T08:00:00Z" })
+    ).json();
+    expect(earlier.viewedAt).toBe(once.viewedAt);
+    // Yours only; only an update that's there; ids in range.
     expect(
       (await (await as("alex").get(`/api/v1/standups?group=my-team&today=${day}`)).json()).views,
     ).toEqual([]);
+    expect((await as("jordan").send("POST", V, { owner: sam, date: "2026-11-20" })).status).toBe(
+      404,
+    );
+    expect((await as("jordan").send("POST", V, { owner: 99999, date: day })).status).toBe(404);
+    expect((await as("jordan").send("POST", V, { owner: 1e20, date: day })).status).toBe(400);
+    // The update's page says when it was read, to send back.
+    const page = await (
+      await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+    ).json();
+    expect(typeof page.loadedAt).toBe("string");
     const audited = (await (await as("jordan").get("/api/v1/audit")).json()).entries as {
       path: string;
     }[];

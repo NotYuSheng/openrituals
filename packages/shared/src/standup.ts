@@ -519,6 +519,9 @@ export const StandupEntrySchema = z
     refs: z
       .object({ gitlabUrl: z.string().nullable(), projects: z.array(z.string()) })
       .meta({ description: "What #12, !34 and core#12 in the text link against" }),
+    loadedAt: z.iso.datetime({ offset: true }).optional().meta({
+      description: "When this was read: send it back to record you viewed what it shows (#182)",
+    }),
   })
   .meta({ id: "StandupEntry" });
 export type StandupEntry = z.infer<typeof StandupEntrySchema>;

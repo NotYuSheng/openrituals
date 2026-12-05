@@ -667,10 +667,14 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("remembers when someone opened an update (#182)", async () => {
     const store = new PgAvailabilityStore(sql);
-    const first = await store.viewStandup(11, 4, 3, "2026-11-24");
-    const second = await store.viewStandup(11, 4, 3, "2026-11-24");
-    expect(second >= first).toBe(true);
-    await store.viewStandup(11, 5, 3, "2026-11-24");
+    const first = await store.viewStandup(11, 4, 3, "2026-11-24", "2026-11-24T10:00:00.123Z");
+    expect(first).toBe("2026-11-24T10:00:00.123Z");
+    const second = await store.viewStandup(11, 4, 3, "2026-11-24", "2026-11-24T11:00:00.000Z");
+    // Never moved back.
+    expect(await store.viewStandup(11, 4, 3, "2026-11-24", "2026-11-24T09:00:00.000Z")).toBe(
+      second,
+    );
+    await store.viewStandup(11, 5, 3, "2026-11-24", "2026-11-24T10:00:00.000Z");
     expect(await store.standupViews(11, 4, "2026-11-20", "2026-11-24")).toEqual([
       { owner: 3, date: "2026-11-24", viewedAt: second },
     ]);

@@ -166,7 +166,13 @@ export interface AvailabilityStore {
     to: string,
   ): Promise<{ owner: number; date: string; viewedAt: string }[]>;
   /** Records that someone opened an update's page now; returns when. */
-  viewStandup(groupId: number, viewer: number, owner: number, date: string): Promise<string>;
+  viewStandup(
+    groupId: number,
+    viewer: number,
+    owner: number,
+    date: string,
+    at: string,
+  ): Promise<string>;
   /** Adds notifications (#173); one per person per response, an update's mention once a day. */
   addNotifications(list: readonly NewNotification[]): Promise<void>;
   /** Someone's notifications in every team, newest first. */
@@ -935,11 +941,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
     }));
   }
 
-  async viewStandup(groupId: number, viewer: number, owner: number, date: string) {
+  async viewStandup(groupId: number, viewer: number, owner: number, date: string, at: string) {
+    // Kept to the millisecond, as the times it's compared with reach the browser; never moved back.
     const [row] = await this.sql<{ viewed_at: Date }[]>`
-      insert into standup_views (group_id, viewer_id, owner_id, date)
-      values (${groupId}, ${viewer}, ${owner}, ${date}::date)
-      on conflict (group_id, viewer_id, owner_id, date) do update set viewed_at = now()
+      insert into standup_views (group_id, viewer_id, owner_id, date, viewed_at)
+      values (${groupId}, ${viewer}, ${owner}, ${date}::date, ${at}::timestamptz)
+      on conflict (group_id, viewer_id, owner_id, date) do update
+        set viewed_at = greatest(standup_views.viewed_at, excluded.viewed_at)
       returning viewed_at`;
     return (row as { viewed_at: Date }).viewed_at.toISOString();
   }
@@ -1646,10 +1654,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         : [];
     });
   }
-  async viewStandup(groupId: number, viewer: number, owner: number, date: string) {
-    const now = new Date().toISOString();
-    this.#views.set(`${groupId}:${viewer}:${owner}:${date}`, now);
-    return now;
+  async viewStandup(groupId: number, viewer: number, owner: number, date: string, at: string) {
+    const key = `${groupId}:${viewer}:${owner}:${date}`;
+    const before = this.#views.get(key);
+    const kept = before && before > at ? before : at;
+    this.#views.set(key, kept);
+    return kept;
   }
   async addNotifications(list: readonly NewNotification[]) {
     for (const n of list) {

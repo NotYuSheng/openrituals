@@ -5192,6 +5192,11 @@
               "projects"
             ],
             "description": "What #12, !34 and core#12 in the text link against"
+          },
+          "loadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this was read: send it back to record you viewed what it shows (#182)"
           }
         },
         "required": [
@@ -12832,11 +12837,18 @@
                 "type": "object",
                 "properties": {
                   "owner": {
-                    "type": "integer"
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "date": {
                     "type": "string",
                     "format": "date"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When you read what you saw (the entry's loadedAt); default now"
                   }
                 },
                 "required": [

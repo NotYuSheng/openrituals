@@ -144,7 +144,13 @@ const viewRoute = createRoute({
       required: true,
       content: {
         "application/json": {
-          schema: z.object({ owner: z.number().int(), date: z.iso.date() }),
+          schema: z.object({
+            owner: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+            date: z.iso.date(),
+            at: z.iso.datetime({ offset: true }).optional().meta({
+              description: "When you read what you saw (the entry's loadedAt); default now",
+            }),
+          }),
         },
       },
     },
@@ -729,6 +735,8 @@ export function registerStandupRoutes(
           404,
         );
       }
+      // Before reading, so anything posted meanwhile counts as after it (#182).
+      const loadedAt = clock().toISOString();
       const [entries, responses, settings] = await Promise.all([
         stored(availability.store.standups(team.group.id, date, date)),
         stored(availability.store.standupResponses(team.group.id, date, date)),
@@ -755,6 +763,7 @@ export function registerStandupRoutes(
             username: m.username,
             name: m.name,
           })),
+          loadedAt,
           // What references link against, as Team today has it; links are a help, so a
           // GitLab failure only leaves them plain.
           refs: {
@@ -880,11 +889,29 @@ export function registerStandupRoutes(
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
-    const { owner, date } = c.req.valid("json");
+    const { owner, date, at } = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group);
+      // Only an update that's there, by someone in the team.
+      const exists = (await stored(availability.store.standups(team.group.id, date, date))).some(
+        (e) => e.gitlabUserId === owner && team.everyone.some((m) => m.gitlabUserId === owner),
+      );
+      if (!exists) {
+        return c.json(
+          { error: "not_found", message: "No standup update for that person and day" },
+          404,
+        );
+      }
+      // Never later than now (a clock ahead mustn't hide what's still to come).
+      const now = clock().toISOString();
       const viewedAt = await stored(
-        availability.store.viewStandup(team.group.id, me.gitlabUserId, owner, date),
+        availability.store.viewStandup(
+          team.group.id,
+          me.gitlabUserId,
+          owner,
+          date,
+          at && at < now ? new Date(at).toISOString() : now,
+        ),
       );
       return c.json({ viewedAt }, 200);
     } catch (err) {
