@@ -23,7 +23,7 @@
 
 <div align="center">
 
-![OpenRituals roadmap: one lane per person, bars from start to due date, overdue tails up to today, and each person's time off on their lane](docs/readme/roadmap.png)
+![OpenRituals tour: the roadmap switched between person, project and status lanes; Health showing a person who reported amber while their tickets say red; the availability grid; the month calendar with time off in each type's colour; and a standup typed into Today with an amber due-date check](docs/readme/tour.gif)
 
 </div>
 
@@ -141,10 +141,6 @@ report that doesn't match the tickets, availability, the calendar, and a standup
   <img src="docs/readme/roadmap-phone.png" alt="Roadmap on a phone" width="240"/>
 </p>
 <p align="center">On a phone, the daily tasks have their own layout.</p>
-
-Everything here shows the sample team the quick start creates. The tour is recorded with
-[`scripts/record-demo.sh`](scripts/record-demo.sh) (Playwright drives, ffmpeg encodes), so it can be
-re-recorded after a UI change.
 
 ## How it works
 
