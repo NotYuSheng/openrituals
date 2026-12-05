@@ -62,5 +62,20 @@ describe("dates a lead sets (#242)", () => {
     expect(nextRitual(base)?.date).toBe("2026-12-14");
     // Monday is off this time: the lead set Tuesday.
     expect(nextRitual({ ...base, dates: new Map([["b", "2026-12-15"]]) })?.date).toBe("2026-12-15");
+    // An extra session scheduled in a sprint the cadence skips still comes first.
+    const everyOther = { ...base, every: 2, held: new Set(["a"]), today: "2026-12-01" };
+    expect(nextRitual(everyOther)?.milestone.id).toBe("c");
+    expect(nextRitual({ ...everyOther, dates: new Map([["b", "2026-12-11"]]) })?.milestone.id).toBe(
+      "b",
+    );
+    // No next sprint: the next working day, holidays skipped.
+    expect(
+      ritualDate(
+        sprints[2] as (typeof sprints)[number],
+        "first",
+        null,
+        (d) => d !== "2026-12-28" && !["2026-12-26", "2026-12-27"].includes(d),
+      ),
+    ).toBe("2026-12-29");
   });
 });

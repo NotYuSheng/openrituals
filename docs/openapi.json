@@ -10811,6 +10811,17 @@
             "description": "Today in your time zone",
             "name": "today",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -10926,6 +10937,17 @@
             "description": "Today in your time zone",
             "name": "today",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {
@@ -11040,6 +11062,17 @@
             "required": false,
             "description": "Today in your time zone",
             "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
             "in": "query"
           }
         ],

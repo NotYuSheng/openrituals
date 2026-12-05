@@ -40,13 +40,15 @@ export function ritualDate(
   day: RitualDay,
   /** The sprint after it, for "first": its first day (#242). */
   next?: Pick<DatedSprint, "startDate"> | null,
+  /** Whether a day is worked (not a weekend or holiday), for "first" without a next sprint. */
+  workday: (date: string) => boolean = (d) => weekdayIndex(d) < 5,
 ) {
   if (day === "last") return sprint.dueDate;
   if (day === "first") {
     if (next?.startDate && next.startDate > sprint.dueDate) return next.startDate;
     // No next sprint yet (or no start date): the first working day after this one ends.
     let d = addDays(sprint.dueDate, 1);
-    while (weekdayIndex(d) > 4) d = addDays(d, 1);
+    for (let i = 0; i < 31 && !workday(d); i++) d = addDays(d, 1);
     return d;
   }
   const monday = addDays(sprint.dueDate, -weekdayIndex(sprint.dueDate));
@@ -64,14 +66,31 @@ export function nextRitual(input: {
   today: string;
   /** Dates a lead set for particular sprints' rituals (#242), which win over the cadence. */
   dates?: ReadonlyMap<string, string>;
+  /** Whether a day is worked, for "first" without a next sprint (holidays skipped). */
+  workday?: (date: string) => boolean;
 }): NextRitual | null {
+  const byCadence = cadenceRitual(input);
+  // A session a lead scheduled is held then, even in a sprint the cadence would skip: the
+  // earliest one still to come wins.
+  const scheduled = [...(input.dates ?? [])]
+    .filter(([, date]) => date >= input.today)
+    .flatMap(([id, date]) => {
+      const s = input.sprints.find((x) => x.id === id);
+      return s ? [{ milestone: { id: s.id, title: s.title }, date, every: input.every }] : [];
+    })
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (scheduled && (!byCadence || scheduled.date <= byCadence.date)) return scheduled;
+  return byCadence;
+}
+
+function cadenceRitual(input: Parameters<typeof nextRitual>[0]): NextRitual | null {
   const sprints = [...input.sprints].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // The last sprint that had one, once its day has passed: a retro opened early this week
   // doesn't move this sprint's on to the next.
   let last = -1;
   const dateOf = (i: number) => {
     const s = sprints[i] as DatedSprint;
-    return input.dates?.get(s.id) ?? ritualDate(s, input.day, sprints[i + 1]);
+    return input.dates?.get(s.id) ?? ritualDate(s, input.day, sprints[i + 1], input.workday);
   };
   sprints.forEach((s, i) => {
     if (input.held.has(s.id) && dateOf(i) < input.today) last = i;

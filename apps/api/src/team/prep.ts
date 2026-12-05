@@ -11,6 +11,9 @@ import type { RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
 const today = z.iso.date().optional().meta({ description: "Today in your time zone" });
+const timeZone = z.string().max(64).optional().meta({
+  description: "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+});
 
 const prepRoute = createRoute({
   method: "get",
@@ -18,7 +21,7 @@ const prepRoute = createRoute({
   tags: ["rituals"],
   summary:
     "Your checklist for getting ready for the next retro or sprint session (#204), with what you've ticked",
-  request: { query: z.object({ group: groupParam, today }) },
+  request: { query: z.object({ group: groupParam, today, timeZone }) },
   responses: { 200: json(PrepSchema, "The checklist"), ...errors },
 });
 
@@ -28,7 +31,7 @@ const tickRoute = createRoute({
   tags: ["rituals"],
   summary: "Tick or untick one item of your prep checklist for the next ritual's sprint (#204)",
   request: {
-    query: z.object({ group: groupParam, today }),
+    query: z.object({ group: groupParam, today, timeZone }),
     body: { required: true, content: { "application/json": { schema: PrepTickSchema } } },
   },
   responses: { 200: json(PrepSchema, "The checklist as it is now"), ...errors },
@@ -51,10 +54,11 @@ export function registerPrepRoutes(
     team: Team,
     me: Member,
     day: string,
+    zone?: string,
   ): Promise<Prep> {
     const [{ prep }, next] = await Promise.all([
       settingsOf(availability, team),
-      nextRituals({ availability, sprints, retros: deps.retros }, session, team, day),
+      nextRituals({ availability, sprints, retros: deps.retros }, session, team, day, zone),
     ]);
     // The first of the two still to come; the retro first when they fall on the same day.
     const coming = [
@@ -93,7 +97,7 @@ export function registerPrepRoutes(
     try {
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
-      return c.json(await prepFor(availability, sprints, session, team, me, day), 200);
+      return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -109,7 +113,7 @@ export function registerPrepRoutes(
     try {
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
-      const now = await prepFor(availability, sprints, session, team, me, day);
+      const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone);
       // Only the checklist in hand, in its days: the next ritual's sprint, and an item that's
       // yours.
       if (!now.ritual || !now.shown || now.ritual.milestone.id !== body.milestone) {
