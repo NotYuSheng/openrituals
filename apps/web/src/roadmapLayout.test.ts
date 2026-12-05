@@ -367,6 +367,9 @@ describe("day or week columns (#140)", () => {
     const bar = weeks.lanes.flatMap((l) => l.bars)[0];
     expect([bar?.startCol, bar?.endCol]).toEqual([2, 4]);
     expect(weeks.todayCol).toBe(2);
+    // Today (Sun 15 Nov) is near the end of week 2: its line sits inside the column.
+    expect(weeks.todayAt).toBeCloseTo(13 / 7);
+    expect(weeks.lastDay).toBe("2026-11-29");
     // Auto: days up to 120, then weeks.
     expect(buildRoadmap(s, "2026-11-15", { window: w }).unit).toBe("day");
     expect(

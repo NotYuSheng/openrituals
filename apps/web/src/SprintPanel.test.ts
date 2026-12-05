@@ -35,7 +35,7 @@ describe("roadmap lane extras", () => {
       portion,
     });
     const off = laneTimeOff(
-      { days, colOf, unit: "day" },
+      { days, colOf, unit: "day", lastDay: "2026-12-04" },
       {
         people: [{ gitlabUserId: 2, username: "alex" }] as never,
         types: LEGACY_TIME_OFF_TYPES,

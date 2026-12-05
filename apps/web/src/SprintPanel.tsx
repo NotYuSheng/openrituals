@@ -3,6 +3,7 @@ import {
   AvailabilityResponseSchema,
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
+  MAX_RANGE_DAYS,
   type MilestonesResponse,
   MilestonesResponseSchema,
   type SprintResponse,
@@ -561,17 +562,12 @@ function RoadmapPage({
 
 /** Each person lane's time off as grid columns, from the availability in the chart's range. */
 export function laneTimeOff(
-  layout: Pick<Layout, "days" | "colOf" | "unit">,
+  layout: Pick<Layout, "days" | "colOf" | "unit" | "lastDay">,
   data: Pick<AvailabilityResponse, "people" | "timeOff" | "types">,
 ): Map<string, LaneOff[]> {
   const out = new Map<string, LaneOff[]>();
   const first = layout.days[0]?.date;
-  const lastCol = layout.days.at(-1)?.date;
-  // A week column runs to its Sunday.
-  const last =
-    lastCol && layout.unit === "week"
-      ? new Date(Date.parse(`${lastCol}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10)
-      : lastCol;
+  const last = layout.lastDay;
   if (!first || !last) return out;
   // Day or week columns alike (#140).
   const col = (date: string) => layout.colOf(date);
@@ -593,7 +589,12 @@ export function laneTimeOff(
       startCol,
       endCol,
       row,
-      label: `${timeOffType(data.types, t.kind).name}${half}`,
+      // A week column can't show which days: say how many.
+      label: `${timeOffType(data.types, t.kind).name}${half}${
+        layout.unit === "week"
+          ? `, ${t.portion === "full" ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 0.5} d`
+          : ""
+      }`,
       dates: from === to ? from : `${from} to ${to}`,
     });
     out.set(key, lane);
@@ -674,12 +675,17 @@ function RoadmapSection({
     ? 0
     : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0);
   const from = full.days[0]?.date;
-  const lastCol = full.days.at(-1)?.date;
-  // The last day shown: a week column runs to its Sunday (#140).
+  // The last day shown; one availability request covers at most MAX_RANGE_DAYS, so whole
+  // weeks past that are asked for only as far as it goes.
   const to =
-    lastCol && full.unit === "week"
-      ? new Date(Date.parse(`${lastCol}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10)
-      : lastCol;
+    from && Date.parse(full.lastDay) - Date.parse(from) >= MAX_RANGE_DAYS * 86_400_000
+      ? new Date(Date.parse(`${from}T00:00:00Z`) + (MAX_RANGE_DAYS - 1) * 86_400_000)
+          .toISOString()
+          .slice(0, 10)
+      : full.lastDay;
+  // What the person chose (not snapped to whole weeks), for the date fields and ‹ ›.
+  const chosen =
+    rangeWindow(view.range, sprint, today) ?? (from ? { from, to: full.lastDay } : null);
 
   // Time off for the lanes: an extra, so a failure just leaves it out.
   // syncedAt is a dependency only so a refresh from GitLab reloads it too.
@@ -726,7 +732,7 @@ function RoadmapSection({
       </div>
       <RangeControl
         range={view.range}
-        shown={from && to ? { from, to } : null}
+        shown={chosen}
         today={today}
         sprintDated={Boolean(sprint.milestone.startDate && sprint.milestone.dueDate)}
         onChange={(range) => update({ range })}

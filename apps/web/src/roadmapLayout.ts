@@ -139,6 +139,12 @@ export interface Roadmap {
   unit: ColumnUnit;
   /** A date's column (1-based; may fall outside 1..n). */
   colOf: (date: string) => number;
+  /** The last day shown (a week column runs to its Sunday). */
+  lastDay: string;
+  /** Where today's line sits, in columns from the left (fractional inside a week); null: not shown. */
+  todayAt: number | null;
+  /** Where the sprint-end line sits (the end of its due day), in columns; null: not shown. */
+  sprintEndAt: number | null;
   todayCol: number | null;
   sprintEndCol: number | null;
   lanes: Lane[];
@@ -377,10 +383,14 @@ export function buildRoadmap(
     (a, b) => laneOrder(a, groupBy) - laneOrder(b, groupBy) || a.title.localeCompare(b.title),
   );
 
+  const at = (iso: string) => daysBetween(from, iso) / step;
   return {
     days,
     unit,
     colOf: col,
+    lastDay: to,
+    todayAt: todayCol !== null ? at(today) : null,
+    sprintEndAt: sprintEndCol !== null && due ? (daysBetween(from, due) + 1) / step : null,
     todayCol,
     sprintEndCol,
     lanes: ordered,
