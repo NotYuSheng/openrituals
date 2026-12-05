@@ -183,7 +183,7 @@ export function ResponsesForYou({
       <h3 id={`${id}-h`} className="font-bold">
         On your update
       </h3>
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex max-w-[75ch] flex-col gap-1.5">
         {responses.map((r) => (
           <li key={r.id} className="text-ink-2">
             <strong>{nameOf(feed, r.author)}</strong>

@@ -461,8 +461,8 @@ export function TodayPage({
         <div className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
-            // Full width, like the form and Team today (#213); text inside keeps a readable
-            // line length.
+            // Full width, like the form and Team today (#213); text inside each card keeps a
+            // readable line length (75ch).
             className="flex w-full min-w-0 flex-col gap-4"
           >
             {todo && (
@@ -497,7 +497,7 @@ export function TodayPage({
                     ? "You said you're not working today"
                     : `Your standup is posted (${new Date(mine.postedAt ?? mine.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})`}
                 </span>
-                <span className="ml-auto flex flex-wrap gap-1">
+                <span className="flex flex-wrap gap-1">
                   <Button variant="link" onClick={() => setEditingStandup(true)}>
                     Edit<span className="sr-only"> your standup</span>
                   </Button>
@@ -722,7 +722,7 @@ function TodoCard({
       <h3 id={id} className="font-bold">
         {title}
       </h3>
-      <div className="max-w-prose">{children}</div>
+      <div className="max-w-[75ch]">{children}</div>
       <a
         href={pageHref(to, group)}
         className="inline-flex min-h-11 items-center self-start text-primary underline"
@@ -1550,7 +1550,7 @@ function AsksForYou({
           ? "A teammate asked you for help"
           : `${asks.length} teammates asked you for help`}
       </h3>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex max-w-[75ch] flex-col gap-2">
         {asks.map((e) => {
           const who = feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone";
           return (
