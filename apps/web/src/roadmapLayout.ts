@@ -147,8 +147,15 @@ const maxDate = (ds: string[], fallback = "0000-01-01") =>
 export function buildRoadmap(
   sprint: Sprint,
   today: string,
-  options: { groupBy?: GroupBy; filter?: Filter; statusLabels?: StatusLabels } = {},
+  options: {
+    groupBy?: GroupBy;
+    filter?: Filter;
+    statusLabels?: StatusLabels;
+    /** Usernames the team says aren't people (#132): never a person's lane. */
+    notPeople?: readonly string[];
+  } = {},
 ): Roadmap {
+  const hidden = new Set((options.notPeople ?? []).map((u) => u.toLowerCase()));
   const map = options.statusLabels ?? DEFAULT_STATUS_LABELS;
   const groupBy = options.groupBy ?? "person";
   const filter = options.filter ?? "all";
@@ -248,7 +255,7 @@ export function buildRoadmap(
           : null,
       overdueDays,
     };
-    const lane = laneFor(item, groupBy, status, lanes);
+    const lane = laneFor(item, groupBy, status, lanes, hidden);
     lane.bars.push(bar);
   }
 
@@ -272,6 +279,7 @@ function laneFor(
   groupBy: GroupBy,
   status: Status,
   lanes: Map<string, Lane>,
+  hidden: ReadonlySet<string> = new Set(),
 ): Lane {
   let key: string;
   let lane: Omit<Lane, "bars">;
@@ -282,7 +290,9 @@ function laneFor(
     key = status;
     lane = { key, title: STATUS_LABEL[status] };
   } else {
-    const person = item.assignees[0] ?? null;
+    // The first assignee who's a person; a ticket held only by an integration account is
+    // Unassigned as far as people go.
+    const person = item.assignees.find((a) => !hidden.has(a.username.toLowerCase())) ?? null;
     key = person ? `@${person.username}` : "";
     lane = { key, title: person?.name ?? "Unassigned", person };
   }

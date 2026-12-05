@@ -109,6 +109,8 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
   const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
+  /** Accounts that aren't people (#132): never a person's lane. */
+  const [notPeople, setNotPeople] = useState<readonly string[]>([]);
   // The roadmap of a sprint, or planning one (#26); kept in ?view= so links carry it.
   // A page in the shell fixes the view; standalone it can still be switched.
   const [view, setView] = useState<"roadmap" | "plan">(
@@ -132,7 +134,11 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
     )
-      .then((s) => live && setStatusLabels(s.statusLabels))
+      .then((s) => {
+        if (!live) return;
+        setStatusLabels(s.statusLabels);
+        setNotPeople(s.members.notPeople);
+      })
       .catch(() => undefined); // keep the defaults
     return () => {
       live = false;
@@ -230,6 +236,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
           refreshing={refreshing}
           onRefresh={() => loadSprint(true)}
           statusLabels={statusLabels}
+          notPeople={notPeople}
         />
       )}
     </section>
@@ -272,6 +279,7 @@ function RoadmapPage({
   refreshing,
   onRefresh,
   statusLabels,
+  notPeople,
 }: {
   group: string;
   milestones: Load<MilestonesResponse>;
@@ -281,6 +289,7 @@ function RoadmapPage({
   refreshing: boolean;
   onRefresh: () => void;
   statusLabels: StatusLabels;
+  notPeople: readonly string[];
 }) {
   const id = useId();
   const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
@@ -366,6 +375,7 @@ function RoadmapPage({
             sprint={sprint.value.sprint}
             syncedAt={sprint.value.sync.syncedAt}
             statusLabels={statusLabels}
+            notPeople={notPeople}
             capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
           />
           <CapacitySection
@@ -440,6 +450,7 @@ function RoadmapSection({
   sprint,
   syncedAt,
   statusLabels,
+  notPeople,
   capacity,
 }: {
   group: string;
@@ -447,6 +458,7 @@ function RoadmapSection({
   /** A refresh from GitLab reloads time off too. */
   syncedAt: string;
   statusLabels: StatusLabels;
+  notPeople: readonly string[];
   /** From the capacity table below, loaded once for both. */
   capacity: CapacityResponse | null;
 }) {
@@ -466,7 +478,7 @@ function RoadmapSection({
     );
   };
   const today = localToday();
-  const full = buildRoadmap(sprint, today, { ...view, statusLabels });
+  const full = buildRoadmap(sprint, today, { ...view, statusLabels, notPeople });
   const layout: Layout = showClosed
     ? full
     : {
