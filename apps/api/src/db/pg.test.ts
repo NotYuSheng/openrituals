@@ -609,6 +609,23 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await store.standupDays(6, [3])).get(3)).toEqual(Array(7).fill(false));
   });
 
+  it("stores every time-off pattern (#150)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const types = (["solid", "hatched", "crossed", "dotted", "outline", "dashed"] as const).map(
+      (pattern, i) => ({
+        id: `t${i}`,
+        name: `Type ${i}`,
+        mark: `${i}`,
+        colour: "grey" as const,
+        pattern,
+      }),
+    );
+    await store.replaceTimeOffTypes("patterns-scope", types, {});
+    expect((await store.timeOffTypes("patterns-scope")).map((t) => t.pattern)).toEqual(
+      types.map((t) => t.pattern),
+    );
+  });
+
   it("stores team settings per group", async () => {
     const store = new PgAvailabilityStore(sql);
     expect(await store.getSettings(5)).toBeNull();

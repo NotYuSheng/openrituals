@@ -956,7 +956,10 @@
             "enum": [
               "solid",
               "hatched",
-              "outline"
+              "crossed",
+              "dotted",
+              "outline",
+              "dashed"
             ]
           }
         },
@@ -1074,7 +1077,10 @@
                   "enum": [
                     "solid",
                     "hatched",
-                    "outline"
+                    "crossed",
+                    "dotted",
+                    "outline",
+                    "dashed"
                   ]
                 }
               },
@@ -5012,7 +5018,10 @@
                 "enum": [
                   "solid",
                   "hatched",
-                  "outline"
+                  "crossed",
+                  "dotted",
+                  "outline",
+                  "dashed"
                 ]
               }
             },

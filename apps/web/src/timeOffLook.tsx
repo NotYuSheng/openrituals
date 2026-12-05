@@ -1,4 +1,4 @@
-import { TIME_OFF_COLOURS, type TimeOffType } from "@openrituals/shared";
+import { patternSecond, TIME_OFF_COLOURS, type TimeOffType } from "@openrituals/shared";
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
@@ -18,15 +18,41 @@ export function typeStyle(t: Pick<TimeOffType, "colour" | "pattern">): CSSProper
       border: `2px solid ${c.line}`,
     };
   }
-  if (t.pattern === "hatched") {
-    // Stripes stay behind the mark's contrast: light ink hatches with the dark line colour.
-    const other = lightInk ? c.line : "#ffffff";
-    return {
-      background: `repeating-linear-gradient(135deg, ${c.fill} 0 5px, ${other} 5px 10px)`,
-      color: c.ink,
-      border: `1px solid ${c.line}`,
-    };
+  if (t.pattern === "dashed") {
+    // On the fill, so it never looks like an empty (non-working) day.
+    return { background: c.fill, color: c.ink, border: `2px dashed ${c.ink}` };
   }
+  // Thin stripes and dots in the ink stand out from the fill; the mark sits on a small patch
+  // of the fill (markPatch), so it keeps its fill contrast.
+  const ink = patternSecond(c);
+  const stripes = (angle: number) =>
+    `repeating-linear-gradient(${angle}deg, transparent 0 5px, ${ink} 5px 6.5px)`;
+  const patterned = (background: string): CSSProperties => ({
+    background,
+    color: c.ink,
+    border: `1px solid ${c.line}`,
+  });
+  if (t.pattern === "hatched") return patterned(`${stripes(135)}, ${c.fill}`);
+  if (t.pattern === "crossed") return patterned(`${stripes(135)}, ${stripes(45)}, ${c.fill}`);
+  if (t.pattern === "dotted") {
+    return patterned(`radial-gradient(${ink} 1.2px, transparent 1.4px) 0 0 / 6px 6px, ${c.fill}`);
+  }
+  return { background: c.fill, color: c.ink, border: `1px solid ${c.line}` };
+}
+
+const PATTERNED = new Set(["hatched", "crossed", "dotted"]);
+
+/** Behind a patterned type's mark: a patch of its fill, so stripes never cross the letters. */
+export function markPatch(t: Pick<TimeOffType, "colour" | "pattern">): CSSProperties | undefined {
+  if (!PATTERNED.has(t.pattern)) return undefined;
+  const c = TIME_OFF_COLOURS[t.colour] ?? TIME_OFF_COLOURS.grey;
+  return { background: c.fill, borderRadius: 3, padding: "0 2px", lineHeight: 1.25 };
+}
+
+/** A type's look behind a line of text (Calendar): its fill, never stripes under words. */
+export function labelStyle(t: Pick<TimeOffType, "colour" | "pattern">): CSSProperties {
+  if (!PATTERNED.has(t.pattern)) return typeStyle(t);
+  const c = TIME_OFF_COLOURS[t.colour] ?? TIME_OFF_COLOURS.grey;
   return { background: c.fill, color: c.ink, border: `1px solid ${c.line}` };
 }
 
@@ -49,7 +75,7 @@ export function TypeSwatch({
         className,
       )}
     >
-      {mark}
+      <span style={markPatch(type)}>{mark}</span>
     </span>
   );
 }

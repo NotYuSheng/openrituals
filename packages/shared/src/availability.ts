@@ -40,8 +40,24 @@ export const TIME_OFF_COLOURS = {
 export type TimeOffColour = keyof typeof TIME_OFF_COLOURS;
 const COLOUR_KEYS = Object.keys(TIME_OFF_COLOURS) as [TimeOffColour, ...TimeOffColour[]];
 
-/** Solid fill, diagonal hatching, or just an outline on white. */
-export const TIME_OFF_PATTERNS = ["solid", "hatched", "outline"] as const;
+/**
+ * Solid fill, diagonal hatching, crossed hatching, dots, an outline on white, or a dashed
+ * edge on the fill (e.g. for tentative time off).
+ */
+export const TIME_OFF_PATTERNS = [
+  "solid",
+  "hatched",
+  "crossed",
+  "dotted",
+  "outline",
+  "dashed",
+] as const;
+
+/**
+ * The colour stripes and dots are drawn in: the ink, so they always stand out from the fill
+ * (4.5:1, tested). The mark keeps its contrast by a halo of the fill around its letters.
+ */
+export const patternSecond = (c: { ink: string }) => c.ink;
 export type TimeOffPattern = (typeof TIME_OFF_PATTERNS)[number];
 
 /** Most types a team adds itself (the editor's limit). */

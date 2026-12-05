@@ -8,6 +8,7 @@ import {
   freeMark,
   HolidayImportSchema,
   LEGACY_TIME_OFF_TYPES,
+  patternSecond,
   planTypeMerge,
   TIME_OFF_COLOURS,
   TimeOffInputSchema,
@@ -199,6 +200,13 @@ describe("time-off types (#95)", () => {
         Math.max(ratio(c.ink, "#ffffff"), ratio(c.line, "#ffffff")),
         name,
       ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("draws stripes and dots that stand out from every fill (#150)", () => {
+    // The mark keeps ink-on-fill contrast (a fill halo); the pattern must be visible too.
+    for (const [name, c] of Object.entries(TIME_OFF_COLOURS)) {
+      expect(ratio(c.fill, patternSecond(c)), name).toBeGreaterThanOrEqual(4.5);
     }
   });
 
