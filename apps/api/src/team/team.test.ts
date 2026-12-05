@@ -1735,6 +1735,40 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
   });
 
+  it("lets a team require red standups to say what would help (#134)", async () => {
+    const { as } = await setup();
+    const post = (blockers: string) =>
+      as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        done: "Parser",
+        blockers,
+        rag: "red",
+      });
+    expect((await post("")).status).toBe(200); // asked, not required, by default
+    const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { requireHelpOnRed: true, redPrompt: "What do you need, from whom?" },
+    });
+    expect((await set.json()).settings.standup).toMatchObject({
+      requireHelpOnRed: true,
+      redPrompt: "What do you need, from whom?",
+      amberPrompt: expect.stringContaining("at risk"),
+    });
+    const refused = await post("  ");
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).message).toBe(
+      'Red needs "What would help" filled in: What do you need, from whom?',
+    );
+    expect((await post("Review from @jordan by Tue")).status).toBe(200);
+    // Amber and green aren't held to it.
+    expect(
+      (
+        await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+          done: "Parser",
+          rag: "amber",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
   it("records every write by person and agent, for leads to filter and export (#32)", async () => {
     const { as, token, withToken, standup } = await agentSetup();
     // Jordan in a browser, Jordan's agent (drafted), a read-only token refused, Sam in a browser.

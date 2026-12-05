@@ -63,6 +63,7 @@ export function TeamSettingsDialog({
     settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
   );
   const [agents, setAgents] = useState(settings.agents);
+  const [standup, setStandup] = useState(settings.standup);
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
   const [busy, setBusy] = useState(false);
@@ -93,6 +94,7 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
+        standup,
         // Only when changed: it refreshes who's in the team for everyone (#132).
         ...(notPeople.trim() !== savedNotPeople && {
           members: { notPeople: splitLabels(notPeople).map((u) => u.replace(/^@/, "")) },
@@ -216,6 +218,34 @@ export function TeamSettingsDialog({
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
             ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Standups</legend>
+            <p className="text-sm text-muted-foreground">
+              Amber and red mean someone could use support. These prompts ask them what would help,
+              so whoever reads it can act.
+            </p>
+            {field("Amber prompt", (fid) => (
+              <Input
+                id={fid}
+                maxLength={300}
+                value={standup.amberPrompt}
+                onChange={(e) => setStandup({ ...standup, amberPrompt: e.target.value })}
+              />
+            ))}
+            {field("Red prompt", (fid) => (
+              <Input
+                id={fid}
+                maxLength={300}
+                value={standup.redPrompt}
+                onChange={(e) => setStandup({ ...standup, redPrompt: e.target.value })}
+              />
+            ))}
+            {check(
+              "Red must say what would help before it's posted",
+              standup.requireHelpOnRed,
+              (v) => setStandup({ ...standup, requireHelpOnRed: v }),
+            )}
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Members</legend>

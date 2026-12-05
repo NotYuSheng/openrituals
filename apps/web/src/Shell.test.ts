@@ -12,6 +12,7 @@ describe("team rules on Settings", () => {
       { name: "Red when work left is over", value: "1.5 × days left" },
       { name: "Red when a ticket can't fit", value: "on" },
       { name: "Red when a ticket is blocked", value: "on" },
+      { name: "Red standups must say what would help", value: "no, asked" },
       { name: "Accounts that aren't people", value: "none" },
       { name: "Agents: chat posts", value: "wait for approval" },
       { name: "Agents: ticket comments", value: "wait for approval" },

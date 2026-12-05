@@ -193,6 +193,13 @@ export function commentSafe(text: string): string {
 }
 
 /** A standup as one chat message (Slack-compatible mrkdwn). */
+/**
+ * What the third field is called (#134): amber or red means "I could use support", so it asks
+ * what would help; otherwise it's blockers.
+ */
+export const helpLabel = (rag: Standup["rag"]) =>
+  rag === "amber" || rag === "red" ? "What would help" : "Blockers";
+
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
   who: string,
@@ -206,14 +213,20 @@ export function standupDigest(
   const chat = (t: string) =>
     refs
       ? linkRefs(t, refs)
-          .map((p) => (p.ref ? `<${p.ref.url}|${chatSafe(p.text)}>` : chatSafe(p.text)))
+          .map((p) => {
+            const url = p.ref?.url ?? p.mention?.url;
+            return url ? `<${url}|${chatSafe(p.text)}>` : chatSafe(p.text);
+          })
           .join("")
       : chatSafe(t);
   const lines = [`*${name}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
+  // Amber or red: what would help comes first, so whoever can help sees it (#134).
+  const ask = s.blockers && (s.rag === "amber" || s.rag === "red");
+  if (ask) lines.push(`*What would help:* ${chat(s.blockers)}`);
   if (s.tickets.length) lines.push(`Tickets: ${chat(s.tickets.join(", "))}`);
   if (s.done) lines.push(`Done: ${chat(s.done)}`);
   if (s.next) lines.push(`Next: ${chat(s.next)}`);
-  if (s.blockers) lines.push(`Blockers: ${chat(s.blockers)}`);
+  if (s.blockers && !ask) lines.push(`Blockers: ${chat(s.blockers)}`);
   return lines.join("\n");
 }
 
@@ -225,7 +238,7 @@ export function standupComment(
   const lines = [`**Standup update**, ${when}`, ""];
   if (s.done) lines.push(`- **Done:** ${commentSafe(s.done)}`);
   if (s.next) lines.push(`- **Next:** ${commentSafe(s.next)}`);
-  if (s.blockers) lines.push(`- **Blockers:** ${commentSafe(s.blockers)}`);
+  if (s.blockers) lines.push(`- **${helpLabel(s.rag)}:** ${commentSafe(s.blockers)}`);
   if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
   lines.push("", "_Posted from OpenRituals_");
   return lines.join("\n");

@@ -14,6 +14,8 @@ export interface RefContext {
   groupPath: string | null;
   /** The project a bare `#12` means: the one all picked tickets share, else null. */
   defaultProject: string | null;
+  /** Team members' usernames: `@name` links to them when it's one (#134). */
+  people?: readonly string[];
 }
 
 export interface GitLabRef {
@@ -24,7 +26,17 @@ export interface GitLabRef {
   url: string;
 }
 
-export type RefSegment = { text: string; ref?: GitLabRef };
+/** An @mention of a team member (#134). */
+export interface Mention {
+  username: string;
+  /** Their GitLab profile. */
+  url: string;
+}
+
+export type RefSegment = { text: string; ref?: GitLabRef; mention?: Mention };
+
+// An @mention: not after a word character, a dot or another @ (so emails stay as written).
+const MENTION = /(?<![\w.@/])@([A-Za-z0-9_][\w.-]*[\w-]|[A-Za-z0-9_])/g;
 
 // A reference: an optional project path, then # or !, then digits; not inside a word, an
 // HTML entity (&#12;) or a path like a/b#c.
@@ -77,22 +89,36 @@ export function linkRefs(text: string, ctx: RefContext): RefSegment[] {
   const push = (t: string) => {
     if (!t) return;
     const last = out[out.length - 1];
-    if (last && !last.ref) last.text += t;
+    if (last && !last.ref && !last.mention) last.text += t;
     else out.push({ text: t });
   };
+  const people = new Map((ctx.people ?? []).map((u) => [u.toLowerCase(), u]));
+  const base = gitlabUrl.replace(/\/+$/, "");
   const linkPart = (part: string) => {
+    // References and mentions, in order of where they are.
+    const found = [
+      ...[...part.matchAll(REF)].flatMap((m) => {
+        const project = resolveProject(m[1], ctx);
+        if (!project) return [];
+        const kind = m[2] === "!" ? ("mr" as const) : ("issue" as const);
+        const iid = Number(m[3]);
+        const ref = { projectPath: project, kind, iid, url: refUrl(gitlabUrl, project, kind, iid) };
+        return [{ at: m.index ?? 0, text: m[0], ref }];
+      }),
+      ...[...part.matchAll(MENTION)].flatMap((m) => {
+        const username = people.get((m[1] ?? "").toLowerCase());
+        if (!username) return [];
+        const mention = { username, url: `${base}/${encodeURIComponent(username)}` };
+        return [{ at: m.index ?? 0, text: m[0], mention }];
+      }),
+    ].sort((a, b) => a.at - b.at);
     let at = 0;
-    for (const m of part.matchAll(REF)) {
-      const project = resolveProject(m[1], ctx);
-      if (!project) continue;
-      push(part.slice(at, m.index));
-      const kind = m[2] === "!" ? "mr" : "issue";
-      const iid = Number(m[3]);
-      out.push({
-        text: m[0],
-        ref: { projectPath: project, kind, iid, url: refUrl(gitlabUrl, project, kind, iid) },
-      });
-      at = (m.index ?? 0) + m[0].length;
+    for (const f of found) {
+      if (f.at < at) continue;
+      push(part.slice(at, f.at));
+      const { at: _at, ...segment } = f;
+      out.push(segment);
+      at = f.at + f.text.length;
     }
     push(part.slice(at));
   };
@@ -112,4 +138,16 @@ export function shortRef(full: string, groupPath: string): string {
   return full.toLowerCase().startsWith(prefix) && !full.slice(prefix.length).includes("/")
     ? full.slice(prefix.length)
     : full;
+}
+
+/** Team members @mentioned in text (#134), as their usernames; code and URLs don't count. */
+export function mentionsIn(text: string, people: readonly string[]): string[] {
+  const known = new Map(people.map((u) => [u.toLowerCase(), u]));
+  const plain = text.replace(PROTECTED, " ");
+  const found = new Set<string>();
+  for (const m of plain.matchAll(MENTION)) {
+    const u = known.get((m[1] ?? "").toLowerCase());
+    if (u) found.add(u);
+  }
+  return [...found];
 }

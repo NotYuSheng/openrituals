@@ -65,6 +65,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
     { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
     {
+      name: "Red standups must say what would help",
+      value: s.standup.requireHelpOnRed ? "yes" : "no, asked",
+    },
+    {
       name: "Accounts that aren't people",
       value: s.members.notPeople.length ? s.members.notPeople.join(", ") : "none",
     },

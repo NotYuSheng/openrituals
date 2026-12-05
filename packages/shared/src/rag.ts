@@ -159,6 +159,35 @@ export const MemberSettingsSchema = z
 export type MemberSettings = z.infer<typeof MemberSettingsSchema>;
 const DEFAULT_MEMBERS: MemberSettings = MemberSettingsSchema.parse({});
 
+/** Standup prompts (#134): what amber and red ask for, so whoever reads it can help. */
+export const DEFAULT_AMBER_PROMPT =
+  "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.";
+export const DEFAULT_RED_PROMPT =
+  "What won't make it (ticket, date), what you need, from whom (@name), and by when.";
+const prompt = (which: string) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .meta({ description: `The prompt for ${which} standups` });
+const standupField = {
+  amberPrompt: prompt("amber"),
+  redPrompt: prompt("red"),
+  requireHelpOnRed: z
+    .boolean()
+    .meta({ description: "Whether a red standup must say what would help before it's posted" }),
+};
+export const StandupSettingsSchema = z
+  .object({
+    amberPrompt: standupField.amberPrompt.default(DEFAULT_AMBER_PROMPT),
+    redPrompt: standupField.redPrompt.default(DEFAULT_RED_PROMPT),
+    requireHelpOnRed: standupField.requireHelpOnRed.default(false),
+  })
+  .meta({ id: "StandupSettings" });
+export type StandupSettings = z.infer<typeof StandupSettingsSchema>;
+const DEFAULT_STANDUP: StandupSettings = StandupSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
@@ -166,6 +195,7 @@ export const TeamSettingsSchema = z
     planning: PlanningSettingsSchema.default(DEFAULT_PLANNING),
     agents: AgentSettingsSchema.default(DEFAULT_AGENTS),
     members: MemberSettingsSchema.default(DEFAULT_MEMBERS),
+    standup: StandupSettingsSchema.default(DEFAULT_STANDUP),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -186,6 +216,7 @@ export const TeamSettingsChangeSchema = z
       })
       .optional(),
     members: z.strictObject(membersField).partial().optional(),
+    standup: z.strictObject(standupField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -278,7 +309,14 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "members",
     dropped,
   );
-  return { settings: { rag, statusLabels, planning, agents, members }, dropped };
+  const standup = lenient(
+    StandupSettingsSchema,
+    DEFAULT_STANDUP,
+    section("standup"),
+    "standup",
+    dropped,
+  );
+  return { settings: { rag, statusLabels, planning, agents, members, standup }, dropped };
 }
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;

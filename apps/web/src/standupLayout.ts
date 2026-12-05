@@ -1,6 +1,10 @@
 import {
   type AvailabilityResponse,
+  addDays,
   dayAvailability,
+  mentionsIn,
+  type Standup,
+  type StandupFeed,
   type StandupMark,
   timeOffType,
 } from "@openrituals/shared";
@@ -124,4 +128,23 @@ export function ticketChoices<T extends { ref: string; title: string }>(opts: {
   // The first `limit`, plus any picked one further down, in their places.
   const shown = matching.filter((c, i) => i < limit || picked.has(c.ref));
   return { shown, more: matching.length - shown.length, total: matching.length };
+}
+
+/** How long an ask stays on the person's Today: today's and yesterday's. */
+const ASK_DAYS = 2;
+
+/**
+ * Amber or red standups that @mention you (#134), newest first: someone asking you for help.
+ * Your own never count.
+ */
+export function asksFor(feed: StandupFeed, username: string, today: string): Standup[] {
+  const since = addDays(today, -(ASK_DAYS - 1));
+  const me = feed.people.find((p) => p.username === username)?.gitlabUserId;
+  return feed.entries.filter(
+    (e) =>
+      e.gitlabUserId !== me &&
+      e.date >= since &&
+      (e.rag === "amber" || e.rag === "red") &&
+      mentionsIn(e.blockers, [username]).length > 0,
+  );
 }

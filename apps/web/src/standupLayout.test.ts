@@ -1,6 +1,6 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
+import { asksFor, currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
   group: { id: 5, path: "my-team", name: "My Team" },
@@ -241,5 +241,53 @@ describe("ticket choices", () => {
   it("still shows a picked ticket that isn't offered any more, so it can be unpicked", () => {
     const r = ticketChoices({ ...base, pinned: ["my-team/core#99"], picked: ["my-team/core#99"] });
     expect(r.shown[0]).toEqual({ ref: "my-team/core#99", title: "gone" });
+  });
+});
+
+describe("asks for help (#134)", () => {
+  const person = (gitlabUserId: number, username: string) => ({
+    gitlabUserId,
+    username,
+    name: username,
+    avatarUrl: null,
+    marks: [],
+  });
+  const entry = (
+    gitlabUserId: number,
+    date: string,
+    rag: "green" | "amber" | "red",
+    blockers: string,
+  ) => ({
+    gitlabUserId,
+    date,
+    milestone: null,
+    tickets: [],
+    done: "",
+    next: "",
+    blockers,
+    rag,
+    notWorking: false,
+    updatedAt: `${date}T09:00:00Z`,
+  });
+  it("lists recent amber and red standups that mention you, not your own", () => {
+    const feed = {
+      group: { id: 5, path: "my-team", name: "My Team" },
+      today: "2026-11-24",
+      me: { gitlabUserId: 3 },
+      days: [],
+      people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
+      entries: [
+        entry(1, "2026-11-24", "red", "Review from @Sam please"),
+        entry(2, "2026-11-24", "green", "@sam nothing urgent"),
+        entry(2, "2026-11-23", "amber", "Pair with @sam on the parser"),
+        entry(1, "2026-11-22", "red", "@sam old ask"),
+        entry(3, "2026-11-24", "red", "Need @sam"),
+        entry(1, "2026-11-24", "amber", "Ask in `@sam` code only"),
+      ],
+    };
+    expect(asksFor(feed, "sam", "2026-11-24").map((e) => `${e.gitlabUserId} ${e.date}`)).toEqual([
+      "1 2026-11-24",
+      "2 2026-11-23",
+    ]);
   });
 });

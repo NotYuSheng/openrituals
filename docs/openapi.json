@@ -1688,6 +1688,9 @@
           },
           "members": {
             "$ref": "#/components/schemas/MemberSettings"
+          },
+          "standup": {
+            "$ref": "#/components/schemas/StandupSettings"
           }
         }
       },
@@ -1944,6 +1947,35 @@
         },
         "default": {
           "notPeople": []
+        }
+      },
+      "StandupSettings": {
+        "type": "object",
+        "properties": {
+          "amberPrompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "default": "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.",
+            "description": "The prompt for amber standups"
+          },
+          "redPrompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "default": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
+            "description": "The prompt for red standups"
+          },
+          "requireHelpOnRed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether a red standup must say what would help before it's posted"
+          }
+        },
+        "default": {
+          "amberPrompt": "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.",
+          "redPrompt": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
+          "requireHelpOnRed": false
         }
       },
       "RagLevel": {
@@ -2394,6 +2426,28 @@
                   "sonarqube",
                   "renovate"
                 ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "standup": {
+            "type": "object",
+            "properties": {
+              "amberPrompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "The prompt for amber standups"
+              },
+              "redPrompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "The prompt for red standups"
+              },
+              "requireHelpOnRed": {
+                "type": "boolean",
+                "description": "Whether a red standup must say what would help before it's posted"
               }
             },
             "additionalProperties": false

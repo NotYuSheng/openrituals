@@ -222,6 +222,7 @@ export function registerHealthRoutes(
           writes: { ...current.agents.writes, ...change.agents?.writes },
         },
         members: { ...current.members, ...change.members },
+        standup: { ...current.standup, ...change.standup },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
