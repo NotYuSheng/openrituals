@@ -161,30 +161,6 @@ describe("standup page texts", () => {
     expect(sprintDay(sprint, "2026-12-05")).toBeNull();
     expect(sprintDay({ startDate: null, dueDate: null }, "2026-12-01")).toBeNull();
   });
-
-  it("tags each person's day: RAG and time, not working, off with a reason, or not posted", async () => {
-    const { dayTag } = await import("./Today.js");
-    const entry = {
-      gitlabUserId: 1,
-      date: "2026-12-01",
-      milestone: null,
-      tickets: [],
-      done: "",
-      next: "",
-      blockers: "",
-      rag: "amber" as const,
-      notWorking: false,
-      updatedAt: "2026-12-01T08:10:00",
-      editedAt: null,
-      notes: "",
-    };
-    expect(dayTag(entry, "posted", null)).toEqual({ text: "Amber · 08:10", tone: "amber" });
-    expect(dayTag({ ...entry, rag: null, notWorking: true }, "posted", null).text).toBe(
-      "Not working",
-    );
-    expect(dayTag(undefined, "off", "exam")).toEqual({ text: "Off: exam", tone: "plain" });
-    expect(dayTag(undefined, "due", null)).toEqual({ text: "Not posted", tone: "accent" });
-  });
 });
 
 describe("ticket choices", () => {
@@ -521,5 +497,74 @@ describe("unread on Today, counted once (#189)", () => {
     // 5 unread in all, less the 2 already listed elsewhere.
     expect(out.count).toBe(3);
     expect(unreadToShow(fetched, 3, [], false, "2026-11-24").list).toHaveLength(3);
+  });
+});
+
+describe("Team today's roster (#199)", () => {
+  it("groups people by what's needed, with a one-line summary", async () => {
+    const { rosterGroups } = await import("./standupLayout.js");
+    const person = (id: number, name: string, mark: string, late: string | null = null) => ({
+      gitlabUserId: id,
+      username: name.toLowerCase(),
+      name,
+      avatarUrl: null,
+      marks: [mark],
+      standupDays: [true, true, true, true, true, false, false],
+      ownDays: false,
+      late: [late],
+    });
+    const entry = (
+      id: number,
+      rag: "green" | "amber" | "red",
+      over: Record<string, unknown> = {},
+    ) => ({
+      gitlabUserId: id,
+      date: "2026-12-07",
+      milestone: null,
+      tickets: [],
+      done: "**Merged** the parser fix",
+      next: "Harness",
+      blockers: "- Review of core#6 from @jordan",
+      notes: "",
+      rag,
+      notWorking: false,
+      updatedAt: "2026-12-07T09:00:00Z",
+      editedAt: null,
+      ...over,
+    });
+    const feed = {
+      group: { id: 5, path: "my-team", name: "My Team" },
+      today: "2026-12-07",
+      me: {
+        gitlabUserId: 2,
+        standupDays: [true, true, true, true, true, false, false],
+        ownDays: false,
+      },
+      days: ["2026-12-07"],
+      people: [
+        person(1, "Alex", "due", "late"),
+        person(2, "Jordan", "posted"),
+        person(3, "Sam", "posted"),
+        person(4, "Riley", "off"),
+      ],
+      entries: [entry(2, "green"), entry(3, "amber")],
+      responses: [],
+      conversation: { readReceipts: "auto" as const, reactions: [], deadline: "09:30" },
+      views: [],
+    } as unknown as Parameters<typeof rosterGroups>[0];
+    const g = rosterGroups(feed, "2026-12-07", (id) => (id === 4 ? "Exam (morning)" : null));
+    expect(g.help.map((r) => `${r.name}: ${r.summary}`)).toEqual([
+      "Sam: Review of core#6 from @jordan",
+    ]);
+    expect(g.posted.map((r) => `${r.name}: ${r.summary}`)).toEqual([
+      "Jordan: Merged the parser fix",
+    ]);
+    expect(g.notPosted.map((r) => `${r.name} ${r.late}: ${r.summary}`)).toEqual([
+      "Alex late: No recent update",
+    ]);
+    expect(g.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Riley: Exam (morning)"]);
+    // New to you: Sam's (never opened); never your own.
+    expect(g.help[0]?.fresh).toBe(true);
+    expect(g.posted[0]?.fresh).toBe(false);
   });
 });

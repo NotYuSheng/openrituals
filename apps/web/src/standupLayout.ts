@@ -1,6 +1,7 @@
 import {
   type AvailabilityResponse,
   dayAvailability,
+  type Lateness,
   mentionsIn,
   type Standup,
   type StandupFeed,
@@ -275,4 +276,98 @@ export function unreadToShow<
       ),
   );
   return { list, count: Math.max(0, total - (unread.length - list.length)) };
+}
+
+/** A person in Team today's roster (#199). */
+export interface RosterRow {
+  gitlabUserId: number;
+  username: string;
+  name: string;
+  entry: Standup | null;
+  mark: StandupMark | null;
+  late: Lateness;
+  /** One line: what would help, what got done, when they last posted, or why they're off. */
+  summary: string;
+  /** Something here is new to you: the update, or a reply, since you last opened it. */
+  fresh: boolean;
+}
+
+/** The first line of some text, without Markdown's marks, for a one-line summary. */
+export const firstLine = (text: string) =>
+  (text.split("\n").find((l) => l.trim()) ?? "")
+    .replace(/^\s*(?:[-*+]|\d+\.|#{1,6})\s+/, "")
+    .replace(/[*_`~]/g, "")
+    .trim();
+
+/**
+ * Team today as a roster (#199): grouped by what's needed (asking for help, posted, not
+ * posted yet, off), red before amber, each person once, with a one-line summary.
+ */
+export function rosterGroups(
+  feed: StandupFeed,
+  day: string,
+  offReasonFor: (gitlabUserId: number) => string | null,
+): { help: RosterRow[]; posted: RosterRow[]; notPosted: RosterRow[]; off: RosterRow[] } {
+  const col = feed.days.indexOf(day);
+  const me = feed.me.gitlabUserId;
+  const out = {
+    help: [] as RosterRow[],
+    posted: [] as RosterRow[],
+    notPosted: [] as RosterRow[],
+    off: [] as RosterRow[],
+  };
+  for (const p of feed.people) {
+    const entry =
+      feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day) ?? null;
+    const mark = col >= 0 ? (p.marks[col] ?? null) : null;
+    const late = col >= 0 ? (p.late[col] ?? null) : null;
+    const viewedAt = viewedAtOf(feed, p.gitlabUserId, day);
+    const mine = p.gitlabUserId === me;
+    const fresh =
+      Boolean(entry && !entry.notWorking) &&
+      (newnessOf(
+        { createdAt: entry?.postedAt ?? entry?.updatedAt ?? "", editedAt: entry?.editedAt ?? null },
+        viewedAt,
+        mine,
+      ) !== null ||
+        feed.responses.some(
+          (r) =>
+            r.owner === p.gitlabUserId &&
+            r.date === day &&
+            r.kind === "reply" &&
+            newnessOf(r, viewedAt, r.author === me) !== null,
+        ));
+    const base = {
+      gitlabUserId: p.gitlabUserId,
+      username: p.username,
+      name: p.name,
+      entry,
+      mark,
+      late,
+      fresh,
+    };
+    if (entry && !entry.notWorking) {
+      const asking = entry.rag === "amber" || entry.rag === "red";
+      const row = {
+        ...base,
+        summary: firstLine(asking && entry.blockers ? entry.blockers : entry.done || entry.next),
+      };
+      (asking ? out.help : out.posted).push(row);
+    } else if (entry?.notWorking || mark === "off" || mark === "not_working") {
+      out.off.push({
+        ...base,
+        summary: entry?.notWorking ? "Not working" : (offReasonFor(p.gitlabUserId) ?? "Off"),
+      });
+    } else {
+      const last = feed.entries
+        .filter((e) => e.gitlabUserId === p.gitlabUserId && e.date < day && !e.notWorking)
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      out.notPosted.push({
+        ...base,
+        summary: last ? `Last posted ${dayLabel(last.date)}` : "No recent update",
+      });
+    }
+  }
+  out.help.sort((a, b) => (a.entry?.rag === "red" ? 0 : 1) - (b.entry?.rag === "red" ? 0 : 1));
+  return out;
 }

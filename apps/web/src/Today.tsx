@@ -54,20 +54,12 @@ import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
-import {
-  NewBadge,
-  ResponsesForYou,
-  responsesForMe,
-  StandupResponses,
-  unhelpedAsks,
-} from "./StandupResponses.js";
+import { ResponsesForYou, responsesForMe, unhelpedAsks } from "./StandupResponses.js";
 import { UpdateLink } from "./StandupUpdate.js";
 import {
   asksFor,
   currentSprint,
   dayLabel,
-  MARK,
-  newnessOf,
   offReason,
   openAsks,
   overdueFor,
@@ -75,9 +67,8 @@ import {
   TICKET_CHOICES_SHOWN,
   ticketChoices,
   unreadToShow,
-  viewedAtOf,
-  weekdayShort,
 } from "./standupLayout.js";
+import { TeamRoster } from "./TeamRoster.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
 /**
@@ -1351,51 +1342,6 @@ export function postedMessage(p: StandupPosted): string {
   return parts.join(" ");
 }
 
-/** The record's marks as small squares; words for screen readers. */
-const DOT: Record<StandupMark, string> = {
-  posted: "bg-primary",
-  missed: "border-[1.5px] border-[#8a94a3]",
-  not_working: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
-  off: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
-  due: "border-[1.5px] border-dashed border-[#8a94a3]",
-  upcoming: "bg-muted",
-};
-
-/** A person's tag for the day: their RAG and time, or why there's no update. */
-export function dayTag(
-  entry: Standup | undefined,
-  mark: StandupMark | undefined,
-  off: string | null,
-  /** Against the team's deadline (#183). */
-  late: Lateness = null,
-): { text: string; tone: "amber" | "red" | "green" | "plain" | "accent" } {
-  if (entry?.notWorking) return { text: "Not working", tone: "plain" };
-  if (entry?.rag) {
-    // When it was posted; an edit later doesn't make it look late (#178).
-    const t = new Date(entry.postedAt ?? entry.updatedAt).toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    return {
-      text: `${RAG[entry.rag].name} · ${t}${late === "posted_late" ? " · late" : ""}`,
-      tone: entry.rag,
-    };
-  }
-  if (entry) return { text: late === "posted_late" ? "Posted late" : "Posted", tone: "accent" };
-  if (late === "late") return { text: "Late", tone: "red" };
-  if (mark === "off") return { text: off ? `Off: ${off}` : "Off", tone: "plain" };
-  if (mark === "missed") return { text: "Missed", tone: "plain" };
-  return { text: "Not posted", tone: "accent" };
-}
-
-const TONE = {
-  amber: "bg-[#fff8e6] text-amber-ink",
-  red: "bg-[#fdecea] text-destructive",
-  green: "bg-ok-soft text-ok-ink",
-  plain: "bg-muted text-ink-2",
-  accent: "bg-accent text-accent-foreground",
-};
-
 function TeamToday({
   feed,
   day,
@@ -1418,208 +1364,40 @@ function TeamToday({
     myChoices: readonly RefChoice[];
   };
 }) {
-  const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
-  // Red, then amber, first: they're asking for support (#134). Otherwise as listed.
-  const urgency = (id: number) => {
-    const rag = feed.entries.find((e) => e.gitlabUserId === id && e.date === day)?.rag;
-    return rag === "red" ? 0 : rag === "amber" ? 1 : 2;
-  };
-  const ordered = [...feed.people].sort(
-    (a, b) => urgency(a.gitlabUserId) - urgency(b.gitlabUserId),
-  );
+  // offReason speaks to you; about someone else it's "not a working day".
+  const offReasonFor = (id: number) =>
+    availability && isToday
+      ? (offReason(availability, id, day)?.replace(
+          "not one of your working days",
+          "not a working day",
+        ) ?? null)
+      : null;
+  const unhelped = unhelpedAsks(feed, day);
+  // A roster of the team and a reading pane for the person picked (#199).
   return (
-    // Its own full-width section, with room to read everyone's update (#189).
-    <section aria-labelledby="su-team-h" className="flex w-full min-w-0 flex-col gap-3">
-      <h3 id="su-team-h" className="text-lg font-bold">
-        Team {isToday ? "today" : `on ${longDay(day)}`}
-      </h3>
-      {/* What the squares on each card mean, before the cards (#182). */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span className="font-semibold">Standups, last {feed.days.length} days:</span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.posted)} />
-          Posted
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.missed)} />
-          Missed
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.off)} />
-          Off (no update expected)
-        </span>
-        <span className="flex items-center gap-1">
-          <span className={cn("size-3 rounded-sm", DOT.due)} />
-          Not posted yet
-        </span>
-        {feed.conversation.deadline && (
-          // The red tag on a card (#183): a word, so it isn't read as the Red due-dates level.
-          <span className="flex items-center gap-1">
-            <span className={cn("rounded-full px-1.5 font-semibold", TONE.red)}>Late</span>
-            not posted by {feed.conversation.deadline}, the team's deadline
-          </span>
-        )}
-      </div>
-      {lead && unhelpedAsks(feed, day).length > 0 && (
-        <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
-          {unhelpedAsks(feed, day).length === 1
-            ? "1 ask has"
-            : `${unhelpedAsks(feed, day).length} asks have`}{" "}
-          nobody helping yet:{" "}
-          {unhelpedAsks(feed, day)
-            .map(
-              (e) => feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone",
-            )
-            .join(", ")}
-          .
-        </p>
-      )}
-      {/* Columns, so a long update doesn't leave gaps beside it; reading order is unchanged. */}
-      <div className="columns-[340px] gap-3 [&>article]:mb-3 [&>article]:break-inside-avoid">
-        {ordered.map((p) => {
-          const entry = feed.entries.find(
-            (e) => e.gitlabUserId === p.gitlabUserId && e.date === day,
-          );
-          const mark = col >= 0 ? p.marks[col] : undefined;
-          // offReason speaks to you; on someone else's card it's "not a working day".
-          const off =
-            availability && isToday
-              ? (offReason(availability, p.gitlabUserId, day)?.replace(
-                  "not one of your working days",
-                  "not a working day",
-                ) ?? null)
-              : null;
-          const tag = dayTag(entry, mark, off, col >= 0 ? (p.late[col] ?? null) : null);
-          const lines = entry
-            ? (
-                [
-                  ["Done", entry.done],
-                  ["Next", entry.next],
-                  [helpLabel(entry.rag), entry.blockers],
-                  ["Notes", entry.notes],
-                ] as const
-              ).filter(([, t]) => t)
-            : [];
-          const ctx = refContext(refTeam, entry?.tickets ?? []);
-          // New to you until you open the update's page (#182).
-          const viewedAt = entry ? viewedAtOf(feed, entry.gitlabUserId, entry.date) : null;
-          const fresh =
-            entry && !entry.notWorking
-              ? newnessOf(
-                  { createdAt: entry.postedAt ?? entry.updatedAt, editedAt: entry.editedAt },
-                  viewedAt,
-                  entry.gitlabUserId === feed.me.gitlabUserId,
-                )
-              : null;
-          return (
-            <article
-              key={p.gitlabUserId}
-              aria-label={p.name}
-              className={cn(
-                "flex flex-col gap-2 rounded-xl border bg-card px-4 py-3.5",
-                "border-border",
-                fresh && "border-l-4 border-l-primary",
-              )}
-            >
-              <div className="flex items-center gap-2.5">
-                <Avatar id={p.gitlabUserId} name={p.name} size={28} />
-                {entry ? (
-                  // The update's own page, with its whole conversation (#162).
-                  <UpdateLink
-                    group={feed.group.path}
-                    username={p.username}
-                    date={day}
-                    className="inline-flex min-h-11 items-center font-bold text-foreground underline-offset-2 hover:underline"
-                  >
-                    {p.name}
-                    <span className="sr-only">: open the update and its conversation</span>
-                  </UpdateLink>
-                ) : (
-                  <span className="font-bold">{p.name}</span>
-                )}
-                {fresh && (
-                  <span className="ml-auto">
-                    <NewBadge kind={fresh} />
-                  </span>
-                )}
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-xs font-semibold",
-                    !fresh && "ml-auto",
-                    TONE[tag.tone],
-                  )}
-                >
-                  {tag.text}
-                </span>
-              </div>
-              {entry?.tickets.length ? (
-                <span className="font-mono text-xs text-accent-foreground">
-                  {entry.tickets.join(", ")}
-                </span>
-              ) : null}
-              {lines.length ? (
-                // Markdown, with tickets and people linked (#179).
-                <dl className="flex flex-col gap-1.5 text-ink-2">
-                  {lines.map(([label, t]) => (
-                    <div key={label}>
-                      <dt className="font-semibold text-foreground">{label}</dt>
-                      <dd>
-                        <Markdown text={t} ctx={ctx} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <span className="text-ink-2">
-                  {mark === "off" || entry?.notWorking
-                    ? isToday
-                      ? "No update expected today."
-                      : "No update expected."
-                    : mark === "missed"
-                      ? "No update posted."
-                      : "No update yet."}
-                </span>
-              )}
-              {entry && !entry.notWorking && (
-                <StandupResponses
-                  // A draft reply belongs to this day's update, never the next one shown.
-                  key={`${entry.gitlabUserId}:${entry.date}`}
-                  feed={feed}
-                  group={group}
-                  entry={entry}
-                  ctx={ctx}
-                  onChanged={onChanged}
-                  ownerUsername={p.username}
-                  viewedAt={viewedAt}
-                  choices={refTeam.myChoices}
-                  people={refTeam.peopleChoices}
-                />
-              )}
-              {/* Their standup record (not time off): each working day's square, its weekday under it. */}
-              <div className="flex items-end gap-1.5 text-xs text-muted-foreground">
-                <span className="mr-1 pb-3">Standups, last {feed.days.length} days</span>
-                {p.marks.map((m, i) => (
-                  <span
-                    key={feed.days[i]}
-                    title={`${dayLabel(feed.days[i] ?? "")}: ${MARK[m].label}`}
-                    className="flex flex-col items-center gap-0.5"
-                  >
-                    <span className={cn("size-3.5 rounded", DOT[m])} />
-                    <span aria-hidden="true" className="text-[10px] leading-none">
-                      {weekdayShort(feed.days[i] ?? "")}
-                    </span>
-                    <span className="sr-only">
-                      {dayLabel(feed.days[i] ?? "")}: {MARK[m].label}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
+    <TeamRoster
+      feed={feed}
+      day={day}
+      group={group}
+      onChanged={onChanged}
+      offReasonFor={offReasonFor}
+      header={
+        lead && unhelped.length > 0 ? (
+          <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
+            {unhelped.length === 1 ? "1 ask has" : `${unhelped.length} asks have`} nobody helping
+            yet:{" "}
+            {unhelped
+              .map(
+                (e) =>
+                  feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone",
+              )
+              .join(", ")}
+            .
+          </p>
+        ) : undefined
+      }
+    />
   );
 }
 
