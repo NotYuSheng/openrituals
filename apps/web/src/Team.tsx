@@ -760,7 +760,11 @@ function TimeOffDialog({
                   htmlFor={`${id}-${x.id}`}
                   className={cn(
                     "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2.5 font-normal",
-                    kind === x.id ? "border-2 border-primary bg-accent" : "border border-input",
+                    // Picked: an outline outside the 1px border, so the grid never shifts.
+                    "border",
+                    kind === x.id
+                      ? "border-primary bg-accent outline outline-primary"
+                      : "border-input",
                   )}
                 >
                   <RadioGroupItem id={`${id}-${x.id}`} value={x.id} />
