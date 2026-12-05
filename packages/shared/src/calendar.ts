@@ -15,7 +15,15 @@ import type { Sprint } from "./sprints.js";
  * since a feed address is easily shared.
  */
 
-export const CALENDAR_KINDS = ["sprint", "event", "start", "due", "time_off", "holiday"] as const;
+export const CALENDAR_KINDS = [
+  "sprint",
+  "event",
+  "ticket",
+  "start",
+  "due",
+  "time_off",
+  "holiday",
+] as const;
 export const CalendarKindSchema = z.enum(CALENDAR_KINDS).meta({ id: "CalendarEventKind" });
 export type CalendarKind = z.infer<typeof CalendarKindSchema>;
 
@@ -33,7 +41,10 @@ export const CalendarEventSchema = z
       .object({ username: z.string(), name: z.string() })
       .nullable()
       .meta({ description: "Whose time off or ticket; null for sprints and holidays" }),
-    ref: z.string().nullable().meta({ description: "Ticket reference, for starts and dues" }),
+    ref: z
+      .string()
+      .nullable()
+      .meta({ description: "Ticket reference, for tickets, starts and dues" }),
     url: z.string().nullable(),
     // Optional, so a newer web still reads an older API's events during a deploy.
     timeOffType: TimeOffTypeSchema.nullable().optional().meta({
@@ -146,6 +157,11 @@ export interface CalendarInput {
   teamEvents?: readonly Pick<TeamEvent, "id" | "title" | "startDate" | "endDate">[];
   /** Only this person's tickets and time off (sprints, events and holidays still show). */
   username?: string | null;
+  /**
+   * A ticket with both dates as one "ticket" event from start to due (#136), for drawing as a
+   * bar; otherwise (calendar feeds) a "start" and a "due" event.
+   */
+  ticketSpans?: boolean;
 }
 
 const overlaps = (start: string, end: string, from: string, to: string) =>
@@ -180,6 +196,22 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
         who.length === 1 && who[0] ? { username: who[0].username, name: who[0].name } : null;
       const names = i.assignees.map((a) => a.name).join(", ");
       const suffix = names ? ` (${names})` : "";
+      if (input.ticketSpans && i.startDate && i.dueDate && i.startDate <= i.dueDate) {
+        if (overlaps(i.startDate, i.dueDate, from, to)) {
+          events.push({
+            id: `ticket:${i.ref}`,
+            kind: "ticket",
+            start: i.startDate,
+            end: i.dueDate,
+            title: `${i.title}${suffix}`,
+            person,
+            ref: i.ref,
+            url: i.webUrl,
+            timeOffType: null,
+          });
+        }
+        continue;
+      }
       if (i.startDate && i.startDate >= from && i.startDate <= to) {
         events.push({
           id: `start:${i.ref}`,

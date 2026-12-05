@@ -158,8 +158,13 @@ ticket, and a plain-text summary to copy into a standup thread.
 ## Calendar
 
 `GET /api/v1/calendar` lists sprint dates, team events, open tickets' starts and due dates,
-time off and holidays for up to 62 days; the Calendar page shows it as a month (a list on
-phones).
+time off and holidays for up to 62 days. With `?spans=true` (the Calendar page), an open ticket
+with both dates is one `ticket` event from start to due; feeds keep separate starts and dues.
+The page draws each week as a grid with events as bars across their days (#136), packed into
+rows so none overlap (sprints first, then longer ones), wrapping across weeks with a "goes on"
+mark; three rows show, and "+N more" opens the day. Sprints, tickets, time off, events and
+holidays can each be hidden (remembered in this browser). Phones get an agenda: each item once,
+with its dates.
 
 Team events (#111) are a team's own dates: a release, a demo, an offsite. They're stored per
 team by GitLab group ID (`/api/v1/calendar/events`), up to 31 days long. Any member adds one;

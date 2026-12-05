@@ -5057,7 +5057,7 @@
               "string",
               "null"
             ],
-            "description": "Ticket reference, for starts and dues"
+            "description": "Ticket reference, for tickets, starts and dues"
           },
           "url": {
             "type": [
@@ -5144,6 +5144,7 @@
         "enum": [
           "sprint",
           "event",
+          "ticket",
           "start",
           "due",
           "time_off",
@@ -12625,6 +12626,21 @@
             "required": false,
             "description": "A username: only their tickets and time off (sprints and holidays stay)",
             "name": "person",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false",
+              "description": "A ticket with both dates as one `ticket` event from start to due (for bars); otherwise a `start` and a `due` event"
+            },
+            "required": false,
+            "description": "A ticket with both dates as one `ticket` event from start to due (for bars); otherwise a `start` and a `due` event",
+            "name": "spans",
             "in": "query"
           }
         ],

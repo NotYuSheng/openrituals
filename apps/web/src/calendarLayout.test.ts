@@ -1,6 +1,16 @@
 import type { CalendarEvent } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
+import {
+  dateRange,
+  type FilterKind,
+  monthGrid,
+  monthRange,
+  shiftMonth,
+  shown,
+  VISIBLE_LANES,
+  weekSegments,
+  withKind,
+} from "./calendarLayout.js";
 import { holidaySummary } from "./HolidayCalendars.js";
 import { nextRitualText } from "./NextRitual.js";
 import { everyOf } from "./TeamSettings.js";
@@ -121,5 +131,65 @@ describe("every N sprints as typed (#133)", () => {
     expect([everyOf(""), everyOf("3"), everyOf("13"), everyOf("0"), everyOf("2.6")]).toEqual([
       1, 3, 6, 1, 3,
     ]);
+  });
+});
+
+describe("multi-day bars (#136)", () => {
+  const week = [
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-05",
+    "2026-12-06",
+  ];
+  const ev = (id: string, kind: CalendarEvent["kind"], start: string, end: string) => ({
+    id,
+    kind,
+    start,
+    end,
+    title: id,
+    person: null,
+    ref: null,
+    url: null,
+  });
+  it("clips each event to the week and packs lanes so nothing overlaps", () => {
+    const { segments, more } = weekSegments(week, [
+      ev("t1", "ticket", "2026-12-01", "2026-12-02"),
+      ev("sprint", "sprint", "2026-11-11", "2026-12-07"),
+      ev("t2", "ticket", "2026-12-02", "2026-12-04"),
+      ev("off", "time_off", "2026-12-03", "2026-12-03"),
+      ev("t3", "ticket", "2026-12-02", "2026-12-02"),
+    ]);
+    const by = (id: string) => segments.find((g) => g.event.id === id);
+    // The sprint first, across the whole week, going on both sides.
+    expect(by("sprint")).toMatchObject({
+      lane: 0,
+      startCol: 1,
+      endCol: 7,
+      continuesBefore: true,
+      continuesAfter: true,
+    });
+    expect(by("t2")).toMatchObject({ lane: 1, startCol: 3, endCol: 5 });
+    expect(by("t1")).toMatchObject({ lane: 2, startCol: 2, endCol: 3 });
+    // No two in a lane overlap.
+    for (const a of segments)
+      for (const b of segments)
+        if (a !== b && a.lane === b.lane)
+          expect(a.endCol < b.startCol || b.endCol < a.startCol).toBe(true);
+    // A fourth lane is counted as "+N more" on its days.
+    expect(by("t3")?.lane).toBeGreaterThanOrEqual(VISIBLE_LANES);
+    expect(more[2]).toBe(1);
+  });
+
+  it("filters kinds and writes date ranges", () => {
+    const hidden = new Set<FilterKind>(["tickets"]);
+    expect(shown({ kind: "ticket" }, hidden)).toBe(false);
+    expect(shown({ kind: "due" }, hidden)).toBe(false);
+    expect(shown({ kind: "sprint" }, hidden)).toBe(true);
+    expect(dateRange("2026-12-01", "2026-12-04")).toBe("Tue 1 – Fri 4 Dec");
+    expect(dateRange("2026-11-30", "2026-12-02")).toBe("Mon 30 Nov – Wed 2 Dec");
+    expect(dateRange("2026-12-01", "2026-12-01")).toBe("Tue 1 Dec");
   });
 });

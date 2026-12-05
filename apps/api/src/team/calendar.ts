@@ -64,6 +64,14 @@ const calendarRoute = createRoute({
       person: z.string().min(1).optional().meta({
         description: "A username: only their tickets and time off (sprints and holidays stay)",
       }),
+      spans: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true")
+        .meta({
+          description:
+            "A ticket with both dates as one `ticket` event from start to due (for bars); otherwise a `start` and a `due` event",
+        }),
     }),
   },
   responses: { 200: json(CalendarResponseSchema, "Events"), ...errors },
@@ -237,6 +245,7 @@ async function loadEvents(
     /** Sprints nearest this date are kept when there are too many. */
     focus: string;
     maxSprints: number;
+    ticketSpans?: boolean;
   },
 ) {
   const { availability, sprints } = deps;
@@ -266,6 +275,7 @@ async function loadEvents(
     from: q.from,
     to: q.to,
     username: q.username,
+    ticketSpans: q.ticketSpans ?? false,
   });
   return { events, teamEvents };
 }
@@ -301,7 +311,7 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability, sprints } = deps;
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
-    const { group, from, to, person } = c.req.valid("query");
+    const { group, from, to, person, spans } = c.req.valid("query");
     if (to < from || daysBetween(from, to) >= MAX_CALENDAR_DAYS) {
       return c.json(
         {
@@ -319,6 +329,7 @@ export function registerCalendarRoutes(
         username: person ?? null,
         focus: from,
         maxSprints: MAX_SPRINTS,
+        ticketSpans: spans,
       });
       return c.json(
         {
