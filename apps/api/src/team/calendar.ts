@@ -272,7 +272,7 @@ async function loadEvents(
 
 /** A stored event as a person sees it: its author's name, and whether they may change it. */
 export function presentTeamEvent(e: StoredTeamEvent, team: Team, me: Member): TeamEvent {
-  const author = team.members.find((m) => m.gitlabUserId === e.createdBy);
+  const author = team.everyone.find((m) => m.gitlabUserId === e.createdBy);
   return {
     id: e.id,
     title: e.title,

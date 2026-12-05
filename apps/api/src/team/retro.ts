@@ -326,7 +326,7 @@ export function registerRetroRoutes(
       const hidden = writing && !mine;
       const author =
         !r.hideAuthors && c.named && !hidden
-          ? (team.members.find((m) => m.gitlabUserId === c.authorId)?.name ?? "Someone who left")
+          ? (team.everyone.find((m) => m.gitlabUserId === c.authorId)?.name ?? "Someone who left")
           : null;
       return {
         id: c.id,

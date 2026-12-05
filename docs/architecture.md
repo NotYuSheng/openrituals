@@ -70,7 +70,10 @@ token users (`project_12_bot_…`). Integrations that sign in as ordinary users 
 Renovate, a CI user) can't be told apart, so a lead lists them in Team settings → Members
 ("accounts that aren't people", #132). They're then left out of the team everywhere
 OpenRituals lists people (Availability, capacity, Health, standups, reminders); nothing changes
-in GitLab, and such an account can still sign in and use its own team.
+in GitLab. Such an account can still sign in and read its team, but isn't one of its people
+(no availability or standups of its own, no reminders); names on what it wrote before, and
+tickets still assigned to it, are kept. Other API replicas see a change within a minute (the
+membership cache).
 
 Availability (working pattern, time off) is stored per person **within an organisation**:
 the top-level group. Someone in two teams under `my-org/` has one calendar, visible to the

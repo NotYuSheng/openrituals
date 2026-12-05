@@ -374,7 +374,8 @@ export function registerPlanningRoutes(
           409,
         );
       }
-      const results = await writePlan(sprints, session, team.members, p);
+      // Everyone: a hidden account (#132) still assigned to a ticket keeps its GitLab ID.
+      const results = await writePlan(sprints, session, team.everyone, p);
       let committed = results.every((r) => r.ok);
       if (committed) {
         // Only the plan that was written: if someone saved a new draft meanwhile, it stays one.
