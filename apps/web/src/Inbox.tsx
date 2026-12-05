@@ -62,6 +62,7 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
   const [decided, setDecided] = useState<Draft[]>([]);
   const [decidedNext, setDecidedNext] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const historySeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -75,22 +76,27 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
     )
       .then((v) => setDrafts(v.drafts))
       .catch((err: Error) => setError(err.message));
-    // The history: the newest ten, older on request.
+    // The history: the newest ten, older on request. Each load starts it again, and an older
+    // page still on its way is then dropped.
+    const at = ++historySeq.current;
     fetchParsed("/api/v1/drafts?status=decided&limit=10", (v) => DraftsResponseSchema.parse(v))
       .then((v) => {
+        if (at !== historySeq.current) return;
         setDecided(v.drafts);
         setDecidedNext(v.next);
       })
-      .catch(() => undefined);
+      .catch((err: Error) => at === historySeq.current && setError(err.message));
   }, []);
   const loadOlder = async () => {
     if (!decidedNext) return;
+    const at = historySeq.current;
     setLoadingOlder(true);
     try {
       const v = await fetchParsed(
         `/api/v1/drafts?status=decided&limit=20&cursor=${encodeURIComponent(decidedNext)}`,
         (x) => DraftsResponseSchema.parse(x),
       );
+      if (at !== historySeq.current) return;
       setDecided((d) => [...d, ...v.drafts]);
       setDecidedNext(v.next);
       setStatus(`Loaded ${v.drafts.length} older decided drafts.`);

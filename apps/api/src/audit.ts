@@ -12,7 +12,7 @@ import type { Sql } from "postgres";
 import type { AuthVariables } from "./auth/routes.js";
 import type { Session } from "./auth/sessions.js";
 import { json, unauthenticated } from "./http.js";
-import { badCursor, cursorParam, decodeCursor, limitParam, pageOf } from "./paging.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, NUMERIC_ID, pageOf } from "./paging.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import { errors, groupParam, plainFail, stored } from "./team/routes.js";
 
@@ -107,8 +107,8 @@ export class PgAuditStore implements AuditStore {
         ${f.outcome !== undefined ? sql`and outcome = ${f.outcome}` : sql``}
         ${f.from !== undefined ? sql`and at >= ${f.from}` : sql``}
         ${f.to !== undefined ? sql`and at < ${f.to}` : sql``}
-        ${f.before !== undefined && /^\d+$/.test(f.before.id) ? sql`and (at, id) < (${f.before.at}, ${f.before.id}::bigint)` : sql``}
-      order by at desc, id desc
+        ${f.before !== undefined ? sql`and (date_trunc('milliseconds', at), id) < (${f.before.at}, ${f.before.id}::bigint)` : sql``}
+      order by date_trunc('milliseconds', at) desc, id desc
       limit ${f.limit}`;
     return rows.map(fromRow);
   }
@@ -360,7 +360,7 @@ export function registerAuditRoutes(
 
       const limit = q.format === "csv" ? EXPORT : q.limit;
       // Pages go on from the last entry shown (#207); CSV always exports from the newest.
-      const before = q.cursor && q.format === "json" ? decodeCursor(q.cursor) : null;
+      const before = q.cursor && q.format === "json" ? decodeCursor(q.cursor, NUMERIC_ID) : null;
       if (q.cursor && q.format === "json" && !before) return c.json(badCursor, 400);
       const entries = await stored(
         deps.store.list({

@@ -7,7 +7,7 @@ import {
 
 export { notificationSentence };
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
@@ -59,14 +59,18 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
   const [loaded, setLoaded] = useState("");
   const [error, setError] = useState<string | null>(null);
   /** Older ones, after what's shown (#207); reading them too. */
+  /** Bumped by each fresh load: an older page fetched before it is dropped. */
+  const seq = useRef(0);
   const loadOlder = async () => {
     if (!next) return;
+    const at = seq.current;
     setLoadingOlder(true);
     try {
       const v = await fetchParsed(
         `/api/v1/notifications?limit=50&cursor=${encodeURIComponent(next)}`,
         (x) => NotificationsSchema.parse(x),
       );
+      if (at !== seq.current) return;
       setList((l) => [...(l ?? []), ...v.notifications]);
       setNext(v.next);
       setLoaded(`Loaded ${v.notifications.length} older.`);
@@ -86,9 +90,11 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
   const load = useCallback(async () => {
     setError(null);
     try {
+      const at = ++seq.current;
       const v = await fetchParsed("/api/v1/notifications?limit=50", (x) =>
         NotificationsSchema.parse(x),
       );
+      if (at !== seq.current) return;
       setList(v.notifications);
       setNext(v.next);
       // Only those shown: any arriving meanwhile, or past this list, stay unread.

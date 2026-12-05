@@ -1067,15 +1067,16 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async notifications(recipient: number, limit: number, before?: { at: string; id: string }) {
-    const after =
-      before && UUID.test(before.id)
-        ? this.sql`and (created_at, id) < (${before.at}::timestamptz, ${before.id}::uuid)`
-        : this.sql``;
+    // To the millisecond, as cursors carry it (#207): rows in one millisecond are never skipped.
+    const after = before
+      ? this
+          .sql`and (date_trunc('milliseconds', created_at), id) < (${before.at}::timestamptz, ${before.id}::uuid)`
+      : this.sql``;
     const rows = await this.sql<NotificationRow[]>`
       select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
         date::text as date, response_id, on_reply, text, created_at, read_at
       from notifications where recipient_id = ${recipient} ${after}
-      order by created_at desc, id desc limit ${limit}`;
+      order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
   }
 

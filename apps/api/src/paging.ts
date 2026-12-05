@@ -13,17 +13,27 @@ export interface Cursor {
 export const encodeCursor = (c: Cursor): string =>
   Buffer.from(JSON.stringify([c.at, c.id])).toString("base64url");
 
-/** The cursor a client sent back, or null when it isn't one of ours. */
-export function decodeCursor(s: string): Cursor | null {
+/** An ISO 8601 instant with an offset: what cursors carry, nothing looser. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+/** Ids as the lists have them: an audit entry's number, or a UUID. */
+export const NUMERIC_ID = /^\d{1,18}$/;
+export const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The cursor a client sent back, or null when it isn't one of ours: a strict instant and an id
+ * of the list's own shape, so a crafted one is a 400, never a server error or a silent restart.
+ */
+export function decodeCursor(s: string, id: RegExp): Cursor | null {
   try {
     const v = JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
     if (
       Array.isArray(v) &&
       v.length === 2 &&
       typeof v[0] === "string" &&
+      INSTANT.test(v[0]) &&
       !Number.isNaN(Date.parse(v[0])) &&
       typeof v[1] === "string" &&
-      v[1].length <= 64
+      id.test(v[1])
     ) {
       return { at: v[0], id: v[1] };
     }

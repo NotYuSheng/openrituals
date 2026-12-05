@@ -16,7 +16,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { browserOnly, canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
-import { badCursor, cursorParam, decodeCursor, limitParam, pageOf } from "../paging.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
 import { NotAMemberError, type Team } from "./directory.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
@@ -160,14 +160,14 @@ export class PgDraftStore implements DraftStore {
         : status
           ? sql`and status = ${status}`
           : sql``;
-    const after =
-      page.before && UUID.test(page.before.id)
-        ? sql`and (created_at, id) < (${page.before.at}::timestamptz, ${page.before.id}::uuid)`
-        : sql``;
+    // To the millisecond, as cursors carry it (#207): rows in one millisecond are never skipped.
+    const after = page.before
+      ? sql`and (date_trunc('milliseconds', created_at), id) < (${page.before.at}::timestamptz, ${page.before.id}::uuid)`
+      : sql``;
     const rows = await sql<DraftRow[]>`
       select ${sql.unsafe(COLUMNS)} from drafts
       where gitlab_user_id = ${gitlabUserId} ${which} ${after}
-      order by created_at desc, id desc limit ${page.limit}`;
+      order by date_trunc('milliseconds', created_at) desc, id desc limit ${page.limit}`;
     return rows.map(fromRow);
   }
 
@@ -418,7 +418,7 @@ const listRoute = createRoute({
         .enum(["pending", "approved", "rejected", "failed", "expired", "decided", "all"])
         .default("pending")
         .meta({ description: "decided: any but pending (the Inbox's history)" }),
-      limit: limitParam(50, 200),
+      limit: limitParam(200, 200),
       cursor: cursorParam,
       current: z
         .enum(["true", "false"])
@@ -682,7 +682,7 @@ export function registerDraftRoutes(
     const session = c.get("session");
     if (!session) return c.json(unauthenticated, 401);
     const { status, current: current_, limit, cursor } = c.req.valid("query");
-    const before = cursor ? decodeCursor(cursor) : null;
+    const before = cursor ? decodeCursor(cursor, UUID_ID) : null;
     if (cursor && !before) return c.json(badCursor, 400);
     try {
       const fetched = await stored(

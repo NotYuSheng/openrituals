@@ -2,7 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { NotificationsReadSchema, NotificationsSchema } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
-import { badCursor, cursorParam, decodeCursor, limitParam, pageOf } from "../paging.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
 import { type AvailabilityDeps, errors, plainFail, stored } from "./routes.js";
 
 /** How many notifications a list shows at most. */
@@ -45,7 +45,7 @@ export function registerNotificationRoutes(
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { limit, cursor } = c.req.valid("query");
-    const before = cursor ? decodeCursor(cursor) : null;
+    const before = cursor ? decodeCursor(cursor, UUID_ID) : null;
     if (cursor && !before) return c.json(badCursor, 400);
     try {
       const [list, unread] = await Promise.all([

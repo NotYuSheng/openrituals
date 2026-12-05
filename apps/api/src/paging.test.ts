@@ -1,20 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { decodeCursor, encodeCursor, pageOf } from "./paging.js";
+import { decodeCursor, encodeCursor, NUMERIC_ID, pageOf, UUID_ID } from "./paging.js";
 import { MemoryDraftStore } from "./team/drafts.js";
 
 describe("paging (#207)", () => {
   it("round-trips a cursor and refuses anything else", () => {
     const c = { at: "2026-12-05T10:00:00.000Z", id: "42" };
-    expect(decodeCursor(encodeCursor(c))).toEqual(c);
-    expect(decodeCursor("not-a-cursor")).toBeNull();
-    expect(decodeCursor(Buffer.from('["nope","1"]').toString("base64url"))).toBeNull();
+    expect(decodeCursor(encodeCursor(c), NUMERIC_ID)).toEqual(c);
+    expect(decodeCursor("not-a-cursor", NUMERIC_ID)).toBeNull();
+    const raw = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    // Loose dates (which Postgres would reject) and ids of the wrong shape are refused.
+    expect(decodeCursor(raw(["1", "42"]), NUMERIC_ID)).toBeNull();
+    expect(decodeCursor(raw(["Dec 5", "42"]), NUMERIC_ID)).toBeNull();
+    expect(decodeCursor(raw([c.at, "abc"]), NUMERIC_ID)).toBeNull();
+    expect(decodeCursor(raw([c.at, "9".repeat(20)]), NUMERIC_ID)).toBeNull();
+    expect(decodeCursor(raw([c.at, "42"]), UUID_ID)).toBeNull();
   });
 
   it("gives a page and the cursor for the next one only when there's more", () => {
     const items = [1, 2, 3].map((n) => ({ at: `2026-12-0${n}T00:00:00Z`, id: String(n) }));
     const first = pageOf(items, 2, (i) => i);
     expect(first.items).toHaveLength(2);
-    expect(decodeCursor(first.next ?? "")).toEqual(items[1]);
+    expect(decodeCursor(first.next ?? "", NUMERIC_ID)).toEqual(items[1]);
     expect(pageOf(items.slice(0, 2), 2, (i) => i).next).toBeNull();
   });
 

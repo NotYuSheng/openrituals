@@ -337,6 +337,8 @@ export function TeamRoster({
             )}
             {reading.data?.entry && !reading.data.entry.notWorking && (
               <UpdateThread
+                // Each person's thread starts at its latest replies (#207).
+                key={`${reading.data.person.gitlabUserId}:${reading.data.entry.date}`}
                 data={reading.data}
                 entry={reading.data.entry}
                 group={group}
