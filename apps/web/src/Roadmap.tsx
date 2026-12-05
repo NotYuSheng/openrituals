@@ -7,6 +7,7 @@ import {
   type Bar,
   buildRoadmap,
   type Counts,
+  DAILY_HEADER_DAYS,
   type Filter,
   type GroupBy,
   type Roadmap as RoadmapLayout,
@@ -146,6 +147,8 @@ export function Roadmap({
 }) {
   const r = layout;
   const n = r.days.length;
+  // A long range (#140) labels weeks (their Mondays), not every day.
+  const weekly = n > DAILY_HEADER_DAYS;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
     .filter((d) => d.monthStart)
@@ -176,7 +179,8 @@ export function Roadmap({
             <div
               key={d.date}
               className={cn(
-                d.weekend && "bg-[#f1f3f6]",
+                // Weekends shade the days; a long range (weekly labels) is clearer without.
+                d.weekend && !weekly && "bg-[#f1f3f6]",
                 r.todayCol === i + 1 && "border-l-2 border-primary",
                 r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
               )}
@@ -204,23 +208,37 @@ export function Roadmap({
                 {m.label}
               </div>
             ))}
-            {r.days.map((d, i) => (
-              <div
-                key={d.date}
-                className={cn(
-                  "row-start-2 py-1 text-center text-[11px] leading-tight",
-                  d.today
-                    ? "font-bold text-primary"
-                    : d.weekend
-                      ? "text-muted-foreground"
-                      : "text-ink-2",
-                )}
-                style={{ gridColumn: i + 1 }}
-              >
-                <div>{DOW[new Date(`${d.date}T00:00:00Z`).getUTCDay()]}</div>
-                <div className="font-semibold">{Number(d.date.slice(8))}</div>
-              </div>
-            ))}
+            {r.days.map((d, i) => {
+              const dow = new Date(`${d.date}T00:00:00Z`).getUTCDay();
+              if (weekly) {
+                return dow === 1 ? (
+                  <div
+                    key={d.date}
+                    className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
+                    style={{ gridColumn: `${i + 1} / span 7` }}
+                  >
+                    {Number(d.date.slice(8))}
+                  </div>
+                ) : null;
+              }
+              return (
+                <div
+                  key={d.date}
+                  className={cn(
+                    "row-start-2 py-1 text-center text-[11px] leading-tight",
+                    d.today
+                      ? "font-bold text-primary"
+                      : d.weekend
+                        ? "text-muted-foreground"
+                        : "text-ink-2",
+                  )}
+                  style={{ gridColumn: i + 1 }}
+                >
+                  <div>{DOW[dow]}</div>
+                  <div className="font-semibold">{Number(d.date.slice(8))}</div>
+                </div>
+              );
+            })}
           </div>
           {r.todayCol !== null && (
             <span

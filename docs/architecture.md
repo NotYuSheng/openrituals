@@ -34,9 +34,15 @@ rendered with `scripts/plantuml-gen.sh`.
 The web app has three sections: **Sprint** (Roadmap `/`, Health `/health`, Calendar
 `/calendar`), **Rituals** (Standup `/rituals/standup`, Planning `/rituals/planning`, Retro
 `/rituals/retro`, Sprint session `/rituals`) and **Team** (Availability `/team`, Settings
-`/team/settings`), plus **Today** (`/today`), the phone's home. Every link carries `?group=`;
+`/team/settings`, Audit log `/team/audit`), plus **Today** (`/today`), the phone's home. Every link carries `?group=`;
 links from before the sections (`?view=plan`, `?view=retro`, `?view=calendar`) still open the
 right page.
+
+The Roadmap's view is in its link too: `?by=` (person, project, status), `?filter=`, and the
+range (#140): by default it fits the sprint, today and the tickets (up to 120 days); `?range=`
+`sprint`, `2w`, `4w` or `8w` (from this Monday), or `?from=&to=` (up to a year). ‹ › move the
+window by its length; past 120 days the header labels weeks. Tickets outside the window show as
+clipped bars or edge markers.
 
 On screens 768 px and wider, a left sidebar (#88) lists every page under its section, so any
 page is one click away. It also has the team switcher (your groups from `GET /api/v1/groups`,

@@ -12,10 +12,11 @@ import {
   TeamSettingsSchema,
   timeOffType,
 } from "@openrituals/shared";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
@@ -38,6 +39,9 @@ import {
   type Filter,
   type GroupBy,
   type Roadmap as Layout,
+  type RoadmapRange,
+  rangeWindow,
+  shiftWindow,
 } from "./roadmapLayout.js";
 
 type Load<T> =
@@ -248,27 +252,162 @@ const GROUP_BYS: GroupBy[] = ["person", "project", "status"];
 const FILTER_IDS: Filter[] = ["all", "overdue", "need_dates", "no_status", "not_started"];
 
 /** Reads ?by= and ?filter= so a view can be shared as a link. */
-export function readViewParams(search: string): { groupBy: GroupBy; filter: Filter } {
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The range in the URL (#140): ?range=sprint|2w|4w|8w, or ?from=&to=; else fit. */
+function readRange(q: URLSearchParams): RoadmapRange {
+  const range = q.get("range");
+  const from = q.get("from");
+  const to = q.get("to");
+  if (
+    from &&
+    to &&
+    ISO_DAY.test(from) &&
+    ISO_DAY.test(to) &&
+    !Number.isNaN(Date.parse(from)) &&
+    !Number.isNaN(Date.parse(to))
+  ) {
+    return { kind: "custom", from, to };
+  }
+  if (range === "sprint") return { kind: "sprint" };
+  if (range === "2w" || range === "4w" || range === "8w") {
+    return { kind: "weeks", weeks: Number(range[0]) as 2 | 4 | 8 };
+  }
+  return { kind: "fit" };
+}
+
+export function readViewParams(search: string): {
+  groupBy: GroupBy;
+  filter: Filter;
+  range: RoadmapRange;
+} {
   const q = new URLSearchParams(search);
   const by = q.get("by") as GroupBy | null;
   const filter = q.get("filter") as Filter | null;
   return {
     groupBy: by && GROUP_BYS.includes(by) ? by : "person",
     filter: filter && FILTER_IDS.includes(filter) ? filter : "all",
+    range: readRange(q),
   };
 }
 
 export function writeViewParams(
   search: string,
-  view: { groupBy: GroupBy; filter: Filter },
+  view: { groupBy: GroupBy; filter: Filter; range?: RoadmapRange },
 ): string {
   const q = new URLSearchParams(search);
   if (view.groupBy === "person") q.delete("by");
   else q.set("by", view.groupBy);
   if (view.filter === "all") q.delete("filter");
   else q.set("filter", view.filter);
+  q.delete("range");
+  q.delete("from");
+  q.delete("to");
+  const r = view.range ?? { kind: "fit" };
+  if (r.kind === "sprint") q.set("range", "sprint");
+  if (r.kind === "weeks") q.set("range", `${r.weeks}w`);
+  if (r.kind === "custom") {
+    q.set("from", r.from);
+    q.set("to", r.to);
+  }
   const out = q.toString();
   return out ? `?${out}` : "";
+}
+
+const RANGE_CHOICES: { value: string; label: string; range: RoadmapRange }[] = [
+  { value: "fit", label: "Fit the sprint and tickets", range: { kind: "fit" } },
+  { value: "sprint", label: "The sprint only", range: { kind: "sprint" } },
+  { value: "2w", label: "Next 2 weeks", range: { kind: "weeks", weeks: 2 } },
+  { value: "4w", label: "Next 4 weeks", range: { kind: "weeks", weeks: 4 } },
+  { value: "8w", label: "Next 8 weeks", range: { kind: "weeks", weeks: 8 } },
+];
+
+const rangeValue = (r: RoadmapRange) =>
+  r.kind === "weeks" ? `${r.weeks}w` : r.kind === "custom" ? "custom" : r.kind;
+
+/** Show: which days the Roadmap draws (#140), with ‹ › to move and Today to come back. */
+function RangeControl({
+  range,
+  shown,
+  onChange,
+}: {
+  range: RoadmapRange;
+  /** The days drawn now: what ‹ › move from, and what Custom starts with. */
+  shown: { from: string; to: string } | null;
+  onChange: (range: RoadmapRange) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${id}-range`}>Show</Label>
+        <select
+          id={`${id}-range`}
+          className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+          value={rangeValue(range)}
+          onChange={(e) => {
+            const choice = RANGE_CHOICES.find((c) => c.value === e.target.value);
+            if (choice) onChange(choice.range);
+            else if (shown) onChange({ kind: "custom", ...shown });
+          }}
+        >
+          {RANGE_CHOICES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+          <option value="custom">Chosen dates</option>
+        </select>
+      </div>
+      {range.kind === "custom" && (
+        <>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-from`}>From</Label>
+            <Input
+              id={`${id}-from`}
+              type="date"
+              value={range.from}
+              onChange={(e) => e.target.value && onChange({ ...range, from: e.target.value })}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-to`}>To</Label>
+            <Input
+              id={`${id}-to`}
+              type="date"
+              value={range.to}
+              onChange={(e) => e.target.value && onChange({ ...range, to: e.target.value })}
+            />
+          </div>
+        </>
+      )}
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Earlier"
+        disabled={!shown}
+        onClick={() => shown && onChange(shiftWindow(shown, -1))}
+      >
+        <ChevronLeft />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Later"
+        disabled={!shown}
+        onClick={() => shown && onChange(shiftWindow(shown, 1))}
+      >
+        <ChevronRight />
+      </Button>
+      <Button
+        variant="link"
+        disabled={range.kind === "fit"}
+        onClick={() => onChange({ kind: "fit" })}
+      >
+        Today
+      </Button>
+    </div>
+  );
 }
 
 function RoadmapPage({
@@ -479,7 +618,13 @@ function RoadmapSection({
     );
   };
   const today = localToday();
-  const full = buildRoadmap(sprint, today, { ...view, statusLabels, notPeople });
+  const full = buildRoadmap(sprint, today, {
+    groupBy: view.groupBy,
+    filter: view.filter,
+    statusLabels,
+    notPeople,
+    window: rangeWindow(view.range, sprint, today),
+  });
   const layout: Layout = showClosed
     ? full
     : {
@@ -538,6 +683,11 @@ function RoadmapSection({
           </div>
         </div>
       </div>
+      <RangeControl
+        range={view.range}
+        shown={from && to ? { from, to } : null}
+        onChange={(range) => update({ range })}
+      />
       <Roadmap
         sprint={sprint}
         today={today}

@@ -6,8 +6,21 @@ describe("view params in the URL", () => {
     expect(readViewParams("?by=project&filter=overdue")).toEqual({
       groupBy: "project",
       filter: "overdue",
+      range: { kind: "fit" },
     });
-    expect(readViewParams("?by=bogus&filter=<x>")).toEqual({ groupBy: "person", filter: "all" });
+    expect(readViewParams("?by=bogus&filter=<x>&range=99w&from=nope&to=2026-01-01")).toEqual({
+      groupBy: "person",
+      filter: "all",
+      range: { kind: "fit" },
+    });
+    // The range (#140).
+    expect(readViewParams("?range=4w").range).toEqual({ kind: "weeks", weeks: 4 });
+    expect(readViewParams("?range=sprint").range).toEqual({ kind: "sprint" });
+    expect(readViewParams("?from=2026-12-01&to=2026-12-31").range).toEqual({
+      kind: "custom",
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
   });
 
   it("writes only non-default values and keeps other params", () => {
@@ -17,5 +30,15 @@ describe("view params in the URL", () => {
     expect(writeViewParams("?by=status&filter=overdue", { groupBy: "person", filter: "all" })).toBe(
       "",
     );
+    expect(
+      writeViewParams("?range=2w", {
+        groupBy: "person",
+        filter: "all",
+        range: { kind: "custom", from: "2026-12-01", to: "2026-12-31" },
+      }),
+    ).toBe("?from=2026-12-01&to=2026-12-31");
+    expect(
+      writeViewParams("", { groupBy: "person", filter: "all", range: { kind: "weeks", weeks: 8 } }),
+    ).toBe("?range=8w");
   });
 });

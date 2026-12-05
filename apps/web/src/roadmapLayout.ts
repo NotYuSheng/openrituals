@@ -43,6 +43,49 @@ export interface Bar {
 }
 
 export type GroupBy = "person" | "project" | "status";
+
+/**
+ * What the Roadmap shows (#140): fit (the sprint and today, widened for tickets, capped),
+ * the sprint only, the next 2/4/8 weeks from this Monday, or chosen dates.
+ */
+export type RoadmapRange =
+  | { kind: "fit" }
+  | { kind: "sprint" }
+  | { kind: "weeks"; weeks: 2 | 4 | 8 }
+  | { kind: "custom"; from: string; to: string };
+
+/** Longest window the Roadmap draws, in days. */
+export const MAX_WINDOW_DAYS = 366;
+/** Past this many days, the header labels weeks rather than every day. */
+export const DAILY_HEADER_DAYS = 120;
+
+/** The first and last day a range shows; null for fit (worked out from the tickets). */
+export function rangeWindow(
+  range: RoadmapRange,
+  sprint: Pick<Sprint, "milestone">,
+  today: string,
+): { from: string; to: string } | null {
+  if (range.kind === "fit") return null;
+  if (range.kind === "sprint") {
+    const { startDate, dueDate } = sprint.milestone;
+    return startDate && dueDate && startDate <= dueDate ? { from: startDate, to: dueDate } : null;
+  }
+  if (range.kind === "weeks") {
+    const monday = shift(today, -((new Date(toUtc(today)).getUTCDay() + 6) % 7));
+    return { from: monday, to: shift(monday, range.weeks * 7 - 1) };
+  }
+  const { from, to } = range;
+  if (from > to) return { from: to, to: from };
+  return daysBetween(from, to) + 1 > MAX_WINDOW_DAYS
+    ? { from, to: shift(from, MAX_WINDOW_DAYS - 1) }
+    : { from, to };
+}
+
+/** The window moved by its own length (‹ ›): as chosen dates. */
+export function shiftWindow(w: { from: string; to: string }, dir: -1 | 1): RoadmapRange {
+  const len = daysBetween(w.from, w.to) + 1;
+  return { kind: "custom", from: shift(w.from, dir * len), to: shift(w.to, dir * len) };
+}
 export type Filter = "all" | "overdue" | "need_dates" | "no_status" | "not_started";
 
 export interface Lane {
@@ -171,6 +214,8 @@ export function buildRoadmap(
     statusLabels?: StatusLabels;
     /** Usernames the team says aren't people (#132): never a person's lane. */
     notPeople?: readonly string[];
+    /** The days to show (#140); without, fit to the sprint, today and the tickets. */
+    window?: { from: string; to: string } | null;
   } = {},
 ): Roadmap {
   const hidden = hiddenSet(options.notPeople);
@@ -204,10 +249,10 @@ export function buildRoadmap(
   const dated = allPlaced.flatMap((i) => [barStart(i), i.dueDate as string]);
   const anchorFrom = minDate([sprint.milestone.startDate ?? minDate(dated, today), today]);
   const anchorTo = maxDate([sprint.milestone.dueDate ?? maxDate(dated, today), today]);
-  let from = minDate([anchorFrom, ...dated]);
-  let to = maxDate([anchorTo, ...dated]);
+  let from = options.window?.from ?? minDate([anchorFrom, ...dated]);
+  let to = options.window?.to ?? maxDate([anchorTo, ...dated]);
   const MAX_DAYS = 120;
-  if (daysBetween(from, to) + 1 > MAX_DAYS) {
+  if (!options.window && daysBetween(from, to) + 1 > MAX_DAYS) {
     const anchorDays = daysBetween(anchorFrom, anchorTo) + 1;
     if (anchorDays >= MAX_DAYS) {
       // Very long milestone: keep the window around today.
