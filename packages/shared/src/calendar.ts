@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   type Holiday,
+  PortionSchema,
   type TeamMember,
   type TimeOff,
   type TimeOffType,
@@ -49,6 +50,9 @@ export const CalendarEventSchema = z
     // Optional, so a newer web still reads an older API's events during a deploy.
     timeOffType: TimeOffTypeSchema.nullable().optional().meta({
       description: "For time off: its type, with the name, mark and look to show; null otherwise",
+    }),
+    portion: PortionSchema.nullable().optional().meta({
+      description: "For time off: full day, morning (am) or afternoon (pm); null otherwise",
     }),
   })
   .meta({ id: "CalendarEvent" });
@@ -257,6 +261,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       ref: null,
       url: null,
       timeOffType: type,
+      portion: t.portion,
     });
   }
 

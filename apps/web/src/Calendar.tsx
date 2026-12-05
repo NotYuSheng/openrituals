@@ -47,6 +47,7 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
+import { openPage, pageHref } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { TeamEventDialog } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
@@ -182,6 +183,8 @@ export function CalendarView({
   const [eventDialog, setEventDialog] = useState<{ event: TeamEvent | null; date: string } | null>(
     null,
   );
+  /** The time off or holiday whose details are open (#136). */
+  const [detail, setDetail] = useState<CalendarEvent | null>(null);
   /** The day whose "+N more" is open. */
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   /** Kinds this viewer hides, remembered in this browser. */
@@ -325,6 +328,17 @@ export function CalendarView({
             const found = data?.teamEvents.find((t) => `event:${t.id}` === e.id);
             if (found) setEventDialog({ event: found, date: found.startDate });
           }}
+        >
+          {text}
+        </button>
+      ) : e.kind === "time_off" || e.kind === "holiday" ? (
+        // Nothing to open elsewhere: the details, in a small dialog (#136).
+        <button
+          type="button"
+          data-event-id={e.id}
+          className={cn(cls, "min-h-11 w-full items-center text-left hover:underline")}
+          style={look}
+          onClick={() => setDetail(data?.events.find((x) => x.id === e.id) ?? null)}
         >
           {text}
         </button>
@@ -642,6 +656,65 @@ export function CalendarView({
               </li>
             ))}
           </ol>
+
+          <Dialog open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  {detail?.kind === "holiday" ? "Public holiday" : "Time off"}
+                </DialogTitle>
+              </DialogHeader>
+              {detail && (
+                <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
+                  {detail.kind === "time_off" ? (
+                    <>
+                      <dt className="font-semibold">Who</dt>
+                      <dd>{detail.person?.name ?? detail.title.split(":")[0]}</dd>
+                      <dt className="font-semibold">What</dt>
+                      <dd className="flex items-center gap-1.5">
+                        {detail.timeOffType && <TypeSwatch type={detail.timeOffType} />}
+                        {detail.timeOffType?.name ?? "Time off"}
+                        {detail.portion === "am"
+                          ? " (morning)"
+                          : detail.portion === "pm"
+                            ? " (afternoon)"
+                            : ""}
+                      </dd>
+                    </>
+                  ) : (
+                    <>
+                      <dt className="font-semibold">Holiday</dt>
+                      <dd>{detail.title}</dd>
+                    </>
+                  )}
+                  <dt className="font-semibold">When</dt>
+                  <dd>{dateRange(detail.start, detail.end)}</dd>
+                </dl>
+              )}
+              <DialogDescription className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
+                {detail?.kind === "holiday" ? (
+                  "It counts as a day off for everyone. Leads manage holiday calendars below the month."
+                ) : (
+                  <>
+                    It counts in capacity.{" "}
+                    <a
+                      // Opens Availability on the week the time off starts in.
+                      href={pageHref("availability", group, { week: detail?.start ?? "" })}
+                      onClick={(ev) => {
+                        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)
+                          return;
+                        ev.preventDefault();
+                        setDetail(null);
+                        openPage("availability", group, { week: detail?.start ?? "" });
+                      }}
+                    >
+                      See it on Availability
+                    </a>
+                  </>
+                )}
+              </DialogDescription>
+            </DialogContent>
+          </Dialog>
 
           <Dialog open={dayOpen !== null} onOpenChange={(o) => !o && setDayOpen(null)}>
             <DialogContent>

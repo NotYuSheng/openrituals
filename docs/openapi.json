@@ -5172,6 +5172,19 @@
               "pattern"
             ],
             "description": "For time off: its type, with the name, mark and look to show; null otherwise"
+          },
+          "portion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "full",
+              "am",
+              "pm",
+              null
+            ],
+            "description": "For time off: full day, morning (am) or afternoon (pm); null otherwise"
           }
         },
         "required": [

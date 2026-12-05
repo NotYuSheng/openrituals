@@ -92,6 +92,11 @@ describe("buildCalendar", () => {
     ]);
   });
 
+  it("says a time off's half day as its own field (#136)", () => {
+    const off = buildCalendar(base).find((e) => e.kind === "time_off");
+    expect(off).toMatchObject({ portion: "am" });
+  });
+
   it("never includes time-off notes", () => {
     expect(JSON.stringify(buildCalendar(base))).not.toContain("hospital");
   });
