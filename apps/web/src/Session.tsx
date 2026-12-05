@@ -333,7 +333,12 @@ export function SessionSection({ group }: { group: string }) {
               onChange={change}
               onPost={post}
             />
-            <RefinePanel q={q} present={present} />
+            <RefinePanel
+              q={q}
+              present={present}
+              active={s.agenda[s.current]?.id === "refine"}
+              reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
+            />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>
         </div>

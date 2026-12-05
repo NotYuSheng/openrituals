@@ -972,8 +972,11 @@ export async function describeWrite(
       if (typeof body.ready !== "boolean") return null;
       return {
         kind,
-        title: `Mark ${ref} ${body.ready ? "ready" : "not ready"} for a sprint`,
-        preview: body.ready ? "Adds the team's Ready label" : "Takes its Ready labels off",
+        // One title either way, so a newer draft for the ticket replaces the older one.
+        title: `Ready for a sprint: ${ref}`,
+        preview: body.ready
+          ? "Mark it ready: adds the team's Ready label"
+          : "Mark it not ready: takes its Ready labels off",
       };
     }
     const text = typeof body.text === "string" ? body.text.trim() : "";

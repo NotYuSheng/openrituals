@@ -147,7 +147,10 @@ export function TeamSettingsDialog({
               ? splitLabels(readyLabels)
               : DEFAULT_READY.labels,
             needs: READY_CHECKS.filter((c) => readyNeeds.includes(c)),
-            priorityLabels: splitLabels(priorityLabels),
+            // Emptied, the defaults: with none, no ticket could ever have a priority.
+            priorityLabels: splitLabels(priorityLabels).length
+              ? splitLabels(priorityLabels)
+              : DEFAULT_READY.priorityLabels,
             whyLength:
               whyLength.trim() === "" || Number.isNaN(Number(whyLength))
                 ? ready.whyLength

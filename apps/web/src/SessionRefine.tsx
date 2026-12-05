@@ -4,6 +4,7 @@ import {
   type Refinement,
   RefinementSchema,
   type RefineTicket,
+  RefineTicketSchema,
 } from "@openrituals/shared";
 import { Check, MessageSquarePlus, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -27,30 +28,50 @@ const CHECK_LABEL: Record<ReadyCheck, string> = {
  * and those flagged in the review, each against what the team counts as ready. Leads mark
  * them ready (the team's Ready label) and add notes as comments on the ticket.
  */
-export function RefinePanel({ q, present }: { q: string; present: boolean }) {
+export function RefinePanel({
+  q,
+  present,
+  active,
+  reloadKey,
+}: {
+  q: string;
+  present: boolean;
+  /** Refinement is the running part: the tickets are checked without being asked. */
+  active: boolean;
+  /** Changes when what refinement looks at may have (flags, the next sprint). */
+  reloadKey: string;
+}) {
   const id = useId();
   const [r, setR] = useState<Refinement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
+  // Each ticket is read from GitLab as the person, so only when wanted: refinement running,
+  // or asked for; then again when the flags or the next sprint change.
+  const [wanted, setWanted] = useState(active);
+  useEffect(() => {
+    if (active) setWanted(true);
+  }, [active]);
   const load = useCallback(() => {
     setError(null);
+    setWanted(true);
     fetchParsed(`/api/v1/sessions/refinement?${q}`, (v) => RefinementSchema.parse(v))
       .then(setR)
       .catch((err: Error) => setError(err.message));
   }, [q]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (wanted) load();
+  }, [wanted, load, reloadKey]);
 
   const mark = async (t: RefineTicket, ready: boolean) => {
     setBusy(true);
     setStatus("");
     try {
-      setR(
-        RefinementSchema.parse(
-          await send("POST", `/api/v1/sessions/refinement/ready?${q}`, { ref: t.ref, ready }),
-        ),
+      const after = RefineTicketSchema.parse(
+        await send("POST", `/api/v1/sessions/refinement/ready?${q}`, { ref: t.ref, ready }),
       );
+      setR((r) => r && { ...r, tickets: r.tickets.map((x) => (x.ref === after.ref ? after : x)) });
       setStatus(`${t.ref} marked ${ready ? "ready" : "not ready"}.`);
     } catch (err) {
       setStatus((err as Error).message);
@@ -84,19 +105,33 @@ export function RefinePanel({ q, present }: { q: string; present: boolean }) {
         <h4 id={`${id}-h`} className="text-lg font-bold">
           Backlog refinement
         </h4>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto min-h-11"
-          disabled={busy}
-          onClick={load}
-        >
-          <RefreshCw aria-hidden="true" />
-          Check again
-        </Button>
+        {r && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto min-h-11"
+            disabled={busy}
+            onClick={load}
+          >
+            <RefreshCw aria-hidden="true" />
+            Check again
+          </Button>
+        )}
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {!r && !error && <p className="text-sm text-muted-foreground">Checking the tickets…</p>}
+      {!r && !error && !wanted && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            Checks the tickets proposed for the next sprint, and those flagged in the review.
+          </p>
+          <Button variant="outline" className="min-h-11" onClick={load}>
+            Check the tickets
+          </Button>
+        </div>
+      )}
+      {!r && !error && wanted && (
+        <p className="text-sm text-muted-foreground">Checking the tickets…</p>
+      )}
       {r && (
         <>
           <p className="text-sm text-ink-2">
@@ -127,7 +162,7 @@ export function RefinePanel({ q, present }: { q: string; present: boolean }) {
           )}
           {r.truncated && (
             <p className="text-sm text-muted-foreground">
-              Only the first 50 are checked; refine the rest in GitLab.
+              Only the first 50 proposed are checked; refine the rest in GitLab.
             </p>
           )}
           {r.lead && !present && !r.canWrite && (

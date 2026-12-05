@@ -4864,8 +4864,17 @@ describe("sprint session API", () => {
       id: "gid://gitlab/Milestone/2",
       title: "Sprint 3",
       state: "active",
-      startDate: "2026-11-30",
+      // Starts the day Sprint 2 ends: still the next sprint.
+      startDate: "2026-11-27",
       dueDate: "2026-12-11",
+    } as never);
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/3",
+      title: "Sprint 4",
+      state: "active",
+      startDate: "2026-12-14",
+      dueDate: "2026-12-25",
     } as never);
     clock.t += 30_000; // past the refresh throttle, so the new milestone is seen
     gl.state.issueFields[1] = {
@@ -4889,17 +4898,23 @@ describe("sprint session API", () => {
 
     // What counts as ready is the team's; changing it keeps the session's agenda.
     const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
-      session: {
-        ready: {
-          labels: ["status::ready"],
-          needs: ["estimate"],
-          priorityLabels: [],
-          whyLength: 30,
-        },
-      },
+      session: { ready: { labels: ["status::ready"], needs: ["estimate"] } },
     });
     expect(set.status).toBe(200);
-    expect((await set.json()).settings.session.agenda).toHaveLength(4);
+    const after = (await set.json()).settings.session;
+    expect(after.agenda).toHaveLength(4);
+    // Only the fields given change; a misspelt one is refused.
+    expect(after.ready).toMatchObject({
+      whyLength: 30,
+      priorityLabels: ["priority", "p0", "p1", "p2", "p3", "p4"],
+    });
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          session: { ready: { lables: ["typo"] } },
+        })
+      ).status,
+    ).toBe(400);
     const fewer = await (await as("sam").get(R)).json();
     expect(fewer.tickets.find((t: { ref: string }) => t.ref === "my-team/core#2").missing).toEqual([
       "estimate",
@@ -4921,9 +4936,10 @@ describe("sprint session API", () => {
 
     // Marking ready adds the team's first Ready label; not ready takes the ticket's own off.
     const READY = S.replace("/sessions?", "/sessions/refinement/ready?");
-    expect(
-      (await as("jordan").send("POST", READY, { ref: "my-team/core#2", ready: true })).status,
-    ).toBe(200);
+    const marked = await as("jordan").send("POST", READY, { ref: "my-team/core#2", ready: true });
+    expect(marked.status).toBe(200);
+    // Just the ticket, read again; not the whole list.
+    expect(await marked.json()).toMatchObject({ ref: "my-team/core#2", flagged: true });
     expect(gl.state.labelPuts.at(-1)).toEqual({
       path: "/api/v4/projects/my-team%2Fcore/issues/2",
       body: { add_labels: "status::ready" },
@@ -4963,7 +4979,7 @@ describe("sprint session API", () => {
       body: JSON.stringify({ ref: "my-team/core#2", ready: true }),
     });
     expect(viaToken.status).toBe(202);
-    expect((await viaToken.json()).title).toBe("Mark my-team/core#2 ready for a sprint");
+    expect((await viaToken.json()).title).toBe("Ready for a sprint: my-team/core#2");
     expect(gl.state.labelPuts.length).toBe(puts);
   });
 

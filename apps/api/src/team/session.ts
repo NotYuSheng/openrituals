@@ -13,9 +13,12 @@ import {
   type Milestone,
   parseFullRef,
   ReadyInputSchema,
+  type ReadySettings,
   type Refinement,
   RefinementSchema,
   RefineNoteInputSchema,
+  type RefineTicket,
+  RefineTicketSchema,
   readiness,
   readTeamSettings,
   SessionChangeSchema,
@@ -34,6 +37,7 @@ import {
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
+import { GitLabError } from "../gitlab/oauth.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
@@ -208,7 +212,7 @@ const readyRoute = createRoute({
   },
   responses: {
     202: drafted,
-    200: json(RefinementSchema, "Refinement, with the change"),
+    200: json(RefineTicketSchema, "The ticket, as it is now"),
     ...errors,
   },
 });
@@ -580,13 +584,14 @@ export function registerSessionRoutes(
     const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
     const chosen = saved?.nextMilestone && all.find((x) => x.id === saved.nextMilestone);
     if (chosen) return chosen;
-    const end = m.dueDate ?? m.startDate;
-    if (!end) return null;
+    // Starting after this one starts: a next sprint may start the day this one ends.
+    const from = m.startDate ?? m.dueDate;
+    if (!from) return null;
     return (
       all
         .filter(
           (x) =>
-            x.id !== m.id && x.startDate && x.startDate > end && ownMilestone(x, team.group.path),
+            x.id !== m.id && x.startDate && x.startDate > from && ownMilestone(x, team.group.path),
         )
         .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))[0] ?? null
     );
@@ -610,8 +615,17 @@ export function registerSessionRoutes(
         order = "milestone";
       }
     }
-    const refs = [...new Set([...proposed, ...flagged])];
-    return { next, order, proposed: new Set(proposed), flagged, refs };
+    // The cap is on the proposed ones: what the review flagged is always looked at.
+    const shownProposed = proposed.slice(0, REFINE_CAP);
+    const refs = [...new Set([...shownProposed, ...flagged])];
+    return {
+      next,
+      order,
+      proposed: new Set(shownProposed),
+      flagged,
+      refs,
+      truncated: proposed.length > REFINE_CAP,
+    };
   }
 
   type GitLabIssue = {
@@ -632,9 +646,39 @@ export function registerSessionRoutes(
       session,
       `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`,
     );
-    if (!res.ok) return null;
+    // Gone or hidden: unread. Anything else (an outage, a rate limit) is said as such.
+    if (res.status === 404 || res.status === 403) return null;
+    if (!res.ok) throw new GitLabError(`GitLab answered ${res.status} for ${ref}`, res.status);
     return (await res.json()) as GitLabIssue;
   }
+
+  /** A ticket as refinement shows it, checked against what the team counts as ready. */
+  const refineTicket = (
+    ref: string,
+    g: GitLabIssue,
+    proposed: boolean,
+    flagged: boolean,
+    ready: ReadySettings,
+  ): RefineTicket => {
+    const labels = g.labels ?? [];
+    const estimate = g.time_stats?.time_estimate ?? 0;
+    return {
+      ref,
+      title: g.title ?? ref,
+      webUrl: g.web_url ?? "",
+      state: g.state === "closed" || g.state === "merged" ? "closed" : "open",
+      assignees: (g.assignees ?? []).map((a) => ({
+        username: a.username,
+        name: a.name,
+        avatarUrl: a.avatar_url ?? null,
+      })),
+      labels,
+      estimate,
+      proposed,
+      flagged,
+      ...readiness({ description: g.description ?? null, labels, estimate }, ready),
+    };
+  };
 
   async function refinement(
     d: Ready,
@@ -643,16 +687,19 @@ export function registerSessionRoutes(
     me: Member,
     m: Milestone,
   ): Promise<Refinement> {
-    const { next, order, proposed, flagged, refs } = await refineRefs(d, session, team, m);
+    const { next, order, proposed, flagged, refs, truncated } = await refineRefs(
+      d,
+      session,
+      team,
+      m,
+    );
     const ready = (await settingsOf(d.availability, team)).session.ready;
-    const checked = refs.slice(0, REFINE_CAP);
+    const checked = refs;
     const read: (GitLabIssue | null)[] = [];
     // A few at a time: GitLab is read as the person, so their rate limit applies.
     for (let i = 0; i < checked.length; i += 8) {
       read.push(
-        ...(await Promise.all(
-          checked.slice(i, i + 8).map((ref) => readIssue(session, ref).catch(() => null)),
-        )),
+        ...(await Promise.all(checked.slice(i, i + 8).map((ref) => readIssue(session, ref)))),
       );
     }
     const tickets: Refinement["tickets"] = [];
@@ -663,31 +710,14 @@ export function registerSessionRoutes(
         unread.push(ref);
         return;
       }
-      const labels = g.labels ?? [];
-      const estimate = g.time_stats?.time_estimate ?? 0;
-      tickets.push({
-        ref,
-        title: g.title ?? ref,
-        webUrl: g.web_url ?? "",
-        state: g.state === "closed" || g.state === "merged" ? "closed" : "open",
-        assignees: (g.assignees ?? []).map((a) => ({
-          username: a.username,
-          name: a.name,
-          avatarUrl: a.avatar_url ?? null,
-        })),
-        labels,
-        estimate,
-        proposed: proposed.has(ref),
-        flagged: flagged.has(ref),
-        ...readiness({ description: g.description ?? null, labels, estimate }, ready),
-      });
+      tickets.push(refineTicket(ref, g, proposed.has(ref), flagged.has(ref), ready));
     });
     return {
       next: next ? { id: next.id, title: next.title } : null,
       order,
       tickets,
       unread,
-      truncated: refs.length > REFINE_CAP,
+      truncated,
       readyLabel: ready.labels[0] ?? "ready",
       lead: me.lead,
       canWrite: canWrite(session),
@@ -718,11 +748,18 @@ export function registerSessionRoutes(
   ) {
     const ctx = await asLead(session, q.group, q.milestone, true, kind);
     if (!ctx || !deps.gitlab) return null;
-    const { refs } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
+    // Only what refinement shows (the capped proposed ones, and the flagged).
+    const { refs, proposed, flagged } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
     if (!refs.includes(ref)) {
       throw new Refusal(400, "invalid_request", `${ref} isn't proposed or flagged for refinement`);
     }
-    return { ...ctx, gitlab: deps.gitlab, t: ticketPath(ref) };
+    return {
+      ...ctx,
+      gitlab: deps.gitlab,
+      t: ticketPath(ref),
+      proposed: proposed.has(ref),
+      flagged: flagged.has(ref),
+    };
   }
 
   app.openapi(readyRoute, async (c) => {
@@ -733,8 +770,9 @@ export function registerSessionRoutes(
     try {
       const ctx = await refineWrite(session, q, body.ref, "gitlab_change");
       if (!ctx) return c.json(unauthenticated, 401);
-      const { d, team, me, m, gitlab, t } = ctx;
-      const labels = (await settingsOf(d.availability, team)).session.ready.labels;
+      const { d, team, gitlab, t } = ctx;
+      const readySettings = (await settingsOf(d.availability, team)).session.ready;
+      const labels = readySettings.labels;
       const now = await readIssue(session, body.ref);
       if (!now) throw new Refusal(404, "not_found", `${body.ref} can't be read`);
       // GitLab's label names are as written: take off the ticket's own spelling of each.
@@ -763,7 +801,9 @@ export function registerSessionRoutes(
       }
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `${body.ref} marked ${body.ready ? "ready" : "not ready"}`);
-      return c.json(await refinement(d, session, team, me, m), 200);
+      // Only this ticket is read again: the rest of the list hasn't changed.
+      const after = (change && (await readIssue(session, body.ref))) || now;
+      return c.json(refineTicket(body.ref, after, ctx.proposed, ctx.flagged, readySettings), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

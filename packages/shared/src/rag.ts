@@ -10,7 +10,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
-import { DEFAULT_READY, ReadySettingsSchema } from "./refine.js";
+import { DEFAULT_READY, ReadySettingsSchema, readyField } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
@@ -428,7 +428,13 @@ export const TeamSettingsChangeSchema = z
     cadence: z.strictObject(cadenceField).partial().optional(),
     assist: z.strictObject(assistField).partial().optional(),
     prep: PrepSettingsChangeSchema.optional(),
-    session: z.strictObject(sessionField).partial().optional(),
+    // Only the ready fields given change (#238); a misspelt one is refused.
+    session: z
+      .strictObject({
+        agenda: sessionField.agenda.optional(),
+        ready: z.strictObject(readyField).partial().optional(),
+      })
+      .optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });

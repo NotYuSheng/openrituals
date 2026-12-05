@@ -3595,11 +3595,6 @@
                     },
                     "minItems": 1,
                     "maxItems": 10,
-                    "default": [
-                      "status::ready",
-                      "workflow::ready",
-                      "ready"
-                    ],
                     "description": "Labels meaning ready for a sprint (any case); the first is the one OpenRituals adds"
                   },
                   "needs": {
@@ -3608,12 +3603,6 @@
                       "$ref": "#/components/schemas/ReadyCheck"
                     },
                     "maxItems": 4,
-                    "default": [
-                      "why",
-                      "criteria",
-                      "estimate",
-                      "priority"
-                    ],
                     "description": "What a ticket needs before it's ready"
                   },
                   "priorityLabels": {
@@ -3624,25 +3613,16 @@
                       "maxLength": 100
                     },
                     "maxItems": 20,
-                    "default": [
-                      "priority",
-                      "p0",
-                      "p1",
-                      "p2",
-                      "p3",
-                      "p4"
-                    ],
                     "description": "A label starting with any of these (any case) gives a ticket its priority"
                   },
                   "whyLength": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1000,
-                    "default": 30,
                     "description": "How many characters of description, outside the task list, say why"
                   }
                 },
-                "description": "What counts as ready for a sprint, in backlog refinement (#238)"
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -12009,11 +11989,11 @@
         },
         "responses": {
           "200": {
-            "description": "Refinement, with the change",
+            "description": "The ticket, as it is now",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refinement"
+                  "$ref": "#/components/schemas/RefineTicket"
                 }
               }
             }
