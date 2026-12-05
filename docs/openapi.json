@@ -4469,6 +4469,14 @@
               "$ref": "#/components/schemas/Standup"
             },
             "description": "Updates posted on those days, newest first"
+          },
+          "responses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandupResponse"
+            },
+            "default": [],
+            "description": "Replies, help and seen on those updates (#146), oldest first"
           }
         },
         "required": [
@@ -4555,6 +4563,81 @@
           "rag",
           "notWorking",
           "updatedAt"
+        ]
+      },
+      "StandupResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "integer",
+            "description": "Whose standup (GitLab user ID)"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The standup's day"
+          },
+          "author": {
+            "type": "integer",
+            "description": "Who responded (GitLab user ID)"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandupResponseKind"
+          },
+          "text": {
+            "type": "string",
+            "description": "A reply's text; empty for help and seen"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "date",
+          "author",
+          "kind",
+          "text",
+          "createdAt"
+        ]
+      },
+      "StandupResponseKind": {
+        "type": "string",
+        "enum": [
+          "reply",
+          "help",
+          "seen"
+        ]
+      },
+      "StandupResponseInput": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "integer",
+            "description": "Whose standup (GitLab user ID)"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandupResponseKind"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": ""
+          }
+        },
+        "required": [
+          "owner",
+          "date",
+          "kind"
         ]
       },
       "StandupDaysChange": {
@@ -11274,6 +11357,248 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/responses": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Reply to a teammate's standup, offer help on an amber or red one, or mark it seen (#146)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandupResponseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added (or, for help and seen, already there)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed meanwhile; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/responses/{id}": {
+      "delete": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Take back your reply, help or seen",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
           },
           "400": {
             "description": "The request is invalid",

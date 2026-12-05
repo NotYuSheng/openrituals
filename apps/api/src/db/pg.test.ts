@@ -626,6 +626,22 @@ describe.skipIf(!url)("Postgres", () => {
     );
   });
 
+  it("stores standup replies, help and seen (#146)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const r = { owner: 3, date: "2026-11-23", author: 4, text: "" };
+    const help = await store.addStandupResponse(5, { ...r, kind: "help" });
+    expect(help).toMatchObject({ kind: "help", owner: 3, date: "2026-11-23" });
+    expect(await store.addStandupResponse(5, { ...r, kind: "help" })).toBeNull(); // once
+    await store.addStandupResponse(5, { ...r, kind: "reply", text: "On it" });
+    await store.addStandupResponse(5, { ...r, kind: "reply", text: "Done" }); // replies repeat
+    expect(
+      (await store.standupResponses(5, "2026-11-23", "2026-11-23")).map((x) => x.kind),
+    ).toEqual(["help", "reply", "reply"]);
+    expect(await store.deleteStandupResponse(5, help?.id as string, 9)).toBe(false); // not theirs
+    expect(await store.deleteStandupResponse(5, help?.id as string, 4)).toBe(true);
+    expect(await store.standupResponses(6, "2026-11-01", "2026-11-30")).toEqual([]);
+  });
+
   it("stores team settings per group", async () => {
     const store = new PgAvailabilityStore(sql);
     expect(await store.getSettings(5)).toBeNull();

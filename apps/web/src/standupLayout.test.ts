@@ -1,5 +1,6 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
+import { responsesForMe, unhelpedAsks } from "./StandupResponses.js";
 import { asksFor, currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
 import { writesRef } from "./Today.js";
 
@@ -283,6 +284,7 @@ describe("asks for help (#134)", () => {
     days,
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
     entries,
+    responses: [],
   });
   const ids = (asks: { gitlabUserId: number; date: string }[]) =>
     asks.map((e) => `${e.gitlabUserId} ${e.date}`);
@@ -322,5 +324,64 @@ describe("at-risk quick picks (#134)", () => {
     expect(writesRef("core#12: needs review", "core#1")).toBe(false);
     expect(writesRef("CORE#1: blocked", "core#1")).toBe(true);
     expect(writesRef("see my-team/core#1", "core#1")).toBe(true);
+  });
+});
+
+describe("responses to standups (#146)", () => {
+  const base = {
+    group: { id: 5, path: "my-team", name: "My Team" },
+    today: "2026-11-24",
+    me: {
+      gitlabUserId: 3,
+      standupDays: [true, true, true, true, true, false, false],
+      ownDays: false,
+    },
+    days: ["2026-11-20", "2026-11-23", "2026-11-24"],
+    people: [],
+  };
+  const entry = (gitlabUserId: number, rag: "green" | "amber" | "red") => ({
+    gitlabUserId,
+    date: "2026-11-24",
+    milestone: null,
+    tickets: [],
+    done: "",
+    next: "",
+    blockers: "",
+    rag,
+    notWorking: false,
+    updatedAt: "2026-11-24T09:00:00Z",
+  });
+  const r = (
+    owner: number,
+    author: number,
+    kind: "reply" | "help" | "seen",
+    date = "2026-11-24",
+  ) => ({
+    id: `${owner}${author}${kind}${date}`,
+    owner,
+    date,
+    author,
+    kind,
+    text: kind === "reply" ? "ok" : "",
+    createdAt: `${date}T10:00:00Z`,
+  });
+  it("finds asks nobody helps with, and what others left on your update", () => {
+    const feed = {
+      ...base,
+      entries: [entry(1, "red"), entry(2, "amber"), entry(3, "red")],
+      responses: [
+        r(1, 2, "help"),
+        r(3, 1, "reply"),
+        r(3, 2, "seen"),
+        r(3, 2, "help"),
+        r(3, 3, "reply"),
+        r(3, 1, "reply", "2026-11-20"),
+      ],
+    };
+    expect(unhelpedAsks(feed, "2026-11-24").map((e) => e.gitlabUserId)).toEqual([2]);
+    expect(responsesForMe(feed, "2026-11-24").map((x) => `${x.author} ${x.kind}`)).toEqual([
+      "1 reply",
+      "2 help",
+    ]);
   });
 });

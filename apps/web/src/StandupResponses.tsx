@@ -1,0 +1,254 @@
+import type { Standup, StandupFeed, StandupResponse } from "@openrituals/shared";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { send } from "./api.js";
+import { LinkedText, type refContext } from "./StandupRefs.js";
+
+/** Responses on one person's update for a day (#146). */
+export function responsesOn(feed: StandupFeed, owner: number, date: string): StandupResponse[] {
+  return feed.responses.filter((r) => r.owner === owner && r.date === date);
+}
+
+/** Amber and red updates for a day that nobody has offered to help with yet. */
+export function unhelpedAsks(feed: StandupFeed, date: string): Standup[] {
+  return feed.entries.filter(
+    (e) =>
+      e.date === date &&
+      (e.rag === "amber" || e.rag === "red") &&
+      !feed.responses.some(
+        (r) => r.owner === e.gitlabUserId && r.date === date && r.kind === "help",
+      ),
+  );
+}
+
+/**
+ * Replies and offers of help others left on your updates in the last two days of the
+ * record (#146), newest first: what Today tells you about.
+ */
+export function responsesForMe(feed: StandupFeed, today: string): StandupResponse[] {
+  const days = feed.days.filter((d) => d <= today);
+  const since = days[Math.max(0, days.length - 2)] ?? today;
+  const me = feed.me.gitlabUserId;
+  return feed.responses
+    .filter((r) => r.owner === me && r.author !== me && r.kind !== "seen" && r.date >= since)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** On Today: someone replied to your update, or will help. */
+export function ResponsesForYou({
+  feed,
+  responses,
+  ctx,
+}: {
+  feed: StandupFeed;
+  responses: StandupResponse[];
+  ctx: ReturnType<typeof refContext>;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3.5"
+    >
+      <h3 id={`${id}-h`} className="font-bold">
+        On your update
+      </h3>
+      <ul className="flex flex-col gap-1.5">
+        {responses.map((r) => (
+          <li key={r.id} className="whitespace-pre-line text-ink-2">
+            <strong>{nameOf(feed, r.author)}</strong>
+            {r.kind === "help" ? (
+              " will help."
+            ) : (
+              <>
+                {" replied: "}
+                <LinkedText text={r.text} ctx={ctx} />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const nameOf = (feed: StandupFeed, id: number) =>
+  feed.people.find((p) => p.gitlabUserId === id)?.name ?? "Someone";
+
+/**
+ * Under a teammate's update in Team today: who's helping, replies, and (for others' updates)
+ * Reply, I'll help (amber/red) and Seen. Your own update shows its replies and helpers.
+ */
+export function StandupResponses({
+  feed,
+  group,
+  entry,
+  ctx,
+  onChanged,
+}: {
+  feed: StandupFeed;
+  group: string;
+  entry: Standup;
+  ctx: ReturnType<typeof refContext>;
+  onChanged: () => void;
+}) {
+  const id = useId();
+  const me = feed.me.gitlabUserId;
+  const mine = entry.gitlabUserId === me;
+  const all = responsesOn(feed, entry.gitlabUserId, entry.date);
+  const helping = all.filter((r) => r.kind === "help");
+  const seen = all.filter((r) => r.kind === "seen");
+  const replies = all.filter((r) => r.kind === "reply");
+  const myHelp = helping.find((r) => r.author === me);
+  const mySeen = seen.find((r) => r.author === me);
+  const asking = entry.rag === "amber" || entry.rag === "red";
+  const [replying, setReplying] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const q = `group=${encodeURIComponent(group)}`;
+
+  /** Whether it worked: a failed send keeps what was typed. */
+  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      onChanged();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = (kind: StandupResponse["kind"], body = "") =>
+    act(() =>
+      send("POST", `/api/v1/standups/responses?${q}`, {
+        owner: entry.gitlabUserId,
+        date: entry.date,
+        kind,
+        text: body,
+      }),
+    );
+  const remove = (r: StandupResponse) =>
+    act(() => send("DELETE", `/api/v1/standups/responses/${r.id}?${q}`));
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
+      {/* Also after it turned green, so offers stay visible (and can be taken back). */}
+      {(asking || helping.length > 0) && (
+        <p className={helping.length ? "text-ok-ink" : "text-amber-ink"}>
+          {helping.length
+            ? `Helping: ${helping.map((r) => nameOf(feed, r.author)).join(", ")}`
+            : "Nobody has offered to help yet."}
+        </p>
+      )}
+      {replies.length > 0 && (
+        <ul aria-label="Replies" className="flex flex-col gap-1.5">
+          {replies.map((r) => (
+            <li key={r.id} className="whitespace-pre-line text-ink-2">
+              <strong>{nameOf(feed, r.author)}:</strong> <LinkedText text={r.text} ctx={ctx} />
+              {r.author === me && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="ml-1 h-auto min-h-11 px-1 align-baseline"
+                  disabled={busy}
+                  onClick={() => void remove(r)}
+                >
+                  Delete<span className="sr-only"> your reply</span>
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {seen.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Seen by {seen.map((r) => nameOf(feed, r.author)).join(", ")}
+        </p>
+      )}
+      {replying ? (
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!text.trim()) return;
+            void add("reply", text).then((ok) => {
+              if (!ok) return;
+              setText("");
+              setReplying(false);
+            });
+          }}
+        >
+          <Label htmlFor={`${id}-reply`}>Reply to {nameOf(feed, entry.gitlabUserId)}</Label>
+          <Textarea
+            id={`${id}-reply`}
+            value={text}
+            maxLength={1000}
+            rows={2}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" className="min-h-11" disabled={busy || !text.trim()}>
+              Send reply
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              onClick={() => setReplying(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11"
+            onClick={() => setReplying(true)}
+          >
+            Reply<span className="sr-only"> to {nameOf(feed, entry.gitlabUserId)}</span>
+          </Button>
+          {!mine && (asking || myHelp) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              aria-pressed={Boolean(myHelp)}
+              disabled={busy}
+              onClick={() => void (myHelp ? remove(myHelp) : add("help"))}
+            >
+              {myHelp ? "Helping (undo)" : "I'll help"}
+            </Button>
+          )}
+          {!mine && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              aria-pressed={Boolean(mySeen)}
+              disabled={busy}
+              onClick={() => void (mySeen ? remove(mySeen) : add("seen"))}
+            >
+              {mySeen ? "Seen ✓" : "Seen"}
+            </Button>
+          )}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-warn-ink">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

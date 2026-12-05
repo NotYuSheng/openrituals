@@ -43,6 +43,12 @@ import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
+  ResponsesForYou,
+  responsesForMe,
+  StandupResponses,
+  unhelpedAsks,
+} from "./StandupResponses.js";
+import {
   asksFor,
   currentSprint,
   dayLabel,
@@ -309,6 +315,13 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
       {feed && asks.length > 0 && <AsksForYou feed={feed} asks={asks} refTeam={refTeam} />}
+      {feed && responsesForMe(feed, today).length > 0 && (
+        <ResponsesForYou
+          feed={feed}
+          responses={responsesForMe(feed, today)}
+          ctx={refContext(refTeam, [])}
+        />
+      )}
       <div className="flex flex-wrap items-start gap-4">
         {/* Kept mounted while looking back, so a draft survives a look at yesterday. */}
         {context && feed && (
@@ -334,6 +347,9 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           <TeamToday
             feed={feed}
             day={day}
+            group={group}
+            lead={context?.integrations?.editable ?? false}
+            onChanged={loadFeed}
             availability={context?.availability ?? null}
             refTeam={refTeam}
           />
@@ -972,11 +988,18 @@ const TONE = {
 function TeamToday({
   feed,
   day,
+  group,
+  lead,
+  onChanged,
   availability,
   refTeam,
 }: {
   feed: StandupFeed;
   day: string;
+  group: string;
+  /** Leads see which asks nobody is helping with yet (#146). */
+  lead: boolean;
+  onChanged: () => void;
   availability: AvailabilityResponse | null;
   /** What #12 and !34 in their text resolve against (the same for every viewer). */
   refTeam: Parameters<typeof refContext>[0];
@@ -996,6 +1019,20 @@ function TeamToday({
       <h3 id="su-team-h" className="text-base font-bold">
         Team {isToday ? "today" : `on ${longDay(day)}`}
       </h3>
+      {lead && unhelpedAsks(feed, day).length > 0 && (
+        <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
+          {unhelpedAsks(feed, day).length === 1
+            ? "1 ask has"
+            : `${unhelpedAsks(feed, day).length} asks have`}{" "}
+          nobody helping yet:{" "}
+          {unhelpedAsks(feed, day)
+            .map(
+              (e) => feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone",
+            )
+            .join(", ")}
+          .
+        </p>
+      )}
       {ordered.map((p) => {
         const entry = feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day);
         const mark = col >= 0 ? p.marks[col] : undefined;
@@ -1057,6 +1094,17 @@ function TeamToday({
                     ? "No update posted."
                     : "No update yet."}
             </span>
+            {entry && !entry.notWorking && (
+              <StandupResponses
+                // A draft reply belongs to this day's update, never the next one shown.
+                key={`${entry.gitlabUserId}:${entry.date}`}
+                feed={feed}
+                group={group}
+                entry={entry}
+                ctx={ctx}
+                onChanged={onChanged}
+              />
+            )}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <span className="mr-1">Last {feed.days.length} days</span>
               {p.marks.map((m, i) => (

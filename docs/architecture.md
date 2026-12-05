@@ -202,6 +202,26 @@ picked like tickets (`GET /api/v1/standups/references`: open ones they wrote or 
 ones merged in the last three days, and the group's projects), and a standup can be posted as a
 comment on them too.
 
+### Asking for help
+
+Amber and red mean someone could use support (#134). When they pick one, the third field
+becomes "What would help", with the team's prompt (Team settings → Standups; editable, with
+defaults asking what's at risk, what would help, from whom and by when), and the tickets behind
+the suggested colour as quick picks. `@username` of a team member links to them (in the app and
+in chat posts). Someone mentioned in an amber or red standup from the last two record days sees
+it at the top of their Today. The team's list puts red, then amber, first, and the chat post
+puts what would help right under its first line. A team can require red standups to say what
+would help before they're posted (off by default).
+
+### Replies, help and seen
+
+Teammates respond to each other's updates in Team today (#146): a reply (a short thread, with
+the same links and @mentions), **I'll help** on an amber or red update (shown to the asker and
+the team as "Helping: …"; once per person, and can be taken back) and **Seen**. The author sees
+new replies and offers of help at the top of their Today; leads see which of the day's asks
+nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
+token with `write:drafts` can add them without a draft; each is in the audit log.
+
 ## Planning
 
 Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open

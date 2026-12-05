@@ -11,6 +11,8 @@ import {
   StandupInputSchema,
   StandupPostedSchema,
   StandupReferencesSchema,
+  StandupResponseInputSchema,
+  StandupResponseSchema,
   StandupSchema,
   scopesCanWrite,
   sharedProject,
@@ -74,6 +76,38 @@ const postRoute = createRoute({
 });
 
 const groupQuery = z.object({ group: groupParam });
+
+const respondRoute = createRoute({
+  method: "post",
+  path: "/api/v1/standups/responses",
+  tags: ["rituals"],
+  summary:
+    "Reply to a teammate's standup, offer help on an amber or red one, or mark it seen (#146)",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: StandupResponseInputSchema } },
+    },
+  },
+  responses: {
+    200: json(StandupResponseSchema, "Added (or, for help and seen, already there)"),
+    ...errors,
+    409: json(z.object({ error: z.string(), message: z.string() }), "Changed meanwhile; try again"),
+  },
+});
+
+const unrespondRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/standups/responses/{id}",
+  tags: ["rituals"],
+  summary: "Take back your reply, help or seen",
+  request: {
+    params: z.object({ id: z.string().min(1) }),
+    query: z.object({ group: groupParam }),
+  },
+  responses: { 204: { description: "Removed" }, ...errors },
+});
 
 const daysRoute = createRoute({
   method: "put",
@@ -495,11 +529,12 @@ export function registerStandupRoutes(
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
-      const [timeOff, holidays, entries] = await stored(
+      const [timeOff, holidays, entries, responses] = await stored(
         Promise.all([
           availability.store.timeOff(scope, ids, from, day),
           availability.store.holidays(paths, own, from, day),
           availability.store.standups(team.group.id, from, day),
+          availability.store.standupResponses(team.group.id, from, day),
         ]),
       );
       const members = new Set(ids);
@@ -536,6 +571,8 @@ export function registerStandupRoutes(
             ownDays: ownDays.has(m.gitlabUserId),
           })),
           entries: mine,
+          // On and by the team's people (as listed), so every name shows.
+          responses: responses.filter((r) => members.has(r.owner) && members.has(r.author)),
         },
         200,
       );
@@ -601,6 +638,82 @@ export function registerStandupRoutes(
       save: async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id,
     };
   }
+
+  app.openapi(respondRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const input = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      if (!team.members.some((m) => m.gitlabUserId === input.owner)) {
+        return c.json(
+          { error: "not_found", message: `That person isn't in ${team.group.path}` },
+          404,
+        );
+      }
+      const [entry] = (
+        await stored(availability.store.standups(team.group.id, input.date, input.date))
+      ).filter((e) => e.gitlabUserId === input.owner);
+      if (!entry || entry.notWorking) {
+        return c.json(
+          { error: "not_found", message: "No standup update for that person and day" },
+          404,
+        );
+      }
+      // Help and seen are for someone else's update; help only when they asked (amber/red).
+      if (input.kind !== "reply" && input.owner === me.gitlabUserId) {
+        return c.json({ error: "invalid_request", message: "That's your own update" }, 400);
+      }
+      if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
+        return c.json(
+          { error: "invalid_request", message: "Help is offered on amber or red updates" },
+          400,
+        );
+      }
+      const r = { owner: input.owner, date: input.date, author: me.gitlabUserId, kind: input.kind };
+      const saved = await stored(
+        availability.store.addStandupResponse(team.group.id, {
+          ...r,
+          text: input.kind === "reply" ? input.text : "",
+        }),
+      );
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `${input.kind} on ${input.date}`);
+      if (saved) return c.json(saved, 200);
+      // Already there (help or seen): answer with the one there is.
+      const existing = (
+        await stored(availability.store.standupResponses(team.group.id, input.date, input.date))
+      ).find((x) => x.owner === r.owner && x.author === r.author && x.kind === r.kind);
+      return existing
+        ? c.json(existing, 200)
+        : c.json({ error: "conflict", message: "Try again" }, 409);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(unrespondRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const { id } = c.req.valid("param");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const gone = await stored(
+        availability.store.deleteStandupResponse(team.group.id, id, me.gitlabUserId),
+      );
+      return gone
+        ? c.body(null, 204)
+        : c.json({ error: "not_found", message: "No such response of yours" }, 404);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
 
   app.openapi(daysRoute, async (c) => {
     const session = c.get("session");

@@ -1893,6 +1893,78 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(gl.state.notes).toHaveLength(0);
   });
 
+  it("lets teammates reply to, help with and mark seen each other's standups (#146)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    const put = (who: Who, rag: string) =>
+      as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        blockers: "Review from @jordan",
+        rag,
+      });
+    await put("sam", "amber");
+    await put("alex", "green");
+    const R = "/api/v1/standups/responses?group=my-team";
+    const respond = (who: Who, body: Record<string, unknown>) => as(who).send("POST", R, body);
+    // Sam's id from the feed.
+    const feed = async () =>
+      await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json();
+    const people = (await feed()).people as { username: string; gitlabUserId: number }[];
+    const id = (u: string) => people.find((p) => p.username === u)?.gitlabUserId as number;
+
+    const help = await respond("jordan", { owner: id("sam"), date: day, kind: "help" });
+    expect(help.status).toBe(200);
+    // Once only: the same one back.
+    const again = await respond("jordan", { owner: id("sam"), date: day, kind: "help" });
+    expect((await again.json()).id).toBe((await help.json()).id);
+    expect(
+      (await respond("jordan", { owner: id("sam"), date: day, kind: "reply", text: "On it, 2pm" }))
+        .status,
+    ).toBe(200);
+    expect((await respond("alex", { owner: id("sam"), date: day, kind: "seen" })).status).toBe(200);
+    // Help only on amber/red; not on your own; replies need text; a standup must exist.
+    expect((await respond("jordan", { owner: id("alex"), date: day, kind: "help" })).status).toBe(
+      400,
+    );
+    expect((await respond("sam", { owner: id("sam"), date: day, kind: "seen" })).status).toBe(400);
+    expect(
+      (await respond("jordan", { owner: id("sam"), date: day, kind: "reply", text: " " })).status,
+    ).toBe(400);
+    expect(
+      (await respond("jordan", { owner: id("sam"), date: "2026-11-20", kind: "seen" })).status,
+    ).toBe(404);
+
+    const got = (await feed()).responses as { kind: string; author: number; id: string }[];
+    expect(got.map((r) => r.kind)).toEqual(["help", "reply", "seen"]);
+    // Only the author takes theirs back.
+    const helpId = got[0]?.id as string;
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/standups/responses/${helpId}?group=my-team`))
+        .status,
+    ).toBe(404);
+    expect(
+      (await as("jordan").send("DELETE", `/api/v1/standups/responses/${helpId}?group=my-team`))
+        .status,
+    ).toBe(204);
+    expect(((await feed()).responses as { kind: string }[]).map((r) => r.kind)).toEqual([
+      "reply",
+      "seen",
+    ]);
+    // A malformed id is simply not found; a not-working day has no update to respond to.
+    expect(
+      (
+        await as("jordan").send(
+          "DELETE",
+          `/api/v1/standups/responses/${"-".repeat(36)}?group=my-team`,
+        )
+      ).status,
+    ).toBe(404);
+    await as("alex").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      notWorking: true,
+    });
+    expect((await respond("sam", { owner: id("alex"), date: day, kind: "seen" })).status).toBe(404);
+  });
+
   it("lets a team require red standups to say what would help (#134)", async () => {
     const { as } = await setup();
     const post = (blockers: string) =>
