@@ -30,6 +30,15 @@ const failures = {
   502: json(ErrorBody, "The model failed or answered something unusable"),
   503: json(ErrorBody, "No model is configured on this instance"),
 };
+/** What the page shows, saved or not: the goal and the tickets with their assignees. */
+const ShownPlanSchema = z.object({
+  goal: z.string().max(1000).optional(),
+  items: z
+    .array(z.object({ ref: z.string().min(1).max(300), assignees: z.array(z.string()).max(10) }))
+    .max(300)
+    .optional(),
+});
+
 const planQuery = z.object({
   group: groupParam,
   milestone: z.string().min(1),
@@ -50,6 +59,8 @@ const suggestRoute = createRoute({
   path: "/api/v1/assist/goal/suggest",
   tags: ["rituals"],
   summary: "Suggest two or three sprint goals from the sprint's tickets and capacity (LLM)",
+  description:
+    'Optional JSON body `{"goal", "items": [{"ref", "assignees"}]}`: the plan as shown, saved or not; without it, the saved plan.',
   request: { query: planQuery },
   responses: { 200: json(GoalOptionsSchema, "Goals to choose from"), ...failures },
 });
@@ -80,7 +91,7 @@ const tidyRoute = createRoute({
 
 class AssistFailure extends Error {
   constructor(
-    readonly status: 403 | 502 | 503,
+    readonly status: 401 | 403 | 404 | 429 | 502 | 503,
     readonly code: string,
     message: string,
   ) {
@@ -96,38 +107,85 @@ people and days there are, and served by the tickets chosen. Answer with JSON on
 const hours = (seconds: number) => Math.round((seconds / 3600) * 10) / 10;
 
 /** The sprint as plain lines for the model, with names replaced unless the team allows them. */
-export function describeSprint(p: PlanningResponse, includeNames: boolean): string {
+export function describeSprint(
+  p: PlanningResponse,
+  includeNames: boolean,
+  /** What's on screen, saved or not: the plan's tickets and their assignees (usernames). */
+  shown?: { goal?: string | undefined; items?: { ref: string; assignees: string[] }[] | undefined },
+): string {
   const alias = new Map<string, string>();
-  const who = (username: string, name: string) => {
-    if (includeNames) return name;
-    if (!alias.has(username)) alias.set(username, `Person ${String.fromCharCode(65 + alias.size)}`);
+  const names = new Map<string, string>([
+    ...p.candidates.flatMap((c) => c.assignees.map((a) => [a.username, a.name] as const)),
+    ...p.checks.people.map((x) => [x.username, x.name] as const),
+  ]);
+  const who = (username: string) => {
+    if (includeNames) return names.get(username) ?? username;
+    if (!alias.has(username)) alias.set(username, `Person ${alias.size + 1}`);
     return alias.get(username) as string;
   };
-  const planned = new Set(p.items.map((i) => i.ref));
-  const tickets = p.candidates
+  const items = shown?.items ?? p.items;
+  const planned = new Map(items.map((i) => [i.ref, i.assignees] as const));
+  const goal = shown?.goal ?? p.goal;
+  // Planned tickets first, so a long sprint never pushes them out of the list.
+  const relevant = p.candidates
     .filter((c) => planned.has(c.ref) || c.inSprint || c.carryOver)
-    .slice(0, 60)
-    .map((c) => {
-      const flags = [
-        planned.has(c.ref) ? "planned" : "candidate",
-        c.carryOver ? "carried over" : null,
-        c.remaining ? `${hours(c.remaining)} h left` : "no estimate",
-      ].filter(Boolean);
-      const people = c.assignees.map((a) => who(a.username, a.name)).join(", ");
-      return `- ${c.ref} ${c.title} (${flags.join(", ")}${people ? `; ${people}` : ""})`;
-    });
+    .sort((a, b) => Number(planned.has(b.ref)) - Number(planned.has(a.ref)));
+  const LIMIT = 60;
+  const tickets = relevant.slice(0, LIMIT).map((c) => {
+    const flags = [
+      planned.has(c.ref) ? "planned" : "candidate",
+      c.carryOver ? "carried over" : null,
+      c.remaining ? `${hours(c.remaining)} h left` : "no estimate",
+    ].filter(Boolean);
+    const usernames = planned.get(c.ref) ?? c.assignees.map((a) => a.username);
+    const people = usernames.map(who).join(", ");
+    return `- ${c.ref} ${c.title} (${flags.join(", ")}${people ? `; ${people}` : ""})`;
+  });
+  if (relevant.length > LIMIT) tickets.push(`- …and ${relevant.length - LIMIT} more not listed`);
   const capacity = p.checks.people.map(
     (x) =>
-      `- ${who(x.username, x.name)}: ${x.availableDays ?? "?"} days available, ${x.plannedDays} days planned`,
+      `- ${who(x.username)}: ${x.availableDays ?? "?"} days available, ${x.plannedDays} days planned (as last saved)`,
   );
   return [
     `Sprint: ${p.milestone.title} (${p.milestone.startDate ?? "?"} to ${p.milestone.dueDate ?? "?"}), ${p.workingDays ?? "?"} working days.`,
-    p.goal ? `Current goal: ${p.goal}` : "No goal yet.",
+    goal ? `Current goal: ${goal}` : "No goal yet.",
     "Tickets:",
     ...(tickets.length ? tickets : ["- none yet"]),
     "Capacity:",
     ...(capacity.length ? capacity : ["- unknown"]),
   ].join("\n");
+}
+
+/**
+ * Text with team members' names and @mentions swapped for aliases (Person 1, @person1), and
+ * the way back, for teams that don't send names (#145).
+ */
+export function aliasNames(people: readonly { username: string; name: string }[]): {
+  hide: (t: string) => string;
+  show: (t: string) => string;
+} {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rows = people.map((p, i) => ({ ...p, alias: `Person ${i + 1}`, handle: `person${i + 1}` }));
+  return {
+    hide: (t) =>
+      rows.reduce(
+        (acc, r) =>
+          acc
+            .replace(new RegExp(`@${esc(r.username)}(?![\\w-])`, "gi"), `@${r.handle}`)
+            .replace(new RegExp(`\\b${esc(r.name)}\\b`, "g"), r.alias),
+        t,
+      ),
+    show: (t) =>
+      [...rows]
+        .reverse()
+        .reduce(
+          (acc, r) =>
+            acc
+              .replace(new RegExp(`@${r.handle}(?!\\d)`, "g"), `@${r.username}`)
+              .replace(new RegExp(`${r.alias}(?!\\d)`, "g"), r.name),
+          t,
+        ),
+  };
 }
 
 /** "single focus", "Single-Focus" → "single_focus". */
@@ -188,8 +246,9 @@ export function registerAssistRoutes(
     ritual: "planning" | "standups",
   ) {
     const session = c.get("session");
-    if (!session || !deps.availability)
-      throw new AssistFailure(403, "unauthenticated", "Sign in first");
+    if (!session || !deps.availability) {
+      throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
+    }
     const { team } = await deps.availability.directory.team(session, group);
     const { assist } = await settingsOf(deps.availability, team);
     if (!deps.llm) {
@@ -202,7 +261,7 @@ export function registerAssistRoutes(
         `The team hasn't turned on assistance for ${ritual} (Team settings → Assistance)`,
       );
     }
-    return { llm: deps.llm, includeNames: assist.includeNames };
+    return { llm: deps.llm, includeNames: assist.includeNames, people: team.members };
   }
 
   /** The plan, through the public API as the caller. */
@@ -219,24 +278,44 @@ export function registerAssistRoutes(
     }
     const res = await app.request(`/api/v1/plans?${params}`, { headers });
     if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { message?: string } | null;
+      // The plan's own answer: a lapsed sign-in stays a 401, a missing sprint a 404.
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+        message?: string;
+      } | null;
+      const status = [401, 403, 404, 429, 503].includes(res.status)
+        ? (res.status as 401 | 403 | 404 | 429 | 503)
+        : 502;
       throw new AssistFailure(
-        403,
-        "plan_unavailable",
+        status,
+        body?.error ?? "plan_unavailable",
         body?.message ?? `The plan answered ${res.status}`,
       );
     }
     return PlanningResponseSchema.parse(await res.json());
   }
 
-  async function ask(llm: Llm, system: string, user: string): Promise<unknown> {
+  /** The plan as it is on screen (sent by the page), saved or not; none: as saved. */
+  async function shownPlan(c: Context<{ Variables: AuthVariables }>) {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = ShownPlanSchema.safeParse(raw ?? {});
+    return parsed.success ? parsed.data : {};
+  }
+
+  async function ask(
+    llm: Llm,
+    system: string,
+    user: string,
+    /** A key the answer must have (an example object the model wrote first isn't it). */
+    expected: string,
+  ): Promise<unknown> {
     let reply = "";
     try {
       reply = await llm.complete([
         { role: "system", content: system },
         { role: "user", content: user },
       ]);
-      return jsonIn(reply);
+      return jsonIn(reply, expected);
     } catch (err) {
       // The reply's start, for whoever runs the instance (it holds no secrets, only the answer).
       console.warn("Assistance failed:", (err as Error).message, reply.slice(0, 600));
@@ -251,6 +330,13 @@ export function registerAssistRoutes(
   const fail = (c: Context, err: unknown) => {
     if (err instanceof AssistFailure) {
       return c.json({ error: err.code, message: err.message }, err.status);
+    }
+    // A reply in a shape we didn't expect: the model's doing, not GitLab's.
+    if (err instanceof TypeError) {
+      return c.json(
+        { error: "model_failed", message: "The model's answer wasn't in the expected shape" },
+        502,
+      );
     }
     const f = plainFail(err);
     return c.json(f.body, f.status);
@@ -276,14 +362,16 @@ export function registerAssistRoutes(
     const q = c.req.valid("query");
     try {
       const { llm, includeNames } = await ready(c, q.group, "planning");
-      const sent = describeSprint(await plan(c, q), includeNames);
+      const shown = await shownPlan(c);
+      const sent = describeSprint(await plan(c, q), includeNames, shown);
       const answer = (await ask(
         llm,
         COACH,
         `${sent}\n\nSuggest 2 or 3 sprint goals for this sprint. Reply as JSON: {"options":[{"goal":"one sentence","why":"one sentence on why, from the tickets and capacity"}]}`,
+        "options",
       )) as { options?: { goal?: unknown; why?: unknown }[] };
-      const options = (answer.options ?? [])
-        .filter((o) => typeof o.goal === "string" && o.goal.trim())
+      const options = (Array.isArray(answer.options) ? answer.options : [])
+        .filter((o) => o && typeof o === "object" && typeof o.goal === "string" && o.goal.trim())
         .slice(0, 3)
         .map((o) => ({ goal: String(o.goal).trim(), why: String(o.why ?? "").trim() }));
       if (!options.length)
@@ -296,14 +384,15 @@ export function registerAssistRoutes(
 
   app.openapi(checkRoute, async (c) => {
     const q = c.req.valid("query");
-    const { goal } = c.req.valid("json");
+    const { goal, items } = c.req.valid("json");
     try {
       const { llm, includeNames } = await ready(c, q.group, "planning");
-      const sent = `${describeSprint(await plan(c, q), includeNames)}\n\nGoal to check: ${goal}`;
+      const sent = `${describeSprint(await plan(c, q), includeNames, { goal, items })}\n\nGoal to check: ${goal}`;
       const answer = (await ask(
         llm,
         COACH,
         `${sent}\n\nCheck this goal on each of: single_focus (one objective), outcome (an outcome, not a ticket list), verifiable (clear when it's met), achievable (with these people and days), aligned (the planned tickets serve it). Reply as JSON: {"criteria":[{"id":"single_focus","ok":true,"note":"one sentence"}, …all five…],"summary":"one or two sentences","rewrite":"a clearer goal, or null if it's already good"}`,
+        "criteria",
       )) as {
         criteria?: { id?: unknown; ok?: unknown; note?: unknown }[];
         summary?: unknown;
@@ -329,12 +418,16 @@ export function registerAssistRoutes(
     const { group } = c.req.valid("query");
     const input = c.req.valid("json");
     try {
-      const { llm } = await ready(c, group, "standups");
+      const { llm, includeNames, people } = await ready(c, group, "standups");
+      // Without names: aliases out, real names back in the answer.
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
       const asking = input.rag === "amber" || input.rag === "red";
       const sent = [
-        `Done: ${input.done || "(empty)"}`,
-        `Next: ${input.next || "(empty)"}`,
-        `${asking ? "What would help" : "Blockers"}: ${input.blockers || "(empty)"}`,
+        `Done: ${names.hide(input.done) || "(empty)"}`,
+        `Next: ${names.hide(input.next) || "(empty)"}`,
+        `${asking ? "What would help" : "Blockers"}: ${names.hide(input.blockers) || "(empty)"}`,
         input.rag ? `Due dates: ${input.rag}` : "",
       ]
         .filter(Boolean)
@@ -343,11 +436,13 @@ export function registerAssistRoutes(
         llm,
         `You tidy a developer's standup update. Make each part clear and short: fix typos, turn fragments into short sentences, keep the person's voice. NEVER add facts, tickets, people or dates that aren't there. Keep every reference (#12, !34, core#5, my-team/core#5) and mention (@name) exactly as written. Leave an empty part empty. Answer with JSON only.`,
         `${sent}\n\nReply as JSON: {"done":"…","next":"…","blockers":"…"${asking ? ',"missing":["what the ask doesn\'t say yet, from: what is at risk, what is needed, from whom, by when"]' : ""}}`,
+        "done",
       )) as { done?: unknown; next?: unknown; blockers?: unknown; missing?: unknown };
       const out = {
-        done: typeof answer.done === "string" ? answer.done.trim() : input.done,
-        next: typeof answer.next === "string" ? answer.next.trim() : input.next,
-        blockers: typeof answer.blockers === "string" ? answer.blockers.trim() : input.blockers,
+        done: typeof answer.done === "string" ? names.show(answer.done.trim()) : input.done,
+        next: typeof answer.next === "string" ? names.show(answer.next.trim()) : input.next,
+        blockers:
+          typeof answer.blockers === "string" ? names.show(answer.blockers.trim()) : input.blockers,
       };
       // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
       const before = keptTokens(`${input.done} ${input.next} ${input.blockers}`);
@@ -361,7 +456,10 @@ export function registerAssistRoutes(
       }
       const missing =
         asking && Array.isArray(answer.missing)
-          ? answer.missing.filter((m): m is string => typeof m === "string").slice(0, 4)
+          ? answer.missing
+              .filter((m): m is string => typeof m === "string")
+              .map(names.show)
+              .slice(0, 4)
           : [];
       return c.json({ ...out, missing, sent }, 200);
     } catch (err) {

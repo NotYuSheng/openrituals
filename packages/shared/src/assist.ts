@@ -49,7 +49,14 @@ export const GOAL_CRITERION_NAME: Record<GoalCriterion, string> = {
 };
 
 export const GoalCheckInputSchema = z
-  .object({ goal: z.string().trim().min(1).max(1000) })
+  .object({
+    goal: z.string().trim().min(1).max(1000),
+    items: z
+      .array(z.object({ ref: z.string().min(1).max(300), assignees: z.array(z.string()).max(10) }))
+      .max(300)
+      .optional()
+      .meta({ description: "The plan's tickets as shown, saved or not; without, the saved plan" }),
+  })
   .meta({ id: "GoalCheckInput" });
 
 export const GoalCheckSchema = z

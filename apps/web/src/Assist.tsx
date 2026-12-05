@@ -55,6 +55,7 @@ export function GoalCoach({
   milestone,
   today,
   goal,
+  items,
   canEdit,
   model,
   onUse,
@@ -63,6 +64,8 @@ export function GoalCoach({
   milestone: string;
   today: string;
   goal: string;
+  /** The plan's tickets as shown, saved or not: what the coach looks at. */
+  items: { ref: string; assignees: string[] }[];
   canEdit: boolean;
   model: string | null;
   onUse: (goal: string) => void;
@@ -80,11 +83,17 @@ export function GoalCoach({
     try {
       if (what === "suggest") {
         setCheck(null);
-        setOptions(GoalOptionsSchema.parse(await send("POST", `/api/v1/assist/goal/suggest?${q}`)));
+        setOptions(
+          GoalOptionsSchema.parse(
+            await send("POST", `/api/v1/assist/goal/suggest?${q}`, { goal, items }),
+          ),
+        );
       } else {
         setOptions(null);
         setCheck(
-          GoalCheckSchema.parse(await send("POST", `/api/v1/assist/goal/check?${q}`, { goal })),
+          GoalCheckSchema.parse(
+            await send("POST", `/api/v1/assist/goal/check?${q}`, { goal, items }),
+          ),
         );
       }
     } catch (err) {
@@ -212,6 +221,11 @@ export function TidyUp({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const empty = !done.trim() && !next.trim() && !blockers.trim();
+  // A suggestion is for the text it was made from: typing on drops it, so "Use this" never
+  // overwrites newer words.
+  useEffect(() => {
+    setTidy(null);
+  }, [done, next, blockers]);
   const run = async () => {
     setBusy(true);
     setError(null);

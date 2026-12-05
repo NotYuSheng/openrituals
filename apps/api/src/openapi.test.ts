@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
-import { criterionIn } from "./assist/routes.js";
+import { HttpLlm, jsonIn } from "./assist/llm.js";
+import { aliasNames, criterionIn } from "./assist/routes.js";
 import { buildTools, MCP_TOOLS } from "./mcp.js";
 import { formatDocument, openApiDocument } from "./openapi.js";
 
@@ -68,5 +69,68 @@ describe("goal check replies (#145)", () => {
     ).toEqual({ ok: false, note: "E" });
     expect(criterionIn({ verifiable: true }, "verifiable")).toEqual({ ok: true, note: null });
     expect(criterionIn({}, "aligned")).toEqual({ ok: false, note: null });
+  });
+});
+
+describe("the model client (#145)", () => {
+  const reply = (status: number, body: unknown) =>
+    new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+  it("retries the way OpenAI reasoning models take, and finds Anthropic's /v1", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      calls.push({ url, body });
+      if (url.endsWith("/chat/completions") && "max_tokens" in body) {
+        return reply(400, { error: { message: "Unsupported parameter: 'max_tokens'" } });
+      }
+      if (url.endsWith("/chat/completions")) {
+        return reply(200, { choices: [{ message: { content: "ok" } }] });
+      }
+      return reply(200, { content: [{ type: "text", text: "hi" }] });
+    }) as unknown as typeof fetch;
+    const openai = new HttpLlm(
+      {
+        provider: "openai",
+        baseUrl: "https://api.example/v1",
+        apiKey: "k",
+        model: "o3",
+        timeoutMs: 5000,
+      },
+      fetchImpl,
+    );
+    expect(await openai.complete([{ role: "user", content: "x" }])).toBe("ok");
+    expect(calls[1]?.body).toMatchObject({ max_completion_tokens: 4000 });
+    expect(calls[1]?.body).not.toHaveProperty("temperature");
+    const anthropic = new HttpLlm(
+      {
+        provider: "anthropic",
+        baseUrl: "https://api.anthropic.example",
+        apiKey: "k",
+        model: "m",
+        timeoutMs: 5000,
+      },
+      fetchImpl,
+    );
+    expect(await anthropic.complete([{ role: "user", content: "x" }])).toBe("hi");
+    expect(calls[2]?.url).toBe("https://api.anthropic.example/v1/messages");
+  });
+
+  it("swaps names for aliases and back", () => {
+    const n = aliasNames([
+      { username: "sam", name: "Sam" },
+      { username: "alex", name: "Alex" },
+    ]);
+    const hidden = n.hide("Ask @sam, then Alex reviews");
+    expect(hidden).toBe("Ask @person1, then Person 2 reviews");
+    expect(n.show(hidden)).toBe("Ask @sam, then Alex reviews");
+  });
+});
+
+describe("finding the answer in a reply (#145)", () => {
+  it("skips an example object written before the answer", () => {
+    const reply =
+      'Each item looks like {"id":"single_focus","ok":true}. Here it is: {"criteria":[{"id":"outcome","ok":false}],"summary":"s"}';
+    expect(jsonIn(reply, "criteria")).toMatchObject({ summary: "s" });
+    expect(jsonIn(reply)).toEqual({ id: "single_focus", ok: true });
   });
 });

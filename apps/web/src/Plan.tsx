@@ -405,6 +405,7 @@ export function PlanView({ group }: { group: string }) {
               milestone={milestone}
               today={today}
               goal={goal}
+              items={items.map((i) => ({ ref: i.ref, assignees: i.assignees }))}
               canEdit={lead}
               model={assist.model}
               onUse={setGoal}

@@ -2331,6 +2331,12 @@ describe("ritual assistance (#145)", () => {
       rewrite: "Parsing survives slow servers",
     });
     expect(sent[1]).toContain("Goal to check: Parser stuff");
+    // The plan as shown (unsaved) is what's checked.
+    await as("sam").send("POST", `/api/v1/assist/goal/check?${plans}`, {
+      goal: "Parser stuff",
+      items: [{ ref: "my-team/core#2", assignees: [] }],
+    });
+    expect(sent[2]).toMatch(/core#2 [^\n]*\(planned/);
   });
 
   it("tidies a standup, keeping references and mentions, or drops the suggestion", async () => {
@@ -2348,6 +2354,8 @@ describe("ritual assistance (#145)", () => {
       next: "Review !34 with @sam.",
       missing: ["by when"],
     });
+    // Names weren't sent (the default): @sam went as an alias and came back.
+    expect(ok.sent).not.toContain("@sam");
     // A changed reference: dropped.
     reply = '{"done":"Merged core#6.","next":"Review !34 with @sam.","blockers":""}';
     const bad = await tidy({ done: "merged core#5", next: "review !34 w @sam" });

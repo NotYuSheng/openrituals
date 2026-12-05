@@ -5636,6 +5636,32 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "assignees": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "ref",
+                "assignees"
+              ]
+            },
+            "maxItems": 300,
+            "description": "The plan's tickets as shown, saved or not; without, the saved plan"
           }
         },
         "required": [
@@ -14039,6 +14065,7 @@
           "rituals"
         ],
         "summary": "Suggest two or three sprint goals from the sprint's tickets and capacity (LLM)",
+        "description": "Optional JSON body `{\"goal\", \"items\": [{\"ref\", \"assignees\"}]}`: the plan as shown, saved or not; without it, the saved plan.",
         "parameters": [
           {
             "schema": {
