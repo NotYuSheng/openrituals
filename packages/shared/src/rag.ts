@@ -214,6 +214,21 @@ const standupField = {
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
     .nullable()
     .meta({ description: "The usual standup time, HH:MM, in timeZone; null for any time" }),
+  postBy: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .meta({
+      description:
+        "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none",
+    }),
+  postByFrom: z.iso.date().nullable().meta({
+    description:
+      "The day the deadline took effect (set by the server when postBy changes): days before it aren't judged late",
+  }),
+  lateToLeads: z
+    .boolean()
+    .meta({ description: "Whether the team's leads are told who is late, once a day (#183)" }),
   timeZone: z
     .string()
     .min(1)
@@ -270,6 +285,9 @@ export const StandupSettingsSchema = z
     redPrompt: standupField.redPrompt.default(DEFAULT_RED_PROMPT),
     requireHelpOnRed: standupField.requireHelpOnRed.default(false),
     requireDoneNext: standupField.requireDoneNext.default(true),
+    postBy: standupField.postBy.default(null),
+    postByFrom: standupField.postByFrom.default(null),
+    lateToLeads: standupField.lateToLeads.default(false),
     days: standupField.days.default(WEEKDAY_STANDUPS),
     time: standupField.time.default(null),
     timeZone: standupField.timeZone.default(null),
@@ -281,6 +299,10 @@ export const StandupSettingsSchema = z
   .refine((s) => s.mode === "async" || s.time !== null, {
     message: "A meeting needs a standup time",
     path: ["time"],
+  })
+  .refine((s) => s.postBy === null || s.timeZone !== null, {
+    message: "A deadline needs the team's time zone",
+    path: ["timeZone"],
   })
   .meta({ id: "StandupSettings" });
 export type StandupSettings = z.infer<typeof StandupSettingsSchema>;
@@ -391,10 +413,18 @@ function lenient<T extends object>(
   const whole = schema.safeParse({ ...defaults, ...saved });
   if (whole.success) return whole.data;
   let out = defaults;
-  for (const [key, value] of Object.entries(saved)) {
-    const next = schema.safeParse({ ...out, [key]: value });
-    if (next.success) out = next.data;
-    else dropped.push(`${name}.${key}`);
+  // Twice: a value that depends on another (a deadline on its time zone) gets a second try once
+  // the rest are in, whatever order they were saved in.
+  let left = Object.entries(saved);
+  for (const pass of [1, 2]) {
+    const failed: [string, unknown][] = [];
+    for (const [key, value] of left) {
+      const next = schema.safeParse({ ...out, [key]: value });
+      if (next.success) out = next.data;
+      else failed.push([key, value]);
+    }
+    left = failed;
+    if (pass === 2) for (const [key] of failed) dropped.push(`${name}.${key}`);
   }
   return out;
 }

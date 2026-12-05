@@ -348,6 +348,18 @@ export function TeamSettingsDialog({
                 </datalist>
               </>
             ))}
+            {field("Post by (a deadline in the team's time zone; blank: none)", (fid) => (
+              <Input
+                id={fid}
+                type="time"
+                value={standup.postBy ?? ""}
+                onChange={(e) => setStandup({ ...standup, postBy: e.target.value || null })}
+              />
+            ))}
+            {standup.postBy &&
+              check("Tell the team's leads who is late, once a day", standup.lateToLeads, (v) =>
+                setStandup({ ...standup, lateToLeads: v }),
+              )}
             {field("How the team stands up", (fid) => (
               <select
                 id={fid}

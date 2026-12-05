@@ -7,6 +7,7 @@ import {
   type HealthPerson,
   HealthResponseSchema,
   helpLabel,
+  type Lateness,
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
@@ -1051,6 +1052,8 @@ export function dayTag(
   entry: Standup | undefined,
   mark: StandupMark | undefined,
   off: string | null,
+  /** Against the team's deadline (#183). */
+  late: Lateness = null,
 ): { text: string; tone: "amber" | "red" | "green" | "plain" | "accent" } {
   if (entry?.notWorking) return { text: "Not working", tone: "plain" };
   if (entry?.rag) {
@@ -1059,9 +1062,13 @@ export function dayTag(
       hour: "2-digit",
       minute: "2-digit",
     });
-    return { text: `${RAG[entry.rag].name} · ${t}`, tone: entry.rag };
+    return {
+      text: `${RAG[entry.rag].name} · ${t}${late === "posted_late" ? " · late" : ""}`,
+      tone: entry.rag,
+    };
   }
-  if (entry) return { text: "Posted", tone: "accent" };
+  if (entry) return { text: late === "posted_late" ? "Posted late" : "Posted", tone: "accent" };
+  if (late === "late") return { text: "Late", tone: "red" };
   if (mark === "off") return { text: off ? `Off: ${off}` : "Off", tone: "plain" };
   if (mark === "missed") return { text: "Missed", tone: "plain" };
   return { text: "Not posted", tone: "accent" };
@@ -1128,6 +1135,13 @@ function TeamToday({
           <span className={cn("size-3 rounded-sm", DOT.due)} />
           Not posted yet
         </span>
+        {feed.conversation.deadline && (
+          // The red tag on a card (#183): a word, so it isn't read as the Red due-dates level.
+          <span className="flex items-center gap-1">
+            <span className={cn("rounded-full px-1.5 font-semibold", TONE.red)}>Late</span>
+            not posted by {feed.conversation.deadline}, the team's deadline
+          </span>
+        )}
       </div>
       {lead && unhelpedAsks(feed, day).length > 0 && (
         <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
@@ -1154,7 +1168,7 @@ function TeamToday({
                 "not a working day",
               ) ?? null)
             : null;
-        const tag = dayTag(entry, mark, off);
+        const tag = dayTag(entry, mark, off, col >= 0 ? (p.late[col] ?? null) : null);
         const lines = entry
           ? (
               [

@@ -1,0 +1,92 @@
+import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
+import { describe, expect, it } from "vitest";
+import { noteLateStandups } from "./deadline.js";
+import { MemoryAvailabilityStore } from "./store.js";
+
+const roster = {
+  groupId: 5,
+  groupPath: "my-team",
+  scope: "my-team",
+  members: [
+    { gitlabUserId: 1, username: "alex", name: "Alex", lead: false },
+    { gitlabUserId: 2, username: "jordan", name: "Jordan", lead: true },
+    { gitlabUserId: 3, username: "sam", name: "Sam", lead: false },
+  ],
+};
+
+async function team(standup: Record<string, unknown>) {
+  const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
+  await store.saveRoster(roster);
+  await store.setSettings(5, { standup: { timeZone: "UTC", ...standup } }, 2);
+  // Sam posted on Monday 23 November.
+  await store.saveStandup(5, {
+    gitlabUserId: 3,
+    date: "2026-11-23",
+    milestone: null,
+    tickets: [],
+    done: "a",
+    next: "b",
+    blockers: "",
+    notes: "",
+    rag: "green",
+    notWorking: false,
+  });
+  return store;
+}
+const kinds = async (store: MemoryAvailabilityStore, who: number) =>
+  (await store.notifications(who, 10)).map((n) => `${n.kind}: ${n.text}`);
+
+describe("standup deadlines (#183)", () => {
+  it("tells people who haven't posted, once, at the deadline", async () => {
+    const store = await team({ postBy: "09:30" });
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:29:00Z"))).toBe(0);
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"))).toBe(2);
+    expect(await kinds(store, 1)).toEqual(["late: Due by 09:30"]);
+    expect(await kinds(store, 2)).toEqual(["late: Due by 09:30"]);
+    expect(await kinds(store, 3)).toEqual([]);
+    // Once a day.
+    expect(await noteLateStandups(store, new Date("2026-11-23T10:00:00Z"))).toBe(0);
+  });
+
+  it("tells leads who's late when the team asks, and nobody on a day off", async () => {
+    const store = await team({ postBy: "09:30", lateToLeads: true });
+    await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"));
+    expect(await kinds(store, 2)).toEqual(["team_late: Alex (due by 09:30)", "late: Due by 09:30"]);
+    // Saturday isn't a standup day.
+    expect(await noteLateStandups(store, new Date("2026-11-28T10:00:00Z"))).toBe(0);
+  });
+
+  it("does nothing without a deadline", async () => {
+    const store = await team({});
+    expect(await noteLateStandups(store, new Date("2026-11-23T23:00:00Z"))).toBe(0);
+  });
+
+  it("only just after the deadline, from the day it took effect", async () => {
+    const store = await team({ postBy: "09:30" });
+    // Hours later (a deadline set mid-afternoon, an outage): nothing.
+    expect(await noteLateStandups(store, new Date("2026-11-23T16:00:00Z"))).toBe(0);
+    const later = await team({ postBy: "09:30", postByFrom: "2026-11-24" });
+    expect(await noteLateStandups(later, new Date("2026-11-23T09:31:00Z"))).toBe(0);
+  });
+
+  it("tries again next minute when a run fails partway", async () => {
+    const store = await team({ postBy: "09:30" });
+    const real = store.addNotifications.bind(store);
+    let fail = true;
+    store.addNotifications = async (list) => {
+      if (fail) {
+        fail = false;
+        throw new Error("database blip");
+      }
+      return real(list);
+    };
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"))).toBe(0);
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:32:00Z"))).toBe(2);
+  });
+
+  it("doesn't trust a team list nobody has loaded for days", async () => {
+    const store = await team({ postBy: "09:30" });
+    // The list was kept now; a week on, it's too old.
+    expect(await noteLateStandups(store, new Date(Date.now() + 7 * 86_400_000))).toBe(0);
+  });
+});

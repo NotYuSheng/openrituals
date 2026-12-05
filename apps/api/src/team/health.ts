@@ -9,6 +9,7 @@ import {
   type TeamSettings,
   TeamSettingsChangeSchema,
   TeamSettingsSchema,
+  zonedNow,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
@@ -233,7 +234,18 @@ export function registerHealthRoutes(
           writes: { ...current.agents.writes, ...change.agents?.writes },
         },
         members: { ...current.members, ...change.members },
-        standup: { ...current.standup, ...change.standup },
+        standup: {
+          ...current.standup,
+          ...change.standup,
+          // A new deadline counts from today, in the team's time zone (#183).
+          ...(change.standup?.postBy !== undefined &&
+            change.standup.postBy !== current.standup.postBy && {
+              postByFrom: change.standup.postBy
+                ? zonedNow(change.standup.timeZone ?? current.standup.timeZone ?? "UTC", clock())
+                    .date
+                : null,
+            }),
+        },
         cadence: { ...current.cadence, ...change.cadence },
         assist: { ...current.assist, ...change.assist },
       });

@@ -38,6 +38,17 @@ export class MissingReplyError extends Error {
   }
 }
 
+/** A team's people as last seen (#183). */
+export interface Roster {
+  groupId: number;
+  groupPath: string;
+  /** Where its people's patterns and time off live. */
+  scope: string;
+  members: { gitlabUserId: number; username: string; name: string; lead: boolean }[];
+  /** When it was last seen (set by the store). */
+  updatedAt?: string;
+}
+
 /** A notification to store (#173). */
 export interface NewNotification {
   groupId: number;
@@ -158,6 +169,14 @@ export interface AvailabilityStore {
   ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
+  /** Keeps a team's people as last seen, for work done on a timer (#183). */
+  saveRoster(roster: Roster): Promise<void>;
+  /** Every team's people as last seen. */
+  rosters(): Promise<Roster[]>;
+  /** Claims a team's deadline run for a day; false if it's been done (#183). */
+  claimDeadline(groupId: number, date: string): Promise<boolean>;
+  /** Gives a claimed run back after it failed, so the next tick tries again. */
+  releaseDeadline(groupId: number, date: string): Promise<void>;
   /** When someone last opened each update's page in a team, from–to (#182). */
   standupViews(
     groupId: number,
@@ -929,6 +948,45 @@ export class PgAvailabilityStore implements AvailabilityStore {
       : null;
   }
 
+  async saveRoster(r: Roster) {
+    await this.sql`
+      insert into team_rosters (group_id, group_path, scope, members)
+      values (${r.groupId}, ${r.groupPath}, ${r.scope}, ${this.sql.json(r.members)})
+      on conflict (group_id) do update set group_path = excluded.group_path,
+        scope = excluded.scope, members = excluded.members, updated_at = now()`;
+  }
+
+  async rosters() {
+    const rows = await this.sql<
+      {
+        group_id: string;
+        group_path: string;
+        scope: string;
+        members: Roster["members"];
+        updated_at: Date;
+      }[]
+    >`select group_id, group_path, scope, members, updated_at from team_rosters`;
+    return rows.map((r) => ({
+      groupId: Number(r.group_id),
+      groupPath: r.group_path,
+      scope: r.scope,
+      members: r.members,
+      updatedAt: r.updated_at.toISOString(),
+    }));
+  }
+
+  async claimDeadline(groupId: number, date: string) {
+    const rows = await this.sql`
+      insert into standup_deadline_runs (group_id, date) values (${groupId}, ${date}::date)
+      on conflict do nothing returning group_id`;
+    return rows.length > 0;
+  }
+
+  async releaseDeadline(groupId: number, date: string) {
+    await this.sql`
+      delete from standup_deadline_runs where group_id = ${groupId} and date = ${date}::date`;
+  }
+
   async standupViews(groupId: number, viewer: number, from: string, to: string) {
     const rows = await this.sql<{ owner_id: string; date: string; viewed_at: Date }[]>`
       select owner_id, date::text as date, viewed_at from standup_views
@@ -971,7 +1029,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
     await this.sql`
       delete from notifications
       where group_id = ${groupId} and owner_id = ${owner} and date = ${date}::date
-        and response_id is null and not (recipient_id = any(${keep as number[]}::bigint[]))`;
+        and response_id is null and kind = 'mention'
+        and not (recipient_id = any(${keep as number[]}::bigint[]))`;
   }
 
   async dropReplyMentions(responseId: string, keep: readonly number[]) {
@@ -1011,7 +1070,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
               where recipient_id = ${recipient} and read_at is null`
           : await this.sql`
               update notifications set read_at = now()
-              where recipient_id = ${recipient} and read_at is null
+              where recipient_id = ${recipient} and read_at is null and kind <> 'team_late'
                 and group_id = ${which.update.groupId}
                 and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
     return res.count;
@@ -1645,6 +1704,23 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     createdAt: string;
     read: boolean;
   })[] = [];
+  readonly #rosters = new Map<number, Roster>();
+  async saveRoster(r: Roster) {
+    this.#rosters.set(r.groupId, { ...structuredClone(r), updatedAt: new Date().toISOString() });
+  }
+  async rosters() {
+    return [...this.#rosters.values()].map((r) => structuredClone(r));
+  }
+  readonly #deadlines = new Set<string>();
+  async claimDeadline(groupId: number, date: string) {
+    const key = `${groupId}:${date}`;
+    if (this.#deadlines.has(key)) return false;
+    this.#deadlines.add(key);
+    return true;
+  }
+  async releaseDeadline(groupId: number, date: string) {
+    this.#deadlines.delete(`${groupId}:${date}`);
+  }
   readonly #views = new Map<string, string>();
   async standupViews(groupId: number, viewer: number, from: string, to: string) {
     return [...this.#views].flatMap(([key, viewedAt]) => {
@@ -1670,6 +1746,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           (n.responseId
             ? x.responseId === n.responseId
             : x.responseId === null &&
+              x.kind === n.kind &&
               x.groupId === n.groupId &&
               x.owner.gitlabUserId === n.owner.gitlabUserId &&
               x.date === n.date),
@@ -1708,6 +1785,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       if (
         n &&
         n.responseId === null &&
+        n.kind === "mention" &&
         n.groupId === groupId &&
         n.owner.gitlabUserId === owner &&
         n.date === date &&
@@ -1737,7 +1815,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           ? which.ids.includes(n.id)
           : "all" in which
             ? true
-            : n.groupId === which.update.groupId &&
+            : n.kind !== "team_late" &&
+              n.groupId === which.update.groupId &&
               n.owner.gitlabUserId === which.update.owner &&
               n.date === which.update.date;
       if (hit) {

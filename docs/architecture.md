@@ -247,6 +247,15 @@ Each card's record row names its days, and the legend above the cards says what 
 mean (posted, missed, no update expected, not posted yet): it's the standup record, not time
 off.
 
+A team can set a **standup deadline** (#183): Team settings → Standups → Post by, a time in
+the team's time zone (none by default). After it, Team today shows anyone due to post who
+hasn't (a standup day they work) as **Late**, and an update posted after it says "late"; the
+feed returns this per person and day. At the deadline, a job on the API (every minute, each
+team once a day, claimed so replicas don't repeat it) tells each person who hasn't posted, and,
+if the team asks, its leads who is late. Because that runs when nobody may be signed in, each
+team's people are kept as last seen (refreshed when someone loads the team, at most every ten
+minutes).
+
 ### Notifications
 
 People hear about conversations on standups (#173): a reply, an offer of help or a reaction

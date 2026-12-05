@@ -2287,6 +2287,37 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("flags late standups against the team's deadline, and keeps the team's people (#183)", async () => {
+    const { as, store } = await setup();
+    const S = "/api/v1/team-settings?group=my-team";
+    // A deadline needs the team's time zone.
+    expect((await as("jordan").send("PATCH", S, { standup: { postBy: "08:00" } })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await as("jordan").send("PATCH", S, {
+          standup: { postBy: "08:00", timeZone: "UTC", lateToLeads: true },
+        })
+      ).status,
+    ).toBe(200);
+    // It's 09:00 UTC on Monday 23 November here: past 08:00.
+    const feed = await (
+      await as("jordan").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    const alex = (feed.people as { username: string; late: (string | null)[] }[]).find(
+      (p) => p.username === "alex",
+    );
+    expect(alex?.late.at(-1)).toBe("late");
+    // The deadline counts from the day it was set.
+    const saved = await (await as("jordan").get(S)).json();
+    expect(saved.settings.standup.postByFrom).toBe("2026-11-23");
+    // Loading the feed kept the team's people for the deadline run.
+    const [kept] = await store.rosters();
+    expect(kept?.members.map((m) => m.username).sort()).toEqual(["alex", "jordan", "sam"]);
+    expect(kept?.members.find((m) => m.username === "jordan")?.lead).toBe(true);
+  });
+
   it("remembers when you opened each update, for what's new to you (#182)", async () => {
     const { as } = await setup();
     const day = "2026-11-23";

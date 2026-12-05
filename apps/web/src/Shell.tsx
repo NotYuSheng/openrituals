@@ -94,6 +94,14 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
       value: s.standup.ticketComments ? "allowed" : "off",
     },
     {
+      name: "Standup deadline",
+      value: s.standup.postBy
+        ? `${s.standup.postBy}${s.standup.timeZone ? ` ${s.standup.timeZone}` : ""}${
+            s.standup.lateToLeads ? ", leads told who's late" : ""
+          }`
+        : "none",
+    },
+    {
       name: "Read receipts on updates",
       value: { auto: "automatic", manual: "manual (Seen button)", off: "off" }[
         s.standup.readReceipts

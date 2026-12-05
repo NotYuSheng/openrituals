@@ -4,6 +4,7 @@ import {
   chatSafe,
   commentSafe,
   describeDays,
+  latenessOf,
   markdownToMrkdwn,
   noQuickActions,
   StandupInputSchema,
@@ -284,5 +285,39 @@ describe("session helpers", () => {
       false,
     );
     expect(wentPastDue({ ...due, dueDate: null }, "2027-01-01")).toBe(false);
+  });
+});
+
+describe("lateness against a deadline (#183)", () => {
+  const base = { date: "2026-11-23", postBy: "09:30", timeZone: "Asia/Singapore" };
+  it("is late once the deadline passes with nothing posted", () => {
+    const at = (iso: string) => new Date(iso);
+    // 09:29 and 09:30 in Singapore are 01:29 and 01:30 UTC.
+    expect(
+      latenessOf({ ...base, mark: "due", postedAt: null, now: at("2026-11-23T01:29:00Z") }),
+    ).toBeNull();
+    expect(
+      latenessOf({ ...base, mark: "due", postedAt: null, now: at("2026-11-23T01:30:00Z") }),
+    ).toBe("late");
+    expect(
+      latenessOf({ ...base, mark: "missed", postedAt: null, now: at("2026-11-25T00:00:00Z") }),
+    ).toBe("late");
+    expect(
+      latenessOf({ ...base, mark: "off", postedAt: null, now: at("2026-11-25T00:00:00Z") }),
+    ).toBeNull();
+  });
+  it("says posted late when it came after the deadline, and nothing without one", () => {
+    const now = new Date("2026-11-23T10:00:00Z");
+    expect(
+      latenessOf({ ...base, mark: "posted", postedAt: "2026-11-23T01:00:00Z", now }),
+    ).toBeNull();
+    expect(latenessOf({ ...base, mark: "posted", postedAt: "2026-11-23T02:00:00Z", now })).toBe(
+      "posted_late",
+    );
+    expect(latenessOf({ ...base, postBy: null, mark: "due", postedAt: null, now })).toBeNull();
+    // Not before the deadline took effect.
+    expect(
+      latenessOf({ ...base, from: "2026-11-24", mark: "missed", postedAt: null, now }),
+    ).toBeNull();
   });
 });
