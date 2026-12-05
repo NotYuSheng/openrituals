@@ -123,33 +123,47 @@ async function carriedOver(
     if (s?.nextMilestone === milestone.id) {
       for (const [ref, d] of Object.entries(s.decisions)) if (d === "move") refs.add(ref);
     }
-    // Closing it out (#239): what it delivered, and where its unfinished tickets went.
+    // Closing it out (#239): what it delivered, and where its unfinished tickets went, by
+    // where each ticket is now. A decision is only done once it's been carried out.
     const plan = await stored(deps.availability.store.getPlan(team.group.id, previous.id));
     const decisions = s?.decisions ?? {};
+    const sendBack = new Set(s?.sendBack ?? []);
     const byRef = new Map(data.items.map((i) => [i.ref, i]));
+    // Titles of tickets that left the milestone are filled in by the caller.
     const brief = (ref: string) => {
       const i = byRef.get(ref);
       return { ref, title: i?.title ?? ref, webUrl: i?.webUrl ?? "" };
     };
-    const decided = (d: string) =>
-      Object.entries(decisions)
-        .filter(([, x]) => x === d)
-        .map(([ref]) => brief(ref));
+    const out: Omit<LastSprint, "milestone" | "goal" | "goalOutcome" | "goalNote" | "sessionHeld"> =
+      { delivered: [], moved: [], backlog: [], dropped: [], pending: [], undecided: [] };
+    for (const i of data.items) {
+      const d = decisions[i.ref];
+      if (i.state === "open") {
+        // Still open here: decided but not carried out yet, or not decided at all.
+        (d ? out.pending : out.undecided).push(brief(i.ref));
+      } else if (d === "close") {
+        out.dropped.push(brief(i.ref)); // closed unfinished by the decision
+      } else if (d && sendBack.has(i.ref)) {
+        out.pending.push(brief(i.ref)); // sent back by the review, not reopened yet
+      } else {
+        // Closed: done, including one finished after a move or backlog decision (apply
+        // leaves those where they are).
+        out.delivered.push(brief(i.ref));
+      }
+    }
+    // Decided and gone from the milestone: carried out.
+    for (const [ref, d] of Object.entries(decisions)) {
+      if (byRef.has(ref)) continue;
+      // Moves to another sprint than this one aren't this sprint's rollovers.
+      if (d === "move" && s?.nextMilestone === milestone.id) out.moved.push(brief(ref));
+      if (d === "backlog") out.backlog.push(brief(ref));
+    }
     last = {
       milestone: { id: previous.id, title: previous.title },
       goal: plan?.status === "committed" ? plan.goal : "",
       goalOutcome: s?.goalOutcome ?? null,
       goalNote: s?.goalNote ?? "",
-      // Decisions are only made on unfinished tickets: a closed one decided "close" was dropped.
-      delivered: data.items
-        .filter((i) => i.state === "closed" && decisions[i.ref] !== "close")
-        .map((i) => brief(i.ref)),
-      moved: decided("move"),
-      backlog: decided("backlog"),
-      dropped: decided("close"),
-      undecided: data.items
-        .filter((i) => i.state === "open" && !decisions[i.ref])
-        .map((i) => brief(i.ref)),
+      ...out,
       sessionHeld: Object.keys(decisions).length > 0,
     };
   } catch {
@@ -245,6 +259,31 @@ async function loadPlanning(
         dueDate: t.dueDate,
         dropFirst: false,
       }));
+  // The last sprint's tickets that left its milestone: titles from what's loaded, else GitLab.
+  const last = carried.last;
+  if (last) {
+    const lists = [last.moved, last.backlog];
+    const unknown = lists.flat().filter((t) => !t.webUrl && !tickets.has(t.ref));
+    const found = new Map<string, { title: string; webUrl: string }>();
+    if (unknown.length) {
+      try {
+        for (const i of await sprints.workItemsByRef(
+          session,
+          unknown.map((t) => t.ref),
+        )) {
+          found.set(i.ref, i);
+        }
+      } catch {
+        // Refs alone, then.
+      }
+    }
+    for (const list of lists) {
+      for (const t of list) {
+        const k = tickets.get(t.ref) ?? found.get(t.ref);
+        if (!t.webUrl && k) Object.assign(t, { title: k.title, webUrl: k.webUrl });
+      }
+    }
+  }
   const checks = planChecks({
     items,
     tickets,

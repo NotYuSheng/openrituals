@@ -445,7 +445,9 @@ export function PlanView({ group }: { group: string }) {
               )}
               {ready.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  None marked ready yet: mark them in the sprint session's backlog refinement.
+                  {notReady.length || unrefined.length
+                    ? "None marked ready yet: mark them in the sprint session's backlog refinement."
+                    : "Nothing left to plan."}
                 </p>
               )}
               <ul className="mt-2 flex flex-col gap-2">
@@ -1119,7 +1121,12 @@ function LastSprintCard({ last, group }: { last: LastSprint; group: string }) {
           {items.map((t) => (
             <li key={t.ref}>
               {t.webUrl ? (
-                <a href={t.webUrl} target="_blank" rel="noreferrer noopener" className="underline">
+                <a
+                  href={t.webUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex min-h-11 items-center underline"
+                >
                   {t.ref}
                 </a>
               ) : (
@@ -1145,7 +1152,12 @@ function LastSprintCard({ last, group }: { last: LastSprint; group: string }) {
       {last.goal && (
         <p>
           <span className="font-semibold">Its goal:</span> {last.goal}
-          {outcome ? ` (${outcome}${last.goalNote ? `: ${last.goalNote}` : ""})` : ""}
+        </p>
+      )}
+      {outcome && (
+        <p>
+          <span className="font-semibold">Goal {outcome}</span>
+          {last.goalNote ? `: ${last.goalNote}` : ""}
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -1154,18 +1166,34 @@ function LastSprintCard({ last, group }: { last: LastSprint; group: string }) {
         {list("Back to the backlog", last.backlog)}
         {list("Dropped (closed unfinished)", last.dropped)}
       </div>
-      {last.undecided.length > 0 && (
-        <p className="rounded-md bg-warn-soft px-2.5 py-2 text-warn-ink">
-          {last.undecided.length} still open in {last.milestone.title} with no decision:{" "}
-          {last.undecided.map((t) => t.ref).join(", ")}.{" "}
-          <a href={`/rituals?${session}`} className="font-semibold underline">
-            Decide them in its sprint session
+      {(last.undecided.length > 0 || last.pending.length > 0) && (
+        <div className="flex flex-col gap-1 rounded-md bg-warn-soft px-2.5 py-2 text-warn-ink">
+          {last.undecided.length > 0 && (
+            <p>
+              {last.undecided.length} still open in {last.milestone.title} with no decision:{" "}
+              {last.undecided.map((t) => t.ref).join(", ")}.
+            </p>
+          )}
+          {last.pending.length > 0 && (
+            <p>
+              {last.pending.length} decided but not carried out in GitLab yet:{" "}
+              {last.pending.map((t) => t.ref).join(", ")}.
+            </p>
+          )}
+          <a
+            href={`/rituals?${session}`}
+            className="inline-flex min-h-11 items-center font-semibold underline"
+          >
+            Finish them in its sprint session
           </a>
-        </p>
+        </div>
       )}
-      {!last.sessionHeld && last.undecided.length === 0 && last.delivered.length === 0 && (
-        <p className="text-muted-foreground">Nothing recorded for it.</p>
-      )}
+      {!last.sessionHeld &&
+        last.undecided.length === 0 &&
+        last.pending.length === 0 &&
+        last.delivered.length === 0 && (
+          <p className="text-muted-foreground">Nothing recorded for it.</p>
+        )}
     </section>
   );
 }

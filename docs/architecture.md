@@ -390,8 +390,10 @@ sprint, needs dates, drop first, spike over `planning.spikeCapDays`), and adviso
 Planning opens by closing the last sprint (#239, `lastSprint` on `GET /api/v1/plans`): the
 team's milestone that ended last before this one starts, with its committed goal and the
 outcome its session gave it, what it delivered (closed, and not dropped by a "close"
-decision), and where its unfinished tickets went by its session's decisions (moved here,
-back to the backlog, dropped), plus any still open there with no decision.
+decision; one finished after a move or backlog decision stays delivered), and where its
+unfinished tickets went, by where each is now: moved here (only when its session moved
+tickets to this sprint), back to the backlog, dropped. Decisions not carried out in GitLab yet,
+and tickets still open there with no decision, are listed apart with a link to its session.
 
 Plans are saved as drafts (`PUT /api/v1/plans`, leads only) and written with
 `POST /api/v1/plans/commit`: refused while a planned ticket has no dates or someone is over

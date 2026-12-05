@@ -140,10 +140,15 @@ export const LastSprintSchema = z
     goal: z.string().meta({ description: "Its committed plan's goal; empty when none" }),
     goalOutcome: GoalOutcomeSchema.nullable(),
     goalNote: z.string(),
-    delivered: z.array(LastTicketSchema).meta({ description: "Closed in it, and not dropped" }),
-    moved: z.array(LastTicketSchema).meta({ description: "Moved to the next sprint" }),
+    delivered: z
+      .array(LastTicketSchema)
+      .meta({ description: "Closed in it: not dropped, and not waiting to be sent back" }),
+    moved: z.array(LastTicketSchema).meta({ description: "Moved to this sprint" }),
     backlog: z.array(LastTicketSchema).meta({ description: "Sent back to the backlog" }),
     dropped: z.array(LastTicketSchema).meta({ description: "Closed unfinished (dropped)" }),
+    pending: z.array(LastTicketSchema).meta({
+      description: "Decided in its session but not carried out in GitLab yet",
+    }),
     undecided: z
       .array(LastTicketSchema)
       .meta({ description: "Still open in it with no decision from its session" }),

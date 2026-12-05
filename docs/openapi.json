@@ -3756,7 +3756,7 @@
                     "webUrl"
                   ]
                 },
-                "description": "Closed in it, and not dropped"
+                "description": "Closed in it: not dropped, and not waiting to be sent back"
               },
               "moved": {
                 "type": "array",
@@ -3779,7 +3779,7 @@
                     "webUrl"
                   ]
                 },
-                "description": "Moved to the next sprint"
+                "description": "Moved to this sprint"
               },
               "backlog": {
                 "type": "array",
@@ -3827,6 +3827,29 @@
                 },
                 "description": "Closed unfinished (dropped)"
               },
+              "pending": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl"
+                  ]
+                },
+                "description": "Decided in its session but not carried out in GitLab yet"
+              },
               "undecided": {
                 "type": "array",
                 "items": {
@@ -3865,6 +3888,7 @@
               "moved",
               "backlog",
               "dropped",
+              "pending",
               "undecided",
               "sessionHeld"
             ],
