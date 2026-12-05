@@ -49,6 +49,11 @@ serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`OpenRituals API listening on :${info.port}`);
 });
 
+// The worker needs the same data as the API: without a database each has its own (#194).
+if (config.backgroundJobs === "worker" && !sql) {
+  console.error("BACKGROUND_JOBS=worker needs a database shared with the worker.");
+  process.exit(1);
+}
 // Background jobs (#194): here, unless the worker container runs them.
 const stopJobs =
   config.backgroundJobs === "api"
@@ -64,11 +69,11 @@ const stopJobs =
         syncIntervalMs: config.sync.intervalMs,
         auditRetentionDays: config.auditRetentionDays,
       })
-    : (console.log("Background jobs run in the worker (BACKGROUND_JOBS=worker)"), () => {});
+    : (console.log("Background jobs run in the worker (BACKGROUND_JOBS=worker)"), async () => {});
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
-    stopJobs();
+    await stopJobs();
     await sql?.end({ timeout: 5 });
     process.exit(0);
   });

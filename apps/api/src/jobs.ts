@@ -20,13 +20,19 @@ export interface JobDeps {
   auditRetentionDays: number;
 }
 
-/** When each job last finished a run, for the worker's /healthz. */
-export const lastRun: Record<string, string | null> = {};
+/** Each job's last run, attempt and failure, for the worker's /healthz. */
+export interface JobStatus {
+  lastRun: string | null;
+  lastAttempt: string | null;
+  lastError: string | null;
+}
+export const jobStatus: Record<string, JobStatus> = {};
 
 /**
- * Runs a job only where nobody else is running it (#194): with Postgres, a transaction-scoped
- * advisory lock named for the job, so several workers (or a worker and an API) never run it
- * at once; without one, it just runs. Returns whether it ran.
+ * Runs a job only where nobody else is running it (#194): with Postgres, an advisory lock named
+ * for the job, held on a connection of its own (not in a transaction, so a server's idle-in-
+ * transaction timeout can't end it mid-job), so several workers (or a worker and an API) never
+ * run it at once; without one, it just runs. Returns whether it ran.
  */
 export async function runExclusive(
   sql: Sql | undefined,
@@ -37,41 +43,57 @@ export async function runExclusive(
     await job();
     return true;
   }
-  let ran = false;
-  await sql.begin(async (tx) => {
-    const [row] = await tx<{ locked: boolean }[]>`
-      select pg_try_advisory_xact_lock(hashtext(${`openrituals:job:${name}`})) as locked`;
-    if (!row?.locked) return;
-    await job();
-    ran = true;
-  });
-  return ran;
+  const key = `openrituals:job:${name}`;
+  const conn = await sql.reserve();
+  try {
+    const [row] = await conn<{ locked: boolean }[]>`
+      select pg_try_advisory_lock(hashtext(${key})) as locked`;
+    if (!row?.locked) return false;
+    try {
+      await job();
+      return true;
+    } finally {
+      await conn`select pg_advisory_unlock(hashtext(${key}))`.catch(() => undefined);
+    }
+  } finally {
+    conn.release();
+  }
 }
 
 /**
  * Starts the scheduled jobs (#194): the GitLab sync refresh, standup reminders, deadline
  * notices, and session and audit cleanup. Each runs one at a time, and only once the database
- * is migrated. Returns a function that stops them.
+ * is migrated. Returns a function that stops them and waits (up to 30 s) for runs in progress,
+ * so a deploy doesn't cut off a reminder run halfway.
  */
-export function startJobs(deps: JobDeps): () => void {
-  const busy = new Set<string>();
-  const every = (name: string, ms: number, job: () => Promise<void>) =>
-    setInterval(() => {
-      if (!deps.isMigrated() || busy.has(name)) return;
-      busy.add(name);
-      void runExclusive(deps.sql, name, job)
+export function startJobs(deps: JobDeps): () => Promise<void> {
+  const running = new Map<string, Promise<void>>();
+  const every = (name: string, ms: number, job: () => Promise<void>) => {
+    jobStatus[name] = { lastRun: null, lastAttempt: null, lastError: null };
+    return setInterval(() => {
+      if (!deps.isMigrated() || running.has(name)) return;
+      const status = jobStatus[name] as JobStatus;
+      status.lastAttempt = new Date().toISOString();
+      const run = runExclusive(deps.sql, name, job)
         .then((ran) => {
-          if (ran) lastRun[name] = new Date().toISOString();
+          if (ran) {
+            status.lastRun = new Date().toISOString();
+            status.lastError = null;
+          }
         })
-        .catch((err) => console.warn(`Job ${name} failed:`, String(err)))
-        .finally(() => busy.delete(name));
+        .catch((err) => {
+          status.lastError = String(err);
+          console.warn(`Job ${name} failed:`, String(err));
+        })
+        .finally(() => running.delete(name));
+      running.set(name, run);
     }, ms);
+  };
 
   const timers: ReturnType<typeof setInterval>[] = [];
   const { sprints, availability, push, sessions, audit, checkMember } = deps;
 
   if (sprints && deps.syncIntervalMs > 0) {
-    lastRun.sync = null;
     timers.push(
       every("sync", deps.syncIntervalMs, async () => {
         const n = await sprints.refreshRecent();
@@ -81,7 +103,6 @@ export function startJobs(deps: JobDeps): () => void {
   }
   // Standup reminders: each subscription at most once a day.
   if (push && availability) {
-    lastRun.reminders = null;
     timers.push(
       every("reminders", 60_000, async () => {
         const n = await remindStandups(availability.store, push, new Date(), checkMember);
@@ -91,7 +112,6 @@ export function startJobs(deps: JobDeps): () => void {
   }
   // Standup deadlines (#183): each team's once a day.
   if (availability) {
-    lastRun.deadlines = null;
     timers.push(
       every("deadlines", 60_000, async () => {
         const n = await noteLateStandups(availability.store, new Date(), push, checkMember);
@@ -100,7 +120,6 @@ export function startJobs(deps: JobDeps): () => void {
     );
   }
   if (sessions || audit) {
-    lastRun.cleanup = null;
     timers.push(
       every("cleanup", 3_600_000, async () => {
         await sessions?.deleteExpired().catch(() => undefined);
@@ -111,7 +130,11 @@ export function startJobs(deps: JobDeps): () => void {
       }),
     );
   }
-  return () => {
+  return async () => {
     for (const t of timers) clearInterval(t);
+    await Promise.race([
+      Promise.allSettled(running.values()),
+      new Promise((r) => setTimeout(r, 30_000)),
+    ]);
   };
 }

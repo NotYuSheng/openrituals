@@ -61,7 +61,7 @@ docker compose up -d --build        # API, web app, PostgreSQL and a throwaway G
 until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/users/sign_in)" = 200 ]; do sleep 10; done
 dev/gitlab/seed.sh                  # sample team, projects, a sprint, issues and a merge request
 dev/gitlab/oauth-app.sh             # registers GitLab sign-in and writes .env
-docker compose up -d api            # pick up the sign-in settings
+docker compose up -d api worker     # pick up the sign-in settings
 ```
 
 Open **http://127.0.0.1:8080** and sign in with GitLab.

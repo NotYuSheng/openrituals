@@ -34,8 +34,6 @@ const ConfigSchema = z
      * "worker" (the worker container runs them; the API only serves).
      */
     BACKGROUND_JOBS: z.enum(["api", "worker"]).default("api"),
-    /** Port the worker answers /healthz on. */
-    WORKER_PORT: z.coerce.number().int().positive().default(3000),
     /** Days audit log entries are kept (#32). */
     AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
     /** Let leads import holiday calendars from private network addresses (internal servers). */
@@ -74,7 +72,6 @@ const ConfigSchema = z
       sessionTtlDays: env.SESSION_TTL_DAYS,
       auditRetentionDays: env.AUDIT_RETENTION_DAYS,
       backgroundJobs: env.BACKGROUND_JOBS,
-      workerPort: env.WORKER_PORT,
       llm:
         env.LLM_API_BASE_URL && env.LLM_MODEL
           ? {

@@ -857,25 +857,29 @@ describe.skipIf(!url)("Postgres", () => {
   });
 
   it("runs a job in one place at a time (#194)", async () => {
-    let running = 0;
-    let most = 0;
-    const job = async () => {
-      running++;
-      most = Math.max(most, running);
-      await new Promise((r) => setTimeout(r, 50));
-      running--;
-    };
-    const ran = await Promise.all([
-      runExclusive(sql, "test-job", job),
-      runExclusive(sql, "test-job", job),
-      runExclusive(sql, "other-job", job),
-    ]);
-    // One of the two same-named runs was skipped; the other job ran alongside.
-    expect(ran.slice(0, 2).filter(Boolean)).toHaveLength(1);
-    expect(ran[2]).toBe(true);
-    expect(most).toBe(2);
-    // Once it's done, it can run again.
-    expect(await runExclusive(sql, "test-job", job)).toBe(true);
+    // A pool of its own, big enough for every run to hold its lock connection at once.
+    const db = postgres(url as string, { max: 5, onnotice: () => {} });
+    try {
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      let started = 0;
+      const held = runExclusive(db, "test-job", async () => {
+        started++;
+        await gate; // held open until the others have tried
+      });
+      // Wait until the first holds the lock.
+      while (started === 0) await new Promise((r) => setTimeout(r, 5));
+      expect(await runExclusive(db, "test-job", async () => {})).toBe(false);
+      expect(await runExclusive(db, "other-job", async () => {})).toBe(true);
+      release();
+      expect(await held).toBe(true);
+      // Once it's done, it can run again.
+      expect(await runExclusive(db, "test-job", async () => {})).toBe(true);
+    } finally {
+      await db.end();
+    }
   });
 
   it("stores team settings per group", async () => {

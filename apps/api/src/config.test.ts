@@ -52,6 +52,5 @@ describe("config", () => {
     expect(loadConfig({}).backgroundJobs).toBe("api");
     expect(loadConfig({ BACKGROUND_JOBS: "worker" }).backgroundJobs).toBe("worker");
     expect(() => loadConfig({ BACKGROUND_JOBS: "elsewhere" })).toThrow();
-    expect(loadConfig({}).workerPort).toBe(3000);
   });
 });

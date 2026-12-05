@@ -8,8 +8,7 @@ include:
   - dev/gitlab/docker-compose.yml
 
 # The API's settings, shared with the worker (#194).
-x-api-env: &api-env
-  # Separate PG* variables so the password reaches Postgres unchanged (no URL decoding).
+x-api-env: &api-env # Separate PG* variables so the password reaches Postgres unchanged (no URL decoding).
   PGHOST: postgres
   PGUSER: openrituals
   PGPASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}

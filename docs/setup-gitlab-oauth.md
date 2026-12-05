@@ -64,7 +64,7 @@ With the dev stack (`docker compose up`), run:
 ```bash
 dev/gitlab/seed.sh        # once, after GitLab's first boot
 dev/gitlab/oauth-app.sh   # registers the app on the dev GitLab and writes .env
-docker compose up -d api
+docker compose up -d api worker
 ```
 
 Then open http://127.0.0.1:8080 and sign in as a sample user. The seed gives them random

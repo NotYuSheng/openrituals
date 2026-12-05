@@ -39,4 +39,4 @@ set_env GITLAB_CLIENT_SECRET "$client_secret"
 grep -q "^SESSION_SECRET=." "$ENV_FILE" || set_env SESSION_SECRET "$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=')"
 
 echo "Registered \"$NAME\" (redirect $PUBLIC_URL/auth/callback) and wrote credentials to $ENV_FILE."
-echo "Restart the API: docker compose up -d api"
+echo "Restart the API and the worker: docker compose up -d api worker"
