@@ -38,10 +38,12 @@ import {
   buildRoadmap,
   type Filter,
   type GroupBy,
+  isRealDay,
   type Roadmap as Layout,
   type RoadmapRange,
   rangeWindow,
   shiftWindow,
+  windowAtToday,
 } from "./roadmapLayout.js";
 
 type Load<T> =
@@ -252,23 +254,12 @@ const GROUP_BYS: GroupBy[] = ["person", "project", "status"];
 const FILTER_IDS: Filter[] = ["all", "overdue", "need_dates", "no_status", "not_started"];
 
 /** Reads ?by= and ?filter= so a view can be shared as a link. */
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 /** The range in the URL (#140): ?range=sprint|2w|4w|8w, or ?from=&to=; else fit. */
 function readRange(q: URLSearchParams): RoadmapRange {
   const range = q.get("range");
   const from = q.get("from");
   const to = q.get("to");
-  if (
-    from &&
-    to &&
-    ISO_DAY.test(from) &&
-    ISO_DAY.test(to) &&
-    !Number.isNaN(Date.parse(from)) &&
-    !Number.isNaN(Date.parse(to))
-  ) {
-    return { kind: "custom", from, to };
-  }
+  if (from && to && isRealDay(from) && isRealDay(to)) return { kind: "custom", from, to };
   if (range === "sprint") return { kind: "sprint" };
   if (range === "2w" || range === "4w" || range === "8w") {
     return { kind: "weeks", weeks: Number(range[0]) as 2 | 4 | 8 };
@@ -329,14 +320,20 @@ const rangeValue = (r: RoadmapRange) =>
 function RangeControl({
   range,
   shown,
+  today,
+  sprintDated,
   onChange,
 }: {
   range: RoadmapRange;
-  /** The days drawn now: what ‹ › move from, and what Custom starts with. */
+  /** The days drawn now: what ‹ › move from, and what the date fields show. */
   shown: { from: string; to: string } | null;
+  today: string;
+  /** Whether "the sprint only" can be drawn (the milestone has both dates). */
+  sprintDated: boolean;
   onChange: (range: RoadmapRange) => void;
 }) {
   const id = useId();
+  const todayShown = Boolean(shown && shown.from <= today && today <= shown.to);
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div className="flex flex-col gap-1">
@@ -352,22 +349,26 @@ function RangeControl({
           }}
         >
           {RANGE_CHOICES.map((c) => (
-            <option key={c.value} value={c.value}>
+            <option key={c.value} value={c.value} disabled={c.value === "sprint" && !sprintDated}>
               {c.label}
+              {c.value === "sprint" && !sprintDated ? " (the milestone has no dates)" : ""}
             </option>
           ))}
           <option value="custom">Chosen dates</option>
         </select>
       </div>
-      {range.kind === "custom" && (
+      {range.kind === "custom" && shown && (
         <>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${id}-from`}>From</Label>
             <Input
               id={`${id}-from`}
               type="date"
-              value={range.from}
-              onChange={(e) => e.target.value && onChange({ ...range, from: e.target.value })}
+              value={shown.from}
+              onChange={(e) =>
+                isRealDay(e.target.value) &&
+                onChange({ ...range, from: e.target.value, to: shown.to })
+              }
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -375,8 +376,11 @@ function RangeControl({
             <Input
               id={`${id}-to`}
               type="date"
-              value={range.to}
-              onChange={(e) => e.target.value && onChange({ ...range, to: e.target.value })}
+              value={shown.to}
+              onChange={(e) =>
+                isRealDay(e.target.value) &&
+                onChange({ ...range, from: shown.from, to: e.target.value })
+              }
             />
           </div>
         </>
@@ -399,10 +403,13 @@ function RangeControl({
       >
         <ChevronRight />
       </Button>
+      {/* The same length from this week's Monday; off when today is already shown. */}
       <Button
         variant="link"
-        disabled={range.kind === "fit"}
-        onClick={() => onChange({ kind: "fit" })}
+        disabled={!shown || todayShown}
+        onClick={() =>
+          shown && onChange(range.kind === "custom" ? windowAtToday(shown, today) : { kind: "fit" })
+        }
       >
         Today
       </Button>
@@ -686,6 +693,8 @@ function RoadmapSection({
       <RangeControl
         range={view.range}
         shown={from && to ? { from, to } : null}
+        today={today}
+        sprintDated={Boolean(sprint.milestone.startDate && sprint.milestone.dueDate)}
         onChange={(range) => update({ range })}
       />
       <Roadmap

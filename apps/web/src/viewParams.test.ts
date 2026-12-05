@@ -8,6 +8,7 @@ describe("view params in the URL", () => {
       filter: "overdue",
       range: { kind: "fit" },
     });
+    expect(readViewParams("?from=2026-02-31&to=2026-03-31").range).toEqual({ kind: "fit" });
     expect(readViewParams("?by=bogus&filter=<x>&range=99w&from=nope&to=2026-01-01")).toEqual({
       groupBy: "person",
       filter: "all",

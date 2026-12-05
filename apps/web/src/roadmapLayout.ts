@@ -1,6 +1,7 @@
 import {
   DEFAULT_STATUS_LABELS,
   labelledStatuses,
+  MAX_RANGE_DAYS,
   type Person,
   type Sprint,
   type SprintItem,
@@ -54,8 +55,11 @@ export type RoadmapRange =
   | { kind: "weeks"; weeks: 2 | 4 | 8 }
   | { kind: "custom"; from: string; to: string };
 
-/** Longest window the Roadmap draws, in days. */
-export const MAX_WINDOW_DAYS = 366;
+/**
+ * Longest window the Roadmap draws, in days: as long as one availability request can cover,
+ * so time off always shows.
+ */
+export const MAX_WINDOW_DAYS = MAX_RANGE_DAYS;
 /** Past this many days, the header labels weeks rather than every day. */
 export const DAILY_HEADER_DAYS = 120;
 
@@ -74,12 +78,25 @@ export function rangeWindow(
     const monday = shift(today, -((new Date(toUtc(today)).getUTCDay() + 6) % 7));
     return { from: monday, to: shift(monday, range.weeks * 7 - 1) };
   }
-  const { from, to } = range;
-  if (from > to) return { from: to, to: from };
+  // In order first, then capped, so a reversed pair can't ask for centuries of days.
+  const [from, to] = range.from <= range.to ? [range.from, range.to] : [range.to, range.from];
   return daysBetween(from, to) + 1 > MAX_WINDOW_DAYS
     ? { from, to: shift(from, MAX_WINDOW_DAYS - 1) }
     : { from, to };
 }
+
+/** A window of the same length from this week's Monday ("Today"). */
+export function windowAtToday(w: { from: string; to: string }, today: string): RoadmapRange {
+  const len = daysBetween(w.from, w.to) + 1;
+  const monday = shift(today, -((new Date(toUtc(today)).getUTCDay() + 6) % 7));
+  return { kind: "custom", from: monday, to: shift(monday, len - 1) };
+}
+
+/** A real YYYY-MM-DD date (2026-02-31 isn't, though Date.parse rolls it over). */
+export const isRealDay = (s: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+  !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) &&
+  new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 /** The window moved by its own length (‹ ›): as chosen dates. */
 export function shiftWindow(w: { from: string; to: string }, dir: -1 | 1): RoadmapRange {
@@ -287,10 +304,8 @@ export function buildRoadmap(
   const clamp = (c: number) => Math.min(Math.max(c, 1), n + 1);
 
   const todayCol = today >= from && today <= to ? col(today) : null;
-  const sprintEndCol =
-    sprint.milestone.dueDate && sprint.milestone.dueDate <= to
-      ? col(sprint.milestone.dueDate)
-      : null;
+  const due = sprint.milestone.dueDate;
+  const sprintEndCol = due && due >= from && due <= to ? col(due) : null;
 
   const lanes = new Map<string, Lane>();
   for (const item of placed) {

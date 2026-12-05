@@ -215,7 +215,8 @@ export function Roadmap({
                   <div
                     key={d.date}
                     className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
-                    style={{ gridColumn: `${i + 1} / span 7` }}
+                    // Never past the last column, or the header would grow its own.
+                    style={{ gridColumn: `${i + 1} / span ${Math.min(7, n - i)}` }}
                   >
                     {Number(d.date.slice(8))}
                   </div>

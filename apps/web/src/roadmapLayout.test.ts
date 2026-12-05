@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildRoadmap,
   isNotStarted,
+  isRealDay,
   rangeWindow,
   shiftWindow,
   statusOf,
   trayItems,
+  windowAtToday,
 } from "./roadmapLayout.js";
 
 const person = (username: string, name: string) => ({ username, name, avatarUrl: null });
@@ -300,13 +302,18 @@ describe("choosing the range (#140)", () => {
       from: "2026-11-09",
       to: "2026-11-22",
     });
-    // Chosen dates, in either order, at most a year.
+    // Chosen dates, in either order, at most what one availability request covers (186 days).
     expect(rangeWindow({ kind: "custom", from: "2026-12-10", to: "2026-12-01" }, s, "x")).toEqual({
       from: "2026-12-01",
       to: "2026-12-10",
     });
+    // Reversed and huge: put in order, then capped.
+    expect(rangeWindow({ kind: "custom", from: "2030-01-01", to: "0002-12-31" }, s, "x")).toEqual({
+      from: "0002-12-31",
+      to: "0003-07-04",
+    });
     expect(rangeWindow({ kind: "custom", from: "2026-01-01", to: "2028-01-01" }, s, "x")?.to).toBe(
-      "2027-01-01",
+      "2026-07-05",
     );
   });
 
@@ -322,5 +329,21 @@ describe("choosing the range (#140)", () => {
     // The October ticket is before the window: an edge marker, not a reason to widen.
     const early = r.lanes.flatMap((l) => l.bars).find((b) => b.item.iid === 2);
     expect(early?.offRange).toBe("before");
+    // A window after the sprint has no sprint-end line.
+    const later = buildRoadmap(s, "2026-11-15", {
+      window: { from: "2027-01-04", to: "2027-01-17" },
+    });
+    expect(later.sprintEndCol).toBeNull();
+    // "Today": the same length from this week's Monday.
+    expect(windowAtToday({ from: "2027-01-04", to: "2027-01-17" }, "2026-11-15")).toEqual({
+      kind: "custom",
+      from: "2026-11-09",
+      to: "2026-11-22",
+    });
+    expect([isRealDay("2026-02-28"), isRealDay("2026-02-31"), isRealDay("2026-2-1")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 });
