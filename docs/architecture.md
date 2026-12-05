@@ -439,7 +439,12 @@ times and steps for a session, and can make that agenda the team's for new sessi
 `session` team setting). Planned vs delivered comes
 from GitLab, read fresh: "planned" is the plan written in Plan (#26), or the milestone's
 tickets when there was none; tickets added during the sprint and taken out of it are counted
-apart. The lead sets when the session is held (its length is the agenda's total). Tiles
+apart. The lead sets when the session is held (its length is the agenda's total), the slot
+booked (`slotMinutes`; the agenda's total is shown against it, with the overrun) and whether
+stakeholders are coming (#240). The Review's suggested time (`suggestedReview`) is
+`suggestReviewMinutes`: 15 minutes plus 3 per person on the sprint's closed tickets
+(`presenters`), at most 45, and 10 more with stakeholders; the lead takes it with **Use** or
+leaves the agenda as it is. Tiles
 show committed tickets done, time logged against estimates, tickets moving to the next
 sprint and tickets that went past due; the committed plan's goal gets an outcome (met,
 partly, not met) and a note. A table lists each committed ticket with its owner, estimate

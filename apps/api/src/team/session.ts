@@ -29,6 +29,7 @@ import {
   type SprintItem,
   type StatusLabels,
   sessionSummary,
+  suggestReviewMinutes,
   taskList,
   ticketOutcome,
   wentPastDue,
@@ -354,6 +355,12 @@ export function registerSessionRoutes(
     const unfinished = tickets.filter((t) => t.inMilestone && t.state === "open").map((t) => t.ref);
     // Every decision is kept, including ones already carried out, for the summary.
     const decisions: Record<string, Decision> = { ...(saved?.decisions ?? {}) };
+    // Who has finished work to show in the review (#240): people on its closed tickets.
+    const presenters = new Set(
+      tickets
+        .filter((t) => t.inMilestone && t.state === "closed")
+        .flatMap((t) => t.assignees.map((a) => a.username)),
+    ).size;
     const state: SessionState = {
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
@@ -373,6 +380,10 @@ export function registerSessionRoutes(
       people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
       scheduledAt: saved?.scheduledAt ?? null,
+      stakeholders: saved?.stakeholders ?? false,
+      slotMinutes: saved?.slotMinutes ?? null,
+      presenters,
+      suggestedReview: suggestReviewMinutes(presenters, saved?.stakeholders ?? false),
       // Only a committed plan's goal is the sprint goal; a draft's isn't.
       goal: basis === "plan" && plan?.goal?.trim() ? plan.goal : null,
       goalOutcome: saved?.goalOutcome ?? null,
@@ -976,6 +987,8 @@ export function registerSessionRoutes(
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),
             ...(body.scheduledAt !== undefined && { scheduledAt: body.scheduledAt }),
+            ...(body.stakeholders !== undefined && { stakeholders: body.stakeholders }),
+            ...(body.slotMinutes !== undefined && { slotMinutes: body.slotMinutes }),
             ...(body.goalOutcome !== undefined && { goalOutcome: body.goalOutcome }),
             ...(body.goalNote !== undefined && { goalNote: body.goalNote }),
             ...(current !== undefined && {

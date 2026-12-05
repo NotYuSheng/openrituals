@@ -37,6 +37,10 @@ Open **Sprint session**. The agenda is the four parts, each with its time and it
 part and its timer runs (showing any overrun), and its steps show beside the agenda for the lead
 to tick as the team goes. **Present mode** puts it on a shared screen. The lead sets when the
 session is held; if it has to move (a day off), schedule it for another day and Today follows.
+They also give the **slot** booked (in minutes) and whether **stakeholders are coming**: the
+agenda shows its total against the slot, warning before it overruns, and suggests the
+Review's time (15 minutes, about 3 more per person with finished work to show, at most 45;
+10 more with stakeholders). **Use** takes the suggestion; the agenda can always be edited.
 
 **1. Sprint Review (~30 min).** Stakeholders join if they can.
 

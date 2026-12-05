@@ -525,6 +525,10 @@ export interface StoredSession {
   stepsDone: string[];
   /** What the Sprint Review recorded (#236). */
   review: Review;
+  /** Stakeholders are coming (#240): the Review's suggestion grows. */
+  stakeholders: boolean;
+  /** The slot booked for the session, in minutes; null: the agenda's total (#240). */
+  slotMinutes: number | null;
 }
 
 /** Saved send-backs with changes applied (true adds, false removes). */
@@ -565,6 +569,8 @@ const NEW_SESSION: StoredSession = {
   sendBack: [],
   stepsDone: [],
   review: EMPTY_REVIEW,
+  stakeholders: false,
+  slotMinutes: null,
 };
 
 interface SessionRow {
@@ -582,6 +588,8 @@ interface SessionRow {
   send_back: string[];
   steps_done: string[];
   review: Review | null;
+  stakeholders: boolean | null;
+  slot_minutes: number | null;
 }
 
 /** An agenda as stored: ones saved before #235 have no steps. */
@@ -603,10 +611,13 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   sendBack: r.send_back,
   stepsDone: r.steps_done ?? [],
   review: r.review ?? EMPTY_REVIEW,
+  stakeholders: r.stakeholders ?? false,
+  slotMinutes: r.slot_minutes ?? null,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done, review`;
+  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done, review,
+  stakeholders, slot_minutes`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -890,14 +901,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
           notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
-          goal_outcome, goal_note, send_back, steps_done, review, updated_by)
+          goal_outcome, goal_note, send_back, steps_done, review, stakeholders, slot_minutes,
+          updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
           ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
           ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote},
           ${q.json(next.sendBack as never)}, ${q.json(next.stepsDone as never)},
-          ${q.json(next.review as never)}, ${by})
+          ${q.json(next.review as never)}, ${next.stakeholders}, ${next.slotMinutes}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
@@ -905,7 +917,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
           planned_refs = excluded.planned_refs, scheduled_at = excluded.scheduled_at,
           goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
           send_back = excluded.send_back, steps_done = excluded.steps_done,
-          review = excluded.review,
+          review = excluded.review, stakeholders = excluded.stakeholders,
+          slot_minutes = excluded.slot_minutes,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);

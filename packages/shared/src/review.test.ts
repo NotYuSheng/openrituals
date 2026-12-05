@@ -67,3 +67,14 @@ describe("the Sprint Review's record (#236)", () => {
     expect(text).toContain("On my-team/core#1: Show the count");
   });
 });
+
+describe("the review's suggested time (#240)", () => {
+  it("grows with presenters to 45, and stakeholders add 10", async () => {
+    const { suggestReviewMinutes } = await import("./session.js");
+    expect(suggestReviewMinutes(0, false)).toBe(15);
+    expect(suggestReviewMinutes(3, false)).toBe(24);
+    expect(suggestReviewMinutes(8, false)).toBe(39);
+    expect(suggestReviewMinutes(20, false)).toBe(45);
+    expect(suggestReviewMinutes(20, true)).toBe(55);
+  });
+});

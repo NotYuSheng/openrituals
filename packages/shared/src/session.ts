@@ -329,6 +329,19 @@ export const SessionStateSchema = z
     scheduledAt: z.iso.datetime({ offset: true }).nullable().meta({
       description: "When the session is held; its length is the agenda's total",
     }),
+    stakeholders: z
+      .boolean()
+      .default(false)
+      .meta({ description: "Stakeholders are coming to the review (#240)" }),
+    slotMinutes: z.number().int().nullable().default(null).meta({
+      description: "The slot booked for the session, in minutes; null when not said (#240)",
+    }),
+    presenters: z.number().int().default(0).meta({
+      description: "People with finished work in the sprint to show in the review (#240)",
+    }),
+    suggestedReview: z.number().int().default(30).meta({
+      description: "Suggested minutes for the review, from presenters and stakeholders (#240)",
+    }),
     goal: z.string().nullable().meta({ description: "The committed plan's sprint goal" }),
     goalOutcome: GoalOutcomeSchema.nullable(),
     goalNote: z.string(),
@@ -360,6 +373,10 @@ export const SessionChangeSchema = z
       description: "Start this agenda item now (its timer starts); -1 stops",
     }),
     scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    stakeholders: z.boolean().optional().meta({ description: "Stakeholders are coming (#240)" }),
+    slotMinutes: z.number().int().min(5).max(480).nullable().optional().meta({
+      description: "The slot booked for the session, in minutes; null clears (#240)",
+    }),
     step: z
       .object({ id: z.string().min(1).max(40), done: z.boolean() })
       .optional()
@@ -542,4 +559,12 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
   }
   if (c.feedback) out.feedback.push(c.feedback);
   return out;
+}
+
+/**
+ * The Review's suggested length (#240): 15 minutes, and about 3 more for each person with
+ * finished work to show, at most 45; stakeholders bring questions, so 10 more when they come.
+ */
+export function suggestReviewMinutes(presenters: number, stakeholders: boolean): number {
+  return Math.min(45, 15 + 3 * Math.max(0, presenters)) + (stakeholders ? 10 : 0);
 }

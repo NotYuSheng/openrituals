@@ -4946,6 +4946,24 @@ describe("sprint session API", () => {
     ).toBe(false);
   });
 
+  it("suggests the review's time from presenters and stakeholders, against the slot (#240)", async () => {
+    const { as, planning } = await setup();
+    planning.closed = [1, 2]; // core#1 (sam) and core#2 (sam, jordan) done
+    const before = await (await as("jordan").get(S)).json();
+    expect(before).toMatchObject({
+      presenters: 2,
+      suggestedReview: 21,
+      stakeholders: false,
+      slotMinutes: null,
+    });
+    const after = await (await patch(as, "jordan", { stakeholders: true, slotMinutes: 90 })).json();
+    expect(after).toMatchObject({ stakeholders: true, slotMinutes: 90, suggestedReview: 31 });
+    // A suggestion only: the agenda is the lead's.
+    expect(after.agenda[0].minutes).toBe(30);
+    expect((await patch(as, "jordan", { slotMinutes: 2 })).status).toBe(400);
+    expect((await patch(as, "sam", { stakeholders: false })).status).toBe(403);
+  });
+
   it("refines the next sprint's tickets: what each lacks, marking ready, notes (#238)", async () => {
     const { as, app, gl, milestones, clock } = await setup();
     milestones.push({
