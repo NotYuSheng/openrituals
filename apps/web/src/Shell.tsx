@@ -62,6 +62,7 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
           ? "none"
           : `${s.planning.spikeCapDays} day${s.planning.spikeCapDays === 1 ? "" : "s"}`,
     },
+    { name: "Product goal", value: s.planning.productGoal || "not set" },
     {
       name: "Amber when past due",
       value: `${s.rag.amberOverdueTickets} or more tickets`,

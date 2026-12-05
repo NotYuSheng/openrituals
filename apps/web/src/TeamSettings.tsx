@@ -70,6 +70,7 @@ export function TeamSettingsDialog({
   // Planning: load limit as a percentage; spike cap in days, blank for none.
   const savedPct = String(Math.round(settings.planning.loadLimit * 1000) / 10);
   const [limitPct, setLimitPct] = useState(savedPct);
+  const [productGoal, setProductGoal] = useState(settings.planning.productGoal);
   const [spikeCap, setSpikeCap] = useState(
     settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
   );
@@ -116,6 +117,7 @@ export function TeamSettingsDialog({
           // Only when changed, so saving other settings never rounds the stored limit.
           ...(limitChanged && { loadLimit: pctValue / 100 }),
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
+          productGoal: productGoal.trim(),
         },
         agents,
         assist,
@@ -263,6 +265,18 @@ export function TeamSettingsDialog({
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
             ))}
+            {field("Product goal: what the product is working towards now", (fid) => (
+              <Input
+                id={fid}
+                maxLength={500}
+                placeholder="e.g. Imports customers can trust, by the spring release"
+                value={productGoal}
+                onChange={(e) => setProductGoal(e.target.value)}
+              />
+            ))}
+            <p className="-mt-1 text-sm text-muted-foreground">
+              Sprint goals should serve it; the goal coach asks for it when it isn't set.
+            </p>
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Assistance (an LLM, if this instance has one)</legend>

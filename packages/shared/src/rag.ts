@@ -80,12 +80,17 @@ const planningField = {
   spikeCapDays: z.number().min(0.5).max(30).nullable().meta({
     description: "Longest a spike may be estimated at, in days; null for no cap",
   }),
+  productGoal: z.string().trim().max(500).meta({
+    description:
+      "What the product is working towards now (#225): sprint goals should serve it; empty when not set",
+  }),
 };
 
 export const PlanningSettingsSchema = z
   .object({
     loadLimit: planningField.loadLimit.default(DEFAULT_LOAD_LIMIT),
     spikeCapDays: planningField.spikeCapDays.default(null),
+    productGoal: planningField.productGoal.default(""),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;

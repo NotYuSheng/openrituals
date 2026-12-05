@@ -399,8 +399,14 @@ export function PlanView({ group }: { group: string }) {
               value={goal}
               disabled={!lead}
               placeholder="What this sprint is for, in a sentence"
+              aria-describedby="plan-goal-help"
               onChange={(e) => setGoal(e.target.value)}
             />
+            {/* For teams new to it (#225): what makes a good one, in a line. */}
+            <p id="plan-goal-help" className="text-sm text-muted-foreground">
+              One objective the team can meet this sprint: an outcome, not a list of tickets ("Our
+              focus is …, and we'll know when …"). Tickets can be traded and it still holds.
+            </p>
           </div>
           {assist?.available && assist.planning && (
             <GoalCoach
