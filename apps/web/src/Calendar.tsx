@@ -9,7 +9,7 @@ import {
   type TeamMember,
   type TimeOffType,
 } from "@openrituals/shared";
-import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Palmtree, Plus } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -457,6 +457,19 @@ export function CalendarView({
           <CalendarPlus aria-hidden="true" />
           Subscribe (.ics)
         </Button>
+        {/* Time off is entered in Availability; the calendar only shows it (#222). */}
+        <a
+          href={pageHref("availability", group)}
+          className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+          onClick={(e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            openPage("availability", group);
+          }}
+        >
+          <Palmtree aria-hidden="true" />
+          Away? Add time off in Availability
+        </a>
         {people.length > 0 && (
           <div role="group" aria-label="People" className="flex flex-wrap gap-1.5 sm:ml-auto">
             {[{ username: "", name: "Everyone" }, ...people].map((p) => {
