@@ -5667,7 +5667,16 @@
                   "description": "Which part of the sprint session it prepares (#235)"
                 },
                 "done": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "Ticked by you, or found done by its check"
+                },
+                "ticked": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Ticked by you"
+                },
+                "check": {
+                  "$ref": "#/components/schemas/PrepCheck"
                 }
               },
               "required": [
@@ -5685,6 +5694,60 @@
           "ritual",
           "from",
           "shown",
+          "items"
+        ]
+      },
+      "PrepCheck": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "todo",
+              "info"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "example": "2 tickets to bring up to date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string",
+                  "example": "past its due date"
+                }
+              },
+              "required": [
+                "ref",
+                "title",
+                "url",
+                "why"
+              ]
+            },
+            "description": "What's left, linked"
+          }
+        },
+        "default": null,
+        "required": [
+          "state",
+          "summary",
           "items"
         ]
       },
