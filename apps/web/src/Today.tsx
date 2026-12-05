@@ -156,6 +156,12 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
 function useTodoExtras(group: string, active: boolean, today: string) {
   const [unread, setUnread] = useState<Notifications | null>(null);
   const [prep, setPrep] = useState<Prep | null>(null);
+  // Answered (or failed), so "All clear" waits for it as for the others.
+  const [prepLoaded, setPrepLoaded] = useState(false);
+  // Its own sequence: a tick (#204) outranks a refresh that started before it.
+  const prepSeq = useRef(0);
+  const groupNow = useRef(group);
+  groupNow.current = group;
   const [drafts, setDrafts] = useState<number | null>(null);
   const [next, setNext] = useState<NextRituals | null>(null);
   const [failed, setFailed] = useState(false);
@@ -164,6 +170,7 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   useEffect(() => {
     setNext(null);
     setPrep(null);
+    setPrepLoaded(false);
   }, [group]);
   const load = useCallback(() => {
     if (!active) return;
@@ -186,11 +193,14 @@ function useTodoExtras(group: string, active: boolean, today: string) {
         .then(mine(setNext))
         .catch(() => n === seq.current && setNext(null));
       // Getting ready for the next ritual (#204); a failure only leaves it out.
+      const p = ++prepSeq.current;
+      const ours = () => p === prepSeq.current && groupNow.current === group;
       fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today })}`, (v) =>
         PrepSchema.parse(v),
       )
-        .then(mine(setPrep))
-        .catch(() => n === seq.current && setPrep(null));
+        .then((v) => ours() && setPrep(v))
+        .catch(() => ours() && setPrep(null))
+        .finally(() => ours() && setPrepLoaded(true));
     }
   }, [group, active, today]);
   useEffect(() => {
@@ -205,13 +215,32 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     };
   }, [active, load]);
   // Known once both have answered; until then nothing is said to be clear.
+  /**
+   * Saves a tick and shows what the server then says, unless the team changed meanwhile; a
+   * refresh that started before it is dropped, so it can't put the old ticks back.
+   */
+  const tickPrep = useCallback(
+    async (save: () => Promise<Prep>) => {
+      const p = ++prepSeq.current;
+      const forGroup = group;
+      try {
+        const v = await save();
+        if (p === prepSeq.current && groupNow.current === forGroup) setPrep(v);
+      } catch (err) {
+        // Out of date (the next ritual moved on, say): fetch it afresh.
+        load();
+        throw err;
+      }
+    },
+    [group, load],
+  );
   return {
     unread,
     drafts: drafts ?? 0,
     next,
     prep,
-    setPrep,
-    loaded: unread !== null && drafts !== null,
+    tickPrep,
+    loaded: unread !== null && drafts !== null && (prepLoaded || !group),
     failed,
   };
 }
@@ -730,7 +759,13 @@ export function TodayPage({
               </TodoCard>
             )}
             {todo && extras.prep?.shown && (
-              <PrepCard prep={extras.prep} group={group} today={today} onChange={extras.setPrep} />
+              <PrepCard
+                key={extras.prep.ritual?.milestone.id ?? ""}
+                prep={extras.prep}
+                group={group}
+                today={today}
+                tickPrep={extras.tickPrep}
+              />
             )}
             {todo && extras.loaded && !extras.failed && left === 0 && (
               <div className="rounded-xl border border-border bg-card px-4 py-5 text-center">
@@ -816,12 +851,12 @@ function PrepCard({
   prep,
   group,
   today,
-  onChange,
+  tickPrep,
 }: {
   prep: Prep;
   group: string;
   today: string;
-  onChange: (p: Prep) => void;
+  tickPrep: (save: () => Promise<Prep>) => Promise<void>;
 }) {
   const id = useId();
   const [busy, setBusy] = useState<string | null>(null);
@@ -835,7 +870,7 @@ function PrepCard({
     setBusy(item);
     setError(null);
     try {
-      onChange(
+      await tickPrep(async () =>
         PrepSchema.parse(
           await send("PUT", `/api/v1/prep/ticks?${new URLSearchParams({ group, today })}`, {
             milestone: ritual.milestone.id,

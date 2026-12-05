@@ -110,8 +110,9 @@ export function registerPrepRoutes(
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
       const now = await prepFor(availability, sprints, session, team, me, day);
-      // Only the checklist in hand: the next ritual's sprint, and an item that's yours.
-      if (!now.ritual || now.ritual.milestone.id !== body.milestone) {
+      // Only the checklist in hand, in its days: the next ritual's sprint, and an item that's
+      // yours.
+      if (!now.ritual || !now.shown || now.ritual.milestone.id !== body.milestone) {
         return c.json(
           { error: "not_found", message: "That sprint has no checklist to tick just now" },
           404,

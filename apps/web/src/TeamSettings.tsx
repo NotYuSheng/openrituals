@@ -121,7 +121,11 @@ export function TeamSettingsDialog({
         assist,
         // Blank items are left out; an empty list turns the checklist off.
         prep: {
-          daysBefore: Number(prepDays),
+          // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
+          daysBefore:
+            prepDays.trim() === "" || Number.isNaN(Number(prepDays))
+              ? settings.prep.daysBefore
+              : Math.min(10, Math.max(0, Math.round(Number(prepDays)))),
           items: prepItems.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text),
         },
         cadence: {

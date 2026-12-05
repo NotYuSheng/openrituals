@@ -1890,6 +1890,16 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await tick("sam", "no-such-item")).status).toBe(404);
     expect((await tick("sam", "goal-draft")).status).toBe(404);
     expect((await tick("jordan", "goal-draft")).status).toBe(200);
+    // Not before its days: the checklist for that sprint hasn't opened yet.
+    expect(
+      (
+        await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-23", {
+          milestone,
+          item: "time-off",
+          done: true,
+        })
+      ).status,
+    ).toBe(404);
 
     // Leads change the checklist: its items and how many working days before.
     const set = (prep: unknown) =>
