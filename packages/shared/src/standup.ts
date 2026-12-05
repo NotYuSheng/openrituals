@@ -192,7 +192,6 @@ export function commentSafe(text: string): string {
     .join("\n");
 }
 
-/** A standup as one chat message (Slack-compatible mrkdwn). */
 /**
  * What the third field is called (#134): amber or red means "I could use support", so it asks
  * what would help; otherwise it's blockers.
@@ -200,6 +199,7 @@ export function commentSafe(text: string): string {
 export const helpLabel = (rag: Standup["rag"]) =>
   rag === "amber" || rag === "red" ? "What would help" : "Blockers";
 
+/** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
   who: string,

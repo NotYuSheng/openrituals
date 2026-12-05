@@ -1,6 +1,5 @@
 import {
   type AvailabilityResponse,
-  addDays,
   dayAvailability,
   mentionsIn,
   type Standup,
@@ -130,21 +129,30 @@ export function ticketChoices<T extends { ref: string; title: string }>(opts: {
   return { shown, more: matching.length - shown.length, total: matching.length };
 }
 
-/** How long an ask stays on the person's Today: today's and yesterday's. */
+/** How long an ask stays on the person's Today: the last two days of the team's record. */
 const ASK_DAYS = 2;
 
 /**
- * Amber or red standups that @mention you (#134), newest first: someone asking you for help.
- * Your own never count.
+ * Teammates asking you for help (#134): each one's newest standup in the last two working
+ * days of the record (so Friday's ask is still there on Monday), when it's amber or red and
+ * @mentions you. An ask someone has since moved on from (a newer update) doesn't show.
  */
 export function asksFor(feed: StandupFeed, username: string, today: string): Standup[] {
-  const since = addDays(today, -(ASK_DAYS - 1));
+  const days = feed.days.filter((d) => d <= today);
+  const since = days[Math.max(0, days.length - ASK_DAYS)] ?? today;
   const me = feed.people.find((p) => p.username === username)?.gitlabUserId;
-  return feed.entries.filter(
-    (e) =>
-      e.gitlabUserId !== me &&
-      e.date >= since &&
-      (e.rag === "amber" || e.rag === "red") &&
-      mentionsIn(e.blockers, [username]).length > 0,
-  );
+  const newest = new Map<number, Standup>();
+  for (const e of feed.entries) {
+    if (e.gitlabUserId === me || e.date < since || e.date > today) continue;
+    const seen = newest.get(e.gitlabUserId);
+    if (!seen || e.date > seen.date || (e.date === seen.date && e.updatedAt > seen.updatedAt)) {
+      newest.set(e.gitlabUserId, e);
+    }
+  }
+  return [...newest.values()]
+    .filter(
+      (e) =>
+        (e.rag === "amber" || e.rag === "red") && mentionsIn(e.blockers, [username]).length > 0,
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 }

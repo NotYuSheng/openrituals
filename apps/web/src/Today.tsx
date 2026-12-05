@@ -9,7 +9,6 @@ import {
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
-  mentionsIn,
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
@@ -477,7 +476,7 @@ function StandupForm({
   const helpRequired = rag === "red" && context.standup.requireHelpOnRed;
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
   const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
-    .filter((ref) => !blockers.includes(shortRef(ref, group)))
+    .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 
   const post = async () => {
@@ -731,7 +730,7 @@ function StandupForm({
             could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
           </p>
           {atRisk.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" aria-describedby={`${id}-ask`}>
+            <div className="flex flex-wrap items-center gap-2">
               <span>At risk:</span>
               {atRisk.map((ref) => (
                 <Button
@@ -740,6 +739,7 @@ function StandupForm({
                   variant="outline"
                   size="sm"
                   className="min-h-11 font-mono text-xs"
+                  aria-describedby={`${id}-ask`}
                   onClick={() =>
                     setBlockers(
                       (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
@@ -1059,6 +1059,12 @@ function TeamToday({
       </div>
     </aside>
   );
+}
+
+/** Whether text already names a ticket: `core#1` as a whole reference, any case. */
+export function writesRef(text: string, ref: string): boolean {
+  const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w.-])${escaped}(?!\\d)`, "i").test(text);
 }
 
 function AsksForYou({

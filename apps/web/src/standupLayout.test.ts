@@ -1,6 +1,7 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { asksFor, currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
+import { writesRef } from "./Today.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
   group: { id: 5, path: "my-team", name: "My Team" },
@@ -269,25 +270,51 @@ describe("asks for help (#134)", () => {
     notWorking: false,
     updatedAt: `${date}T09:00:00Z`,
   });
-  it("lists recent amber and red standups that mention you, not your own", () => {
-    const feed = {
-      group: { id: 5, path: "my-team", name: "My Team" },
-      today: "2026-11-24",
-      me: { gitlabUserId: 3 },
-      days: [],
-      people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
-      entries: [
+  const feed = (today: string, days: string[], entries: ReturnType<typeof entry>[]) => ({
+    group: { id: 5, path: "my-team", name: "My Team" },
+    today,
+    me: { gitlabUserId: 3 },
+    days,
+    people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
+    entries,
+  });
+  const ids = (asks: { gitlabUserId: number; date: string }[]) =>
+    asks.map((e) => `${e.gitlabUserId} ${e.date}`);
+
+  it("lists each teammate's newest amber or red standup that mentions you", () => {
+    const f = feed(
+      "2026-11-24",
+      ["2026-11-20", "2026-11-23", "2026-11-24"],
+      [
         entry(1, "2026-11-24", "red", "Review from @Sam please"),
-        entry(2, "2026-11-24", "green", "@sam nothing urgent"),
+        entry(1, "2026-11-23", "amber", "Pair with @sam"), // older from the same person
         entry(2, "2026-11-23", "amber", "Pair with @sam on the parser"),
-        entry(1, "2026-11-22", "red", "@sam old ask"),
-        entry(3, "2026-11-24", "red", "Need @sam"),
-        entry(1, "2026-11-24", "amber", "Ask in `@sam` code only"),
+        entry(1, "2026-11-20", "red", "@sam old ask"),
+        entry(3, "2026-11-24", "red", "Need @sam"), // your own
       ],
-    };
-    expect(asksFor(feed, "sam", "2026-11-24").map((e) => `${e.gitlabUserId} ${e.date}`)).toEqual([
-      "1 2026-11-24",
-      "2 2026-11-23",
-    ]);
+    );
+    expect(ids(asksFor(f, "sam", "2026-11-24"))).toEqual(["1 2026-11-24", "2 2026-11-23"]);
+  });
+
+  it("keeps Friday's ask on Monday, and drops one its author has moved on from", () => {
+    const f = feed(
+      "2026-11-23",
+      ["2026-11-19", "2026-11-20", "2026-11-23"],
+      [
+        entry(1, "2026-11-20", "red", "Review from @sam by Mon"),
+        entry(2, "2026-11-23", "green", "Sorted, thanks"),
+        entry(2, "2026-11-20", "amber", "Pair with @sam"),
+        entry(2, "2026-11-19", "amber", "`@sam` in code only"),
+      ],
+    );
+    expect(ids(asksFor(f, "sam", "2026-11-23"))).toEqual(["1 2026-11-20"]);
+  });
+});
+
+describe("at-risk quick picks (#134)", () => {
+  it("knows a ticket is written only as a whole reference, any case", () => {
+    expect(writesRef("core#12: needs review", "core#1")).toBe(false);
+    expect(writesRef("CORE#1: blocked", "core#1")).toBe(true);
+    expect(writesRef("see my-team/core#1", "core#1")).toBe(true);
   });
 });

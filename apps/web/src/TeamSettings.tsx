@@ -1,6 +1,8 @@
 import {
   AGENT_WRITE_MODES,
   type AgentWriteMode,
+  DEFAULT_AMBER_PROMPT,
+  DEFAULT_RED_PROMPT,
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
   STATUS_NAMES,
@@ -94,7 +96,12 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
-        standup,
+        // An emptied prompt goes back to the default rather than being refused.
+        standup: {
+          ...standup,
+          amberPrompt: standup.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
+          redPrompt: standup.redPrompt.trim() || DEFAULT_RED_PROMPT,
+        },
         // Only when changed: it refreshes who's in the team for everyone (#132).
         ...(notPeople.trim() !== savedNotPeople && {
           members: { notPeople: splitLabels(notPeople).map((u) => u.replace(/^@/, "")) },
