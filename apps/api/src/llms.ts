@@ -1,0 +1,86 @@
+import type { OpenAPIHono } from "@hono/zod-openapi";
+
+/**
+ * /llms.txt (#34): the API in plain words for agents, so they can find their way without
+ * scraping. The endpoint list is read from the routes' OpenAPI definitions, so it never drifts
+ * from the spec; the rest is the few rules an agent must know.
+ */
+
+const INTRO = `# OpenRituals
+
+> Open-source sprint rituals on top of GitLab: timeline, team availability and capacity,
+> sprint health, standups, planning, retros and sprint sessions. Everything the web app does
+> goes through this HTTP API, and agents use the same API.
+
+## Using the API
+
+- Base: this server. Full spec: /openapi.json (OpenAPI 3.1); browsable at /docs.
+- Auth: \`Authorization: Bearer <token>\`. Make a token in OpenRituals (Inbox -> API tokens) with
+  the least scope that works: \`read\`, \`write:drafts\` (changes inside OpenRituals) or
+  \`write:direct\`. A token acts as its person and never sees more than they can in GitLab.
+  A GitLab personal access token works too (\`read_api\` reads, \`api\` gives \`write:drafts\`).
+- Teams: most calls take \`?group=<GitLab group path>\`, e.g. \`?group=my-team\`. List yours
+  with GET /api/v1/groups. Sprints are GitLab milestones: GET /api/v1/milestones?group=...
+- Dates are YYYY-MM-DD. Pass \`today=\` (your local date) where offered, so "today" is yours.
+- Writes that reach people or GitLab (chat posts, ticket comments, issues, plan commits,
+  session decisions) usually become **drafts**: the API answers 202 with the draft, and your
+  person approves it in their Inbox. Whether a kind goes at once, waits for approval or isn't
+  allowed is the team's choice (Team settings -> Agents). Don't retry a 202: it's waiting.
+- Some settings change only from a signed-in browser (403 \`browser_only\`): agent permissions,
+  members, standup and ritual settings, approving drafts, tokens.
+- Errors are JSON: \`{"error": "...", "message": "..."}\`; the message is meant for people.
+- Every write is in the team's audit log (who, which token, what, outcome).
+`;
+
+const WORKFLOWS = `## Example workflows
+
+### Mid-sprint check
+1. GET /api/v1/milestones?group=G -> pick the active sprint (start <= today <= due).
+2. GET /api/v1/health?group=G&milestone=M&today=D -> the sprint's RAG and each person's,
+   with reasons (overdue, overloaded, can't fit, blocked, status conflicts) and ticket refs.
+3. GET /api/v1/sprint?group=G&milestone=M -> tickets with dates, assignees and labels.
+4. GET /api/v1/availability?group=G&from=D&to=DUE -> who is away (time off, holidays).
+5. Summarise: what's at risk, why, who could help, and what to decide. Read-only: no drafts.
+
+### Standup digest for a lead
+1. GET /api/v1/standups?group=G&today=D -> everyone's recent updates and a 5-day record
+   (posted, missed, off).
+2. Put red and amber first with their "what would help" (the \`blockers\` field), then
+   blockers, then a line per person. Mention who hasn't posted only if it's one of their
+   standup days (\`people[].standupDays\`, Monday first).
+
+### Post your person's standup
+1. GET /api/v1/standups/references?group=G -> their merge requests and the group's projects,
+   to mention as #12 or !34.
+2. PUT /api/v1/standups/mine?group=G&date=D&tz=ZONE with done, next, blockers, rag
+   (green|amber|red) and tickets. With share.chat or share.comment, those become drafts for
+   their approval unless the team lets this token post at once.
+`;
+
+/** The endpoints, by tag, from the OpenAPI definitions. */
+function endpoints(app: OpenAPIHono<never>): string {
+  const byTag = new Map<string, string[]>();
+  for (const d of app.openAPIRegistry.definitions) {
+    if (d.type !== "route" || !d.route.path.startsWith("/api/")) continue;
+    const tag = d.route.tags?.[0] ?? "other";
+    const line = `- ${d.route.method.toUpperCase()} ${d.route.path}: ${d.route.summary ?? ""}`;
+    byTag.set(tag, [...(byTag.get(tag) ?? []), line]);
+  }
+  return [...byTag.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([tag, lines]) => `### ${tag}\n${lines.join("\n")}`)
+    .join("\n\n");
+}
+
+export function llmsText(app: OpenAPIHono<never>): string {
+  return `${INTRO}\n${WORKFLOWS}\n## Endpoints\n\n${endpoints(app)}\n`;
+}
+
+export function registerLlmsRoute(app: OpenAPIHono<never>) {
+  let text: string | null = null;
+  app.get("/llms.txt", (c) => {
+    // Built once all routes are registered (the first request comes after that).
+    text ??= llmsText(app);
+    return c.text(text, 200, { "cache-control": "public, max-age=300" });
+  });
+}
