@@ -2,10 +2,13 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   HealthResponseSchema,
   HOURS_PER_DAY,
+  looksLikeBot,
   RagReportedSchema,
   RagReportSchema,
   readTeamSettings,
   sprintHealth,
+  type TeamAccount,
+  TeamAccountSchema,
   type TeamSettings,
   TeamSettingsChangeSchema,
   TeamSettingsSchema,
@@ -62,12 +65,39 @@ const reportRoute = createRoute({
   responses: { 200: json(RagReportedSchema, "Saved"), ...errors },
 });
 
+/** The group's accounts for choosing who isn't a person (#68): everyone, hidden ones too. */
+function teamAccounts(team: Team, settings: TeamSettings): TeamAccount[] {
+  const hidden = new Set(settings.members.notPeople.map((u) => u.toLowerCase()));
+  return [...team.everyone]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((m) => ({
+      username: m.username,
+      name: m.name,
+      avatarUrl: m.avatarUrl ?? null,
+      notPerson: hidden.has(m.username.toLowerCase()),
+      looksLikeBot: looksLikeBot(m.username, m.name),
+    }));
+}
+
 const SettingsResponseSchema = z
   .object({
     settings: TeamSettingsSchema,
     editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
   })
   .meta({ id: "TeamSettingsResponse" });
+
+const accountsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/team-settings/accounts",
+  tags: ["team"],
+  summary:
+    "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+  request: { query: groupQuery },
+  responses: {
+    200: json(z.object({ accounts: z.array(TeamAccountSchema) }), "The accounts"),
+    ...errors,
+  },
+});
 
 const getSettingsRoute = createRoute({
   method: "get",
@@ -170,6 +200,31 @@ export function registerHealthRoutes(
         availability.store.setReport(team.group.id, milestone, me.gitlabUserId, report),
       );
       return c.json(saved, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  // Only for leads' Team settings, on request: not with every settings read (#68).
+  app.openapi(accountsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      if (!me.lead) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: `Only Maintainers and Owners of ${team.group.path} can see this`,
+          },
+          403,
+        );
+      }
+      const settings = await settingsOf(availability, team);
+      return c.json({ accounts: teamAccounts(team, settings) }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

@@ -322,3 +322,25 @@ describe("reading saved settings with a dependency (#183)", () => {
     expect(dropped).toEqual(["standup.requireDoneNext"]);
   });
 });
+
+describe("accounts that look like integrations (#68)", () => {
+  it("suggests bots and well-known tools, not people", async () => {
+    const { looksLikeBot } = await import("./rag.js");
+    for (const u of ["review-bot", "ci_bot", "sonarqube", "renovate", "dependabot", "gitlab-ci"]) {
+      expect(looksLikeBot(u)).toBe(true);
+    }
+    expect(looksLikeBot("qa", "Quality Bot")).toBe(true);
+    for (const u of [
+      "alex",
+      "sam",
+      "jordan",
+      "talbot",
+      "cabot",
+      "robotics-lead",
+      "jenkins.mary",
+      "deploy.lee",
+    ]) {
+      expect(looksLikeBot(u, "A person")).toBe(false);
+    }
+  });
+});
