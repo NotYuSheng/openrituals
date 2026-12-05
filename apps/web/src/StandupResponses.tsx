@@ -34,6 +34,8 @@ export function shouldRecordSeen(
   const me = feed.me.gitlabUserId;
   return (
     feed.conversation.readReceipts === "auto" &&
+    // Accounts the team lists as not people (#132) aren't shown, so they don't record.
+    feed.people.some((p) => p.gitlabUserId === me) &&
     !entry.notWorking &&
     entry.gitlabUserId !== me &&
     !feed.responses.some(
@@ -46,21 +48,27 @@ export function shouldRecordSeen(
   );
 }
 
+/** Whether this browser can tell when an update is on screen (else: the Seen button). */
+export const canWatchViews = () => typeof IntersectionObserver !== "undefined";
+
 /**
- * Records that you saw an update once it has been on screen for a moment, or at once when
- * `now` (its own page). A failure is quiet: it's tried again next time it's seen.
+ * Records that you saw an update (#171): once it has been on screen for a moment while the tab
+ * is visible, or, when `now` (its own page), once the page is visible. It watches the whole
+ * update (the nearest article). A failure is quiet: it's tried again next time it's seen.
  */
 function useReadReceipt(
   target: React.RefObject<HTMLElement | null>,
   record: boolean,
   now: boolean,
-  send: () => Promise<unknown>,
+  send: () => Promise<boolean>,
 ) {
   const sending = useRef(false);
   const latest = useRef(send);
   latest.current = send;
   useEffect(() => {
     if (!record) return;
+    let onScreen = now;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const go = () => {
       if (sending.current) return;
       sending.current = true;
@@ -68,26 +76,38 @@ function useReadReceipt(
         sending.current = false;
       });
     };
-    if (now) {
-      go();
-      return;
+    // Counting only while it's on screen and the tab is in front.
+    const arm = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!onScreen || document.visibilityState !== "visible") return;
+      if (now) go();
+      else timer = setTimeout(go, SEEN_AFTER_MS);
+    };
+    document.addEventListener("visibilitychange", arm);
+    let watch: IntersectionObserver | undefined;
+    const el = target.current?.closest("article") ?? target.current;
+    if (!now && el && canWatchViews()) {
+      watch = new IntersectionObserver(
+        (entries) => {
+          const e = entries.at(-1);
+          // Half of it, or half the screen when it's taller than that.
+          const screen = e?.rootBounds?.height ?? window.innerHeight;
+          onScreen = Boolean(
+            e?.isIntersecting &&
+              (e.intersectionRatio >= 0.5 || e.intersectionRect.height >= screen / 2),
+          );
+          arm();
+        },
+        { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] },
+      );
+      watch.observe(el);
     }
-    const el = target.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const seen = new IntersectionObserver(
-      ([e]) => {
-        clearTimeout(timer);
-        if (e?.isIntersecting && document.visibilityState === "visible") {
-          timer = setTimeout(go, SEEN_AFTER_MS);
-        }
-      },
-      { threshold: 0.5 },
-    );
-    seen.observe(el);
+    arm();
     return () => {
       clearTimeout(timer);
-      seen.disconnect();
+      document.removeEventListener("visibilitychange", arm);
+      watch?.disconnect();
     };
   }, [record, now, target]);
 }
@@ -213,7 +233,12 @@ export function StandupResponses({
   const mine = entry.gitlabUserId === me;
   const all = responsesOn(feed, entry.gitlabUserId, entry.date);
   const helping = all.filter((r) => r.kind === "help");
-  const seen = all.filter((r) => r.kind === "seen");
+  // A receipt sent from here shows at once, without reloading the feed.
+  const [ownSeen, setOwnSeen] = useState<StandupResponse | null>(null);
+  // Once you take your receipt back, it isn't sent again for this update.
+  const [undone, setUndone] = useState(false);
+  const stored = all.filter((r) => r.kind === "seen");
+  const seen = ownSeen && !stored.some((r) => r.author === me) ? [...stored, ownSeen] : stored;
   const replies = all.filter((r) => r.kind === "reply");
   const myHelp = helping.find((r) => r.author === me);
   const mySeen = seen.find((r) => r.author === me);
@@ -226,19 +251,28 @@ export function StandupResponses({
   const receipts = feed.conversation.readReceipts;
   const root = useRef<HTMLDivElement>(null);
   // On its own page, opening it is seeing it; in Team today, being on screen a moment (#171).
-  useReadReceipt(root, shouldRecordSeen(feed, entry), startReplying, async () => {
+  const autoSeen = shouldRecordSeen(feed, entry) && !ownSeen && !undone;
+  useReadReceipt(root, autoSeen, startReplying, async () => {
     try {
-      await send("POST", `/api/v1/standups/responses?${q}`, {
-        owner: entry.gitlabUserId,
-        date: entry.date,
-        kind: "seen",
-        text: "",
-      });
-      onChanged();
+      setOwnSeen(
+        (await send("POST", `/api/v1/standups/responses?${q}`, {
+          owner: entry.gitlabUserId,
+          date: entry.date,
+          kind: "seen",
+          text: "",
+        })) as StandupResponse,
+      );
+      return true;
     } catch {
       // Quiet: a receipt isn't worth an error; it's sent again when next seen.
+      return false;
     }
   });
+  // The Seen toggle: always in manual mode; in automatic mode, to take yours back, or where
+  // this browser can't tell what's on screen.
+  const seenToggle =
+    receipts === "manual" ||
+    (receipts === "auto" && (Boolean(mySeen) || (!startReplying && !canWatchViews())));
 
   /** Whether it worked: a failed send keeps what was typed. */
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {
@@ -361,16 +395,21 @@ export function StandupResponses({
               {myHelp ? "Helping (undo)" : "I'll help"}
             </Button>
           )}
-          {!mine && receipts === "manual" && (
+          {!mine && seenToggle && (
             <Button
               variant="outline"
               size="sm"
               className="min-h-11"
               aria-pressed={Boolean(mySeen)}
               disabled={busy}
-              onClick={() => void (mySeen ? remove(mySeen) : add("seen"))}
+              onClick={() => {
+                if (!mySeen) return void add("seen");
+                setUndone(true);
+                setOwnSeen(null);
+                void remove(mySeen);
+              }}
             >
-              {mySeen ? "Seen ✓" : "Seen"}
+              {mySeen ? (receipts === "auto" ? "Seen ✓ (undo)" : "Seen ✓") : "Seen"}
             </Button>
           )}
         </div>

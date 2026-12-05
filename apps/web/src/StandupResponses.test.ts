@@ -24,7 +24,10 @@ describe("shouldRecordSeen (#171)", () => {
     responses: { author: number; kind: "seen" | "reply" }[] = [],
   ) => ({
     me: { gitlabUserId: 3 },
-    people: [],
+    people: [
+      { gitlabUserId: 1, name: "Alex" },
+      { gitlabUserId: 3, name: "Sam" },
+    ],
     conversation: { readReceipts },
     responses: responses.map((r, i) => ({
       id: `r${i}`,
@@ -47,5 +50,7 @@ describe("shouldRecordSeen (#171)", () => {
     expect(shouldRecordSeen(feed("auto"), { ...entry, notWorking: true })).toBe(false);
     expect(shouldRecordSeen(feed("manual"), entry)).toBe(false);
     expect(shouldRecordSeen(feed("off"), entry)).toBe(false);
+    // An account the team lists as not a person isn't in people.
+    expect(shouldRecordSeen({ ...feed("auto"), me: { gitlabUserId: 9 } }, entry)).toBe(false);
   });
 });

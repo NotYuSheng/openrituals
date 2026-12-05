@@ -2023,6 +2023,16 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await as("jordan").send("POST", R, { owner: sam, date: day, kind: "seen" })).status,
     ).toBe(200);
     expect((await page()).responses.map((r: { kind: string }) => r.kind)).toEqual(["seen"]);
+    // An account the team lists as not a person isn't shown, so it leaves no receipts.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: ["alex"] },
+    });
+    const bot = await as("alex").send("POST", R, { owner: sam, date: day, kind: "seen" });
+    expect(bot.status).toBe(400);
+    expect((await bot.json()).message).toBe("Only the team's people leave read receipts");
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: [] },
+    });
 
     const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       standup: { readReceipts: "off" },

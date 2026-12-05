@@ -753,6 +753,13 @@ export function registerStandupRoutes(
           400,
         );
       }
+      // Accounts the team lists as not people (#132) aren't shown, so their receipts wouldn't be.
+      if (input.kind === "seen" && !team.members.some((m) => m.gitlabUserId === me.gitlabUserId)) {
+        return c.json(
+          { error: "invalid_request", message: "Only the team's people leave read receipts" },
+          400,
+        );
+      }
       if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
         return c.json(
           { error: "invalid_request", message: "Help is offered on amber or red updates" },
