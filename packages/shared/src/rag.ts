@@ -217,12 +217,16 @@ const standupField = {
   requireHelpOnRed: z
     .boolean()
     .meta({ description: "Whether a red standup must say what would help before it's posted" }),
+  requireDoneNext: z
+    .boolean()
+    .meta({ description: "Whether a working-day standup must say what got done and what's next" }),
 };
 export const StandupSettingsSchema = z
   .object({
     amberPrompt: standupField.amberPrompt.default(DEFAULT_AMBER_PROMPT),
     redPrompt: standupField.redPrompt.default(DEFAULT_RED_PROMPT),
     requireHelpOnRed: standupField.requireHelpOnRed.default(false),
+    requireDoneNext: standupField.requireDoneNext.default(true),
     days: standupField.days.default(WEEKDAY_STANDUPS),
     time: standupField.time.default(null),
     timeZone: standupField.timeZone.default(null),

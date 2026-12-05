@@ -1268,7 +1268,13 @@ describe("standup API", () => {
     who: Who,
     body: unknown,
     date = "2026-11-23",
-  ) => as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${date}`, body);
+  ) =>
+    // Done and Doing next are required (#157): filled unless a test says otherwise.
+    as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${date}`, {
+      done: "Work",
+      next: "More work",
+      ...(body as Record<string, unknown>),
+    });
 
   it("saves a standup, sets the reported RAG, and records posted, off and missed days", async () => {
     const { as } = await setup();
@@ -1347,7 +1353,7 @@ describe("standup API", () => {
       as("sam").send(
         "PUT",
         `/api/v1/standups/mine?group=my-team&date=${date}&tz=${encodeURIComponent(zone)}`,
-        { rag: "green" },
+        { done: "Work", next: "More work", rag: "green" },
       );
     expect((await tz("Europe/London", "2026-11-23")).status).toBe(200);
     // …so yesterday is refused there, even though it's within a day of UTC.
@@ -1382,6 +1388,7 @@ describe("sharing standups", () => {
     expect((await (await as("jordan").get(integrations)).json()).chat.url).toBe(HOOK);
 
     const res = await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      next: "More work",
       tickets: ["my-team/core#1"],
       done: "Parser",
       rag: "amber",
@@ -1393,7 +1400,7 @@ describe("sharing standups", () => {
     expect(chat[0]?.url).toBe(HOOK);
     expect(chat[0]?.body.text).toBe(
       // The ticket links to GitLab (#112).
-      `*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: <${GITLAB}/my-team/core/-/issues/1|my-team/core#1>\nDone: Parser`,
+      `*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: <${GITLAB}/my-team/core/-/issues/1|my-team/core#1>\nDone: Parser\nNext: More work`,
     );
   });
 
@@ -1402,6 +1409,8 @@ describe("sharing standups", () => {
     await as("jordan").send("PATCH", integrations, { chatWebhookUrl: "https://broken.example/h" });
     const quiet = await (
       await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        done: "Work",
+        next: "More work",
         rag: "green",
       })
     ).json();
@@ -1409,10 +1418,7 @@ describe("sharing standups", () => {
     const failed = await as("sam").send(
       "PUT",
       "/api/v1/standups/mine?group=my-team&date=2026-11-23",
-      {
-        rag: "green",
-        share: { chat: true },
-      },
+      { done: "Work", next: "More work", rag: "green", share: { chat: true } },
     );
     expect(failed.status).toBe(200);
     // Members get a plain message: the detail can name the webhook's host.
@@ -1423,6 +1429,8 @@ describe("sharing standups", () => {
     });
     const lead = await (
       await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        done: "Work",
+        next: "More work",
         rag: "green",
         share: { chat: true },
       })
@@ -1435,6 +1443,7 @@ describe("sharing standups", () => {
     const { as, gl } = await setup();
     const post = (who: Who) =>
       as(who).send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        next: "More work",
         tickets: ["my-team/core#1", "not a ref"],
         done: "Reviewed",
         rag: "green",
@@ -1490,6 +1499,7 @@ describe("standup references (#112)", () => {
       "PUT",
       "/api/v1/standups/mine?group=my-team&date=2026-11-23",
       {
+        next: "More work",
         tickets: ["my-team/core#1", "my-team/core!34"],
         done: "Merged !34, closed #1, infra!7 next; see `#99`",
         rag: "green",
@@ -1532,6 +1542,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       });
     const standup = (tok: string) =>
       withToken(tok, "PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        next: "More work",
         tickets: ["my-team/core#1"],
         done: "Reviewed",
         rag: "green",
@@ -1875,6 +1886,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       "PUT",
       "/api/v1/standups/mine?group=my-team&date=2026-11-23",
       {
+        next: "More work",
         tickets: ["my-team/core#1"],
         done: "Parser",
         rag: "green",
@@ -1898,6 +1910,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const day = "2026-11-23";
     const put = (who: Who, rag: string) =>
       as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        next: "More work",
         done: "Parser",
         blockers: "Review from @jordan",
         rag,
@@ -1965,10 +1978,28 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await respond("sam", { owner: id("alex"), date: day, kind: "seen" })).status).toBe(404);
   });
 
+  it("needs Done and Doing next on a working day, unless the team turns it off (#157)", async () => {
+    const { as } = await setup();
+    const put = (body: Record<string, unknown>) =>
+      as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", body);
+    const refused = await put({ done: "Parser", rag: "green" });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).message).toBe(
+      "Say what got done and what's next (blockers are optional)",
+    );
+    expect((await put({ done: "Parser", next: "Tests", rag: "green" })).status).toBe(200);
+    expect((await put({ notWorking: true })).status).toBe(200); // not working: exempt
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { requireDoneNext: false },
+    });
+    expect((await put({ rag: "green" })).status).toBe(200);
+  });
+
   it("lets a team require red standups to say what would help (#134)", async () => {
     const { as } = await setup();
     const post = (blockers: string) =>
       as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        next: "More work",
         done: "Parser",
         blockers,
         rag: "red",
@@ -1992,6 +2023,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(
       (
         await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+          next: "More work",
           done: "Parser",
           rag: "amber",
         })
@@ -2009,6 +2041,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const reader = await token(["read"]);
     expect((await standup(reader)).status).toBe(403);
     await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      next: "More work",
       tickets: [],
       done: "Docs",
       rag: "green",
@@ -3396,6 +3429,8 @@ describe("push reminders", () => {
       endDate: "2026-11-23",
     });
     await as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Work",
+      next: "More work",
       rag: "green",
     });
 

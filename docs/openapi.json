@@ -1980,6 +1980,11 @@
             "default": false,
             "description": "Whether a red standup must say what would help before it's posted"
           },
+          "requireDoneNext": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether a working-day standup must say what got done and what's next"
+          },
           "days": {
             "$ref": "#/components/schemas/StandupDays"
           },
@@ -2022,6 +2027,7 @@
           "amberPrompt": "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.",
           "redPrompt": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
           "requireHelpOnRed": false,
+          "requireDoneNext": true,
           "days": [
             true,
             true,
@@ -2613,6 +2619,10 @@
               "requireHelpOnRed": {
                 "type": "boolean",
                 "description": "Whether a red standup must say what would help before it's posted"
+              },
+              "requireDoneNext": {
+                "type": "boolean",
+                "description": "Whether a working-day standup must say what got done and what's next"
               }
             },
             "additionalProperties": false
@@ -4881,13 +4891,13 @@
             "type": "string",
             "maxLength": 2000,
             "default": "",
-            "description": "What got done"
+            "description": "What got done; required on a working day unless the team turned that off (#157)"
           },
           "next": {
             "type": "string",
             "maxLength": 2000,
             "default": "",
-            "description": "What's next"
+            "description": "What's next; required on a working day unless the team turned that off (#157)"
           },
           "blockers": {
             "type": "string",

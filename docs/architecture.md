@@ -202,6 +202,10 @@ picked like tickets (`GET /api/v1/standups/references`: open ones they wrote or 
 ones merged in the last three days, and the group's projects), and a standup can be posted as a
 comment on them too.
 
+An update needs **Done** and **Doing next** on a working day (#157); Blockers (What would help,
+when amber or red) is optional. A team can turn the requirement off (Team settings →
+Standups); "not working" is exempt.
+
 ### Asking for help
 
 Amber and red mean someone could use support (#134). When they pick one, the third field

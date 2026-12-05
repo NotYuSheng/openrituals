@@ -87,6 +87,10 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
       value: s.standup.ticketComments ? "allowed" : "off",
     },
     {
+      name: "Done and Doing next required",
+      value: s.standup.requireDoneNext ? "yes" : "no",
+    },
+    {
       name: "Red standups must say what would help",
       value: s.standup.requireHelpOnRed ? "yes" : "no, asked",
     },

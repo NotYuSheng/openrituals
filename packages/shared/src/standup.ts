@@ -27,8 +27,8 @@ export const StandupInputSchema = z
     tickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
       description: "Tickets and merge requests touched: my-team/core#5, my-team/core!34",
     }),
-    done: text("What got done"),
-    next: text("What's next"),
+    done: text("What got done; required on a working day unless the team turned that off (#157)"),
+    next: text("What's next; required on a working day unless the team turned that off (#157)"),
     blockers: text("What's in the way"),
     rag: RagLevelSchema.nullable()
       .default(null)
