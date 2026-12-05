@@ -3335,6 +3335,7 @@ describe("ritual assistance (#145)", () => {
     expect(await (await without.as("sam").get("/api/v1/assist?group=my-team")).json()).toEqual({
       available: false,
       model: null,
+      problem: null,
       planning: false,
       standups: false,
       includeNames: false,
