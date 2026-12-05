@@ -84,7 +84,8 @@ export function entryView(
 /** The Calendar page: the team for the people chips, then the month. */
 export function CalendarPage({ group }: { group: string }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
-  const [lead, setLead] = useState(false);
+  /** Whether you can change the team's holidays; null until known. */
+  const [lead, setLead] = useState<boolean | null>(null);
   /** Bumped when holiday calendars change, so the month shows them. */
   const [holidaysChanged, setHolidaysChanged] = useState(0);
   useEffect(() => {
@@ -94,12 +95,15 @@ export function CalendarPage({ group }: { group: string }) {
       `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
       (v) => AvailabilityResponseSchema.parse(v),
     )
-      .then((v) => {
-        if (!live) return;
-        setPeople(v.people);
-        setLead(v.me.lead);
-      })
+      .then((v) => live && setPeople(v.people))
       .catch(() => undefined); // the filter is a help; the calendar works without it
+    // Leads (as on every page): from team settings, which say whether you can change them.
+    setLead(null);
+    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
+      Boolean((v as { editable?: boolean }).editable),
+    )
+      .then((e) => live && setLead(e))
+      .catch(() => live && setLead(false)); // the list still shows; changes need a lead
     return () => {
       live = false;
     };
@@ -108,11 +112,13 @@ export function CalendarPage({ group }: { group: string }) {
     <>
       <CalendarView group={group} people={people} refresh={holidaysChanged} />
       {/* Holidays are dates, so they're managed here (#141); they also count in capacity. */}
-      <HolidayCalendars
-        group={group}
-        lead={lead}
-        onChange={() => setHolidaysChanged((n) => n + 1)}
-      />
+      {lead !== null && (
+        <HolidayCalendars
+          group={group}
+          lead={lead}
+          onChange={() => setHolidaysChanged((n) => n + 1)}
+        />
+      )}
     </>
   );
 }

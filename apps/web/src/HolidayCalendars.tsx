@@ -365,34 +365,45 @@ function ImportDialog({
   );
 }
 
+/** "Singapore (22 days), Company day (1 day)", or "none yet". */
+export function holidaySummary(calendars: readonly Pick<HolidayCalendar, "name" | "holidays">[]) {
+  return calendars.length
+    ? calendars.map((c) => `${c.name} (${c.holidays} day${c.holidays === 1 ? "" : "s"})`).join(", ")
+    : "none yet";
+}
+
 /**
  * Availability's line about public holidays (#141): they count as days off in capacity, and
  * they're managed on the Calendar.
  */
 export function HolidaySummary({ group }: { group: string }) {
   const [calendars, setCalendars] = useState<HolidayCalendar[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
+    // Another team: nothing of the last one's list may show.
+    setCalendars(null);
+    setFailed(false);
     fetchParsed(`/api/v1/availability/holiday-calendars?group=${encodeURIComponent(group)}`, (v) =>
       HolidayCalendarsResponseSchema.parse(v),
     )
       .then((v) => live && setCalendars(v.calendars))
-      .catch(() => undefined); // a summary; the Calendar has the details
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
   }, [group]);
   return (
-    <p className="mt-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-ink-2 [&_a]:text-primary [&_a]:underline">
+    <p className="mt-4 rounded-xl border border-border bg-card px-4 py-2 text-sm text-ink-2 [&_a]:text-primary [&_a]:underline">
       <strong className="font-semibold">Public holidays:</strong>{" "}
-      {calendars === null
-        ? "…"
-        : calendars.length
-          ? calendars.map((c) => `${c.name} (${c.holidays} days)`).join(", ")
-          : "none yet"}
-      . They count as days off for everyone.{" "}
+      {failed
+        ? "couldn't be loaded."
+        : calendars === null
+          ? "loading…"
+          : `${holidaySummary(calendars)}. They count as days off for everyone.`}{" "}
       <a
         href={pageHref("calendar", group)}
+        className="inline-flex min-h-11 items-center"
         onClick={(e) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
