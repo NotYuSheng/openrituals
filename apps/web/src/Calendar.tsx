@@ -1,5 +1,6 @@
 import {
   AvailabilityResponseSchema,
+  type CalendarEvent,
   type CalendarFeed,
   type CalendarResponse,
   CalendarResponseSchema,
@@ -9,7 +10,14 @@ import {
   type TimeOffType,
 } from "@openrituals/shared";
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,11 +32,18 @@ import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import {
   type DayEntry,
+  dateRange,
+  FILTER_KINDS,
+  type FilterKind,
   KIND_NAME,
   monthGrid,
   monthRange,
   monthTitle,
+  type Segment,
   shiftMonth,
+  shown,
+  VISIBLE_LANES,
+  weekSegments,
   withKind,
 } from "./calendarLayout.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
@@ -42,11 +57,26 @@ import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
  */
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Weekdays twice as wide as the weekend. */
+const COLS = { gridTemplateColumns: "repeat(5, minmax(0, 2fr)) repeat(2, minmax(0, 1fr))" };
+const HIDDEN_KEY = "or-calendar-hidden";
+
+/** An event as one day's entry (the list and dialog reuse the entry look). */
+const asEntry = (e: CalendarEvent): DayEntry => ({
+  id: e.id,
+  kind: e.kind,
+  label: e.title,
+  url: e.url,
+  person: e.person,
+  ref: e.ref,
+  timeOffType: e.timeOffType ?? null,
+});
 const PEOPLE_COLOURS = ["#0F766E", "#7C3AED", "#B45309", "#2557D6", "#BE185D", "#3B4350"];
 
 /** Each kind's look from the draft; each also has its own mark or wording. */
 const STYLE = {
   start: "bg-accent text-accent-foreground",
+  ticket: "border border-[#9db6f2] bg-accent text-accent-foreground",
   due: "border border-[#9db6f2] bg-card text-accent-foreground",
   late: "border border-[#e7a57f] bg-warn-soft font-semibold text-warn-ink",
   time_off:
@@ -65,6 +95,15 @@ export function entryView(
   date: string,
   today: string,
 ): { style: keyof typeof STYLE; text: string } {
+  if (e.kind === "ticket") {
+    // A bar from start to due; past due and still open (only open ones are listed): late.
+    const late = date < today;
+    const ref = e.ref ? `${shortRef(e.ref)} ` : "";
+    return {
+      style: late ? "late" : "ticket",
+      text: `${ref}${e.label}${late ? " · past due" : ""}`,
+    };
+  }
   if (e.kind === "start") {
     const title = e.label.replace(/^Starts: /, "");
     return { style: "start", text: `▸ ${e.ref ? `${shortRef(e.ref)} ` : ""}${title}` };
@@ -143,6 +182,27 @@ export function CalendarView({
   const [eventDialog, setEventDialog] = useState<{ event: TeamEvent | null; date: string } | null>(
     null,
   );
+  /** The day whose "+N more" is open. */
+  const [dayOpen, setDayOpen] = useState<string | null>(null);
+  /** Kinds this viewer hides, remembered in this browser. */
+  const [hidden, setHidden] = useState<Set<FilterKind>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as FilterKind[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleKind = (k: FilterKind) => {
+    const next = new Set(hidden);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+    } catch {
+      // A private window: the choice lasts this visit.
+    }
+  };
   /** Bumped after an event is saved or removed, to load the month again. */
   const [reload, setReload] = useState(0);
   const seq = useRef(0);
@@ -160,8 +220,13 @@ export function CalendarView({
   );
   useEffect(() => {
     if (!focusAfter || (focusAfter.wait && !data)) return;
+    // A visible copy only: the phone agenda's is hidden on desktop, and the other way round.
     const target = focusAfter.eventId
-      ? document.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(focusAfter.eventId)}"]`)
+      ? ([
+          ...document.querySelectorAll<HTMLElement>(
+            `[data-event-id="${CSS.escape(focusAfter.eventId)}"]`,
+          ),
+        ].find((el) => el.offsetParent !== null) ?? null)
       : null;
     (target ?? addButton.current)?.focus();
     setFocusAfter(null);
@@ -171,7 +236,7 @@ export function CalendarView({
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
-    const q = new URLSearchParams({ group, from, to, ...(person && { person }) });
+    const q = new URLSearchParams({ group, from, to, spans: "true", ...(person && { person }) });
     // Never show another group's, person's or month's events while this loads; a reload of
     // the same view keeps them, so the button that opened a dialog keeps its focus.
     if (shownFor.current !== q.toString()) setData(null);
@@ -186,11 +251,16 @@ export function CalendarView({
     return i < 0 ? "#8a94a3" : (PEOPLE_COLOURS[i % PEOPLE_COLOURS.length] as string);
   };
   const ready = data && data.from === from && data.to === to;
-  const weeks = ready ? monthGrid(month, data.events, today) : [];
+  // Dates only: the bars and the agenda work from the events themselves.
+  const weeks = ready ? monthGrid(month, [], today) : [];
   // Sprint days, for the lighter days outside any sprint.
   const sprints = (data?.events ?? []).filter((e) => e.kind === "sprint");
   const inSprint = (d: string) => sprints.some((s) => s.start <= d && s.end >= d);
-  const days = weeks.flat().filter((d) => d.inMonth && d.entries.length);
+  const visible = (data?.events ?? []).filter((e) => shown(e, hidden));
+  // Phones: each item once, in date order, if it touches the month.
+  const monthFrom = `${month}-01`;
+  const monthTo = `${month}-31`;
+  const agenda = visible.filter((e) => e.start <= monthTo && e.end >= monthFrom);
   // The month's time-off types, for the legend: one item per look (removed types all share
   // the plain fallback), by name so the order holds from month to month.
   const offTypes = [
@@ -238,34 +308,90 @@ export function CalendarView({
     const look = e.timeOffType ? labelStyle(e.timeOffType) : undefined;
     return (
       <li key={e.id} title={withKind(e.kind, e.label)}>
-        {e.kind === "event" ? (
-          <button
-            type="button"
-            data-event-id={e.id}
-            className={cn(cls, "min-h-11 w-full items-center text-left hover:underline")}
-            onClick={() => {
-              const found = data?.teamEvents.find((t) => `event:${t.id}` === e.id);
-              if (found) setEventDialog({ event: found, date: found.startDate });
-            }}
-          >
-            {text}
-          </button>
-        ) : e.url ? (
-          <a
-            href={e.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
-            style={look}
-          >
-            {text}
-          </a>
-        ) : (
-          <span className={cls} style={look}>
-            {text}
+        {body(e, cls, look, text)}
+      </li>
+    );
+  };
+
+  /** An entry's element: a button (team events), a link (to GitLab), or plain. */
+  const body = (e: DayEntry, cls: string, look: CSSProperties | undefined, text: ReactNode) => (
+    <>
+      {e.kind === "event" ? (
+        <button
+          type="button"
+          data-event-id={e.id}
+          className={cn(cls, "min-h-11 w-full items-center text-left hover:underline")}
+          onClick={() => {
+            const found = data?.teamEvents.find((t) => `event:${t.id}` === e.id);
+            if (found) setEventDialog({ event: found, date: found.startDate });
+          }}
+        >
+          {text}
+        </button>
+      ) : e.url ? (
+        <a
+          href={e.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
+          style={look}
+        >
+          {text}
+        </a>
+      ) : (
+        <span className={cls} style={look}>
+          {text}
+        </span>
+      )}
+    </>
+  );
+
+  /** A bar in a week row: the entry's look across its days, open-ended where it goes on. */
+  const bar = (g: Segment) => {
+    const e = asEntry(g.event);
+    const v = entryView(e, g.event.end, today);
+    const cls = cn(
+      "flex min-h-11 w-full items-center gap-1.5 truncate px-1.5 text-xs leading-tight",
+      g.continuesBefore ? "rounded-l-none" : "rounded-l-[5px]",
+      g.continuesAfter ? "rounded-r-none" : "rounded-r-[5px]",
+      !e.timeOffType && STYLE[v.style],
+    );
+    const look = e.timeOffType ? labelStyle(e.timeOffType) : undefined;
+    const text = (
+      <>
+        {g.continuesBefore && <span aria-hidden="true">◂</span>}
+        {e.person && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              e.timeOffType && "ring-[1.5px] ring-white",
+            )}
+            style={{ background: colour(e.person.username) }}
+          />
+        )}
+        {e.timeOffType && <TypeSwatch type={e.timeOffType} />}
+        <span className="truncate">
+          {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
+          {e.kind === "event" && <span className="font-semibold">Event · </span>}
+          {v.text}
+        </span>
+        <span className="sr-only">
+          , {KIND_NAME[g.event.kind]}, {dateRange(g.event.start, g.event.end)}
+        </span>
+        {g.continuesAfter && (
+          <span aria-hidden="true" className="ml-auto">
+            ▸
           </span>
         )}
-      </li>
+      </>
+    );
+    return (
+      <div
+        title={`${withKind(g.event.kind, g.event.title)} · ${dateRange(g.event.start, g.event.end)}`}
+      >
+        {body(e, cls, look, text)}
+      </div>
     );
   };
 
@@ -349,6 +475,29 @@ export function CalendarView({
         )}
       </div>
 
+      <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-sm text-muted-foreground">Show</span>
+        {FILTER_KINDS.map((f) => {
+          const on = !hidden.has(f.id);
+          return (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggleKind(f.id)}
+              className={cn(
+                "flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm",
+                on
+                  ? "border-primary bg-accent font-semibold text-accent-foreground"
+                  : "border-input bg-card text-muted-foreground",
+              )}
+            >
+              <span aria-hidden="true">{on ? "✓" : "○"}</span>
+              {f.name}
+            </button>
+          );
+        })}
+      </div>
       {error && (
         <p role="alert" className="text-warn-ink">
           {error}
@@ -357,51 +506,57 @@ export function CalendarView({
       {!ready && !error && <p>Loading the calendar…</p>}
       {ready && (
         <>
+          {/* Desktop: each week a grid, events as bars across their days (#136). */}
           <section
-            aria-label="Calendar"
+            aria-label={`${monthTitle(month)}: sprints, tickets, team events, time off and holidays`}
             className="hidden overflow-x-auto rounded-xl border border-border bg-card sm:block"
           >
-            <table className="w-full min-w-[980px] table-fixed border-collapse">
-              <caption className="sr-only">
-                {monthTitle(month)}: sprint dates, team events, ticket starts and due dates, time
-                off and holidays
-              </caption>
-              <colgroup>
-                {WEEKDAYS.map((d, i) => (
-                  <col key={d} style={{ width: i < 5 ? "16.66%" : "8.33%" }} />
+            <div className="min-w-[980px]">
+              <div aria-hidden="true" className="grid border-b border-border" style={COLS}>
+                {WEEKDAYS.map((d) => (
+                  <div
+                    key={d}
+                    className="px-3 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                  >
+                    {d}
+                  </div>
                 ))}
-              </colgroup>
-              <thead>
-                <tr className="border-b border-border">
-                  {WEEKDAYS.map((d) => (
-                    <th
-                      key={d}
-                      scope="col"
-                      className="px-3 py-2.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-                    >
-                      {d}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {weeks.map((week) => (
-                  <tr key={week[0]?.date} className="border-b border-[#eef0f3]">
+              </div>
+              {weeks.map((week) => {
+                const dates = week.map((d) => d.date);
+                const { segments, more } = weekSegments(dates, visible);
+                const lanes = Math.min(
+                  VISIBLE_LANES,
+                  Math.max(0, ...segments.map((g) => g.lane + 1)),
+                );
+                return (
+                  <div
+                    key={dates[0]}
+                    role="group"
+                    aria-label={`Week of ${dateRange(dates[0] ?? "", dates[0] ?? "")}`}
+                    className="relative grid border-b border-[#eef0f3]"
+                    style={{
+                      ...COLS,
+                      // Row 1 holds the day numbers (drawn in the cells behind), so it needs its own height.
+                      gridTemplateRows: `30px ${lanes ? `repeat(${lanes}, 46px) ` : ""}auto`,
+                      minHeight: 128,
+                    }}
+                  >
                     {week.map((d, i) => {
-                      const weekend = i >= 5;
                       const outside = !inSprint(d.date);
                       return (
-                        <td
+                        <div
                           key={d.date}
                           {...(d.isToday && { "aria-current": "date" as const })}
                           className={cn(
-                            "h-32 border-r border-[#eef0f3] p-2 align-top",
-                            weekend ? "bg-[#f6f7f9]" : outside && "bg-[#fbfbfc]",
+                            "border-r border-[#eef0f3] px-2 pt-2",
+                            i >= 5 ? "bg-[#f6f7f9]" : outside && "bg-[#fbfbfc]",
                           )}
+                          style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
                         >
                           <span
                             className={cn(
-                              "mb-1 inline-block text-xs font-semibold",
+                              "inline-block text-xs font-semibold",
                               d.isToday
                                 ? "rounded-full bg-primary px-[7px] py-px text-white"
                                 : d.inMonth && !outside
@@ -409,50 +564,104 @@ export function CalendarView({
                                   : "text-muted-foreground",
                             )}
                           >
-                            {d.dayOfMonth === 1
-                              ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
-                              : d.dayOfMonth}
+                            {/* The weekday for screen readers (the header row is visual). */}
+                            <span className="sr-only">{dateRange(d.date, d.date)}</span>
+                            <span aria-hidden="true">
+                              {d.dayOfMonth === 1
+                                ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
+                                : d.dayOfMonth}
+                            </span>
                             {d.isToday && " · Today"}
                           </span>
-                          <ul className="flex flex-col gap-1">
-                            {d.entries.map((e) => entry(e, d.date))}
-                          </ul>
-                        </td>
+                        </div>
                       );
                     })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    {segments
+                      .filter((g) => g.lane < VISIBLE_LANES)
+                      .map((g) => (
+                        <div
+                          key={`${g.event.id}:${g.startCol}`}
+                          className="relative z-10 px-0.5 py-px"
+                          style={{
+                            gridColumn: `${g.startCol} / ${g.endCol + 1}`,
+                            gridRow: g.lane + 2,
+                          }}
+                        >
+                          {bar(g)}
+                        </div>
+                      ))}
+                    {more.map((n, i) =>
+                      n > 0 ? (
+                        <div
+                          key={dates[i]}
+                          className="relative z-10 px-1"
+                          style={{ gridColumn: i + 1, gridRow: lanes + 2 }}
+                        >
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto min-h-11 px-1"
+                            onClick={() => setDayOpen(dates[i] ?? null)}
+                          >
+                            +{n} more
+                            <span className="sr-only">
+                              {" "}
+                              on {dateRange(dates[i] ?? "", dates[i] ?? "")}
+                            </span>
+                          </Button>
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </section>
 
-          {/* Phones get the same month as a list of the days that have something on. */}
+          {/* Phones: an agenda, each item once with its dates. */}
           <ol
-            aria-label={`${monthTitle(month)}, days with events`}
-            className="flex flex-col gap-3 sm:hidden"
+            aria-label={`${monthTitle(month)}, what's on`}
+            className="flex flex-col gap-2 sm:hidden"
           >
-            {days.length === 0 && <li className="text-muted-foreground">Nothing this month.</li>}
-            {days.map((d) => (
-              <li key={d.date} className="rounded-xl border border-border bg-card p-3">
-                <strong className={cn(d.isToday && "text-primary")}>
-                  {new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                    timeZone: "UTC",
-                  })}
-                  {d.isToday && " · Today"}
-                </strong>
-                <ul className="mt-2 flex flex-col gap-1">
-                  {d.entries.map((e) => entry(e, d.date))}
-                </ul>
+            {agenda.length === 0 && <li className="text-muted-foreground">Nothing this month.</li>}
+            {agenda.map((e) => (
+              <li
+                key={e.id}
+                className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3"
+              >
+                <span
+                  className={cn(
+                    "text-sm font-semibold",
+                    e.start <= today && today <= e.end ? "text-primary" : "text-ink-2",
+                  )}
+                >
+                  {dateRange(e.start, e.end)}
+                  {e.start <= today && today <= e.end && " · Today"}
+                </span>
+                <ul>{entry(asEntry(e), e.end)}</ul>
               </li>
             ))}
           </ol>
 
+          <Dialog open={dayOpen !== null} onOpenChange={(o) => !o && setDayOpen(null)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{dayOpen ? dateRange(dayOpen, dayOpen) : ""}</DialogTitle>
+              </DialogHeader>
+              <ul className="flex flex-col gap-1">
+                {dayOpen &&
+                  visible
+                    .filter((e) => e.start <= dayOpen && e.end >= dayOpen)
+                    // A ticket is late by its own due date, not the day opened.
+                    .map((e) => entry(asEntry(e), e.kind === "ticket" ? e.end : dayOpen))}
+              </ul>
+            </DialogContent>
+          </Dialog>
+
           <div className="flex flex-wrap gap-4 text-xs text-ink-2">
-            <Legend style="start" sample="▸ starts" text="Planned start" />
-            <Legend style="due" sample="due" text="Due, still on time" />
+            <Legend style="ticket" sample="core#5 …" text="Ticket, start to due date" />
+            <Legend style="start" sample="▸ starts" text="Planned start (no due date)" />
+            <Legend style="due" sample="due" text="Due (no start date)" />
             <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
             {/* Time off takes its type's look, so only the month's types are listed. */}
             {offTypes.map((t) => (

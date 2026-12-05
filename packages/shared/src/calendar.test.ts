@@ -83,6 +83,15 @@ describe("buildCalendar", () => {
     ]);
   });
 
+  it("gives a ticket with both dates as one span when asked (#136)", () => {
+    const events = buildCalendar({ ...base, ticketSpans: true });
+    // Ticket 1 has both dates: one span, no start or due of its own. Ticket 3 only a due date.
+    expect(events.filter((e) => e.ref).map((e) => [e.kind, e.start, e.end, e.title])).toEqual([
+      ["ticket", "2026-12-01", "2026-12-04", "Ticket 1 (Sam)"],
+      ["due", "2026-12-04", "2026-12-04", "Due: Ticket 3 (Alex)"],
+    ]);
+  });
+
   it("never includes time-off notes", () => {
     expect(JSON.stringify(buildCalendar(base))).not.toContain("hospital");
   });
