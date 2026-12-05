@@ -240,10 +240,14 @@ export async function deleteStandup(
   confirm: (question: string) => boolean,
   group: string,
   date: string,
-  question = DELETE_STANDUP_QUESTION,
+  /** What you wrote ahead (#214), not the posted update. */
+  ahead = false,
 ): Promise<boolean> {
-  if (!confirm(question)) return false;
-  await send("DELETE", `/api/v1/standups/mine?${new URLSearchParams({ group, date })}`);
+  if (!confirm(ahead ? DELETE_AHEAD_QUESTION : DELETE_STANDUP_QUESTION)) return false;
+  await send(
+    "DELETE",
+    `/api/v1/standups/mine?${new URLSearchParams({ group, date, ...(ahead && { ahead: "true" }) })}`,
+  );
   return true;
 }
 

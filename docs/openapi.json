@@ -13557,6 +13557,20 @@
             "required": true,
             "name": "date",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true: delete what you wrote ahead for that day (#214), not yet posted; never the posted one"
+            },
+            "required": false,
+            "description": "true: delete what you wrote ahead for that day (#214), not yet posted; never the posted one",
+            "name": "ahead",
+            "in": "query"
           }
         ],
         "responses": {

@@ -54,7 +54,6 @@ import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
-  DELETE_AHEAD_QUESTION,
   deleteStandup,
   ResponsesForYou,
   responsesForMe,
@@ -392,14 +391,17 @@ export function TodayPage({
     off: offToday,
   });
   const aheadDay = feed?.me.nextDay ?? null;
-  const aheadExisting: Standup | null = feed?.me.ahead
-    ? {
-        ...feed.me.ahead,
-        gitlabUserId: myId,
-        notWorking: false,
-        editedAt: null,
-      }
-    : null;
+  // Prefilled only for the day it was written for: if that's no longer your next standup
+  // day (time off since), the line says so and it can be deleted (#214).
+  const aheadExisting: Standup | null =
+    feed?.me.ahead && feed.me.ahead.date === aheadDay
+      ? {
+          ...feed.me.ahead,
+          gitlabUserId: myId,
+          notWorking: false,
+          editedAt: null,
+        }
+      : null;
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const overdue = overdueFor(context?.items ?? [], me?.username, today);
   // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
@@ -558,15 +560,19 @@ export function TodayPage({
                 </Button>
               </p>
             )}
-            {todo && aheadDay && standupState !== "due" && !editingStandup && !editingAhead && (
-              <AheadLine
-                ahead={feed.me.ahead}
-                day={aheadDay}
-                group={group}
-                onEdit={() => setEditingAhead(true)}
-                onDeleted={loadFeed}
-              />
-            )}
+            {todo &&
+              (aheadDay || feed.me.ahead) &&
+              standupState !== "due" &&
+              !editingStandup &&
+              !editingAhead && (
+                <AheadLine
+                  ahead={feed.me.ahead}
+                  day={aheadDay}
+                  group={group}
+                  onEdit={() => setEditingAhead(true)}
+                  onDeleted={loadFeed}
+                />
+              )}
             {todo && editingAhead && (
               <Button
                 variant="outline"
@@ -622,7 +628,7 @@ export function TodayPage({
                 myId={myId}
                 context={context}
                 existing={aheadExisting}
-                ahead={{ share: feed.me.ahead?.share ?? null }}
+                ahead={{ share: aheadExisting ? (feed.me.ahead?.share ?? null) : null }}
                 onPosted={() => {
                   loadFeed();
                   setEditingAhead(false);
@@ -776,7 +782,8 @@ function AheadLine({
   onDeleted,
 }: {
   ahead: StandupAhead | null;
-  day: string;
+  /** Your next standup day; null when there's none in two weeks. */
+  day: string | null;
   group: string;
   onEdit: () => void;
   onDeleted: () => void;
@@ -784,6 +791,7 @@ function AheadLine({
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   if (!ahead) {
+    if (!day) return null;
     return (
       <p className="text-sm text-muted-foreground">
         Busy when your next standup comes round?{" "}
@@ -797,20 +805,23 @@ function AheadLine({
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-2">
       <span>
         <span aria-hidden="true">✓ </span>
-        Your update for {longDay(ahead.date)} is written: only you see it until that day starts,
-        when it posts.
+        {ahead.date === day
+          ? `Your update for ${longDay(ahead.date)} is written: only you see it until that day starts, when it posts.`
+          : `You wrote an update for ${longDay(ahead.date)}, which isn't one of your working standup days any more: it won't be posted unless that changes.`}
       </span>
       <span className="flex flex-wrap gap-1">
-        <Button variant="link" onClick={onEdit}>
-          Edit<span className="sr-only"> your update for {longDay(ahead.date)}</span>
-        </Button>
+        {ahead.date === day && (
+          <Button variant="link" onClick={onEdit}>
+            Edit<span className="sr-only"> your update for {longDay(ahead.date)}</span>
+          </Button>
+        )}
         <Button
           variant="link"
           disabled={deleting}
           onClick={() => {
             setError(null);
             setDeleting(true);
-            deleteStandup(window.confirm.bind(window), group, ahead.date, DELETE_AHEAD_QUESTION)
+            deleteStandup(window.confirm.bind(window), group, ahead.date, true)
               .then((gone) => gone && onDeleted())
               .catch((err: unknown) =>
                 setError(err instanceof Error ? err.message : "Couldn't delete it"),

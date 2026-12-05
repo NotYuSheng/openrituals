@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  type AuditOutcome,
   addDays,
   clip,
   DEFAULT_PATTERN,
@@ -56,7 +57,7 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
-import type { ReportChange, StoredAhead } from "./store.js";
+import type { ReportChange, Roster, StoredAhead } from "./store.js";
 
 const today = z.iso.date().optional().meta({
   description: "Today in your time zone. Defaults to the server's UTC date",
@@ -198,7 +199,16 @@ const deleteRoute = createRoute({
   tags: ["rituals"],
   summary:
     "Delete your update for a day, with its replies, help, reactions, read receipts and the notifications about them and its mentions (late notices stay) (#203). The sprint's reported RAG goes back to your update before it. Chat posts and ticket comments already sent stay; drafts of them can't be approved",
-  request: { query: z.object({ group: groupParam, date: z.iso.date() }) },
+  request: {
+    query: z.object({
+      group: groupParam,
+      date: z.iso.date(),
+      ahead: z.enum(["true", "false"]).optional().meta({
+        description:
+          "true: delete what you wrote ahead for that day (#214), not yet posted; never the posted one",
+      }),
+    }),
+  },
   responses: { 204: { description: "Deleted" }, ...errors },
 });
 
@@ -718,86 +728,123 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     const { availability } = deps;
     if (!availability) return 0;
     let posted = 0;
+    const audit = async (a: StoredAhead, username: string, outcome: AuditOutcome, detail: string) =>
+      extra.audit
+        ?.add({
+          at: now.toISOString(),
+          gitlabUserId: a.gitlabUserId,
+          username,
+          via: a.agent ? "token" : "browser",
+          agent: a.agent,
+          tokenId: a.tokenId,
+          group: a.groupPath,
+          method: "PUT",
+          path: "/api/v1/standups/mine",
+          action: "Post an update written ahead, on its day",
+          status: outcome === "done" ? 200 : 409,
+          outcome,
+          detail,
+        })
+        .catch((err: Error) =>
+          console.warn("Auditing an update written ahead failed:", err.message),
+        );
     for (const a of await stored(availability.store.allAhead())) {
       try {
         const { standup } = readTeamSettings(
           await stored(availability.store.getSettings(a.groupId)),
         ).settings;
-        const zone = standup.timeZone ?? a.timeZone ?? "UTC";
-        const today = todayIn(zone, now) ?? now.toISOString().slice(0, 10);
+        // The team's time zone, as when it was written (the author's for a team without one).
+        const today = todayIn(aheadZone(standup.timeZone, a.timeZone), now) ?? utcToday(now);
         if (a.date > today) continue;
+        // The team as last seen: who's in it and where their availability lives.
+        const roster = (await stored(availability.store.rosters())).find(
+          (r) => r.groupId === a.groupId,
+        );
+        const rosterTeam = roster ? teamFromRoster(roster) : null;
+        const rosterMe = rosterTeam?.members.find((m) => m.gitlabUserId === a.gitlabUserId);
+        if (!rosterTeam || !rosterMe) continue; // nobody has loaded the team: next run
+        // Posted by hand that day meanwhile: that one stands, and this is dropped (said so).
+        const already = (await stored(availability.store.standups(a.groupId, a.date, a.date))).some(
+          (e) => e.gitlabUserId === a.gitlabUserId,
+        );
+        // Not working that day any more (time off since, other standup days): not posted.
+        // Kept while the day lasts, in case that changes; dropped once it's over.
+        const works =
+          !already &&
+          (await standupDayFrom(
+            availability,
+            rosterTeam,
+            a.gitlabUserId,
+            a.date,
+            a.date,
+            standup.days,
+          )) === a.date;
+        if (!already && !works && a.date === today) continue;
+        if (already || !works) {
+          if (await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date))) {
+            await audit(
+              a,
+              rosterMe.username,
+              "refused",
+              already
+                ? `standup ${a.date} written ahead not posted: an update for that day was posted already`
+                : `standup ${a.date} written ahead not posted: not a working standup day any more`,
+            );
+          }
+          continue;
+        }
+        // As the author, through their latest sign-in; by the group's ID, so a renamed group
+        // still works. Signed out everywhere: the team as last seen, and no sharing.
         const session = (await extra.sessions?.latestForUser(a.gitlabUserId, now)) ?? null;
-        let found: { team: Team; me: Member } | null = null;
+        let found: { team: Team; me: Member } | null = { team: rosterTeam, me: rosterMe };
         if (session) {
           found = await availability.directory
-            .team(session, a.groupPath, { fresh: true })
+            .team(session, String(a.groupId), { fresh: true })
+            .then((t) => (t.team.group.id === a.groupId ? t : null))
             .catch((err) => {
               if (err instanceof NotAMemberError) return null;
               throw err; // GitLab unreachable: next run
             });
-        } else {
-          // Signed out everywhere: the team as last seen, and no sharing.
-          const roster = (await stored(availability.store.rosters())).find(
-            (r) => r.groupId === a.groupId,
-          );
-          const people = (roster?.members ?? []).map((m) => ({
-            ...m,
-            avatarUrl: null,
-            accessLevel: m.lead ? 40 : 30,
-          }));
-          const me = people.find((m) => m.gitlabUserId === a.gitlabUserId);
-          found =
-            roster && me
-              ? {
-                  me,
-                  team: {
-                    group: { id: a.groupId, path: roster.groupPath, name: roster.groupPath },
-                    scope: roster.scope,
-                    topGroupId: null,
-                    members: people,
-                    everyone: people,
-                  },
-                }
-              : null;
         }
+        if (!found) {
+          // Not in the team any more: it isn't theirs to post.
+          if (await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date))) {
+            await audit(
+              a,
+              rosterMe.username,
+              "refused",
+              `standup ${a.date} written ahead not posted: not in the team any more`,
+            );
+          }
+          continue;
+        }
+        // Taken first, so it's posted once; put back if posting fails, for the next run.
         const taken = await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date));
-        if (!taken || !found) continue;
-        // Posted by hand that day meanwhile: that one stands.
-        const already = (await stored(availability.store.standups(a.groupId, a.date, a.date))).some(
-          (e) => e.gitlabUserId === a.gitlabUserId,
-        );
-        if (already) continue;
+        if (!taken) continue;
         const { team, me } = found;
-        const input = { ...taken, notWorking: false };
-        const { said } = await postStandup(
-          availability,
-          session,
-          team,
-          me,
-          a.date,
-          input,
-          taken.milestone,
-        );
+        let said: string[];
+        try {
+          ({ said } = await postStandup(
+            availability,
+            session,
+            team,
+            me,
+            a.date,
+            { ...taken, notWorking: false },
+            taken.milestone,
+          ));
+        } catch (err) {
+          const { updatedAt: _, ...back } = taken;
+          await stored(availability.store.saveAhead(back)).catch(() => undefined);
+          throw err;
+        }
         posted++;
-        await extra.audit
-          ?.add({
-            at: now.toISOString(),
-            gitlabUserId: me.gitlabUserId,
-            username: me.username,
-            via: "browser",
-            agent: null,
-            tokenId: null,
-            group: team.group.path,
-            method: "PUT",
-            path: "/api/v1/standups/mine",
-            action: "Post an update written ahead, on its day",
-            status: 200,
-            outcome: "done",
-            detail: [`standup ${a.date} posted (written ahead)`, ...said].join("; "),
-          })
-          .catch((err: Error) =>
-            console.warn("Auditing an update written ahead failed:", err.message),
-          );
+        await audit(
+          a,
+          me.username,
+          "done",
+          [`standup ${a.date} posted (written ahead)`, ...said].join("; "),
+        );
       } catch (err) {
         console.warn(`Posting an update written ahead (group ${a.groupId}) failed:`, String(err));
       }
@@ -1303,7 +1350,8 @@ export function registerStandupRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
-    const { group, date } = c.req.valid("query");
+    const { group, date, ahead: aheadParam } = c.req.valid("query");
+    const ahead = aheadParam === "true";
     try {
       const { team, me } = await availability.directory.team(session, group);
       // A sprint is weeks, not years: a year back covers the updates before it in its sprint.
@@ -1313,8 +1361,18 @@ export function registerStandupRoutes(
       const mine = (
         await stored(availability.store.standups(team.group.id, from, "9999-12-31"))
       ).filter((e) => e.gitlabUserId === me.gitlabUserId);
-      // Written ahead and not yet posted (#214): nobody else has seen it; it just goes.
-      if (await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date))) {
+      // Written ahead and not yet posted (#214): nobody else has seen it; it just goes. Asked
+      // for by name, so one posted meanwhile is never deleted in its place.
+      if (ahead) {
+        if (!(await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date)))) {
+          return c.json(
+            {
+              error: "not_found",
+              message: "Nothing written ahead for that day: it may have been posted just now",
+            },
+            404,
+          );
+        }
         c.set("auditGroup", team.group.path);
         c.set("auditDetail", `standup ${date} (written ahead) deleted`);
         return c.body(null, 204);
@@ -1483,7 +1541,7 @@ export function registerStandupRoutes(
         }
       }
       if (!isToday) {
-        if (input.notWorking || !input.rag) {
+        if (input.notWorking) {
           return c.json(
             {
               error: "invalid_request",
@@ -1492,27 +1550,30 @@ export function registerStandupRoutes(
             400,
           );
         }
-        // An agent's chat post and comments wait as drafts, which can't wait for a day: written
-        // ahead, it shares only what it may send itself (#128).
-        if (session.via) {
-          for (const kind of ["chat_post", "ticket_comment"] as const) {
-            const asked = kind === "chat_post" ? input.share.chat : input.share.comment;
-            if (asked && agentWrite(session, { standup, ...settings }, kind) !== "write") {
-              return c.json(
-                {
-                  error: "invalid_request",
-                  message:
-                    "An agent can write ahead with sharing only where it may write directly; leave sharing off, or share on the day",
-                },
-                400,
-              );
-            }
-          }
+        if (!input.rag) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: "Say whether your due dates will hold (green, amber or red)",
+            },
+            400,
+          );
         }
+        // An agent's chat post and comments are drafts, or direct writes the team allows now:
+        // neither can wait for a day (the token or the team's rules may change), so an agent
+        // writes ahead without sharing (#128).
+        if (session.via && (input.share.chat || input.share.comment)) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: "An agent can write ahead only without sharing; share it on the day instead",
+            },
+            400,
+          );
+        }
+        // Today where it'll be posted: the team's time zone, else yours (#214).
         const today =
-          yours ??
-          (standup.timeZone ? todayIn(standup.timeZone, now) : null) ??
-          now.toISOString().slice(0, 10);
+          todayIn(aheadZone(standup.timeZone, yours ? (tz ?? null) : null), now) ?? utcToday(now);
         const next = await nextStandupDay(availability, team, me.gitlabUserId, today, standup.days);
         if (date !== next) {
           return c.json(
@@ -1540,6 +1601,8 @@ export function registerStandupRoutes(
             rag: input.rag,
             share: input.share,
             timeZone: yours ? (tz ?? null) : null,
+            agent: session.via?.name ?? null,
+            tokenId: session.via?.id ?? null,
           }),
         );
         c.set("auditGroup", team.group.path);
@@ -1553,8 +1616,6 @@ export function registerStandupRoutes(
           200,
         );
       }
-      // Posting today replaces anything written ahead for it.
-      await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
       const milestone = input.notWorking
         ? null
         : await validMilestone(session, group, input.milestone);
@@ -1567,6 +1628,8 @@ export function registerStandupRoutes(
         input,
         milestone,
       );
+      // Posting today replaces anything written ahead for it.
+      await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
       if (drafted) c.set("auditOutcome", "drafted");
       if (said.length) c.set("auditDetail", said.join("; "));
       return c.json({ ...saved, shared, ahead: false }, 200);
@@ -1580,20 +1643,23 @@ export function registerStandupRoutes(
 /** How far ahead to look for someone's next standup day (#214). */
 const AHEAD_DAYS = 14;
 
+/** Where "today" is judged for writing and posting ahead (#214): the team's, else the author's. */
+const aheadZone = (team: string | null, author: string | null) => team ?? author ?? "UTC";
+const utcToday = (now: Date) => now.toISOString().slice(0, 10);
+
 /**
- * Someone's next standup day after `today` (#214): a day that's one of their standup days and
- * that they work (not off for time off, a holiday or their pattern), within two weeks.
+ * Someone's first standup day from `first` to `last` (#214): one of their standup days that
+ * they work (not off for time off, a holiday or their pattern); null when there's none.
  */
-async function nextStandupDay(
+async function standupDayFrom(
   availability: AvailabilityDeps,
   team: Team,
   userId: number,
-  today: string,
+  first: string,
+  last: string,
   teamDays: readonly boolean[],
 ): Promise<string | null> {
   const scope = await scopeOf(availability, team);
-  const last = addDays(today, AHEAD_DAYS);
-  const first = addDays(today, 1);
   const { paths, own } = await teamHolidays(availability, team);
   const [patterns, ownDays, timeOff, holidays] = await stored(
     Promise.all([
@@ -1616,6 +1682,39 @@ async function nextStandupDay(
     if (day.available > 0) return d;
   }
   return null;
+}
+
+/** Someone's next standup day after `today`, within two weeks (#214). */
+const nextStandupDay = (
+  availability: AvailabilityDeps,
+  team: Team,
+  userId: number,
+  today: string,
+  teamDays: readonly boolean[],
+) =>
+  standupDayFrom(
+    availability,
+    team,
+    userId,
+    addDays(today, 1),
+    addDays(today, AHEAD_DAYS),
+    teamDays,
+  );
+
+/** The team as last seen (#183), for work done with nobody signed in (#214). */
+function teamFromRoster(roster: Roster): Team {
+  const people = roster.members.map((m) => ({
+    ...m,
+    avatarUrl: null,
+    accessLevel: m.lead ? 40 : 30,
+  }));
+  return {
+    group: { id: roster.groupId, path: roster.groupPath, name: roster.groupPath },
+    scope: roster.scope,
+    topGroupId: null,
+    members: people,
+    everyone: people,
+  };
 }
 
 /** An update written ahead, shaped like a posted one (not yet posted, so no times). */

@@ -9,6 +9,9 @@ create table standups_ahead (
   input          jsonb not null,
   -- The author's time zone when written, for a team that hasn't set one.
   time_zone      text,
+  -- The agent (token) that wrote it, for the audit log when it's posted; null from a browser.
+  agent          text,
+  token_id       text,
   updated_at     timestamptz not null default now(),
   primary key (group_id, gitlab_user_id)
 );

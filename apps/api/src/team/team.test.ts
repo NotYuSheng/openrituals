@@ -2286,12 +2286,61 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       rag: "green",
       share: { chat: false, comment: false },
       timeZone: tz,
+      agent: null,
+      tokenId: null,
     });
-    expect(
-      (await as("sam").send("DELETE", "/api/v1/standups/mine?group=my-team&date=2026-11-25"))
-        .status,
-    ).toBe(204);
+    const del = (q: string) =>
+      as("sam").send("DELETE", `/api/v1/standups/mine?group=my-team&date=2026-11-25${q}`);
+    expect((await del("&ahead=true")).status).toBe(204);
     expect((await feed("sam", "2026-11-24")).me.ahead).toBeNull();
+    // Asked to delete what was written ahead, but it was posted meanwhile: the posted one stays.
+    expect((await del("&ahead=true")).status).toBe(404);
+    expect(
+      (
+        await as("sam").send(
+          "DELETE",
+          "/api/v1/standups/mine?group=my-team&date=2026-11-24&ahead=true",
+        )
+      ).status,
+    ).toBe(404);
+    expect((await feed("jordan", "2026-11-24")).entries).toHaveLength(1);
+    // No status: said so, not "time off".
+    const noRag = await as("sam").send("PUT", P("2026-11-24"), { done: "a", next: "b" });
+    expect(noRag.status).toBe(400);
+  });
+
+  it("doesn't post an update written ahead for a day the author no longer works (#214)", async () => {
+    const { as, store, sessions, standups } = await setup();
+    const P = "/api/v1/standups/mine?group=my-team&date=2026-11-24&tz=Europe/London";
+    expect(
+      (await as("sam").send("PUT", P, { done: "a", next: "@alex b", rag: "green" })).status,
+    ).toBe(200);
+    // Then Sam takes Tuesday off.
+    const samId = (
+      await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json()
+    ).me.gitlabUserId;
+    await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      ...exam(samId),
+      startDate: "2026-11-24",
+      endDate: "2026-11-24",
+    });
+    const feed = async () =>
+      (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json();
+    // Still there for Sam to see and delete; the next day has moved on.
+    expect((await feed()).me).toMatchObject({
+      nextDay: "2026-11-25",
+      ahead: { date: "2026-11-24" },
+    });
+    // Not posted on the day, and kept while it lasts.
+    expect(await standups.publishAhead(new Date("2026-11-24T09:00:00Z"), { sessions })).toBe(0);
+    expect((await feed()).me.ahead).toMatchObject({ date: "2026-11-24" });
+    // Dropped once it's over; nobody was told.
+    expect(await standups.publishAhead(new Date("2026-11-25T09:00:00Z"), { sessions })).toBe(0);
+    expect((await feed()).me.ahead).toBeNull();
+    expect((await (await as("alex").get("/api/v1/notifications")).json()).notifications).toEqual(
+      [],
+    );
+    expect(await store.standups((await feed()).group.id, "2026-11-24", "2026-11-24")).toEqual([]);
   });
 
   it("keeps an agent's sharing off for an update written ahead (#214)", async () => {
@@ -2311,6 +2360,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         body: JSON.stringify({ done: "a", next: "b", rag: "green", share }),
       });
     expect((await put({ chat: true, comment: false })).status).toBe(400);
+    expect((await put({ chat: false, comment: true })).status).toBe(400);
     expect((await put({ chat: false, comment: false })).status).toBe(200);
   });
 

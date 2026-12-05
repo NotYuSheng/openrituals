@@ -753,6 +753,8 @@ describe.skipIf(!url)("Postgres", () => {
       rag: "amber" as const,
       share: { chat: true, comment: false },
       timeZone: "Europe/London",
+      agent: "claude-code",
+      tokenId: "t1",
     };
     expect(await store.aheadOf(22, 32)).toBeNull();
     await store.saveAhead(a);
@@ -764,7 +766,11 @@ describe.skipIf(!url)("Postgres", () => {
     });
     expect((await store.allAhead()).filter((x) => x.groupId === 22)).toHaveLength(1);
     expect(await store.takeAhead(22, 32, "2026-11-24")).toBeNull(); // another day
-    expect(await store.takeAhead(22, 32, "2026-11-25")).toMatchObject({ share: { chat: true } });
+    expect(await store.takeAhead(22, 32, "2026-11-25")).toMatchObject({
+      share: { chat: true },
+      agent: "claude-code",
+      tokenId: "t1",
+    });
     expect(await store.takeAhead(22, 32, "2026-11-25")).toBeNull(); // once
   });
 

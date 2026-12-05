@@ -45,6 +45,9 @@ export interface StoredAhead extends StandupAhead {
   groupPath: string;
   gitlabUserId: number;
   timeZone: string | null;
+  /** The agent (token) that wrote it, for the audit log when it's posted; null from a browser. */
+  agent: string | null;
+  tokenId: string | null;
 }
 
 /** What deleting an update does to the sprint's reported RAG (#203). */
@@ -1165,12 +1168,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async saveAhead(a: Omit<StoredAhead, "updatedAt">) {
     const [row] = await this.sql<AheadRow[]>`
-      insert into standups_ahead (group_id, gitlab_user_id, group_path, date, input, time_zone)
+      insert into standups_ahead (group_id, gitlab_user_id, group_path, date, input, time_zone,
+        agent, token_id)
       values (${a.groupId}, ${a.gitlabUserId}, ${a.groupPath}, ${a.date}::date,
-        ${this.sql.json(aheadInput(a) as never)}, ${a.timeZone})
+        ${this.sql.json(aheadInput(a) as never)}, ${a.timeZone}, ${a.agent}, ${a.tokenId})
       on conflict (group_id, gitlab_user_id) do update set group_path = excluded.group_path,
         date = excluded.date, input = excluded.input, time_zone = excluded.time_zone,
-        updated_at = now()
+        agent = excluded.agent, token_id = excluded.token_id, updated_at = now()
       returning ${this.sql.unsafe(AHEAD_COLUMNS)}`;
     return fromAheadRow(row as AheadRow);
   }
@@ -2041,7 +2045,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const a = this.#ahead.get(key);
     if (!a || a.date !== date) return null;
     this.#ahead.delete(key);
-    return a;
+    return structuredClone(a);
   }
 
   readonly #standups = new Map<string, Standup & { groupId: number }>();
@@ -2404,7 +2408,7 @@ function summarise(
 const strip = ({ scope: _, ...t }: TimeOff & { scope: string }): TimeOff => ({ ...t });
 
 const AHEAD_COLUMNS =
-  "group_id, gitlab_user_id, group_path, date::text as date, input, time_zone, updated_at";
+  "group_id, gitlab_user_id, group_path, date::text as date, input, time_zone, agent, token_id, updated_at";
 
 interface AheadRow {
   group_id: string;
@@ -2413,6 +2417,8 @@ interface AheadRow {
   date: string;
   input: Omit<StandupAhead, "date" | "updatedAt">;
   time_zone: string | null;
+  agent: string | null;
+  token_id: string | null;
   updated_at: Date;
 }
 
@@ -2437,5 +2443,7 @@ const fromAheadRow = (r: AheadRow): StoredAhead => ({
   gitlabUserId: Number(r.gitlab_user_id),
   groupPath: r.group_path,
   timeZone: r.time_zone,
+  agent: r.agent,
+  tokenId: r.token_id,
   updatedAt: r.updated_at.toISOString(),
 });
