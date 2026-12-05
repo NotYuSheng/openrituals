@@ -497,8 +497,7 @@ function Patterns({
 }) {
   const rows = buildGrid(data, today).rows;
   const mark = (v: number) => (v === 1 ? "Works" : v === 0.5 ? "Half" : "Off");
-  // Saturday and Sunday only when someone works them.
-  const shown = rows.some((r) => r.person.pattern[5] || r.person.pattern[6]) ? 7 : 5;
+  // All seven days, so it's clear the weekend can be set too (each person's own value shows).
   return (
     <section
       aria-labelledby="pat-h"
@@ -517,7 +516,7 @@ function Patterns({
               <th scope="col" className="px-2 py-1.5 font-semibold">
                 Person
               </th>
-              {DAYS.slice(0, shown).map((d) => (
+              {DAYS.map((d) => (
                 <th key={d} scope="col" className="px-2 py-1.5 font-semibold">
                   {d}
                 </th>
@@ -536,7 +535,7 @@ function Patterns({
                 <th scope="row" className="px-2 py-2 text-left font-semibold">
                   {r.person.name}
                 </th>
-                {r.person.pattern.slice(0, shown).map((v, i) => (
+                {r.person.pattern.map((v, i) => (
                   <td
                     key={i}
                     className={cn(
