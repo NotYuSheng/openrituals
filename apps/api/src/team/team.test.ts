@@ -3368,7 +3368,11 @@ describe("ritual assistance (#145)", () => {
         id: q.id,
         question: q.question,
         answer:
-          q.id === "product" ? "Reliable imports for every customer" : (q.choices[0] ?? "None"),
+          q.id === "product"
+            ? "Reliable imports for every customer"
+            : q.id === "focus"
+              ? "Sam's import retries"
+              : (q.choices[0] ?? "None"),
       }),
     );
     const res = await as("sam").send("POST", `/api/v1/assist/goal/suggest?${plans}`, { answers });
@@ -3387,6 +3391,8 @@ describe("ritual assistance (#145)", () => {
     // The answers go with it.
     expect(body.sent).toContain("The lead said:");
     expect(body.sent).toContain("Reliable imports for every customer");
+    // Names in the answers are replaced too (names are off).
+    expect(body.sent).not.toMatch(/\bSam\b/);
     // Names replaced by default.
     expect(sent[0]).not.toMatch(/\b(Sam|Alex|Jordan)\b/);
     const check = await (
@@ -3415,7 +3421,7 @@ describe("ritual assistance (#145)", () => {
 
   it("asks nothing once the team has its product goal and priorities, and keeps only real tickets (#225)", async () => {
     const { llm, sent } = fake(
-      '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We’ll know it’s met when a 10k-row import survives a network drop","serves":["my-team/core#1","my-team/nope#9"]}]}',
+      '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We’ll know it’s met when a 10k-row import survives a network drop","serves":["my-team/core#1","core#2","my-team/nope#9"]}]}',
     );
     const { as } = await setup({ llm });
     await on(as, { planning: true });
@@ -3432,13 +3438,19 @@ describe("ritual assistance (#145)", () => {
       answer: "Nothing fixed",
     }));
     expect(first.questions.map((q: { id: string }) => q.id)).not.toContain("product");
+    // A bad answer is left out on its own; the plan shown still counts.
     const body = await (
-      await as("sam").send("POST", `/api/v1/assist/goal/suggest?${plans}`, { answers })
+      await as("sam").send("POST", `/api/v1/assist/goal/suggest?${plans}`, {
+        answers: [...answers, { id: "x", question: "q", answer: "y".repeat(600) }],
+        items: [{ ref: "my-team/core#2", assignees: [] }],
+      })
     ).json();
+    expect(sent.at(-1)).toMatch(/core#2 [^\n]*\(planned/);
     expect(body.options[0]).toMatchObject({
       goal: "Our focus is reliable imports",
       measure: "A 10k-row import survives a network drop",
-      serves: ["my-team/core#1"],
+      // Short references are matched to the full ones; made-up ones dropped.
+      serves: ["my-team/core#1", "my-team/core#2"],
     });
     expect(sent.at(-1)).toContain(
       "Product goal (what the product is working towards): Imports customers can trust",

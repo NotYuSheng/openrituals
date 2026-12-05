@@ -6997,10 +6997,41 @@
             },
             "maxItems": 300,
             "description": "The plan's tickets as shown, saved or not; without, the saved plan"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalAnswer"
+            },
+            "maxItems": 6,
+            "description": "Answers given to the goal coach (#225), for context"
           }
         },
         "required": [
           "goal"
+        ]
+      },
+      "GoalAnswer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "answer"
         ]
       },
       "Tidy": {

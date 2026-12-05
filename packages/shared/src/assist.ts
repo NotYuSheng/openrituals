@@ -99,6 +99,11 @@ export const GoalCheckInputSchema = z
       .max(300)
       .optional()
       .meta({ description: "The plan's tickets as shown, saved or not; without, the saved plan" }),
+    answers: z
+      .array(z.lazy(() => GoalAnswerSchema))
+      .max(6)
+      .optional()
+      .meta({ description: "Answers given to the goal coach (#225), for context" }),
   })
   .meta({ id: "GoalCheckInput" });
 

@@ -118,7 +118,7 @@ because customers lose data on retries; we'll know when a 10k-row import survive
 Answer with JSON only.`;
 
 /** What makes a label say how much a ticket matters (priority::P1, P1, priority-high, …). */
-const PRIORITY = /(^|[:/_ -])(p[0-4]|priority|prio|critical|urgent|high|low)([:/_ -]|$)/i;
+const PRIORITY = /^(priority|prio)([:/_ -]|$)|(^|[:/_ -])p[0-4]([:/_ -]|$)/i;
 
 const hours = (seconds: number) => Math.round((seconds / 3600) * 10) / 10;
 
@@ -378,9 +378,18 @@ export function registerAssistRoutes(
 
   /** The plan as it is on screen (sent by the page), saved or not; none: as saved. */
   async function shownPlan(c: Context<{ Variables: AuthVariables }>) {
-    const raw = await c.req.json().catch(() => null);
-    const parsed = ShownPlanSchema.safeParse(raw ?? {});
-    return parsed.success ? parsed.data : {};
+    const raw = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    // The plan as shown and the answers are read apart, so a bad answer never drops the plan:
+    // each answer that doesn't fit is left out on its own.
+    const { answers: rawAnswers, ...rest } = raw;
+    const parsed = ShownPlanSchema.omit({ answers: true }).safeParse(rest);
+    const answers = (Array.isArray(rawAnswers) ? rawAnswers : [])
+      .flatMap((a) => {
+        const ok = GoalAnswerSchema.safeParse(a);
+        return ok.success ? [ok.data] : [];
+      })
+      .slice(0, 6);
+    return { ...(parsed.success ? parsed.data : {}), answers };
   }
 
   /** Another route's answer, as the caller; null when it can't be had (it's only context). */
@@ -398,20 +407,38 @@ export function registerAssistRoutes(
    * The sprint before this one, in a line (#225): its goal, and planned vs delivered from its
    * session's numbers. Null when there's none or it can't be read.
    */
+  // The last-sprint line, per person, group and sprint, for a few minutes: it changes slowly and
+  // takes three requests to work out.
+  const lastSprintCache = new Map<string, { at: number; line: string | null }>();
   async function lastSprint(
     c: Context<{ Variables: AuthVariables }>,
     group: string,
     p: PlanningResponse,
+    milestones: Promise<unknown>,
   ): Promise<string | null> {
-    const list = MilestonesResponseSchema.safeParse(
-      await internal(c, `/api/v1/milestones?${new URLSearchParams({ group })}`),
-    );
+    const key = `${c.get("session")?.gitlabUserId}|${group}|${p.milestone.id}`;
+    const hit = lastSprintCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.line;
+    const list = MilestonesResponseSchema.safeParse(await milestones);
     if (!list.success) return null;
-    const before = p.milestone.startDate ?? p.milestone.dueDate;
+    // Sprints have both dates (a release milestone usually doesn't); the one that ended last
+    // before this one started, counting one that ends the day this starts.
+    const start = p.milestone.startDate ?? p.milestone.dueDate;
     const prev = list.data.milestones
-      .filter((m) => m.id !== p.milestone.id && m.dueDate && before && m.dueDate < before)
+      .filter(
+        (m) =>
+          m.id !== p.milestone.id &&
+          m.startDate &&
+          m.dueDate &&
+          start &&
+          m.dueDate <= start &&
+          m.startDate < start,
+      )
       .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""))[0];
-    if (!prev) return null;
+    if (!prev) {
+      lastSprintCache.set(key, { at: Date.now(), line: null });
+      return null;
+    }
     const q = new URLSearchParams({ group, milestone: prev.id });
     const [session, plan] = await Promise.all([
       internal(c, `/api/v1/sessions?${q}`).then((v) => SessionStateSchema.safeParse(v)),
@@ -428,7 +455,10 @@ export function registerAssistRoutes(
         : null,
     ].filter(Boolean);
     const carried = p.candidates.filter((t) => t.carryOver).length;
-    return `Last sprint (${prev.title}): ${parts.join("; ")}.${carried ? ` ${carried} ticket(s) carried over into this one.` : ""}`;
+    const line = `Last sprint (${prev.title}): ${parts.join("; ")}.${carried ? ` ${carried} ticket(s) carried over into this one.` : ""}`;
+    if (lastSprintCache.size > 1000) lastSprintCache.clear();
+    lastSprintCache.set(key, { at: Date.now(), line });
+    return line;
   }
 
   async function ask(
@@ -490,25 +520,38 @@ export function registerAssistRoutes(
   app.openapi(suggestRoute, async (c) => {
     const q = c.req.valid("query");
     try {
-      const { llm, includeNames, productGoal } = await ready(c, q.group, "planning");
+      const { llm, includeNames, productGoal, people } = await ready(c, q.group, "planning");
       const shown = await shownPlan(c);
+      // The milestone list alongside the plan, for the last-sprint line.
+      const milestones = internal(
+        c,
+        `/api/v1/milestones?${new URLSearchParams({ group: q.group })}`,
+      );
       const p = await plan(c, q);
       const answers = shown.answers ?? [];
       // What it needs and doesn't know: asked first, all at once, before anything is sent.
       const questions = goalQuestions(p, productGoal, answers, shown.items);
       if (questions.length) return c.json({ options: [], questions, sent: "" }, 200);
+      // Free text (answers, goals) can name people: aliased too, unless the team sends names.
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      const last = await lastSprint(c, q.group, p, milestones);
       const sent = describeSprint(p, includeNames, shown, {
-        productGoal,
-        lastSprint: await lastSprint(c, q.group, p),
-        answers: answers.map((a) => `${a.question} ${a.answer}`),
+        productGoal: hide(productGoal),
+        lastSprint: last && hide(last),
+        answers: answers.map((a) => hide(`${a.question} ${a.answer}`)),
       });
       const answer = (await ask(
         llm,
         COACH,
-        `${sent}\n\nSuggest 2 or 3 sprint goals for this sprint, each serving the product goal and fitting the capacity. Reply as JSON: {"options":[{"goal":"Our focus is …, one sentence, an outcome","why":"why it matters now, one sentence","measure":"we'll know it's met when …, one sentence","serves":["the ticket references that serve it"]}]}`,
+        `${sent}\n\nSuggest 2 or 3 sprint goals for this sprint, each serving the product goal and fitting the capacity. Reply as JSON: {"options":[{"goal":"Our focus is …, one sentence, an outcome","why":"why it matters now, one sentence","measure":"we'll know it's met when …, one sentence","serves":["the ticket references that serve it, copied exactly as listed"]}]}`,
         "options",
       )) as { options?: Record<string, unknown>[] };
-      const known = new Set(p.candidates.map((t) => t.ref));
+      // Only tickets that are really there; a short reference (core#1) for the full one.
+      const refs = p.candidates.map((t) => t.ref);
+      const full = (r: string) =>
+        refs.includes(r)
+          ? r
+          : refs.find((x) => x.endsWith(`/${r}`) || x.split("/").slice(-1)[0] === r);
       const options: GoalOption[] = (Array.isArray(answer.options) ? answer.options : [])
         .filter((o) => o && typeof o === "object" && typeof o.goal === "string" && o.goal.trim())
         .slice(0, 3)
@@ -524,10 +567,13 @@ export function registerAssistRoutes(
             )
             .replace(/^\w/, (ch) => ch.toUpperCase()),
           // Only tickets that are really there.
-          serves: (Array.isArray(o.serves) ? o.serves : [])
-            .map((r) => String(r).trim())
-            .filter((r) => known.has(r))
-            .slice(0, 30),
+          serves: [
+            ...new Set(
+              (Array.isArray(o.serves) ? o.serves : [])
+                .map((r) => full(String(r).trim()))
+                .filter((r): r is string => Boolean(r)),
+            ),
+          ].slice(0, 30),
         }));
       if (!options.length)
         throw new AssistFailure(502, "model_failed", "The model suggested no goals");
@@ -539,10 +585,20 @@ export function registerAssistRoutes(
 
   app.openapi(checkRoute, async (c) => {
     const q = c.req.valid("query");
-    const { goal, items } = c.req.valid("json");
+    const { goal, items, answers } = c.req.valid("json");
     try {
-      const { llm, includeNames, productGoal } = await ready(c, q.group, "planning");
-      const sent = `${describeSprint(await plan(c, q), includeNames, { goal, items }, { productGoal })}\n\nGoal to check: ${goal}`;
+      const { llm, includeNames, productGoal, people } = await ready(c, q.group, "planning");
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      // The coach's answers (#225), so "aligned" is judged with the direction the lead gave.
+      const sent = `${describeSprint(
+        await plan(c, q),
+        includeNames,
+        { goal, items },
+        {
+          productGoal: hide(productGoal),
+          answers: (answers ?? []).map((a) => hide(`${a.question} ${a.answer}`)),
+        },
+      )}\n\nGoal to check: ${hide(goal)}`;
       const answer = (await ask(
         llm,
         COACH,

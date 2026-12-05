@@ -410,6 +410,8 @@ export function PlanView({ group }: { group: string }) {
           </div>
           {assist?.available && assist.planning && (
             <GoalCoach
+              // Answers belong to a sprint: a new one starts afresh.
+              key={milestone}
               group={group}
               milestone={milestone}
               today={today}

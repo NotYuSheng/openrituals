@@ -100,7 +100,7 @@ export function GoalCoach({
         setOptions(null);
         setCheck(
           GoalCheckSchema.parse(
-            await send("POST", `/api/v1/assist/goal/check?${q}`, { goal, items }),
+            await send("POST", `/api/v1/assist/goal/check?${q}`, { goal, items, answers }),
           ),
         );
       }
@@ -134,7 +134,15 @@ export function GoalCoach({
         </Button>
       </div>
       <p aria-live="polite" className="sr-only">
-        {busy ? "Asking the model…" : options ? "Suggestions ready." : check ? "Check ready." : ""}
+        {busy
+          ? "Asking the model…"
+          : options?.questions.length
+            ? "A few questions first."
+            : options
+              ? "Suggestions ready."
+              : check
+                ? "Check ready."
+                : ""}
       </p>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
