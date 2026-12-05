@@ -203,9 +203,10 @@ describe("time-off types (#95)", () => {
     }
   });
 
-  it("keeps the mark at 4.5:1 against a patterned cell's second colour too (#150)", () => {
+  it("draws stripes and dots that stand out from every fill (#150)", () => {
+    // The mark keeps ink-on-fill contrast (a fill halo); the pattern must be visible too.
     for (const [name, c] of Object.entries(TIME_OFF_COLOURS)) {
-      expect(ratio(c.ink, patternSecond(c)), name).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(c.fill, patternSecond(c)), name).toBeGreaterThanOrEqual(4.5);
     }
   });
 

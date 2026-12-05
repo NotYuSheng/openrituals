@@ -956,7 +956,7 @@
             "enum": [
               "solid",
               "hatched",
-              "reverse",
+              "crossed",
               "dotted",
               "outline",
               "dashed"
@@ -1077,7 +1077,7 @@
                   "enum": [
                     "solid",
                     "hatched",
-                    "reverse",
+                    "crossed",
                     "dotted",
                     "outline",
                     "dashed"
@@ -5018,7 +5018,7 @@
                 "enum": [
                   "solid",
                   "hatched",
-                  "reverse",
+                  "crossed",
                   "dotted",
                   "outline",
                   "dashed"

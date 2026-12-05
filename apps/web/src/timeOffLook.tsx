@@ -10,30 +10,34 @@ import { cn } from "@/lib/utils";
 export function typeStyle(t: Pick<TimeOffType, "colour" | "pattern">): CSSProperties {
   const c = TIME_OFF_COLOURS[t.colour] ?? TIME_OFF_COLOURS.grey;
   const lightInk = c.ink === "#ffffff";
-  if (t.pattern === "outline" || t.pattern === "dashed") {
+  if (t.pattern === "outline") {
     // On white, the mark takes the darker of ink and line.
     return {
       background: "#ffffff",
       color: lightInk ? c.line : c.ink,
-      border: `2px ${t.pattern === "dashed" ? "dashed" : "solid"} ${c.line}`,
+      border: `2px solid ${c.line}`,
     };
   }
-  // Stripes and dots stay behind the mark's contrast: light ink pairs with the dark line colour.
-  const other = patternSecond(c);
-  if (t.pattern === "hatched" || t.pattern === "reverse") {
-    const angle = t.pattern === "hatched" ? 135 : 45;
-    return {
-      background: `repeating-linear-gradient(${angle}deg, ${c.fill} 0 5px, ${other} 5px 10px)`,
-      color: c.ink,
-      border: `1px solid ${c.line}`,
-    };
+  if (t.pattern === "dashed") {
+    // On the fill, so it never looks like an empty (non-working) day.
+    return { background: c.fill, color: c.ink, border: `2px dashed ${c.ink}` };
   }
+  // Thin stripes and dots in the ink stand out from the fill; a halo of the fill around the
+  // letters keeps the mark at its fill contrast wherever it crosses them.
+  const ink = patternSecond(c);
+  const halo = `0 0 2px ${c.fill}, 0 0 2px ${c.fill}, 0 0 3px ${c.fill}`;
+  const stripes = (angle: number) =>
+    `repeating-linear-gradient(${angle}deg, transparent 0 5px, ${ink} 5px 6.5px)`;
+  const patterned = (background: string): CSSProperties => ({
+    background,
+    color: c.ink,
+    textShadow: halo,
+    border: `1px solid ${c.line}`,
+  });
+  if (t.pattern === "hatched") return patterned(`${stripes(135)}, ${c.fill}`);
+  if (t.pattern === "crossed") return patterned(`${stripes(135)}, ${stripes(45)}, ${c.fill}`);
   if (t.pattern === "dotted") {
-    return {
-      background: `radial-gradient(${other} 1.5px, transparent 1.6px) 0 0 / 6px 6px, ${c.fill}`,
-      color: c.ink,
-      border: `1px solid ${c.line}`,
-    };
+    return patterned(`radial-gradient(${ink} 1.2px, transparent 1.4px) 0 0 / 6px 6px, ${c.fill}`);
   }
   return { background: c.fill, color: c.ink, border: `1px solid ${c.line}` };
 }

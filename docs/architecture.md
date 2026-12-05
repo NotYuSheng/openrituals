@@ -89,7 +89,7 @@ its availability is kept on its own, then merged into the organisation's.
 
 Time-off **types** (#95) belong to the same organisation-wide scope: each has a name, a one-
 or two-character mark for calendar cells, a colour from a fixed palette (every colour keeps
-its mark at 4.5:1) and a pattern (solid, hatched or outline), so types never depend on colour
+its mark at 4.5:1) and a pattern (solid, hatched, crossed, dotted, outline or dashed), so types never depend on colour
 alone. A new organisation starts with Leave, Sick leave, Training and Other; organisations
 from before #95 keep the six fixed kinds they had. Leads of the group that owns the scope
 (the top-level group) change them in Settings or with `PUT

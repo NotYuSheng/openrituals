@@ -41,21 +41,23 @@ export type TimeOffColour = keyof typeof TIME_OFF_COLOURS;
 const COLOUR_KEYS = Object.keys(TIME_OFF_COLOURS) as [TimeOffColour, ...TimeOffColour[]];
 
 /**
- * Solid fill, diagonal hatching (either way), dots, or just an outline on white (solid or
- * dashed, e.g. for tentative time off).
+ * Solid fill, diagonal hatching, crossed hatching, dots, an outline on white, or a dashed
+ * edge on the fill (e.g. for tentative time off).
  */
 export const TIME_OFF_PATTERNS = [
   "solid",
   "hatched",
-  "reverse",
+  "crossed",
   "dotted",
   "outline",
   "dashed",
 ] as const;
 
-/** What a patterned cell's second colour is: the mark keeps 4.5:1 against it too (tested). */
-export const patternSecond = (c: { ink: string; line: string }) =>
-  c.ink === "#ffffff" ? c.line : "#ffffff";
+/**
+ * The colour stripes and dots are drawn in: the ink, so they always stand out from the fill
+ * (4.5:1, tested). The mark keeps its contrast by a halo of the fill around its letters.
+ */
+export const patternSecond = (c: { ink: string }) => c.ink;
 export type TimeOffPattern = (typeof TIME_OFF_PATTERNS)[number];
 
 /** Most types a team adds itself (the editor's limit). */

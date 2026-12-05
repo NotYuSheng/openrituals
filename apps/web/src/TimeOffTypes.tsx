@@ -38,7 +38,7 @@ const COLOUR_NAMES: Record<TimeOffColour, string> = {
 const PATTERN_NAMES: Record<TimeOffPattern, string> = {
   solid: "Solid",
   hatched: "Hatched",
-  reverse: "Hatched the other way",
+  crossed: "Crossed",
   dotted: "Dotted",
   dashed: "Dashed outline",
   outline: "Outline",
