@@ -39,6 +39,7 @@ import {
   startOfWeek,
 } from "./availabilityLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
+import { useUrlRequest } from "./nav.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
 import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
@@ -117,6 +118,13 @@ export function comingUp(data: AvailabilityResponse, today: string) {
 export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const today = localToday();
   const [from, setFrom] = useState(() => startOfWeek(today));
+  // A link can ask for a week (?week=, e.g. from a Calendar entry): open it once (#136).
+  const [wantedWeek, weekDone] = useUrlRequest("week", "availability");
+  useEffect(() => {
+    if (!wantedWeek) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(wantedWeek)) setFrom(startOfWeek(wantedWeek));
+    weekDone();
+  }, [wantedWeek, weekDone]);
   const to = addDays(from, WEEKS * 7 - 1);
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);

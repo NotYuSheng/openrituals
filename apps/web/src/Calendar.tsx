@@ -673,9 +673,12 @@ export function CalendarView({
                       <dt className="font-semibold">What</dt>
                       <dd className="flex items-center gap-1.5">
                         {detail.timeOffType && <TypeSwatch type={detail.timeOffType} />}
-                        {detail.timeOffType?.name ?? detail.title}
-                        {/morning|afternoon/.test(detail.title) &&
-                          ` (${detail.title.match(/morning|afternoon/)?.[0]})`}
+                        {detail.timeOffType?.name ?? "Time off"}
+                        {detail.portion === "am"
+                          ? " (morning)"
+                          : detail.portion === "pm"
+                            ? " (afternoon)"
+                            : ""}
                       </dd>
                     </>
                   ) : (
@@ -688,27 +691,28 @@ export function CalendarView({
                   <dd>{dateRange(detail.start, detail.end)}</dd>
                 </dl>
               )}
-              <p className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
+              <DialogDescription className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
                 {detail?.kind === "holiday" ? (
                   "It counts as a day off for everyone. Leads manage holiday calendars below the month."
                 ) : (
                   <>
                     It counts in capacity.{" "}
                     <a
-                      href={pageHref("availability", group)}
+                      // Opens Availability on the week the time off starts in.
+                      href={pageHref("availability", group, { week: detail?.start ?? "" })}
                       onClick={(ev) => {
                         if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)
                           return;
                         ev.preventDefault();
                         setDetail(null);
-                        openPage("availability", group);
+                        openPage("availability", group, { week: detail?.start ?? "" });
                       }}
                     >
                       See it on Availability
                     </a>
                   </>
                 )}
-              </p>
+              </DialogDescription>
             </DialogContent>
           </Dialog>
 
