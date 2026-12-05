@@ -73,13 +73,18 @@ export function threadItems(responses: readonly StandupResponse[]): StandupRespo
 
 /** The first line of a comment, plain and short, for a reply's quote (#206). */
 export function quoteLine(text: string, n = 90): string {
-  const line =
-    text
-      .split("\n")
-      .map((l) => l.replace(/^[>#\-*\s]+/, "").trim())
-      .find(Boolean) ?? "";
-  const plain = line.replace(/[*_`~]/g, "");
-  return plain.length > n ? `${plain.slice(0, n - 1)}…` : plain;
+  // Each line made plain first, so a code fence or a lone "**" isn't taken for the first line.
+  const plain = (l: string) =>
+    l
+      .replace(/^[>#\-*+\s]+/, "")
+      .replace(/[*`~]/g, "")
+      // Underscores as emphasis only, not inside words (user_id stays).
+      .replace(/(^|\W)_+|_+(?=\W|$)/g, "$1")
+      .trim();
+  const line = text.split("\n").map(plain).find(Boolean) ?? "";
+  // Cut by characters, never inside an emoji.
+  const chars = Array.from(line);
+  return chars.length > n ? `${chars.slice(0, n - 1).join("")}…` : line;
 }
 
 /** The DOM id of a reply's card, for its quotes to move to (#206). */
@@ -419,7 +424,9 @@ export function UpdateThread({
   }, [editing]);
   const [text, setText] = useState("");
   // The comment being answered (#206), shown above the box until sent or cancelled.
-  const [answering, setAnswering] = useState<StandupResponse | null>(null);
+  // By id, so it reads the comment as it is now (edited, or gone).
+  const [answeringId, setAnswering] = useState<string | null>(null);
+  const [replyNotice, setReplyNotice] = useState("");
   // A quote's comment that's among the earlier ones: shown, then moved to.
   const [goTo, setGoTo] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -460,12 +467,28 @@ export function UpdateThread({
     el.focus({ preventScroll: true });
     setGoTo(null);
   });
+  const answering = answeringId ? (byId.get(answeringId) ?? null) : null;
+  // The comment being answered went (deleted elsewhere): said, and the reply goes to the update.
+  useEffect(() => {
+    if (answeringId && !byId.has(answeringId)) {
+      setAnswering(null);
+      setReplyNotice("The comment you were answering was deleted; your reply goes to the update.");
+    }
+  });
   const textBox = useRef<HTMLDivElement>(null);
-  const answer = (r: StandupResponse) => {
-    setAnswering(r);
-    // Straight to the box, to write.
+  const focusBox = () =>
     requestAnimationFrame(() => textBox.current?.querySelector("textarea")?.focus());
+  const answer = (r: StandupResponse) => {
+    setAnswering(r.id);
+    setReplyNotice("");
+    // Straight to the box, to write (on its Write tab: it starts afresh for each reply).
+    focusBox();
   };
+  const boxLabel = answering
+    ? `Reply to ${answering.author === c.me ? "your" : `${name(answering.author)}'s`} comment`
+    : c.mine
+      ? "Add a comment"
+      : `Reply to ${data.person.name}`;
   // What #, ! and @ suggest in every box here (#186).
   const choices = useTicketChoices(
     group,
@@ -703,21 +726,27 @@ export function UpdateThread({
             e.preventDefault();
             if (!text.trim()) return;
             // A comment answered that has gone since: the reply goes to the update instead.
-            const to = answering && byId.has(answering.id) ? answering.id : null;
+            const to = answering?.id ?? null;
             void c.add("reply", text, null, to).then((ok) => {
-              if (!ok) return;
+              // Refused: the comment may have gone meanwhile; reading the thread again shows it.
+              if (!ok) {
+                if (to) onChanged();
+                return;
+              }
               setText("");
               setAnswering(null);
+              setReplyNotice("");
             });
           }}
         >
           <Label id={`${id}-comment`} htmlFor={`${id}-text`} className="font-semibold">
-            {answering
-              ? `Reply to ${answering.author === c.me ? "your" : `${name(answering.author)}'s`} comment`
-              : c.mine
-                ? "Add a comment"
-                : `Reply to ${data.person.name}`}
+            {boxLabel}
           </Label>
+          {replyNotice && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {replyNotice}
+            </p>
+          )}
           {answering && (
             <div className="flex items-start gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-sm">
               <Reply aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -728,14 +757,20 @@ export function UpdateThread({
               <IconAction
                 icon={X}
                 label={`Cancel the reply to ${name(answering.author)}'s comment`}
-                onClick={() => setAnswering(null)}
+                onClick={() => {
+                  setAnswering(null);
+                  // The button goes with the quote: focus goes to the box, not the page.
+                  focusBox();
+                }}
               />
             </div>
           )}
           <WritePreview
+            // Starting or ending a reply to a comment opens the Write tab, to type.
+            key={answeringId ?? "update"}
             value={text}
             ctx={ctx}
-            label={c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
+            label={boxLabel}
           >
             <div ref={textBox} className="contents">
               <RefTextarea

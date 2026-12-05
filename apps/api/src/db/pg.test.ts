@@ -644,6 +644,29 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.standupResponses(6, "2026-11-01", "2026-11-30")).toEqual([]);
   });
 
+  it("keeps what a reply answers, even after that comment is deleted (#206)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    await posted(store, 8, 3, "2026-11-25");
+    const base = { owner: 3, date: "2026-11-25", on: null, replyTo: null };
+    const asked = await store.addStandupResponse(8, {
+      ...base,
+      author: 4,
+      kind: "reply",
+      text: "Which parser?",
+    });
+    const answer = await store.addStandupResponse(8, {
+      ...base,
+      author: 5,
+      kind: "reply",
+      text: "The CSV one",
+      replyTo: asked?.id as string,
+    });
+    expect(answer).toMatchObject({ replyTo: asked?.id });
+    expect(await store.deleteStandupResponse(8, asked?.id as string, 4)).toBe(true);
+    const left = await store.standupResponses(8, "2026-11-25", "2026-11-25");
+    expect(left).toEqual([expect.objectContaining({ text: "The CSV one", replyTo: asked?.id })]);
+  });
+
   it("stores reactions once per emoji per target, and drops them with their reply (#172)", async () => {
     const store = new PgAvailabilityStore(sql);
     await posted(store, 7, 3, "2026-11-24");

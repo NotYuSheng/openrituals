@@ -60,5 +60,10 @@ describe("a reply's quote (#206)", () => {
     const { quoteLine } = await import("./StandupThread.js");
     expect(quoteLine("\n> **Which** parser?\nThe second line")).toBe("Which parser?");
     expect(quoteLine("x".repeat(200), 10)).toBe(`${"x".repeat(9)}…`);
+    // A code fence isn't the first line; underscores inside words stay; emoji aren't cut.
+    expect(quoteLine("```\nnpm test\n```")).toBe("npm test");
+    expect(quoteLine("Check _user_id_ please")).toBe("Check user_id please");
+    expect(quoteLine("🎉🎉🎉", 3)).toBe("🎉🎉🎉");
+    expect(quoteLine("🎉🎉🎉🎉", 3)).toBe("🎉🎉…");
   });
 });
