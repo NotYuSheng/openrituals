@@ -117,6 +117,7 @@ const writesField = {
   gitlab_change: writeModeField(
     "other GitLab changes (plan commits, session decisions and summaries)",
   ),
+  gitlab_milestone: writeModeField("new sprints (GitLab milestones, #175)"),
 } satisfies Record<DraftKind, z.ZodType>;
 
 const agentsField = {
@@ -513,7 +514,9 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
   if ("allowDirect" in savedAgents) {
     if (!("writes" in savedAgents)) {
       const mode = savedAgents.allowDirect === true ? "direct" : "draft";
-      savedAgents.writes = Object.fromEntries(DRAFT_KINDS.map((k) => [k, mode]));
+      // The kinds that switch covered; kinds added since start as drafts (#175).
+      const before128 = ["chat_post", "ticket_comment", "gitlab_issue", "gitlab_change"];
+      savedAgents.writes = Object.fromEntries(before128.map((k) => [k, mode]));
     }
     delete savedAgents.allowDirect;
   }

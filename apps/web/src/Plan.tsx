@@ -18,6 +18,7 @@ import { GoalCoach, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
+import { NewSprintButton } from "./NewSprint.js";
 import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 
@@ -189,7 +190,24 @@ export function PlanView({ group }: { group: string }) {
 
   if (error) return <p role="alert">{error}</p>;
   if (!milestones) return <p>Loading milestones…</p>;
-  if (!milestones.length) return <p>This group has no milestones to plan.</p>;
+  if (!milestones.length) {
+    // A new team (#175): its first sprint can be made here.
+    return (
+      <div className="flex flex-col items-start gap-3 py-6">
+        <p>This group has no sprints (milestones) to plan yet.</p>
+        {lead && (
+          <NewSprintButton
+            group={group}
+            milestones={milestones}
+            onCreated={(m) => {
+              setMilestones([m]);
+              setMilestone(m.id);
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   const q = new URLSearchParams({ group, milestone, today });
   const tickets = new Map((data?.candidates ?? []).map((t) => [t.ref, t]));
@@ -341,6 +359,18 @@ export function PlanView({ group }: { group: string }) {
           ))}
         </select>
       </div>
+      {lead && milestones && (
+        <div>
+          <NewSprintButton
+            group={group}
+            milestones={milestones}
+            onCreated={(m) => {
+              setMilestones([m, ...milestones.filter((x) => x.id !== m.id)]);
+              setMilestone(m.id);
+            }}
+          />
+        </div>
+      )}
       <h3 id="plan-h" className="text-2xl font-bold">
         {data ? `Plan ${data.milestone.title}` : "Plan a sprint"}
       </h3>

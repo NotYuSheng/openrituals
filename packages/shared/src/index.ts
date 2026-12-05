@@ -89,6 +89,7 @@ export * from "./calendar.js";
 export * from "./capacity.js";
 export * from "./drafts.js";
 export * from "./edition.js";
+export * from "./newsprint.js";
 export * from "./notifications.js";
 export * from "./planning.js";
 export * from "./prep.js";

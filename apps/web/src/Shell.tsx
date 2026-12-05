@@ -41,6 +41,7 @@ const AGENT_KIND_PLURAL: Record<DraftKind, string> = {
   ticket_comment: "ticket comments",
   gitlab_issue: "GitLab issues",
   gitlab_change: "GitLab changes",
+  gitlab_milestone: "new sprints",
 };
 
 const AGENT_SUMMARY: Record<AgentWriteMode, string> = {

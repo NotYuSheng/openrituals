@@ -7,6 +7,7 @@ import {
   type DraftSource,
   type DraftStatus,
   DraftsResponseSchema,
+  NewSprintSchema,
   scopesCanWrite,
   type TeamSettings,
 } from "@openrituals/shared";
@@ -359,6 +360,7 @@ export const AGENTS_OFF: Record<DraftKind, string> = {
   ticket_comment: "This team doesn't let agents comment on tickets",
   gitlab_issue: "This team doesn't let agents create GitLab issues",
   gitlab_change: "This team doesn't let agents change GitLab",
+  gitlab_milestone: "This team doesn't let agents create sprints",
 };
 
 /** Saves a draft for the token's person, due to expire after the team's set time. */
@@ -862,7 +864,7 @@ export function registerDraftRoutes(
   });
 }
 
-type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment";
+type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment" | "gitlab_milestone";
 
 /** The GitLab-changing routes an agent's request is drafted from, and what kind each is. */
 const GITLAB_WRITES: {
@@ -870,6 +872,8 @@ const GITLAB_WRITES: {
   kind: GitLabWriteKind | ((body: Record<string, unknown>) => GitLabWriteKind);
 }[] = [
   { match: /^\/api\/v1\/plans\/commit$/, kind: "gitlab_change" },
+  // A new sprint (#175): a group milestone.
+  { match: /^\/api\/v1\/milestones$/, kind: "gitlab_milestone" },
   // The review's feedback (#236): a new ticket is an issue; a comment is a ticket comment, so
   // the team's setting for agents' comments applies.
   {
@@ -887,6 +891,7 @@ const GITLAB_WRITES: {
 /** Paths the drafting middleware covers, for app.use. */
 export const GITLAB_WRITE_PATHS = [
   "/api/v1/plans/commit",
+  "/api/v1/milestones",
   "/api/v1/sessions/apply",
   "/api/v1/sessions/export",
   "/api/v1/sessions/feedback",
@@ -962,6 +967,17 @@ export async function describeWrite(
       kind,
       title: `Commit the sprint plan to GitLab (${milestoneLabel(milestone)})`,
       preview: lines.join("\n"),
+    };
+  }
+  if (path === "/api/v1/milestones") {
+    // One the route would refuse isn't drafted: it says why at once.
+    const sprint = NewSprintSchema.safeParse(body);
+    if (!sprint.success) return null;
+    const { title, startDate, dueDate, description } = sprint.data;
+    return {
+      kind,
+      title: `Create sprint ${excerpt(title)} in ${team.group.path}`,
+      preview: [`${startDate} – ${dueDate}`, description].filter(Boolean).join("\n\n"),
     };
   }
   if (path.endsWith("/sessions/refinement/ready") || path.endsWith("/sessions/refinement/note")) {
@@ -1083,7 +1099,11 @@ export function draftGitLabWrites(deps: {
         return c.json({ error: "agents_off", message: AGENTS_OFF[kind] }, 403);
       }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
-      if (mode === "write" || !me.lead || !scopesCanWrite(session.scopes)) return next();
+      // Creating a sprint is up to GitLab's permissions, not the team's leads (#175).
+      const leadsOnly = kind !== "gitlab_milestone";
+      if (mode === "write" || (leadsOnly && !me.lead) || !scopesCanWrite(session.scopes)) {
+        return next();
+      }
       const what = await describeWrite(
         { availability, retros: deps.retros },
         team,

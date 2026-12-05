@@ -64,6 +64,9 @@ function fakeGitLab() {
     // Refinement (#238): a ticket's fields beyond the description, by iid; label changes made.
     issueFields: {} as Record<number, Record<string, unknown>>,
     labelPuts: [] as { path: string; body: Record<string, unknown> }[],
+    // Sprints created (#175), and what GitLab answers: 201, or a refusal.
+    milestonesMade: [] as Record<string, unknown>[],
+    milestoneStatus: 201,
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -123,6 +126,16 @@ function fakeGitLab() {
         state: state.issueState,
         ...(state.issueDue !== undefined && { due_date: state.issueDue }),
       });
+    }
+    if (init?.method === "POST" && url.pathname === "/api/v4/groups/5/milestones") {
+      if (state.milestoneStatus !== 201) {
+        return Response.json(
+          { message: { title: ["has already been taken"] } },
+          { status: state.milestoneStatus },
+        );
+      }
+      state.milestonesMade.push(JSON.parse(String(init.body)));
+      return Response.json({ id: 90, iid: 3 }, { status: 201 });
     }
     if (init?.method === "POST" && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
       state.notes.push({ path: url.pathname, body: JSON.parse(String(init.body)).body });
@@ -1764,6 +1777,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       ticket_comment: "off",
       gitlab_issue: "draft",
       gitlab_change: "draft",
+      gitlab_milestone: "draft",
     });
     const direct = (await (await standup(await token(["write:direct"]))).json()).shared;
     expect(direct.chat).toEqual({ ok: true, error: null, draftId: null });
@@ -4944,6 +4958,61 @@ describe("sprint session API", () => {
         u("2026-11-23", "09:00", "Waiting on ops"),
       ]).has("core#1"),
     ).toBe(false);
+  });
+
+  it("creates the next sprint in GitLab as the person, or drafts an agent's (#175)", async () => {
+    const { as, app, gl } = await setup();
+    const M = "/api/v1/milestones?group=my-team";
+    const sprint = { title: "Sprint 3", startDate: "2026-11-30", dueDate: "2026-12-11" };
+    // Sam's sign-in can't write to GitLab (no api scope).
+    expect((await as("sam").send("POST", M, sprint)).status).toBe(403);
+    const made = await as("jordan").send("POST", M, { ...sprint, description: "Imports" });
+    expect(made.status).toBe(201);
+    expect(gl.state.milestonesMade.at(-1)).toEqual({
+      title: "Sprint 3",
+      description: "Imports",
+      start_date: "2026-11-30",
+      due_date: "2026-12-11",
+    });
+    expect((await made.json()).milestone).toMatchObject({ title: "Sprint 3" });
+    // Ends before it starts: refused before GitLab is asked.
+    expect((await as("jordan").send("POST", M, { ...sprint, dueDate: "2026-11-01" })).status).toBe(
+      400,
+    );
+    // GitLab's refusal, in words.
+    gl.state.milestoneStatus = 400;
+    const taken = await as("jordan").send("POST", M, sprint);
+    expect(taken.status).toBe(400);
+    expect((await taken.json()).message).toContain("title has already been taken");
+    // An outage is said as one (so an approved draft can be tried again), not a bad request.
+    gl.state.milestoneStatus = 503;
+    expect((await as("jordan").send("POST", M, sprint)).status).toBe(502);
+    gl.state.milestoneStatus = 201;
+    // From a token: drafted as a new kind, nothing created.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const count = gl.state.milestonesMade.length;
+    const viaToken = await app.request(M, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify(sprint),
+    });
+    expect(viaToken.status).toBe(202);
+    expect(await viaToken.json()).toMatchObject({
+      kind: "gitlab_milestone",
+      title: "Create sprint Sprint 3 in my-team",
+    });
+    expect(gl.state.milestonesMade.length).toBe(count);
+    // One the route would refuse isn't drafted: it's refused at once.
+    const bad = await app.request(M, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...sprint, dueDate: "2026-11-01" }),
+    });
+    expect(bad.status).toBe(400);
   });
 
   it("suggests the review's time from presenters and stakeholders, against the slot (#240)", async () => {

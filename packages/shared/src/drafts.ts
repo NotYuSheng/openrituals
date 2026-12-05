@@ -10,6 +10,7 @@ export const DRAFT_KINDS = [
   "ticket_comment",
   "gitlab_issue",
   "gitlab_change",
+  "gitlab_milestone",
 ] as const;
 export const DraftKindSchema = z.enum(DRAFT_KINDS).meta({ id: "DraftKind" });
 export type DraftKind = z.infer<typeof DraftKindSchema>;
@@ -75,4 +76,5 @@ export const DRAFT_KIND_NAME: Record<DraftKind, string> = {
   ticket_comment: "Ticket comment",
   gitlab_issue: "GitLab issue",
   gitlab_change: "GitLab change",
+  gitlab_milestone: "New sprint",
 };
