@@ -1754,6 +1754,18 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
 
     const lead = await (await as("jordan").get("/api/v1/audit?group=my-team")).json();
     expect(lead.lead).toBe(true);
+    // Leads pick from the team's members (#143), only when asked: accounts marked as not
+    // people too, and anyone else with entries for the team.
+    expect(lead.people).toEqual([]);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: ["alex"] },
+    });
+    const listed = await (await as("jordan").get("/api/v1/audit?group=my-team&people=true")).json();
+    expect(listed.people.map((p: { username: string }) => p.username)).toEqual([
+      "alex",
+      "jordan",
+      "sam",
+    ]);
     const rows = lead.entries.map(
       (e: {
         username: string;
@@ -1796,6 +1808,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // Someone who isn't a lead sees only their own, whatever they ask for.
     const own = await (await as("sam").get("/api/v1/audit?group=my-team&person=jordan")).json();
     expect(own.lead).toBe(false);
+    expect(own.people).toEqual([]);
     expect(own.entries.map((e: { username: string }) => e.username)).toEqual(["sam"]);
     // Export: CSV with a header, the same entries.
     const csv = await as("jordan").get("/api/v1/audit?group=my-team&format=csv");
@@ -1803,7 +1816,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(csv.headers.get("content-disposition")).toContain("openrituals-audit-my-team.csv");
     const lines = (await csv.text()).trim().split("\r\n");
     expect(lines[0]).toBe("at,username,via,agent,group,method,path,action,status,outcome,detail");
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(7); // with the notPeople change above
     // A token can read its person's log.
     expect((await withToken(reader, "GET", "/api/v1/audit")).status).toBe(200);
   });

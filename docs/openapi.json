@@ -4880,6 +4880,26 @@
           "more": {
             "type": "boolean",
             "description": "More match than were returned; narrow the dates"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "name"
+              ]
+            },
+            "default": [],
+            "description": "With ?people=true, for leads: who can be filtered by (members, accounts marked as not people, and others with entries here); empty otherwise"
           }
         },
         "required": [
@@ -12577,6 +12597,21 @@
             },
             "required": false,
             "name": "format",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false",
+              "description": "Leads: also list who can be filtered by (the response's people)"
+            },
+            "required": false,
+            "description": "Leads: also list who can be filtered by (the response's people)",
+            "name": "people",
             "in": "query"
           }
         ],

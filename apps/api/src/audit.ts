@@ -45,6 +45,8 @@ export interface AuditStore {
   list(f: AuditFilter): Promise<AuditEntry[]>;
   /** Deletes entries older than `before`; returns how many. */
   prune(before: Date): Promise<number>;
+  /** Usernames with entries for a group (any case), for choosing a person (#143). */
+  usernames(group: string): Promise<string[]>;
 }
 
 interface AuditRow {
@@ -107,6 +109,13 @@ export class PgAuditStore implements AuditStore {
     return rows.map(fromRow);
   }
 
+  async usernames(group: string) {
+    const rows = await this.sql<{ username: string }[]>`
+      select distinct username from audit_log where lower(group_path) = ${group.toLowerCase()}
+      order by username limit 1000`;
+    return rows.map((r) => r.username);
+  }
+
   async prune(before: Date) {
     const rows = await this.sql`delete from audit_log where at < ${before} returning id`;
     return rows.length;
@@ -142,6 +151,13 @@ export class MemoryAuditStore implements AuditStore {
       .sort((a, b) => b.at.localeCompare(a.at) || Number(b.id) - Number(a.id))
       .slice(0, f.limit)
       .map(({ gitlabUserId: _u, tokenId: _t, ...e }) => e);
+  }
+
+  async usernames(group: string) {
+    const g = group.toLowerCase();
+    return [
+      ...new Set(this.#entries.filter((e) => e.group?.toLowerCase() === g).map((e) => e.username)),
+    ].sort();
   }
 
   async prune(before: Date) {
@@ -276,6 +292,11 @@ const listRoute = createRoute({
       }),
       to: instant.optional().meta({ description: "Up to this moment, exclusive" }),
       format: z.enum(["json", "csv"]).default("json"),
+      people: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true")
+        .meta({ description: "Leads: also list who can be filtered by (the response's people)" }),
     }),
   },
   responses: {
@@ -301,6 +322,7 @@ export function registerAuditRoutes(
     try {
       let lead = false;
       let group: string | undefined;
+      let people: { username: string; name: string }[] = [];
       if (q.group) {
         if (!deps.availability) {
           return c.json(
@@ -311,6 +333,16 @@ export function registerAuditRoutes(
         const { team, me } = await deps.availability.directory.team(session, q.group);
         lead = me.lead;
         group = team.group.path;
+        // Only when asked (it changes rarely): every member, accounts marked as not people
+        // (#132) too, plus anyone else with entries here (who has left, say).
+        if (lead && q.people) {
+          const known = team.everyone.map((m) => ({ username: m.username, name: m.name }));
+          const seen = new Set(known.map((p) => p.username.toLowerCase()));
+          const others = (await stored(deps.store.usernames(team.group.path)))
+            .filter((u) => !seen.has(u.toLowerCase()))
+            .map((u) => ({ username: u, name: `${u} (not in the team now)` }));
+          people = [...known, ...others];
+        }
       }
 
       const limit = q.format === "csv" ? EXPORT : PAGE;
@@ -337,7 +369,7 @@ export function registerAuditRoutes(
           ...(more && { "x-audit-truncated": String(EXPORT) }),
         });
       }
-      return c.json({ entries: shown, lead, more }, 200);
+      return c.json({ entries: shown, lead, more, people }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

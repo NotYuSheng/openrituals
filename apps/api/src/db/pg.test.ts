@@ -590,6 +590,8 @@ describe.skipIf(!url)("Postgres", () => {
     ).toHaveLength(1);
     expect(await audit.list({ outcome: "drafted", limit: 10 })).toHaveLength(1);
     expect(await audit.list({ limit: 1 })).toHaveLength(1);
+    // Who has entries for a team, e.g. someone who has since left (#143).
+    expect(await audit.usernames("MY-TEAM")).toEqual(["jordan", "sam"]);
     expect(await audit.prune(new Date("2026-11-15T00:00:00Z"))).toBe(1);
     expect(await audit.list({ limit: 10 })).toHaveLength(2);
   });
