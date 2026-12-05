@@ -75,6 +75,18 @@ export class SprintService {
     return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
   }
 
+  /**
+   * The milestones straight from GitLab, bypassing the cache and its refresh throttle, and
+   * stored: after creating one (#175), so it shows at once.
+   */
+  async milestonesFresh(session: Session, group: string): Promise<Synced<Milestone[]>> {
+    const { data, fetchedAt } = await this.#fetchAndStore<Milestone[]>(session, [
+      "milestones",
+      group,
+    ]);
+    return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
+  }
+
   /** Writes a ticket's milestone, assignees or dates (needs the api scope). */
   updateWorkItem(...args: Parameters<GitLabSprintSource["updateWorkItem"]>) {
     return this.source.updateWorkItem(...args);

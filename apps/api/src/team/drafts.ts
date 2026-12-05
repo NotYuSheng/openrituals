@@ -7,6 +7,7 @@ import {
   type DraftSource,
   type DraftStatus,
   DraftsResponseSchema,
+  NewSprintSchema,
   scopesCanWrite,
   type TeamSettings,
 } from "@openrituals/shared";
@@ -969,15 +970,14 @@ export async function describeWrite(
     };
   }
   if (path === "/api/v1/milestones") {
-    const title = typeof body.title === "string" ? body.title.trim() : "";
-    const start = typeof body.startDate === "string" ? body.startDate : "";
-    const due = typeof body.dueDate === "string" ? body.dueDate : "";
-    if (!title || !start || !due) return null;
-    const description = typeof body.description === "string" ? body.description.trim() : "";
+    // One the route would refuse isn't drafted: it says why at once.
+    const sprint = NewSprintSchema.safeParse(body);
+    if (!sprint.success) return null;
+    const { title, startDate, dueDate, description } = sprint.data;
     return {
       kind,
       title: `Create sprint ${excerpt(title)} in ${team.group.path}`,
-      preview: [`${start} – ${due}`, description].filter(Boolean).join("\n\n"),
+      preview: [`${startDate} – ${dueDate}`, description].filter(Boolean).join("\n\n"),
     };
   }
   if (path.endsWith("/sessions/refinement/ready") || path.endsWith("/sessions/refinement/note")) {
@@ -1099,7 +1099,11 @@ export function draftGitLabWrites(deps: {
         return c.json({ error: "agents_off", message: AGENTS_OFF[kind] }, 403);
       }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
-      if (mode === "write" || !me.lead || !scopesCanWrite(session.scopes)) return next();
+      // Creating a sprint is up to GitLab's permissions, not the team's leads (#175).
+      const leadsOnly = kind !== "gitlab_milestone";
+      if (mode === "write" || (leadsOnly && !me.lead) || !scopesCanWrite(session.scopes)) {
+        return next();
+      }
       const what = await describeWrite(
         { availability, retros: deps.retros },
         team,

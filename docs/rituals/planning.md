@@ -23,8 +23,8 @@ time off and holidays is a wish.
 
 1. **Open Planning** for the next sprint (its GitLab milestone). It shows the dates and the
    working days after public holidays. No milestone for it yet? **New sprint** creates it in
-   GitLab, suggested from the last one (the working day after it ends, the same length, the
-   next number).
+   GitLab, suggested from the last one (the weekday after it ends, the same length, the next
+   number); change anything before creating it.
 2. **Close the last sprint**: the **Closing** card above the goal shows what the sprint before
    delivered, its goal and how it went, and where its unfinished tickets went by its sprint
    session's decisions: moved here, back to the backlog, or dropped. Tickets still open there

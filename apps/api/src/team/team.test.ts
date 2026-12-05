@@ -4984,6 +4984,9 @@ describe("sprint session API", () => {
     const taken = await as("jordan").send("POST", M, sprint);
     expect(taken.status).toBe(400);
     expect((await taken.json()).message).toContain("title has already been taken");
+    // An outage is said as one (so an approved draft can be tried again), not a bad request.
+    gl.state.milestoneStatus = 503;
+    expect((await as("jordan").send("POST", M, sprint)).status).toBe(502);
     gl.state.milestoneStatus = 201;
     // From a token: drafted as a new kind, nothing created.
     const tok = (
@@ -5003,6 +5006,13 @@ describe("sprint session API", () => {
       title: "Create sprint Sprint 3 in my-team",
     });
     expect(gl.state.milestonesMade.length).toBe(count);
+    // One the route would refuse isn't drafted: it's refused at once.
+    const bad = await app.request(M, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...sprint, dueDate: "2026-11-01" }),
+    });
+    expect(bad.status).toBe(400);
   });
 
   it("suggests the review's time from presenters and stakeholders, against the slot (#240)", async () => {

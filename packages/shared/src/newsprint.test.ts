@@ -7,6 +7,9 @@ describe("the next sprint (#175)", () => {
     expect(nextTitle("Sprint 09")).toBe("Sprint 10");
     expect(nextTitle("2026-S4 (core)")).toBe("2026-S5 (core)");
     expect(nextTitle("Launch")).toBe("Launch 2");
+    expect(nextTitle("Sprint 13 (2026)")).toBe("Sprint 14 (2026)");
+    expect(nextTitle("S7 core")).toBe("S8 core");
+    expect(nextTitle("Sprint 99999999999999999999")).toBe("Sprint 100000000000000000000");
   });
 
   it("starts the working day after the latest sprint ends, as long as it was", () => {
@@ -20,6 +23,23 @@ describe("the next sprint (#175)", () => {
       title: "Sprint 3",
       startDate: "2026-11-30",
       dueDate: "2026-12-11",
+    });
+  });
+
+  it("follows sprints, not a release or quarter that ends later", () => {
+    const m = [
+      { title: "Sprint 13", startDate: "2026-11-16", dueDate: "2026-11-27" },
+      { title: "Q4 Release", startDate: "2026-10-01", dueDate: "2026-12-31" },
+    ];
+    expect(suggestNextSprint(m, "2026-11-20").title).toBe("Sprint 14");
+  });
+
+  it("never ends on a weekend, even with nothing to go on", () => {
+    // A Wednesday start: two weeks on is a Tuesday.
+    expect(suggestNextSprint([], "2026-12-02")).toEqual({
+      title: "Sprint 1",
+      startDate: "2026-12-02",
+      dueDate: "2026-12-15",
     });
   });
 

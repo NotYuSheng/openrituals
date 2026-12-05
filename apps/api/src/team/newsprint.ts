@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { DraftSchema, MilestoneSchema, NewSprintSchema } from "@openrituals/shared";
+import { DraftSchema, type Milestone, MilestoneSchema, NewSprintSchema } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
@@ -77,9 +77,23 @@ export function registerNewSprintRoute(
           due_date: body.dueDate,
         }),
       });
-      const answer = (await res.json().catch(() => null)) as { id?: number } | null;
+      const answer = (await res.json().catch(() => null)) as {
+        id?: number;
+        web_url?: string;
+      } | null;
       if (!res.ok) {
         const why = gitlabReason(answer);
+        // An outage or a rate limit isn't the request's fault: said as such, so an approved
+        // draft that meets one can be tried again.
+        if (res.status === 429 || res.status >= 500) {
+          return c.json(
+            {
+              error: res.status === 429 ? "rate_limited" : "gitlab_unavailable",
+              message: `GitLab answered ${res.status}; try again shortly`,
+            },
+            res.status === 429 ? 429 : 502,
+          );
+        }
         if (res.status === 403) {
           return c.json(
             {
@@ -99,24 +113,24 @@ export function registerNewSprintRoute(
       }
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `created sprint ${body.title} (${body.startDate} – ${body.dueDate})`);
-      // Shown at once: the milestone list is read again from GitLab.
-      const list = (await sprints.milestones(session, group, true)).data;
-      const made =
-        list.find((m) => m.id === `gid://gitlab/Milestone/${answer?.id}`) ??
-        list.find((m) => m.title === body.title);
-      return c.json(
-        {
-          milestone: made ?? {
-            id: `gid://gitlab/Milestone/${answer?.id ?? 0}`,
-            title: body.title,
-            state: "active" as const,
-            startDate: body.startDate,
-            dueDate: body.dueDate,
-            webUrl: null,
-          },
-        },
-        201,
-      );
+      // GitLab has it: what follows only helps it show, and never reads as a failure.
+      const id = `gid://gitlab/Milestone/${answer?.id ?? 0}`;
+      const asMade = {
+        id,
+        title: body.title,
+        state: "active" as const,
+        startDate: body.startDate,
+        dueDate: body.dueDate,
+        webUrl: answer?.web_url ?? null,
+      };
+      let listed: Milestone | undefined;
+      try {
+        // Read again from GitLab now (no throttle), so it shows at once, here and on reload.
+        listed = (await sprints.milestonesFresh(session, group)).data.find((m) => m.id === id);
+      } catch {
+        // The next view reads the list again.
+      }
+      return c.json({ milestone: listed ?? asMade }, 201);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
