@@ -7,7 +7,6 @@ import {
   type Bar,
   buildRoadmap,
   type Counts,
-  DAILY_HEADER_DAYS,
   type Filter,
   type GroupBy,
   type Roadmap as RoadmapLayout,
@@ -147,13 +146,13 @@ export function Roadmap({
 }) {
   const r = layout;
   const n = r.days.length;
-  // A long range (#140) labels weeks (their Mondays), not every day.
-  const weekly = n > DAILY_HEADER_DAYS;
+  // Week columns (#140) are labelled by their Monday.
+  const weekly = r.unit === "week";
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
     .filter((d) => d.monthStart)
     .map((d, i, all) => ({
-      label: new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", {
+      label: new Date(`${d.month}-01T00:00:00Z`).toLocaleDateString("en-GB", {
         month: "long",
         timeZone: "UTC",
       }),
@@ -211,16 +210,19 @@ export function Roadmap({
             {r.days.map((d, i) => {
               const dow = new Date(`${d.date}T00:00:00Z`).getUTCDay();
               if (weekly) {
-                return dow === 1 ? (
+                return (
                   <div
                     key={d.date}
-                    className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
-                    // Never past the last column, or the header would grow its own.
-                    style={{ gridColumn: `${i + 1} / span ${Math.min(7, n - i)}` }}
+                    className={cn(
+                      "row-start-2 py-1 text-center text-[11px] leading-tight font-semibold whitespace-nowrap",
+                      d.today ? "text-primary" : "text-ink-2",
+                    )}
+                    style={{ gridColumn: i + 1 }}
+                    title={`Week of ${d.date}`}
                   >
                     {Number(d.date.slice(8))}
                   </div>
-                ) : null;
+                );
               }
               return (
                 <div

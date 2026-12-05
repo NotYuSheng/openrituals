@@ -7,12 +7,14 @@ describe("view params in the URL", () => {
       groupBy: "project",
       filter: "overdue",
       range: { kind: "fit" },
+      columns: "auto",
     });
     expect(readViewParams("?from=2026-02-31&to=2026-03-31").range).toEqual({ kind: "fit" });
     expect(readViewParams("?by=bogus&filter=<x>&range=99w&from=nope&to=2026-01-01")).toEqual({
       groupBy: "person",
       filter: "all",
       range: { kind: "fit" },
+      columns: "auto",
     });
     // The range (#140).
     expect(readViewParams("?range=4w").range).toEqual({ kind: "weeks", weeks: 4 });
@@ -41,5 +43,8 @@ describe("view params in the URL", () => {
     expect(
       writeViewParams("", { groupBy: "person", filter: "all", range: { kind: "weeks", weeks: 8 } }),
     ).toBe("?range=8w");
+    expect(writeViewParams("", { groupBy: "person", filter: "all", columns: "weeks" })).toBe(
+      "?cols=weeks",
+    );
   });
 });

@@ -40,9 +40,10 @@ right page.
 
 The Roadmap's view is in its link too: `?by=` (person, project, status), `?filter=`, and the
 range (#140): by default it fits the sprint, today and the tickets (up to 120 days); `?range=`
-`sprint`, `2w`, `4w` or `8w` (from this Monday), or `?from=&to=` (up to a year). ‹ › move the
-window by its length; past 120 days the header labels weeks. Tickets outside the window show as
-clipped bars or edge markers.
+`sprint`, `2w`, `4w` or `8w` (from this Monday), or `?from=&to=` (up to 186 days, what one
+availability request covers). ‹ › move the window by its length. Columns are days or weeks
+(`?cols=days|weeks`); by default days up to 120, then weeks (Monday to Sunday, labelled by
+their Monday). Tickets outside the window show as clipped bars or edge markers.
 
 On screens 768 px and wider, a left sidebar (#88) lists every page under its section, so any
 page is one click away. It also has the team switcher (your groups from `GET /api/v1/groups`,
