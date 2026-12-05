@@ -1,6 +1,15 @@
 import type { Sprint, SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { buildRoadmap, isNotStarted, statusOf, trayItems } from "./roadmapLayout.js";
+import {
+  buildRoadmap,
+  isNotStarted,
+  isRealDay,
+  rangeWindow,
+  shiftWindow,
+  statusOf,
+  trayItems,
+  windowAtToday,
+} from "./roadmapLayout.js";
 
 const person = (username: string, name: string) => ({ username, name, avatarUrl: null });
 const alex = person("alex", "Alex");
@@ -277,5 +286,64 @@ describe("accounts that aren't people (#132)", () => {
     ]);
     // A bot-only ticket is a planning gap: nobody (who's a person) has it.
     expect(r.tray.map((t) => `${t.item.iid} ${t.missing.join(",")}`)).toEqual(["2 assignee"]);
+  });
+});
+
+describe("choosing the range (#140)", () => {
+  const s = sprint([item(1), item(2, { startDate: "2026-10-01", dueDate: "2026-10-05" })]);
+  it("works out each range's days", () => {
+    expect(rangeWindow({ kind: "fit" }, s, "2026-11-15")).toBeNull();
+    expect(rangeWindow({ kind: "sprint" }, s, "2026-11-15")).toEqual({
+      from: s.milestone.startDate,
+      to: s.milestone.dueDate,
+    });
+    // From this week's Monday (Sun 15 Nov → Mon 9 Nov).
+    expect(rangeWindow({ kind: "weeks", weeks: 2 }, s, "2026-11-15")).toEqual({
+      from: "2026-11-09",
+      to: "2026-11-22",
+    });
+    // Chosen dates, in either order, at most what one availability request covers (186 days).
+    expect(rangeWindow({ kind: "custom", from: "2026-12-10", to: "2026-12-01" }, s, "x")).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-10",
+    });
+    // Reversed and huge: put in order, then capped.
+    expect(rangeWindow({ kind: "custom", from: "2030-01-01", to: "0002-12-31" }, s, "x")).toEqual({
+      from: "0002-12-31",
+      to: "0003-07-04",
+    });
+    expect(rangeWindow({ kind: "custom", from: "2026-01-01", to: "2028-01-01" }, s, "x")?.to).toBe(
+      "2026-07-05",
+    );
+  });
+
+  it("moves by its own length, and draws exactly the window", () => {
+    expect(shiftWindow({ from: "2026-11-09", to: "2026-11-22" }, 1)).toEqual({
+      kind: "custom",
+      from: "2026-11-23",
+      to: "2026-12-06",
+    });
+    const r = buildRoadmap(s, "2026-11-15", { window: { from: "2026-11-09", to: "2026-11-22" } });
+    expect(r.days.map((d) => d.date)).toHaveLength(14);
+    expect(r.days[0]?.date).toBe("2026-11-09");
+    // The October ticket is before the window: an edge marker, not a reason to widen.
+    const early = r.lanes.flatMap((l) => l.bars).find((b) => b.item.iid === 2);
+    expect(early?.offRange).toBe("before");
+    // A window after the sprint has no sprint-end line.
+    const later = buildRoadmap(s, "2026-11-15", {
+      window: { from: "2027-01-04", to: "2027-01-17" },
+    });
+    expect(later.sprintEndCol).toBeNull();
+    // "Today": the same length from this week's Monday.
+    expect(windowAtToday({ from: "2027-01-04", to: "2027-01-17" }, "2026-11-15")).toEqual({
+      kind: "custom",
+      from: "2026-11-09",
+      to: "2026-11-22",
+    });
+    expect([isRealDay("2026-02-28"), isRealDay("2026-02-31"), isRealDay("2026-2-1")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 });
