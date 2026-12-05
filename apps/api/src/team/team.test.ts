@@ -2255,6 +2255,38 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(404);
   });
 
+  it("saves an update's notes, edits them and tells people they mention (#179)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    const put = await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "Tests",
+      notes: "## Decisions\n- Ship Friday, @alex to announce",
+      rag: "green",
+    });
+    expect(put.status).toBe(200);
+    const page = async () =>
+      await (
+        await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+      ).json();
+    expect((await page()).entry.notes).toBe("## Decisions\n- Ship Friday, @alex to announce");
+    const alex = (await (await as("alex").get("/api/v1/notifications")).json()).notifications;
+    expect(alex.map((n: { kind: string }) => n.kind)).toEqual(["mention"]);
+    // Edited alone; the rest stays.
+    await as("sam").send("PATCH", `/api/v1/standups/mine/text?group=my-team&date=${day}`, {
+      notes: "Nothing to add",
+    });
+    expect((await page()).entry).toMatchObject({ notes: "Nothing to add", done: "Parser" });
+    // Too long is refused.
+    expect(
+      (
+        await as("sam").send("PATCH", `/api/v1/standups/mine/text?group=my-team&date=${day}`, {
+          notes: "x".repeat(5001),
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   it("keeps what an edit leaves out, and today's status when an old day is edited (#178)", async () => {
     const { as, store } = await setup();
     const M = "gid://gitlab/Milestone/1";

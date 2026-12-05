@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
@@ -339,6 +340,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             existing={mine}
             onPosted={loadFeed}
             myDays={feed.me.standupDays}
+            refTeam={refTeam}
           />
         )}
         {day !== today && (
@@ -449,7 +451,10 @@ function StandupForm({
   existing,
   onPosted,
   myDays,
+  refTeam,
 }: {
+  /** For previews' links (#179). */
+  refTeam: Parameters<typeof refContext>[0];
   /** My standup days (#133), from the feed; null if not known. */
   myDays: readonly boolean[] | null;
   hidden: boolean;
@@ -468,6 +473,7 @@ function StandupForm({
   const [done, setDone] = useState(existing?.done ?? "");
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? "");
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? suggested);
   const [showAll, setShowAll] = useState(false);
   const [toChat, setToChat] = useState(false);
@@ -507,6 +513,7 @@ function StandupForm({
     missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
   });
   const mentionable = refChoices(context, myUsername);
+  const previewCtx = refContext(refTeam, tickets);
   const assist = useAssist(group);
   // Amber or red: the third field asks what would help (#134).
   const asking = rag === "amber" || rag === "red" ? rag : null;
@@ -545,6 +552,7 @@ function StandupForm({
             done,
             next,
             blockers,
+            notes,
             rag,
             // Being away comes from Availability now; posting means you worked.
             notWorking: false,
@@ -746,7 +754,7 @@ function StandupForm({
       <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
         Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
         for a merge request to mention it; it links to GitLab.{" "}
-        <kbd className="font-mono">@name</kbd> asks a teammate.
+        <kbd className="font-mono">@name</kbd> asks a teammate. {MARKDOWN_HINT}
         {(needDoneNext || helpRequired) && (
           <>
             {" "}
@@ -767,6 +775,7 @@ function StandupForm({
           choices={mentionable}
           group={group}
           hintId={`${id}-refs`}
+          ctx={previewCtx}
         />
         <Field
           label="Doing next"
@@ -777,6 +786,7 @@ function StandupForm({
           choices={mentionable}
           group={group}
           hintId={`${id}-refs`}
+          ctx={previewCtx}
         />
         <Field
           label={helpLabel(rag)}
@@ -793,8 +803,20 @@ function StandupForm({
           choices={mentionable}
           group={group}
           hintId={`${id}-refs`}
+          ctx={previewCtx}
         />
       </div>
+      {/* Anything beyond the three (#179): optional, full width. */}
+      <Field
+        label="Notes (optional)"
+        value={notes}
+        onChange={setNotes}
+        placeholder="Anything else: a decision, links, a checklist for the team…"
+        choices={mentionable}
+        group={group}
+        hintId={`${id}-refs`}
+        ctx={previewCtx}
+      />
       {assist?.available && assist.standups && (
         <TidyUp
           group={group}
@@ -936,6 +958,7 @@ function Field({
   group,
   hintId,
   required = false,
+  ctx,
 }: {
   label: string;
   value: string;
@@ -946,6 +969,8 @@ function Field({
   /** The shared "type # or !" hint. */
   hintId: string;
   required?: boolean;
+  /** For the preview's links (#179). */
+  ctx: ReturnType<typeof refContext>;
 }) {
   const id = useId();
   return (
@@ -961,16 +986,18 @@ function Field({
           )}
         </span>
       </Label>
-      <RefTextarea
-        id={id}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        choices={choices}
-        groupPath={group}
-        describedBy={hintId}
-        required={required}
-      />
+      <WritePreview value={value} ctx={ctx} label={label}>
+        <RefTextarea
+          id={id}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          choices={choices}
+          groupPath={group}
+          describedBy={hintId}
+          required={required}
+        />
+      </WritePreview>
     </div>
   );
 }
@@ -1101,6 +1128,7 @@ function TeamToday({
                 ["Done", entry.done],
                 ["Next", entry.next],
                 [helpLabel(entry.rag), entry.blockers],
+                ["Notes", entry.notes],
               ] as const
             ).filter(([, t]) => t)
           : [];
@@ -1141,22 +1169,29 @@ function TeamToday({
                 {entry.tickets.join(", ")}
               </span>
             ) : null}
-            <span className="whitespace-pre-line text-ink-2">
-              {lines.length
-                ? lines.map(([label, t], i) => (
-                    <Fragment key={label}>
-                      {i > 0 && "\n"}
-                      {label}: <LinkedText text={t} ctx={ctx} />
-                    </Fragment>
-                  ))
-                : mark === "off" || entry?.notWorking
+            {lines.length ? (
+              // Markdown, with tickets and people linked (#179).
+              <dl className="flex flex-col gap-1.5 text-ink-2">
+                {lines.map(([label, t]) => (
+                  <div key={label}>
+                    <dt className="font-semibold text-foreground">{label}</dt>
+                    <dd>
+                      <Markdown text={t} ctx={ctx} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <span className="text-ink-2">
+                {mark === "off" || entry?.notWorking
                   ? isToday
                     ? "No update expected today."
                     : "No update expected."
                   : mark === "missed"
                     ? "No update posted."
                     : "No update yet."}
-            </span>
+              </span>
+            )}
             {entry && !entry.notWorking && (
               <StandupResponses
                 // A draft reply belongs to this day's update, never the next one shown.
@@ -1251,7 +1286,7 @@ function AsksForYou({
               <span className="text-sm">
                 ({RAG[e.rag ?? "amber"].name}, {e.date === feed.today ? "today" : longDay(e.date)})
               </span>
-              : <LinkedText text={e.blockers} ctx={refContext(refTeam, e.tickets)} />
+              <Markdown text={e.blockers} ctx={refContext(refTeam, e.tickets)} />
             </li>
           );
         })}

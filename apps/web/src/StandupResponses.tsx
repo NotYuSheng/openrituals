@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { Markdown, WritePreview } from "./Markdown.js";
 import { Reactions, reactionGroups } from "./StandupReactions.js";
-import { LinkedText, type refContext } from "./StandupRefs.js";
+import { type refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
 
 /** What responses need to know: who's who, who you are, and the responses. */
@@ -170,14 +171,14 @@ export function ResponsesForYou({
       </h3>
       <ul className="flex flex-col gap-1.5">
         {responses.map((r) => (
-          <li key={r.id} className="whitespace-pre-line text-ink-2">
+          <li key={r.id} className="text-ink-2">
             <strong>{nameOf(feed, r.author)}</strong>
             {r.kind === "help" ? (
               " will help."
             ) : (
               <>
-                {" replied: "}
-                <LinkedText text={r.text} ctx={ctx} />
+                {" replied:"}
+                <Markdown text={r.text} ctx={ctx} />
               </>
             )}{" "}
             <UpdateLink
@@ -413,8 +414,8 @@ export function StandupResponses({
         <ul aria-label="Replies" className="flex flex-col gap-1.5">
           {replies.map((r) => (
             <li key={r.id} className="flex flex-col gap-0.5">
-              <p className="whitespace-pre-line text-ink-2">
-                <strong>{nameOf(feed, r.author)}:</strong> <LinkedText text={r.text} ctx={ctx} />
+              <p className="text-ink-2">
+                <strong>{nameOf(feed, r.author)}:</strong>
                 {r.author === me && (
                   <Button
                     variant="link"
@@ -429,6 +430,8 @@ export function StandupResponses({
                 {/* No reactions yet: the add button ends the line instead of a row (#172). */}
                 {!reactionGroups(all, r.id, me).length && <> {reactionsOn(r.id, what(r), true)}</>}
               </p>
+              {/* Markdown (#179), under the name and its actions. */}
+              <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
               {reactionGroups(all, r.id, me).length > 0 && reactionsOn(r.id, what(r))}
             </li>
           ))}
@@ -453,13 +456,19 @@ export function StandupResponses({
           }}
         >
           <Label htmlFor={`${id}-reply`}>Reply to {nameOf(feed, entry.gitlabUserId)}</Label>
-          <Textarea
-            id={`${id}-reply`}
+          <WritePreview
             value={text}
-            maxLength={1000}
-            rows={2}
-            onChange={(e) => setText(e.target.value)}
-          />
+            ctx={ctx}
+            label={`Reply to ${nameOf(feed, entry.gitlabUserId)}`}
+          >
+            <Textarea
+              id={`${id}-reply`}
+              value={text}
+              maxLength={1000}
+              rows={2}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </WritePreview>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" className="min-h-11" disabled={busy || !text.trim()}>
               Send reply

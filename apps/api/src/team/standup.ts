@@ -904,6 +904,7 @@ export function registerStandupRoutes(
         done: body.done ?? before.done,
         next: body.next ?? before.next,
         blockers: body.blockers ?? before.blockers,
+        notes: body.notes ?? before.notes,
       };
       // The same rules as posting (#157, #134).
       const { standup } = await settingsOf(availability, team);
@@ -1105,6 +1106,7 @@ export function registerStandupRoutes(
           done: input.notWorking ? "" : input.done,
           next: input.notWorking ? "" : input.next,
           blockers: input.notWorking ? "" : input.blockers,
+          notes: input.notWorking ? "" : input.notes,
           rag: input.notWorking ? null : input.rag,
           notWorking: input.notWorking,
         }),
@@ -1263,7 +1265,11 @@ async function notifyMentions(
   try {
     const found = saved.notWorking
       ? []
-      : updateMentions([saved.done, saved.next, saved.blockers], author.gitlabUserId, team.members);
+      : updateMentions(
+          [saved.done, saved.next, saved.blockers, saved.notes],
+          author.gitlabUserId,
+          team.members,
+        );
     // Mentions an edit took out (or a day now off) are withdrawn.
     await stored(
       availability.store.dropUpdateMentions(

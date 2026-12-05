@@ -4816,6 +4816,11 @@
           "blockers": {
             "type": "string"
           },
+          "notes": {
+            "type": "string",
+            "default": "",
+            "description": "Anything else, in Markdown (#179)"
+          },
           "rag": {
             "allOf": [
               {
@@ -5049,6 +5054,11 @@
               "blockers": {
                 "type": "string"
               },
+              "notes": {
+                "type": "string",
+                "default": "",
+                "description": "Anything else, in Markdown (#179)"
+              },
               "rag": {
                 "allOf": [
                   {
@@ -5230,6 +5240,11 @@
             "type": "string",
             "maxLength": 2000,
             "description": "What's in the way, or what would help; left out: kept"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "Anything else, in Markdown (#179); left out: kept"
           }
         }
       },
@@ -5339,6 +5354,11 @@
           },
           "blockers": {
             "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "default": "",
+            "description": "Anything else, in Markdown (#179)"
           },
           "rag": {
             "allOf": [
@@ -5501,6 +5521,12 @@
             "maxLength": 2000,
             "default": "",
             "description": "What's in the way"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 5000,
+            "default": "",
+            "description": "Anything else, in Markdown (#179); optional"
           },
           "rag": {
             "type": [

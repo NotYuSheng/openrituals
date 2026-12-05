@@ -15,6 +15,14 @@ import { linkRefs, type RefContext } from "./refs.js";
  */
 
 const text = (description: string) => z.string().trim().max(2000).default("").meta({ description });
+/** The free-form section (#179): longer, since it's for anything else. */
+const notes = () =>
+  z
+    .string()
+    .trim()
+    .max(5000)
+    .default("")
+    .meta({ description: "Anything else, in Markdown (#179); optional" });
 
 export const StandupInputSchema = z
   .object({
@@ -30,6 +38,7 @@ export const StandupInputSchema = z
     done: text("What got done; required on a working day unless the team turned that off (#157)"),
     next: text("What's next; required on a working day unless the team turned that off (#157)"),
     blockers: text("What's in the way"),
+    notes: notes(),
     rag: RagLevelSchema.nullable()
       .default(null)
       .meta({ description: "Will your due dates hold? Null when not working" }),
@@ -61,6 +70,7 @@ export const StandupSchema = z
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
+    notes: z.string().default("").meta({ description: "Anything else, in Markdown (#179)" }),
     rag: RagLevelSchema.nullable(),
     notWorking: z.boolean(),
     updatedAt: z.iso.datetime({ offset: true }),
@@ -90,6 +100,12 @@ export const StandupTextEditSchema = z
     done: changed("What got done"),
     next: changed("What's next"),
     blockers: changed("What's in the way, or what would help"),
+    notes: z
+      .string()
+      .trim()
+      .max(5000)
+      .optional()
+      .meta({ description: "Anything else, in Markdown (#179); left out: kept" }),
   })
   .meta({ id: "StandupTextEdit" });
 export type StandupTextEdit = z.input<typeof StandupTextEditSchema>;
@@ -249,7 +265,9 @@ export const helpLabel = (rag: Standup["rag"]) =>
 
 /** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
-  s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking">,
+  s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking"> & {
+    notes?: string;
+  },
   who: string,
   when: string,
   /** To link #12 and !34 (#112); without it, text stays plain. */
@@ -275,12 +293,13 @@ export function standupDigest(
   if (s.done) lines.push(`Done: ${chat(s.done)}`);
   if (s.next) lines.push(`Next: ${chat(s.next)}`);
   if (s.blockers && !ask) lines.push(`Blockers: ${chat(s.blockers)}`);
+  if (s.notes) lines.push(`Notes: ${chat(s.notes)}`);
   return lines.join("\n");
 }
 
 /** A standup as a GitLab comment (Markdown). */
 export function standupComment(
-  s: Pick<Standup, "done" | "next" | "blockers" | "rag">,
+  s: Pick<Standup, "done" | "next" | "blockers" | "rag"> & { notes?: string },
   when: string,
 ): string {
   const lines = [`**Standup update**, ${when}`, ""];
@@ -288,6 +307,8 @@ export function standupComment(
   if (s.next) lines.push(`- **Next:** ${commentSafe(s.next)}`);
   if (s.blockers) lines.push(`- **${helpLabel(s.rag)}:** ${commentSafe(s.blockers)}`);
   if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
+  // Notes are Markdown already: kept as a block of their own (#179).
+  if (s.notes) lines.push("", "**Notes**", "", s.notes.replace(/^(\s*)\//gm, "$1\\/"));
   lines.push("", "_Posted from OpenRituals_");
   return lines.join("\n");
 }

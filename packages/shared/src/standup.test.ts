@@ -112,6 +112,16 @@ describe("standup messages", () => {
     ).toContain("- **Blockers:** Staging access");
   });
 
+  it("carries the notes, as Markdown in the comment (#179)", () => {
+    const notes = "- Decided: ship Friday\n/close isn't a command here";
+    expect(standupDigest({ ...s, notes }, "Sam", "Mon 23 Nov")).toContain(
+      "Notes: - Decided: ship Friday",
+    );
+    const c = standupComment({ ...s, notes }, "Mon 23 Nov");
+    expect(c).toContain("**Notes**\n\n- Decided: ship Friday\n\\/close");
+    expect(standupComment(s, "Mon 23 Nov")).not.toContain("Notes");
+  });
+
   it("defuses chat mentions and links people type", () => {
     expect(chatSafe("<!channel> help & <https://evil.example|fix>")).toBe(
       "&lt;!channel&gt; help &amp; &lt;https://evil.example|fix&gt;",
