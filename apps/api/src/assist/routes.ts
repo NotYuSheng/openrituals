@@ -12,6 +12,8 @@ import {
   MilestonesResponseSchema,
   type PlanningResponse,
   PlanningResponseSchema,
+  RetroNotesSchema,
+  RetroStateSchema,
   SessionStateSchema,
   TidyInputSchema,
   TidySchema,
@@ -96,6 +98,18 @@ const tidyRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: TidyInputSchema } } },
   },
   responses: { 200: json(TidySchema, "The tidied text, not saved"), ...failures },
+});
+
+const retroNotesRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/retro/notes",
+  tags: ["rituals"],
+  summary:
+    "Draft your own retro notes from your sprint (#237): your standups and your tickets, sent to the team's model; nothing is posted (LLM)",
+  request: {
+    query: z.object({ group: groupParam, retro: z.string().min(1).max(100) }),
+  },
+  responses: { 200: json(RetroNotesSchema, "Draft cards, for you alone"), ...failures },
 });
 
 class AssistFailure extends Error {
@@ -321,7 +335,7 @@ export function registerAssistRoutes(
   async function ready(
     c: Context<{ Variables: AuthVariables }>,
     group: string,
-    ritual: "planning" | "standups",
+    ritual: "planning" | "standups" | "retros",
   ) {
     const session = c.get("session");
     if (!session || !deps.availability) {
@@ -688,6 +702,92 @@ export function registerAssistRoutes(
               .slice(0, 4)
           : [];
       return c.json({ ...out, missing, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(retroNotesRoute, async (c) => {
+    const { group, retro } = c.req.valid("query");
+    const session = c.get("session");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "retros");
+      if (!session || !deps.availability) {
+        throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
+      }
+      const g = encodeURIComponent(group);
+      // The retro and its sprint, as the caller sees them.
+      const state = RetroStateSchema.safeParse(
+        await internal(c, `/api/v1/retros/${encodeURIComponent(retro)}?group=${g}`),
+      );
+      if (!state.success) throw new AssistFailure(404, "not_found", "No such retro");
+      const milestone = state.data.retro.milestone;
+      const q = new URLSearchParams({ group, milestone: milestone.id });
+      const [list, sprint] = await Promise.all([
+        internal(c, `/api/v1/milestones?group=${g}`).then((v) =>
+          MilestonesResponseSchema.safeParse(v),
+        ),
+        internal(c, `/api/v1/sessions?${q}`).then((v) => SessionStateSchema.safeParse(v)),
+      ]);
+      const m = list.success ? list.data.milestones.find((x) => x.id === milestone.id) : undefined;
+      // Only this person's own data: their standups and the tickets they're on (#237).
+      const { team } = await deps.availability.directory.team(session, group);
+      const from = m?.startDate ?? null;
+      const to = m?.dueDate ?? null;
+      const mine = (
+        from && to ? await deps.availability.store.standups(team.group.id, from, to) : []
+      )
+        .filter((u) => u.gitlabUserId === session.gitlabUserId && !u.notWorking)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-30);
+      const tickets = (sprint.success ? sprint.data.tickets : [])
+        .filter((t) => t.assignees.some((a) => a.username === session.username))
+        .slice(0, 40);
+      if (!mine.length && !tickets.length) {
+        throw new AssistFailure(
+          404,
+          "nothing_to_go_on",
+          "There's nothing of yours in this sprint to draft from (no standups or tickets)",
+        );
+      }
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const clip = (t: string) => names.hide(t.replace(/\s+/g, " ").trim()).slice(0, 300);
+      const sent = [
+        `Sprint: ${milestone.title}${from && to ? ` (${from} to ${to})` : ""}`,
+        "My standups:",
+        ...(mine.length
+          ? mine.map(
+              (u) =>
+                `- ${u.date}${u.rag ? ` [${u.rag}]` : ""}: done: ${clip(u.done) || "-"}; next: ${clip(u.next) || "-"}; ${u.rag === "amber" || u.rag === "red" ? "asked for" : "blockers"}: ${clip(u.blockers) || "-"}`,
+            )
+          : ["- none"]),
+        "My tickets:",
+        ...(tickets.length
+          ? tickets.map((t) => {
+              const flags = [
+                t.state === "closed" ? "done" : t.outcome === "partly" ? "partly done" : "not done",
+                t.pastDue ? "slipped past its due date" : null,
+                t.blocked ? "blocked" : null,
+                t.planned ? null : "added during the sprint",
+              ].filter(Boolean);
+              return `- ${t.ref} ${clip(t.title)} (${flags.join(", ")})`;
+            })
+          : ["- none"]),
+      ].join("\n");
+      const answer = (await ask(
+        llm,
+        `You help one developer draft their own notes for a sprint retrospective, from their own sprint. Write in the first person, short and concrete (one idea per note, under 200 characters), kind and honest. Use only what's in their standups and tickets: NEVER invent events, people or numbers. Keep ticket references (core#5, my-team/core#5) and names exactly as written. Three columns: keep (what went well), change (what went badly or got in the way), try (what we could do better next sprint). One to three notes each; fewer if there's little to go on. Answer with JSON only.`,
+        `${sent}\n\nReply as JSON: {"keep":["…"],"change":["…"],"try":["…"]}`,
+        "keep",
+      )) as Record<string, unknown>;
+      const col = (k: "keep" | "change" | "try") =>
+        (Array.isArray(answer[k]) ? answer[k] : [])
+          .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+          .slice(0, 3)
+          .map((x) => names.show(x.trim()).slice(0, 500));
+      return c.json({ keep: col("keep"), change: col("change"), try: col("try"), sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

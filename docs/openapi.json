@@ -2231,6 +2231,11 @@
             "default": false,
             "description": "Tidy up in the standup form"
           },
+          "retros": {
+            "type": "boolean",
+            "default": false,
+            "description": "Help a person draft their own retro notes from their sprint (#237)"
+          },
           "includeNames": {
             "type": "boolean",
             "default": false,
@@ -2240,6 +2245,7 @@
         "default": {
           "planning": false,
           "standups": false,
+          "retros": false,
           "includeNames": false
         }
       },
@@ -3543,6 +3549,10 @@
               "standups": {
                 "type": "boolean",
                 "description": "Tidy up in the standup form"
+              },
+              "retros": {
+                "type": "boolean",
+                "description": "Help a person draft their own retro notes from their sprint (#237)"
               },
               "includeNames": {
                 "type": "boolean",
@@ -8108,6 +8118,11 @@
             "type": "boolean",
             "description": "The team turned it on for standups"
           },
+          "retros": {
+            "type": "boolean",
+            "default": false,
+            "description": "The team turned it on for retros (#237)"
+          },
           "includeNames": {
             "type": "boolean",
             "description": "Whether people's names are sent; otherwise they're replaced"
@@ -8402,6 +8417,42 @@
             ]
           }
         }
+      },
+      "RetroNotes": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What went well"
+          },
+          "change": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What went badly"
+          },
+          "try": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What we can do better"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "keep",
+          "change",
+          "try",
+          "sent"
+        ]
       },
       "TeamLlm": {
         "type": "object",
@@ -19446,6 +19497,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Tidy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/retro/notes": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Draft your own retro notes from your sprint (#237): your standups and your tickets, sent to the team's model; nothing is posted (LLM)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": true,
+            "name": "retro",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draft cards, for you alone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetroNotes"
                 }
               }
             }

@@ -354,6 +354,9 @@ const DEFAULT_CADENCE: CadenceSettings = CadenceSettingsSchema.parse({});
 const assistField = {
   planning: z.boolean().meta({ description: "Sprint goal coach and check in Planning" }),
   standups: z.boolean().meta({ description: "Tidy up in the standup form" }),
+  retros: z.boolean().meta({
+    description: "Help a person draft their own retro notes from their sprint (#237)",
+  }),
   includeNames: z.boolean().meta({
     description: "Send people's names to the model; otherwise they're replaced (Person A…)",
   }),
@@ -362,6 +365,7 @@ export const AssistSettingsSchema = z
   .object({
     planning: assistField.planning.default(false),
     standups: assistField.standups.default(false),
+    retros: assistField.retros.default(false),
     includeNames: assistField.includeNames.default(false),
   })
   .meta({ id: "AssistSettings" });

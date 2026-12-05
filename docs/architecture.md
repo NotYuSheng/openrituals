@@ -369,6 +369,12 @@ carry-over and capacity) and a **goal check** (one focus, an outcome, verifiable
 aligned with the tickets; with a clearer wording). The standup form has **Tidy up**: a
 clearer version side by side to use or discard, and for amber or red what the ask doesn't say
 yet; a suggestion that changes any reference (`#12`, `!34`) or mention (`@name`) is dropped.
+The retro's write step has **Help me write my notes** (#237, `assist.retros`,
+`POST /api/v1/assist/retro/notes`): it sends only the caller's own sprint (their standups in the
+retro's sprint, and the tickets they're on with done, slipped, blocked or added) and answers
+with draft cards for Keep, Change and Try. The drafts live in that person's page alone: they
+edit, add or discard each, and nothing is posted until they add it. Without assistance, the
+same panel shows a few prompts per column ("A ticket that went well, and why").
 Each answer carries exactly what was sent. The routes read the plan through the public API as
 the caller, and are POSTs, so each use is in the audit log.
 

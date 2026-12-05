@@ -12,6 +12,10 @@ export const AssistStatusSchema = z
     model: z.string().nullable(),
     planning: z.boolean().meta({ description: "The team turned it on for planning" }),
     standups: z.boolean().meta({ description: "The team turned it on for standups" }),
+    retros: z
+      .boolean()
+      .default(false)
+      .meta({ description: "The team turned it on for retros (#237)" }),
     includeNames: z
       .boolean()
       .meta({ description: "Whether people's names are sent; otherwise they're replaced" }),
@@ -214,3 +218,36 @@ export const LlmTestSchema = z
   })
   .meta({ id: "LlmTest" });
 export type LlmTest = z.infer<typeof LlmTestSchema>;
+
+/**
+ * Draft retro notes (#237): cards a person might write, from their own sprint, for them alone
+ * to edit, add or discard. Nothing is posted for them.
+ */
+export const RetroNotesSchema = z
+  .object({
+    keep: z.array(z.string()).meta({ description: "What went well" }),
+    change: z.array(z.string()).meta({ description: "What went badly" }),
+    try: z.array(z.string()).meta({ description: "What we can do better" }),
+    sent: Sent,
+  })
+  .meta({ id: "RetroNotes" });
+export type RetroNotes = z.infer<typeof RetroNotesSchema>;
+
+/** Without assistance (#237): a nudge per column, for people new to writing retro notes. */
+export const RETRO_PROMPTS = {
+  keep: [
+    "A ticket that went well, and why",
+    "Something someone did that helped you",
+    "A habit worth keeping",
+  ],
+  change: [
+    "Where you got stuck or waited, and on what",
+    "A ticket that slipped: what got in the way",
+    "Something that cost more time than it should have",
+  ],
+  try: [
+    "One small change that would have helped this sprint",
+    "Something to stop, start or do differently",
+    "Help you'd like from the team",
+  ],
+} as const;

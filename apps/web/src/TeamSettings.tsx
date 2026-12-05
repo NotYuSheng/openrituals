@@ -317,6 +317,9 @@ export function TeamSettingsDialog({
             {check("Tidy up in the standup form", assist.standups, (v) =>
               setAssist({ ...assist, standups: v }),
             )}
+            {check("Help me write my retro notes (each person's own sprint)", assist.retros, (v) =>
+              setAssist({ ...assist, retros: v }),
+            )}
             {check(
               "Send people's names (otherwise they're replaced: Person A, Person B…)",
               assist.includeNames,
