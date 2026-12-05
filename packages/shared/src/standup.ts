@@ -129,6 +129,10 @@ export const StandupFeedSchema = z
     entries: z
       .array(StandupSchema)
       .meta({ description: "Updates posted on those days, newest first" }),
+    responses: z
+      .array(z.lazy(() => StandupResponseSchema))
+      .default([])
+      .meta({ description: "Replies, help and seen on those updates (#146), oldest first" }),
   })
   .meta({ id: "StandupFeed" });
 export type StandupFeed = z.infer<typeof StandupFeedSchema>;
@@ -318,3 +322,40 @@ export const StandupDaysChangeSchema = z
     }),
   })
   .meta({ id: "StandupDaysChange" });
+
+/**
+ * Responses to a standup (#146): a reply in its thread, "I'll help" on an amber or red ask,
+ * or "Seen". Each is one person's, on one person's standup for a day.
+ */
+export const STANDUP_RESPONSE_KINDS = ["reply", "help", "seen"] as const;
+export const StandupResponseKindSchema = z
+  .enum(STANDUP_RESPONSE_KINDS)
+  .meta({ id: "StandupResponseKind" });
+export type StandupResponseKind = z.infer<typeof StandupResponseKindSchema>;
+
+export const StandupResponseSchema = z
+  .object({
+    id: z.string(),
+    owner: z.number().int().meta({ description: "Whose standup (GitLab user ID)" }),
+    date: z.iso.date().meta({ description: "The standup's day" }),
+    author: z.number().int().meta({ description: "Who responded (GitLab user ID)" }),
+    kind: StandupResponseKindSchema,
+    text: z.string().meta({ description: "A reply's text; empty for help and seen" }),
+    createdAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "StandupResponse" });
+export type StandupResponse = z.infer<typeof StandupResponseSchema>;
+
+export const StandupResponseInputSchema = z
+  .object({
+    owner: z.number().int().meta({ description: "Whose standup (GitLab user ID)" }),
+    date: z.iso.date(),
+    kind: StandupResponseKindSchema,
+    text: z.string().trim().max(1000).default(""),
+  })
+  .refine((r) => r.kind !== "reply" || r.text.length > 0, {
+    message: "A reply needs some text",
+    path: ["text"],
+  })
+  .meta({ id: "StandupResponseInput" });
+export type StandupResponseInput = z.input<typeof StandupResponseInputSchema>;

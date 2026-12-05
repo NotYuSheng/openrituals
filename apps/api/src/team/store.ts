@@ -11,6 +11,7 @@ import {
   type RagLevel,
   type RagReported,
   type Standup,
+  type StandupResponse,
   type TeamEventInput,
   type TimeOff,
   type TimeOffType,
@@ -102,6 +103,15 @@ export interface AvailabilityStore {
   setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
   /** Standups posted in a team from–to, newest first. */
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
+  /** Replies, help and seen on a team's standups from–to (#146), oldest first. */
+  standupResponses(groupId: number, from: string, to: string): Promise<StandupResponse[]>;
+  /** Adds a response; help and seen are once per person (null when already there). */
+  addStandupResponse(
+    groupId: number,
+    r: Omit<StandupResponse, "id" | "createdAt">,
+  ): Promise<StandupResponse | null>;
+  /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
+  deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
   /** Saves (or replaces) someone's standup for a day. */
   saveStandup(groupId: number, s: Omit<Standup, "updatedAt">): Promise<Standup>;
   /** A person's calendar feeds in a group, newest first. */
@@ -730,6 +740,50 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.map(fromStandupRow);
   }
 
+  async standupResponses(groupId: number, from: string, to: string) {
+    const rows = await this.sql<
+      {
+        id: string;
+        owner_id: string;
+        date: Date | string;
+        author_id: string;
+        kind: StandupResponse["kind"];
+        text: string;
+        created_at: Date;
+      }[]
+    >`
+      select id, owner_id, date, author_id, kind, text, created_at from standup_responses
+      where group_id = ${groupId} and date between ${from}::date and ${to}::date
+      order by created_at, id`;
+    return rows.map((r) => ({
+      id: r.id,
+      owner: Number(r.owner_id),
+      date: typeof r.date === "string" ? r.date.slice(0, 10) : r.date.toISOString().slice(0, 10),
+      author: Number(r.author_id),
+      kind: r.kind,
+      text: r.text,
+      createdAt: r.created_at.toISOString(),
+    }));
+  }
+
+  async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
+    const [row] = await this.sql<{ id: string; created_at: Date }[]>`
+      insert into standup_responses (group_id, owner_id, date, author_id, kind, text)
+      values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text})
+      on conflict do nothing
+      returning id, created_at`;
+    return row ? { ...r, id: row.id, createdAt: row.created_at.toISOString() } : null;
+  }
+
+  async deleteStandupResponse(groupId: number, id: string, author: number) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    const rows = await this.sql`
+      delete from standup_responses
+      where id = ${id}::uuid and group_id = ${groupId} and author_id = ${author}
+      returning id`;
+    return rows.length > 0;
+  }
+
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt">) {
     const [row] = await this.sql<StandupRow[]>`
       insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
@@ -1291,6 +1345,36 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async setChatWebhook(groupId: number, url: string | null) {
     this.#webhooks.set(groupId, url);
+  }
+
+  readonly #responses: (StandupResponse & { groupId: number })[] = [];
+  async standupResponses(groupId: number, from: string, to: string) {
+    return this.#responses
+      .filter((r) => r.groupId === groupId && r.date >= from && r.date <= to)
+      .map(({ groupId: _, ...r }) => ({ ...r }));
+  }
+  async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
+    const dupe = this.#responses.some(
+      (x) =>
+        r.kind !== "reply" &&
+        x.groupId === groupId &&
+        x.owner === r.owner &&
+        x.date === r.date &&
+        x.author === r.author &&
+        x.kind === r.kind,
+    );
+    if (dupe) return null;
+    const saved = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    this.#responses.push({ ...saved, groupId });
+    return saved;
+  }
+  async deleteStandupResponse(groupId: number, id: string, author: number) {
+    const i = this.#responses.findIndex(
+      (x) => x.id === id && x.groupId === groupId && x.author === author,
+    );
+    if (i < 0) return false;
+    this.#responses.splice(i, 1);
+    return true;
   }
 
   readonly #standups = new Map<string, Standup & { groupId: number }>();
