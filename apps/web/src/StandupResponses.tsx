@@ -231,14 +231,23 @@ export async function deleteReply(
 export const DELETE_STANDUP_QUESTION =
   "Delete your update for this day? Its replies, help, reactions and read receipts go too, and it can't be undone. Chat posts and ticket comments already sent stay where they are.";
 
+/** For an update written ahead (#214): nobody has seen it, and nothing has been sent. */
+export const DELETE_AHEAD_QUESTION =
+  "Delete the update you wrote ahead? Nobody has seen it yet, and nothing has been sent.";
+
 /** Deletes your update for a day once you confirm (#203). False when you cancel. */
 export async function deleteStandup(
   confirm: (question: string) => boolean,
   group: string,
   date: string,
+  /** What you wrote ahead (#214), not the posted update. */
+  ahead = false,
 ): Promise<boolean> {
-  if (!confirm(DELETE_STANDUP_QUESTION)) return false;
-  await send("DELETE", `/api/v1/standups/mine?${new URLSearchParams({ group, date })}`);
+  if (!confirm(ahead ? DELETE_AHEAD_QUESTION : DELETE_STANDUP_QUESTION)) return false;
+  await send(
+    "DELETE",
+    `/api/v1/standups/mine?${new URLSearchParams({ group, date, ...(ahead && { ahead: "true" }) })}`,
+  );
   return true;
 }
 

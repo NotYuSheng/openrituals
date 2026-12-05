@@ -19,9 +19,11 @@ import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/ca
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
 import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
+import { MemoryDraftStore, PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, pushEndpointProblem } from "./team/push.js";
 import { type AvailabilityDeps, stored } from "./team/routes.js";
+import { standupService } from "./team/standup.js";
 import { MemoryAvailabilityStore, PgAvailabilityStore } from "./team/store.js";
 
 export const config = loadConfig();
@@ -166,6 +168,19 @@ if (config.vapid) {
 }
 
 export const audit = sql ? new PgAuditStore(sql) : null;
+
+// Posting updates written ahead on their day (#214), as the routes post them. An update
+// written ahead never makes drafts (an agent can't share it that way), so the store here is
+// only for the type.
+export const standups = availability
+  ? standupService({
+      availability,
+      sprints: sprints ?? null,
+      gitlab: client ?? null,
+      gitlabUrl: config.gitlab.publicUrl,
+      drafts: sql ? new PgDraftStore(sql) : new MemoryDraftStore(),
+    })
+  : undefined;
 
 // Reminders go only to people still signed in somewhere and still in the team.
 const team = availability;

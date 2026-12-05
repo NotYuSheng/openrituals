@@ -316,6 +316,23 @@ none); deleting an older one, or a status changed in Health since, is left alone
 ticket comments already sent stay; drafts of them made by an agent can no longer be approved.
 The audit log records it ("standup <day> deleted").
 
+People can also write their update ahead for their next standup day (#214): the next day after
+today that's one of their standup days and that they work (not off for time off, a holiday or
+their pattern), within two weeks. `PUT /api/v1/standups/mine` takes that date too; anything
+further ahead, or earlier than today, is refused, and so is "not working" (that's time off).
+An update written ahead is kept apart (`standups_ahead`, one per person per team), so nobody else
+sees it or is told about it before its day; the feed shows it to its author only (`me.ahead`,
+with `me.nextDay`). They can change it (write it again) or delete it until then. When its day starts, in the team's time zone (or the
+author's, for a team without one), the worker posts it as the author, through their latest
+sign-in: the same as posting on the day, so @mentions are told, the sprint's reported status is
+set, and the chat post and ticket comments asked for go out then. Signed out everywhere, it's
+still posted (for the team as last seen) but not shared. If the day stops being a working
+standup day for them (time off since), it isn't posted: it's kept while the day lasts and then
+dropped, and Today says so. An agent can write ahead only with sharing off (a draft or a direct
+write can't wait for a day); the audit entry on the day names it. Posting on the day replaces
+what was written ahead. Deleting it is `DELETE /api/v1/standups/mine?ahead=true`, which never
+touches a posted update.
+
 Standups and replies are Markdown (#179): lists, bold, italics, links, inline code and code
 blocks, with #tickets, !merge requests and @people still linked (never inside code or a link).
 Raw HTML is shown as text, links open in a new tab without the page as referrer, headings show
