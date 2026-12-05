@@ -1338,6 +1338,7 @@ async function notifyResponse(
           onReply: Boolean(reply),
           text: clip(saved.text),
         })),
+        availability.pushMember,
       ),
     );
   } catch (err) {
@@ -1390,6 +1391,7 @@ async function notifyMentions(
           onReply: false,
           text: m.text,
         })),
+        availability.pushMember,
       ),
     );
   } catch (err) {

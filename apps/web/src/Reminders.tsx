@@ -71,7 +71,13 @@ export function ReminderSetting({ group }: { group: string }) {
    * Saves what this browser gets for the team: the reminder (a time, or none) and pushed
    * notifications (#173). Neither: unsubscribes.
    */
-  const save = async (standupTime: string | null, activity: boolean, done: string) => {
+  const save = async (
+    standupTime: string | null,
+    activity: boolean,
+    done: string,
+    /** Switching something off: no permission or new subscription is needed. */
+    turningOff = false,
+  ) => {
     setBusy(true);
     setMessage("");
     try {
@@ -86,12 +92,29 @@ export function ReminderSetting({ group }: { group: string }) {
         setMessage(done);
         return;
       }
-      if ((await Notification.requestPermission()) !== "granted") {
-        throw new Error("Notifications are blocked for this site; allow them in your browser");
-      }
       const reg = await navigator.serviceWorker.ready;
       const key = keyBytes(status.publicKey ?? "");
       let sub = await reg.pushManager.getSubscription();
+      // Turning one off with the other still on: the browser's subscription as it is, even if
+      // notifications have since been blocked (so this can still be changed).
+      if (turningOff && sub) {
+        const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+        setStatus(
+          PushStatusSchema.parse(
+            await send("POST", `/api/v1/push/subscriptions?${q}`, {
+              subscription: { endpoint: json.endpoint, keys: json.keys },
+              standupTime,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              activity,
+            }),
+          ),
+        );
+        setMessage(done);
+        return;
+      }
+      if ((await Notification.requestPermission()) !== "granted") {
+        throw new Error("Notifications are blocked for this site; allow them in your browser");
+      }
       // The server's key changed (new VAPID keys): the old subscription can't be used.
       if (sub && !sameKey(sub.options.applicationServerKey, key)) {
         await sub.unsubscribe();
@@ -143,7 +166,8 @@ export function ReminderSetting({ group }: { group: string }) {
           />
         </div>
         <Button
-          disabled={busy}
+          // A time is needed to be reminded at.
+          disabled={busy || !time}
           onClick={() =>
             void save(
               time,
@@ -158,19 +182,18 @@ export function ReminderSetting({ group }: { group: string }) {
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => void save(null, activityOn, "Reminders off for this team.")}
+            onClick={() => void save(null, activityOn, "Reminders off for this team.", true)}
           >
             Turn off
           </Button>
         )}
       </div>
       {/* Notifications pushed here too (#173): replies, mentions, reactions, late standups. */}
-      <div className="flex items-start gap-2">
+      <div className="flex min-h-11 items-center gap-2">
         <Checkbox
           id={`${id}-activity`}
           checked={activityOn}
           disabled={busy}
-          className="mt-0.5"
           onCheckedChange={(v) =>
             void save(
               reminderOn ? (status.subscribed?.standupTime ?? null) : null,
@@ -178,6 +201,7 @@ export function ReminderSetting({ group }: { group: string }) {
               v === true
                 ? "Your notifications will come to this browser too."
                 : "Notifications won't come to this browser.",
+              v !== true,
             )
           }
         />

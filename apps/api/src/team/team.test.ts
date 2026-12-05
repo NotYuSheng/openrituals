@@ -4122,6 +4122,8 @@ describe("push reminders", () => {
       blockers: "Review from @alex and @jordan",
       rag: "amber",
     });
+    // Pushes go out in the background, after the post is answered.
+    await new Promise((r) => setTimeout(r, 20));
     expect(pushed).toEqual([
       {
         endpoint: "https://push.example.com/send/alex",

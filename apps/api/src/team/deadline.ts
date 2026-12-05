@@ -7,7 +7,7 @@ import {
   zonedNow,
 } from "@openrituals/shared";
 import { deliver } from "./notify.js";
-import type { PushSender } from "./push.js";
+import type { MemberCheck, PushSender } from "./push.js";
 import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
 
 /** How long after the deadline late notices still go out (not hours later, #183). */
@@ -74,6 +74,7 @@ export async function noteLateStandups(
   now: Date,
   /** Pushes the notices to browsers that take them (#173). */
   push?: PushSender | null,
+  member?: MemberCheck,
 ): Promise<number> {
   let sent = 0;
   for (const roster of await store.rosters()) {
@@ -124,7 +125,7 @@ export async function noteLateStandups(
           });
         }
       }
-      await deliver(store, push, notes);
+      await deliver(store, push, notes, member);
       sent += notes.length;
     } catch (err) {
       console.warn(`Standup deadline for ${roster.groupPath} failed:`, String(err));

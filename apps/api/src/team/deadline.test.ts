@@ -1,6 +1,7 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { noteLateStandups } from "./deadline.js";
+import { pushAll } from "./notify.js";
 import { remindStandups } from "./push.js";
 import { MemoryAvailabilityStore } from "./store.js";
 
@@ -117,6 +118,7 @@ describe("standup deadlines (#183)", () => {
       },
     };
     await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"), push);
+    await new Promise((r) => setTimeout(r, 20)); // pushed in the background
     expect(sent).toEqual([
       {
         endpoint: "https://push.example.com/alex",
@@ -129,5 +131,41 @@ describe("standup deadlines (#183)", () => {
     ]);
     // Notifications only: no standup reminder from this subscription.
     expect(await remindStandups(store, push, new Date("2026-11-23T23:00:00Z"))).toBe(0);
+  });
+
+  it("unsubscribes a browser whose owner left instead of pushing to it (#173)", async () => {
+    const store = await team({});
+    const sub = {
+      gitlabUserId: 1,
+      groupId: 5,
+      groupPath: "my-team",
+      scope: "my-team",
+      endpoint: "https://push.example.com/left",
+      p256dh: "K",
+      auth: "A",
+      standupTime: null,
+      timeZone: "UTC",
+      activity: true,
+    };
+    await store.savePush(sub);
+    let sends = 0;
+    const push = { publicKey: "K", send: async () => (sends++, "sent" as const) };
+    const [added] = await store.addNotifications([
+      {
+        groupId: 5,
+        groupPath: "my-team",
+        recipient: 1,
+        kind: "late",
+        actor: { gitlabUserId: 0, name: "OpenRituals" },
+        owner: { gitlabUserId: 1, username: "alex", name: "Alex" },
+        date: "2026-11-23",
+        responseId: null,
+        onReply: false,
+        text: "Due by 09:30",
+      },
+    ]);
+    await pushAll(store, push, added ? [added] : [], async () => "gone");
+    expect(sends).toBe(0);
+    expect(await store.getPush(1, 5, sub.endpoint)).toBeNull();
   });
 });

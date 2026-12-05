@@ -4,7 +4,7 @@ import {
   notificationSentence,
   notificationUrl,
 } from "@openrituals/shared";
-import type { PushSender } from "./push.js";
+import type { MemberCheck, PushSender } from "./push.js";
 import type { AddedNotification, AvailabilityStore, NewNotification } from "./store.js";
 
 /** An added notification as the API shows it. */
@@ -46,20 +46,41 @@ export async function deliver(
   store: AvailabilityStore,
   push: PushSender | null | undefined,
   list: readonly NewNotification[],
+  member?: MemberCheck,
 ): Promise<AddedNotification[]> {
   const added = await store.addNotifications(list);
-  if (!push) return added;
-  for (const n of added) {
-    try {
-      const subs = await store.activityPush(n.recipient, n.groupId);
-      const message = pushMessage(asNotification(n), n.recipient);
-      for (const sub of subs) {
-        const result = await push.send(sub, message).catch(() => "failed" as const);
-        if (result === "gone") await store.dropEndpoint(sub.endpoint).catch(() => undefined);
-      }
-    } catch (err) {
-      console.warn("Pushing a notification failed:", String(err));
-    }
-  }
+  // Pushed in the background, all at once: a slow push service never holds up the post,
+  // reply or reaction that made the notification.
+  if (push && added.length) void pushAll(store, push, added, member);
   return added;
+}
+
+/** Pushes added notifications to their recipients' browsers; never throws. */
+export async function pushAll(
+  store: AvailabilityStore,
+  push: PushSender,
+  added: readonly AddedNotification[],
+  /** A browser whose owner signed out everywhere or left the team is unsubscribed instead. */
+  member?: MemberCheck,
+): Promise<void> {
+  await Promise.allSettled(
+    added.map(async (n) => {
+      try {
+        const subs = await store.activityPush(n.recipient, n.groupId);
+        const message = pushMessage(asNotification(n), n.recipient);
+        await Promise.allSettled(
+          subs.map(async (sub) => {
+            if (member && (await member(sub)) === "gone") {
+              await store.deletePush(sub.gitlabUserId, sub.groupId, sub.endpoint);
+              return;
+            }
+            const result = await push.send(sub, message);
+            if (result === "gone") await store.dropEndpoint(sub.endpoint);
+          }),
+        );
+      } catch (err) {
+        console.warn("Pushing a notification failed:", String(err));
+      }
+    }),
+  );
 }
