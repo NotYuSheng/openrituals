@@ -761,10 +761,19 @@ function StandupForm({
         Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
         for a merge request to mention it; it links to GitLab.{" "}
         <kbd className="font-mono">@name</kbd> asks a teammate.
+        {(needDoneNext || helpRequired) && (
+          <>
+            {" "}
+            {/* Each field announces "required" itself, so screen readers skip this (#167). */}
+            <span aria-hidden="true">
+              Fields marked <span className="text-destructive">*</span> are required.
+            </span>
+          </>
+        )}
       </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
-          label={`Done since last update${needDoneNext ? " (required)" : ""}`}
+          label="Done since last update"
           required={needDoneNext}
           value={done}
           onChange={setDone}
@@ -774,7 +783,7 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
         <Field
-          label={`Doing next${needDoneNext ? " (required)" : ""}`}
+          label="Doing next"
           required={needDoneNext}
           value={next}
           onChange={setNext}
@@ -785,6 +794,7 @@ function StandupForm({
         />
         <Field
           label={helpLabel(rag)}
+          required={helpRequired}
           value={blockers}
           onChange={setBlockers}
           placeholder={
@@ -955,7 +965,15 @@ function Field({
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id} className="font-semibold">
-        {label}
+        {/* The field itself is announced as required; the star is for sighted readers (#167). */}
+        <span>
+          {label}
+          {required && (
+            <span aria-hidden="true" className="text-destructive">
+              {" *"}
+            </span>
+          )}
+        </span>
       </Label>
       <RefTextarea
         id={id}
