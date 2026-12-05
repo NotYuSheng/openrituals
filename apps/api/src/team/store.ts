@@ -199,8 +199,12 @@ export interface AvailabilityStore {
   addNotifications(list: readonly NewNotification[]): Promise<AddedNotification[]>;
   /** A person's browsers that take pushed notifications for a team (#173). */
   activityPush(userId: number, groupId: number): Promise<StoredPush[]>;
-  /** Someone's notifications in every team, newest first. */
-  notifications(recipient: number, limit: number): Promise<Notification[]>;
+  /** Someone's notifications in every team, newest first; older than `before` when given (#207). */
+  notifications(
+    recipient: number,
+    limit: number,
+    before?: { at: string; id: string },
+  ): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
   /**
@@ -1062,12 +1066,16 @@ export class PgAvailabilityStore implements AvailabilityStore {
         and not (recipient_id = any(${keep as number[]}::bigint[]))`;
   }
 
-  async notifications(recipient: number, limit: number) {
+  async notifications(recipient: number, limit: number, before?: { at: string; id: string }) {
+    const after =
+      before && UUID.test(before.id)
+        ? this.sql`and (created_at, id) < (${before.at}::timestamptz, ${before.id}::uuid)`
+        : this.sql``;
     const rows = await this.sql<NotificationRow[]>`
       select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
         date::text as date, response_id, on_reply, text, created_at, read_at
-      from notifications where recipient_id = ${recipient}
-      order by created_at desc, id limit ${limit}`;
+      from notifications where recipient_id = ${recipient} ${after}
+      order by created_at desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
   }
 
@@ -1789,10 +1797,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     }
     return added;
   }
-  async notifications(recipient: number, limit: number) {
+  async notifications(recipient: number, limit: number, before?: { at: string; id: string }) {
     return this.#notifications
-      .filter((n) => n.recipient === recipient)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .filter(
+        (n) =>
+          n.recipient === recipient &&
+          (!before || n.createdAt < before.at || (n.createdAt === before.at && n.id < before.id)),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
       .slice(0, limit)
       .map(
         (n): Notification => ({

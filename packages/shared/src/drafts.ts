@@ -55,7 +55,14 @@ export const DraftSchema = z
 export type Draft = z.infer<typeof DraftSchema>;
 
 export const DraftsResponseSchema = z
-  .object({ drafts: z.array(DraftSchema).meta({ description: "Newest first" }) })
+  .object({
+    drafts: z.array(DraftSchema).meta({ description: "Newest first" }),
+    next: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "Cursor for older ones (#207); null when there are no more" }),
+  })
   .meta({ id: "DraftsResponse" });
 
 export const DraftEditSchema = z

@@ -164,7 +164,7 @@ function useTodoExtras(group: string, active: boolean) {
     fetchParsed("/api/v1/notifications?limit=50", (v) => NotificationsSchema.parse(v))
       .then(mine(setUnread))
       .catch(() => n === seq.current && setFailed(true));
-    fetchParsed("/api/v1/drafts?status=pending", (v) => DraftsResponseSchema.parse(v))
+    fetchParsed("/api/v1/drafts?status=pending&limit=200", (v) => DraftsResponseSchema.parse(v))
       .then(mine((v: { drafts: unknown[] }) => setDrafts(v.drafts.length)))
       .catch(() => n === seq.current && setFailed(true));
     if (group) {

@@ -54,7 +54,34 @@ const when = (iso: string) =>
  */
 export function NotificationsPage({ active, me }: { active: boolean; me: number }) {
   const [list, setList] = useState<Notification[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loaded, setLoaded] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Older ones, after what's shown (#207); reading them too. */
+  const loadOlder = async () => {
+    if (!next) return;
+    setLoadingOlder(true);
+    try {
+      const v = await fetchParsed(
+        `/api/v1/notifications?limit=50&cursor=${encodeURIComponent(next)}`,
+        (x) => NotificationsSchema.parse(x),
+      );
+      setList((l) => [...(l ?? []), ...v.notifications]);
+      setNext(v.next);
+      setLoaded(`Loaded ${v.notifications.length} older.`);
+      const shown = v.notifications.filter((n) => !n.read).map((n) => n.id);
+      if (shown.length > 0) {
+        void send("POST", "/api/v1/notifications/read", { ids: shown })
+          .then(notificationsChanged)
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setError(null);
@@ -63,6 +90,7 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
         NotificationsSchema.parse(x),
       );
       setList(v.notifications);
+      setNext(v.next);
       // Only those shown: any arriving meanwhile, or past this list, stay unread.
       const shown = v.notifications.filter((n) => !n.read).map((n) => n.id);
       if (shown.length > 0) {
@@ -166,6 +194,19 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
           ))}
         </ul>
       )}
+      {next && (
+        <Button
+          variant="outline"
+          className="min-h-11 self-start"
+          disabled={loadingOlder}
+          onClick={() => void loadOlder()}
+        >
+          {loadingOlder ? "Loading…" : "Load older notifications"}
+        </Button>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {loaded}
+      </p>
     </section>
   );
 }

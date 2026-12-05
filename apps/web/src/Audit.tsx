@@ -5,6 +5,7 @@ import {
   AuditResponseSchema,
 } from "@openrituals/shared";
 import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchParsed } from "./api.js";
@@ -73,6 +74,27 @@ export function AuditPage({ group }: { group: string }) {
   const [people, setPeople] = useState<AuditResponse["people"]>([]);
   const [error, setError] = useState<string | null>(null);
   const query = auditQuery(group, filters).toString();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loaded, setLoaded] = useState("");
+  /** The next page, after what's shown (#207). */
+  const loadOlder = async () => {
+    if (!data?.next) return;
+    setLoadingOlder(true);
+    try {
+      const more = await fetchParsed(
+        `/api/v1/audit?${query}&cursor=${encodeURIComponent(data.next)}`,
+        (v) => AuditResponseSchema.parse(v),
+      );
+      setData({ ...more, entries: [...data.entries, ...more.entries] });
+      setLoaded(
+        `Loaded ${more.entries.length} older ${more.entries.length === 1 ? "entry" : "entries"}.`,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -246,12 +268,20 @@ export function AuditPage({ group }: { group: string }) {
           ))}
         </ul>
       )}
-      {data?.more && (
-        <p className="text-sm text-muted-foreground">
-          Showing the newest {data.entries.length}. Narrow the dates to see older ones; Export CSV
-          gives up to the newest 10,000.
-        </p>
+      {data?.next && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 self-start"
+          disabled={loadingOlder}
+          onClick={() => void loadOlder()}
+        >
+          {loadingOlder ? "Loading…" : "Load older entries"}
+        </Button>
       )}
+      <p aria-live="polite" className="sr-only">
+        {loaded}
+      </p>
     </section>
   );
 }
