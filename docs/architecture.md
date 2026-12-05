@@ -243,8 +243,12 @@ set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any si
 API); an empty set turns reactions off. Accounts the team lists as not people can't react.
 Deleting a reply removes its reactions.
 
-In Team today each card shows the latest three replies, with a link to the rest on the update's
-page (#182). What's new to you is marked **New** (or **Edited**): someone else's update or reply
+Team today is a roster and a reading pane (#199): the team grouped by what's needed (asking
+for help, posted, not posted yet with Late past the deadline, and those off on one line), each
+row with a one-line summary, its level or Late, and New; picking someone shows their update and
+its whole conversation beside the roster (as on the update's page, and counting as opening it).
+The first person asking for help is picked to start, and the choice is kept in the address
+(`?who=`). On a phone the roster shows alone and each person opens their update's page. What's new to you is marked **New** (or **Edited**): someone else's update or reply
 posted or changed since you last opened that update's page, or all of it if you never have. It
 stays marked however long it's on screen, until you open the page (`POST
 /api/v1/standups/views`, recorded per person and update; the feed returns yours as `views`).

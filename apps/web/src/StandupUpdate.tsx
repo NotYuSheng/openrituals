@@ -41,16 +41,29 @@ function useWanted(): { person: string; date: string } {
 }
 
 /**
- * One standup update and its conversation (#162): the update in full, every reply, who's
- * helping and who has seen it, and replying, helping and seen as in Team today.
+ * One person's update for a day, with its conversation (#162), reloadable; each load records
+ * that you've seen what it showed (#173, #182). For the update's page and Team today's reading
+ * pane (#199). `active` false: nothing is loaded or recorded.
  */
-export function StandupUpdatePage({ group }: { group: string }) {
-  const { person, date } = useWanted();
+export function useUpdateEntry(
+  group: string,
+  person: string,
+  date: string,
+  active = true,
+  options: {
+    /** Whether loading it counts as opening it (false: shown, not recorded as seen). */
+    record?: boolean;
+    /** Called once a view is recorded (e.g. to reload a list that marks what's new). */
+    onRead?: () => void;
+  } = {},
+) {
+  const record = options.record ?? true;
+  const onRead = useRef(options.onRead);
+  onRead.current = options.onRead;
   const [data, setData] = useState<StandupEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const seq = useRef(0);
-  const valid = person !== "" && /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const valid = active && person !== "" && /^\d{4}-\d{2}-\d{2}$/.test(date);
 
   const load = useCallback(() => {
     if (!valid) return;
@@ -78,10 +91,31 @@ export function StandupUpdatePage({ group }: { group: string }) {
     ? `${data.group.path}\n${data.person.gitlabUserId}\n${data.entry.date}\n${data.loadedAt ?? ""}`
     : null;
   useEffect(() => {
-    if (!readKey) return;
+    if (!readKey || !record) return;
     const [g = "", id = "", d = "", at = ""] = readKey.split("\n");
     readUpdate(g, Number(id), d, at || undefined);
-  }, [readKey]);
+    onRead.current?.();
+  }, [readKey, record]);
+  return { data, error, load, valid };
+}
+
+/** What #12, !34 and @name in an update link against. */
+export const entryContext = (data: StandupEntry) => ({
+  gitlabUrl: data.refs.gitlabUrl,
+  projects: data.refs.projects,
+  groupPath: data.group.path,
+  defaultProject: sharedProject(data.entry?.tickets ?? []),
+  people: data.people.map((p) => p.username),
+});
+
+/**
+ * One standup update and its conversation (#162): the update in full, every reply, who's
+ * helping and who has seen it, and replying, helping and seen as in Team today.
+ */
+export function StandupUpdatePage({ group }: { group: string }) {
+  const { person, date } = useWanted();
+  const { data, error, load, valid } = useUpdateEntry(group, person, date);
+  const heading = useRef<HTMLHeadingElement>(null);
   // Arriving here: the heading takes focus, so screen readers start at the update.
   useEffect(() => {
     if (data) heading.current?.focus();
@@ -127,13 +161,7 @@ export function StandupUpdatePage({ group }: { group: string }) {
   if (!data) return <p className="py-6">Loading the update…</p>;
 
   const { entry } = data;
-  const ctx = {
-    gitlabUrl: data.refs.gitlabUrl,
-    projects: data.refs.projects,
-    groupPath: data.group.path,
-    defaultProject: sharedProject(entry?.tickets ?? []),
-    people: data.people.map((p) => p.username),
-  };
+  const ctx = entryContext(data);
   return (
     <section aria-labelledby="update-h" className="flex max-w-[760px] flex-col gap-4 py-6">
       {back}
