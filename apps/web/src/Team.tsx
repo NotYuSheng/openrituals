@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import {
   buildGrid,
@@ -377,7 +378,13 @@ function AvailabilityGrid({
           {grid.rows.map((row) => (
             <tr key={row.person.gitlabUserId}>
               <th scope="row" className="border-t border-[#eef0f3] px-3.5 py-2.5 text-left">
-                <span className="block font-bold">
+                <span className="flex items-center gap-2 font-bold">
+                  <Avatar
+                    id={row.person.gitlabUserId}
+                    name={row.person.name}
+                    url={row.person.avatarUrl}
+                    size={28}
+                  />
                   {row.person.name}
                   {row.person.lead && (
                     <span className="ml-1 font-normal text-muted-foreground">(lead)</span>
@@ -533,7 +540,15 @@ function Patterns({
             {rows.map((r) => (
               <tr key={r.person.gitlabUserId} className="border-t border-[#eef0f3]">
                 <th scope="row" className="px-2 py-2 text-left font-semibold">
-                  {r.person.name}
+                  <span className="flex items-center gap-2">
+                    <Avatar
+                      id={r.person.gitlabUserId}
+                      name={r.person.name}
+                      url={r.person.avatarUrl}
+                      size={28}
+                    />
+                    {r.person.name}
+                  </span>
                 </th>
                 {r.person.pattern.map((v, i) => (
                   <td

@@ -4,6 +4,7 @@ import {
   NotificationsSchema,
   notificationSentence,
 } from "@openrituals/shared";
+import { Avatar } from "./Avatar.js";
 
 export { notificationSentence };
 
@@ -154,6 +155,13 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                     New
                   </span>
                 )}
+                <Avatar
+                  id={n.actor.gitlabUserId}
+                  name={n.actor.name}
+                  url={n.actor.avatarUrl}
+                  size={24}
+                  className="mr-2 align-middle"
+                />
                 <strong>{n.actor.name}</strong>
                 {fromOpenRituals(n) ? ": " : " "}
                 {notificationSentence(n, me)}

@@ -44,6 +44,7 @@ const app = createApp({
       : { store: new MemoryRetroStore(), bus: new MemoryRetroBus() },
   }),
   defaultGroup: config.defaultGroup,
+  outsideAvatars: config.outsideAvatars,
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

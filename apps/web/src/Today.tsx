@@ -599,6 +599,7 @@ export function TodayPage({
               group={group}
               today={today}
               name={me?.name ?? null}
+              avatarUrl={me?.avatarUrl ?? null}
               myId={myId}
               context={context}
               existing={mine}
@@ -625,6 +626,7 @@ export function TodayPage({
                 group={group}
                 today={aheadDay}
                 name={me?.name ?? null}
+                avatarUrl={me?.avatarUrl ?? null}
                 myId={myId}
                 context={context}
                 existing={aheadExisting}
@@ -932,6 +934,7 @@ function StandupForm({
   group,
   today,
   name,
+  avatarUrl = null,
   myId,
   context,
   existing,
@@ -962,6 +965,8 @@ function StandupForm({
   group: string;
   today: string;
   name: string | null;
+  /** Your GitLab picture (#212). */
+  avatarUrl?: string | null;
   myId: number;
   context: Context;
   existing: Standup | null;
@@ -1121,7 +1126,7 @@ function StandupForm({
       }}
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        {name && <Avatar id={myId} name={name} />}
+        {name && <Avatar id={myId} name={name} url={avatarUrl} />}
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
           {ahead
             ? `Your update for ${longDay(today)}`

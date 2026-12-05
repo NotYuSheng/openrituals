@@ -18,6 +18,11 @@ const ConfigSchema = z
     SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
     /** GitLab group the web app opens by default, e.g. my-team or my-org/my-team. */
     DEFAULT_GROUP: z.string().optional(),
+    /**
+     * People's pictures from outside GitLab (#212), e.g. Gravatar: `off` shows their initial
+     * instead, so browsers don't ask another site for them.
+     */
+    OUTSIDE_AVATARS: z.enum(["on", "off"]).default("on"),
     /** Minutes cached GitLab data counts as fresh. */
     SYNC_FRESH_MINUTES: z.coerce.number().positive().default(5),
     /** Minutes between background refreshes of recently viewed sprints (0 = off). */
@@ -83,6 +88,7 @@ const ConfigSchema = z
             }
           : null,
       defaultGroup: env.DEFAULT_GROUP ?? null,
+      outsideAvatars: env.OUTSIDE_AVATARS === "on",
       sync: {
         freshForMs: env.SYNC_FRESH_MINUTES * 60_000,
         intervalMs: env.SYNC_INTERVAL_MINUTES * 60_000,

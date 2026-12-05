@@ -41,6 +41,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { PAGE_NAME, type Page, pageHref, SECTION_HOME, SECTIONS, sectionOf } from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
@@ -534,18 +535,8 @@ function AvatarMenu({
   onSignOut: () => void;
   wide?: boolean;
 }) {
-  const avatar = (
-    <span
-      aria-hidden={wide || undefined}
-      className="inline-flex size-11 flex-none items-center justify-center overflow-hidden rounded-full bg-ink-2 font-bold text-white"
-    >
-      {me.avatarUrl ? (
-        <img src={me.avatarUrl} alt="" className="size-full object-cover" />
-      ) : (
-        me.name.slice(0, 1).toUpperCase()
-      )}
-    </span>
-  );
+  // Decorative: the button around it is named (Signed in as …).
+  const avatar = <Avatar id={me.gitlabUserId} name={me.name} url={me.avatarUrl} size={44} />;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

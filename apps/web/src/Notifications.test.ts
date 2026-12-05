@@ -6,7 +6,7 @@ const n = (over: Partial<Notification>): Notification => ({
   id: "n1",
   kind: "reply",
   group: "my-team",
-  actor: { gitlabUserId: 1, name: "Alex" },
+  actor: { gitlabUserId: 1, name: "Alex", avatarUrl: null },
   update: { gitlabUserId: 3, username: "sam", name: "Sam", date: "2026-11-24" },
   onReply: false,
   inReply: true,

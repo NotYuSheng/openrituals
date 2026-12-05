@@ -76,7 +76,7 @@ export interface NewNotification {
   groupPath: string;
   recipient: number;
   kind: NotificationKind;
-  actor: { gitlabUserId: number; name: string };
+  actor: { gitlabUserId: number; name: string; avatarUrl?: string | null };
   owner: { gitlabUserId: number; username: string; name: string };
   date: string;
   /** The response it's about; null for a mention in the update itself. */
@@ -432,6 +432,7 @@ interface NotificationRow {
   kind: NotificationKind;
   actor_id: string;
   actor_name: string;
+  actor_avatar_url: string | null;
   owner_id: string;
   owner_username: string;
   owner_name: string;
@@ -447,7 +448,11 @@ const fromNotificationRow = (r: NotificationRow): Notification => ({
   id: r.id,
   kind: r.kind,
   group: r.group_path,
-  actor: { gitlabUserId: Number(r.actor_id), name: r.actor_name },
+  actor: {
+    gitlabUserId: Number(r.actor_id),
+    name: r.actor_name,
+    avatarUrl: r.actor_avatar_url,
+  },
   update: {
     gitlabUserId: Number(r.owner_id),
     username: r.owner_username,
@@ -1090,9 +1095,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
       // A response deleted meanwhile takes its notifications with it, so none to add.
       const [row] = await this.sql<{ id: string; created_at: Date }[]>`
         insert into notifications (group_id, group_path, recipient_id, kind, actor_id, actor_name,
-          owner_id, owner_username, owner_name, date, response_id, on_reply, text)
+          actor_avatar_url, owner_id, owner_username, owner_name, date, response_id, on_reply, text)
         select ${n.groupId}, ${n.groupPath}, ${n.recipient}, ${n.kind}, ${n.actor.gitlabUserId},
-          ${n.actor.name}, ${n.owner.gitlabUserId}, ${n.owner.username}, ${n.owner.name},
+          ${n.actor.name}, ${n.actor.avatarUrl ?? null}, ${n.owner.gitlabUserId}, ${n.owner.username}, ${n.owner.name},
           ${n.date}::date, ${n.responseId}::uuid, ${n.onReply}, ${n.text}
         where ${n.responseId}::uuid is null
           or exists (select 1 from standup_responses where id = ${n.responseId}::uuid)
@@ -1126,8 +1131,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
           .sql`and (date_trunc('milliseconds', created_at), id) < (${before.at}::timestamptz, ${before.id}::uuid)`
       : this.sql``;
     const rows = await this.sql<NotificationRow[]>`
-      select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
-        date::text as date, response_id, on_reply, text, created_at, read_at
+      select id, group_path, kind, actor_id, actor_name, actor_avatar_url, owner_id,
+        owner_username, owner_name, date::text as date, response_id, on_reply, text, created_at,
+        read_at
       from notifications where recipient_id = ${recipient} ${after}
       order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
@@ -1935,7 +1941,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           id: n.id,
           kind: n.kind,
           group: n.groupPath,
-          actor: { ...n.actor },
+          actor: { ...n.actor, avatarUrl: n.actor.avatarUrl ?? null },
           update: { ...n.owner, date: n.date },
           onReply: n.onReply,
           inReply: n.responseId !== null,

@@ -241,6 +241,11 @@
             ],
             "description": "Group opened by default",
             "example": "my-team"
+          },
+          "outsideAvatars": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether people's pictures from outside GitLab (e.g. Gravatar) are shown (#212); when false, only ones GitLab serves, else their initial"
           }
         },
         "required": [
@@ -3113,6 +3118,14 @@
           "name": {
             "type": "string"
           },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Their GitLab picture (#212)"
+          },
           "availableDays": {
             "type": [
               "number",
@@ -4080,6 +4093,14 @@
               },
               "name": {
                 "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "description": "Their GitLab picture when it was made (#212)"
               }
             },
             "required": [
@@ -5354,6 +5375,14 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "Their GitLab picture (#212)"
                 }
               },
               "required": [
@@ -5362,7 +5391,7 @@
                 "name"
               ]
             },
-            "description": "The team's people, for names"
+            "description": "The team's people, for names and pictures"
           },
           "refs": {
             "type": "object",

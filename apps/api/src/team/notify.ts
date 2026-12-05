@@ -12,7 +12,7 @@ const asNotification = (n: AddedNotification): Notification => ({
   id: n.id,
   kind: n.kind,
   group: n.groupPath,
-  actor: n.actor,
+  actor: { ...n.actor, avatarUrl: n.actor.avatarUrl ?? null },
   update: { ...n.owner, date: n.date },
   onReply: n.onReply,
   inReply: n.responseId !== null,

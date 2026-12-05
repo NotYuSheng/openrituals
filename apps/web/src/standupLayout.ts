@@ -283,6 +283,8 @@ export interface RosterRow {
   gitlabUserId: number;
   username: string;
   name: string;
+  /** Their GitLab picture (#212). */
+  avatarUrl: string | null;
   entry: Standup | null;
   mark: StandupMark | null;
   late: Lateness;
@@ -349,6 +351,7 @@ export function rosterGroups(
       gitlabUserId: p.gitlabUserId,
       username: p.username,
       name: p.name,
+      avatarUrl: p.avatarUrl,
       entry,
       mark,
       late,
