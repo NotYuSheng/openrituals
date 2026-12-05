@@ -10,7 +10,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
-import { AgendaItemSchema, DEFAULT_AGENDA } from "./session.js";
+import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
@@ -376,6 +376,7 @@ const sessionField = {
     .refine((a) => new Set(a.map((i) => i.id)).size === a.length, {
       message: "Each part needs its own ID",
     })
+    .refine(uniqueSteps, { message: "Each step needs its own ID, across the agenda" })
     .meta({ description: "The parts, their times and steps, that a new session starts from" }),
 };
 export const SessionSettingsSchema = z

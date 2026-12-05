@@ -249,9 +249,19 @@ export const SessionStateSchema = z
   .meta({ id: "SessionState" });
 export type SessionState = z.infer<typeof SessionStateSchema>;
 
+/** Every step ID in an agenda is its own (#235): ticks are kept by step ID. */
+export const uniqueSteps = (agenda: readonly AgendaItem[]) => {
+  const ids = agenda.flatMap((a) => (a.steps ?? []).map((st) => st.id));
+  return new Set(ids).size === ids.length;
+};
+
 export const SessionChangeSchema = z
   .object({
-    agenda: z.array(AgendaItemSchema).max(20).optional(),
+    agenda: z
+      .array(AgendaItemSchema)
+      .max(20)
+      .refine(uniqueSteps, { message: "Each step needs its own ID, across the agenda" })
+      .optional(),
     notes: z.string().max(10_000).optional(),
     decisions: z.record(z.string(), DecisionSchema.nullable()).optional().meta({
       description: "Set or (null) clear decisions by ticket reference",

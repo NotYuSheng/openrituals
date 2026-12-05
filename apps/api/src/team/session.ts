@@ -9,6 +9,7 @@ import {
   type Milestone,
   readTeamSettings,
   SessionChangeSchema,
+  SessionSettingsSchema,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
@@ -298,7 +299,7 @@ export function registerSessionRoutes(
         throw new Refusal(400, "invalid_request", "There's no such agenda item");
       }
       // A step ticked (#235): one of this agenda's.
-      if (body.step && !agenda.some((a) => a.steps.some((s) => s.id === body.step?.id))) {
+      if (body.step && !agenda.some((a) => (a.steps ?? []).some((s) => s.id === body.step?.id))) {
         throw new Refusal(400, "invalid_request", "There's no such step in this session's agenda");
       }
       // Making an agenda the team's default is a team setting: from a browser only.
@@ -307,6 +308,29 @@ export function registerSessionRoutes(
           403,
           "browser_only",
           "Change the team's default agenda from a signed-in browser",
+        );
+      }
+      // The team's default agenda (#235): only a whole, valid agenda; saved first, so a refusal
+      // leaves the session as it was.
+      if (body.saveAsTeamDefault) {
+        if (!body.agenda) {
+          throw new Refusal(400, "invalid_request", "Send the agenda to make it the team's");
+        }
+        const valid = SessionSettingsSchema.safeParse({ agenda: body.agenda });
+        if (!valid.success) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `That agenda can't be the team's: ${valid.error.issues[0]?.message ?? "it isn't valid"}`,
+          );
+        }
+        const before = await settingsOf(d.availability, team);
+        await stored(
+          d.availability.store.setSettings(
+            team.group.id,
+            { ...before, session: { ...before.session, agenda: valid.data.agenda } },
+            me.gitlabUserId,
+          ),
         );
       }
       // The first change to a session keeps the agenda it started from (the team's, then).
@@ -355,16 +379,7 @@ export function registerSessionRoutes(
           me.gitlabUserId,
         ),
       );
-      if (body.saveAsTeamDefault && body.agenda) {
-        const before = await settingsOf(d.availability, team);
-        await stored(
-          d.availability.store.setSettings(
-            team.group.id,
-            { ...before, session: { ...before.session, agenda: body.agenda } },
-            me.gitlabUserId,
-          ),
-        );
-      }
+
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);

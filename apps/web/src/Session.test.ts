@@ -58,3 +58,24 @@ describe("session summary helpers", () => {
     expect(pendingDecisions(s)).toBe(2);
   });
 });
+
+describe("step IDs when editing (#235)", () => {
+  it("keeps an unchanged step's ID, so its tick stays, even with a new line above it", async () => {
+    const { stepsFrom } = await import("./Session.js");
+    const before = [
+      { id: "review-1", text: "A", link: null },
+      { id: "review-2", text: "B", link: null },
+    ];
+    const out = stepsFrom("X\nA\nB", "review", before, new Set(["review-1"]));
+    expect(out.find((st) => st.text === "A")?.id).toBe("review-1");
+    expect(out.find((st) => st.text === "B")?.id).toBe("review-2");
+    // The new line gets an ID no step, old step or tick has.
+    expect(["review-1", "review-2"]).not.toContain(out.find((st) => st.text === "X")?.id);
+  });
+
+  it("never reuses an ID taken elsewhere in the agenda", async () => {
+    const { stepsFrom } = await import("./Session.js");
+    const out = stepsFrom("New", "review", [], new Set(["review-1"]));
+    expect(out[0]?.id).toBe("review-2");
+  });
+});

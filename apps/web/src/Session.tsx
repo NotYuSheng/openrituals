@@ -351,27 +351,51 @@ const STEP_PAGE: Record<NonNullable<AgendaStep["link"]>, { page: Page; name: str
   health: { page: "health", name: "Health" },
 };
 
-/** Step IDs from text, keeping the ID of a step whose text is unchanged (so its tick stays). */
-function stepsFrom(text: string, partId: string, before: AgendaStep[]): AgendaStep[] {
+/**
+ * Step IDs from text (#235): an unchanged line keeps its step's ID, so its tick stays; a new line
+ * gets an ID used nowhere in the agenda, by a removed step, or by a tick (so it never comes
+ * back ticked).
+ */
+export function stepsFrom(
+  text: string,
+  partId: string,
+  before: AgendaStep[],
+  /** IDs taken elsewhere: other parts' steps, removed steps, ticks. */
+  taken: Set<string>,
+): AgendaStep[] {
   const base =
     partId
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-")
       .replace(/^-+/, "")
       .slice(0, 24) || "part";
-  const used = new Set<string>();
-  return text
+  const lines = text
     .split("\n")
     .map((t) => t.trim())
     .filter(Boolean)
-    .slice(0, 15)
-    .map((t, i) => {
-      const same = before.find((b) => b.text === t && !used.has(b.id));
-      let id = same?.id ?? `${base}-${i + 1}`;
-      for (let n = 2; used.has(id); n++) id = `${base}-${i + 1}-${n}`;
-      used.add(id);
-      return { id, text: t.slice(0, 200), link: same?.link ?? null };
-    });
+    .slice(0, 15);
+  // Unchanged lines first: their IDs are reserved before any new line is numbered.
+  const kept = new Map<number, AgendaStep>();
+  const reserved = new Set<string>();
+  lines.forEach((t, i) => {
+    const same = before.find((b) => b.text === t && !reserved.has(b.id));
+    if (same) {
+      kept.set(i, same);
+      reserved.add(same.id);
+    }
+  });
+  let n = 1;
+  const fresh = () => {
+    let id = `${base}-${n}`;
+    while (reserved.has(id) || taken.has(id) || before.some((b) => b.id === id))
+      id = `${base}-${++n}`;
+    reserved.add(id);
+    return id;
+  };
+  return lines.map((t, i) => {
+    const same = kept.get(i);
+    return same ? { ...same } : { id: fresh(), text: t.slice(0, 200), link: null };
+  });
 }
 
 /**
@@ -616,13 +640,17 @@ function Agenda({
               <Button
                 disabled={busy}
                 onClick={async () => {
-                  const agenda = draft.map((a) => ({
-                    ...a,
-                    steps:
-                      stepText[a.id] === undefined
-                        ? a.steps
-                        : stepsFrom(stepText[a.id] ?? "", a.id, a.steps),
-                  }));
+                  // IDs across the whole agenda, and ticks, are kept apart from new steps.
+                  const taken = new Set<string>(s.stepsDone);
+                  for (const p of draft) for (const st of p.steps) taken.add(st.id);
+                  const agenda = draft.map((a) => {
+                    if (stepText[a.id] === undefined) return a;
+                    const own = new Set(a.steps.map((st) => st.id));
+                    const others = new Set([...taken].filter((id) => !own.has(id)));
+                    const steps = stepsFrom(stepText[a.id] ?? "", a.id, a.steps, others);
+                    for (const st of steps) taken.add(st.id);
+                    return { ...a, steps };
+                  });
                   if (
                     await onChange({
                       agenda,
@@ -646,7 +674,15 @@ function Agenda({
                 />
                 Also make it the team's agenda for new sessions
               </label>
-              <Button variant="ghost" onClick={() => setEditing(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  // Nothing cancelled carries over to the next edit.
+                  setEditing(false);
+                  setStepText({});
+                  setAsDefault(false);
+                }}
+              >
                 Cancel
               </Button>
             </>
@@ -656,6 +692,8 @@ function Agenda({
               onClick={() => {
                 // Start from the agenda as saved now; later saves elsewhere don't reset it.
                 setDraft(s.agenda);
+                setStepText({});
+                setAsDefault(false);
                 setEditing(true);
               }}
             >

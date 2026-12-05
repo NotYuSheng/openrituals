@@ -574,8 +574,12 @@ interface SessionRow {
   steps_done: string[];
 }
 
+/** An agenda as stored: ones saved before #235 have no steps. */
+const withSteps = (agenda: AgendaItem[]): AgendaItem[] =>
+  agenda.map((a) => ({ ...a, steps: a.steps ?? [] }));
+
 const fromSessionRow = (r: SessionRow): StoredSession => ({
-  agenda: r.agenda,
+  agenda: withSteps(r.agenda),
   current: r.current_item,
   itemStartedAt: r.item_started_at?.toISOString() ?? null,
   notes: r.notes,
@@ -1842,7 +1846,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   readonly #sessions = new Map<string, StoredSession>();
   async getSession(groupId: number, milestoneId: string) {
     const s = this.#sessions.get(`${groupId}\n${milestoneId}`);
-    return s ? structuredClone(s) : null;
+    return s ? { ...structuredClone(s), agenda: withSteps(structuredClone(s.agenda)) } : null;
   }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;

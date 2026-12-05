@@ -4630,7 +4630,7 @@ describe("sprint session API", () => {
   });
 
   it("ticks steps as the team goes, and keeps the team's own agenda (#235)", async () => {
-    const { as } = await setup();
+    const { as, store, milestones } = await setup();
     // A lead ticks a step; only the agenda's own steps.
     const ticked = await (
       await patch(as, "jordan", { step: { id: "review-goal", done: true } })
@@ -4655,14 +4655,36 @@ describe("sprint session API", () => {
       "review",
       "plan",
     ]);
-    const other = await (
-      await as("sam").get(
-        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F2",
-      )
-    ).json();
-    if (other.agenda) {
-      expect(other.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([20, 25]);
-    }
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/9",
+      title: "Sprint 9",
+    } as never);
+    const other = await as("sam").get(
+      "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F9",
+    );
+    expect(other.status).toBe(200);
+    expect((await other.json()).agenda.map((a: { minutes: number }) => a.minutes)).toEqual([
+      20, 25,
+    ]);
+    // Not made the team's: no agenda, an empty one, or steps sharing an ID.
+    expect((await patch(as, "jordan", { saveAsTeamDefault: true })).status).toBe(400);
+    expect((await patch(as, "jordan", { agenda: [], saveAsTeamDefault: true })).status).toBe(400);
+    const twice = [
+      { id: "a", title: "A", minutes: 5, steps: [{ id: "x", text: "One" }] },
+      { id: "b", title: "B", minutes: 5, steps: [{ id: "x", text: "Two" }] },
+    ];
+    expect((await patch(as, "jordan", { agenda: twice })).status).toBe(400);
+    // A session saved before steps existed: ticking a step is refused plainly, not a crash.
+    await store.saveSession(
+      5, // my-team's group ID in these tests
+      "gid://gitlab/Milestone/1",
+      { agenda: [{ id: "review", title: "Review", minutes: 20 }] as never },
+      4,
+    );
+    expect((await patch(as, "jordan", { step: { id: "review-goal", done: true } })).status).toBe(
+      400,
+    );
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {
