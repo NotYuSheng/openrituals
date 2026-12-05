@@ -945,7 +945,7 @@ function StandupForm({
           aria-controls={`${id}-body`}
           onClick={() => setOpen(!open)}
         >
-          {open ? "Hide" : existing ? "Show" : "Write one"}
+          {open ? "Hide" : existing ? "Show" : "Write"}
           <span className="sr-only"> your update</span>
         </Button>
       </div>
