@@ -147,13 +147,15 @@ export function Roadmap({
 }) {
   const r = layout;
   const n = r.days.length;
-  // A long range (#140) labels weeks (their Mondays), not every day.
-  const weekly = n > DAILY_HEADER_DAYS;
+  // Week columns (#140) are labelled by their Monday; so are long runs of day columns,
+  // too narrow for every day's label.
+  const weekly = r.unit === "week";
+  const sparse = r.unit === "day" && n > DAILY_HEADER_DAYS;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
     .filter((d) => d.monthStart)
     .map((d, i, all) => ({
-      label: new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", {
+      label: new Date(`${d.month}-01T00:00:00Z`).toLocaleDateString("en-GB", {
         month: "long",
         timeZone: "UTC",
       }),
@@ -181,12 +183,28 @@ export function Roadmap({
               className={cn(
                 // Weekends shade the days; a long range (weekly labels) is clearer without.
                 d.weekend && !weekly && "bg-[#f1f3f6]",
-                r.todayCol === i + 1 && "border-l-2 border-primary",
-                r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
+                r.unit === "day" && r.todayCol === i + 1 && "border-l-2 border-primary",
+                r.unit === "day" && r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
               )}
             />
           ))}
         </div>
+        {/* Weeks: today and the sprint end fall inside a column, so their lines are drawn at
+            their day, not at a column edge. */}
+        {r.unit === "week" && r.todayAt !== null && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 w-0.5 bg-primary"
+            style={{ left: edge(r.todayAt) }}
+          />
+        )}
+        {r.unit === "week" && r.sprintEndAt !== null && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 w-0.5 bg-foreground"
+            style={{ left: edge(r.sprintEndAt) }}
+          />
+        )}
 
         <div className="relative flex border-b border-border">
           <div
@@ -211,11 +229,25 @@ export function Roadmap({
             {r.days.map((d, i) => {
               const dow = new Date(`${d.date}T00:00:00Z`).getUTCDay();
               if (weekly) {
+                return (
+                  <div
+                    key={d.date}
+                    className={cn(
+                      "row-start-2 py-1 text-center text-[11px] leading-tight font-semibold whitespace-nowrap",
+                      d.today ? "text-primary" : "text-ink-2",
+                    )}
+                    style={{ gridColumn: i + 1 }}
+                    title={`Week of ${d.date}`}
+                  >
+                    {Number(d.date.slice(8))}
+                  </div>
+                );
+              }
+              if (sparse) {
                 return dow === 1 ? (
                   <div
                     key={d.date}
                     className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
-                    // Never past the last column, or the header would grow its own.
                     style={{ gridColumn: `${i + 1} / span ${Math.min(7, n - i)}` }}
                   >
                     {Number(d.date.slice(8))}
@@ -244,7 +276,7 @@ export function Roadmap({
           {r.todayCol !== null && (
             <span
               className="absolute top-0 -translate-x-1/2 rounded-b-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white"
-              style={{ left: edge(r.todayCol - 1) }}
+              style={{ left: edge(r.todayAt ?? r.todayCol - 1) }}
             >
               TODAY
             </span>
@@ -252,7 +284,7 @@ export function Roadmap({
           {r.sprintEndCol !== null && (
             <span
               className="absolute top-0 -translate-x-full rounded-bl-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold text-white"
-              style={{ left: edge(r.sprintEndCol) }}
+              style={{ left: edge(r.sprintEndAt ?? r.sprintEndCol) }}
             >
               SPRINT END
             </span>

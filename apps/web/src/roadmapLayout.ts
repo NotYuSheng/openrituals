@@ -23,6 +23,8 @@ export interface Day {
   today: boolean;
   /** First day of a month in the range, for the month header. */
   monthStart: boolean;
+  /** The month the column is labelled with (YYYY-MM): a week's is the month its 1st starts. */
+  month: string;
 }
 
 export interface Bar {
@@ -126,8 +128,23 @@ export interface Counts {
   not_started: number;
 }
 
+/** What one column is (#140): a day, or a week (Monday to Sunday). */
+export type ColumnUnit = "day" | "week";
+/** The person's choice: Auto (days up to DAILY_HEADER_DAYS, then weeks), days or weeks. */
+export type ColumnChoice = "auto" | "days" | "weeks";
+
 export interface Roadmap {
+  /** One per column: a day, or a week's Monday. */
   days: Day[];
+  unit: ColumnUnit;
+  /** A date's column (1-based; may fall outside 1..n). */
+  colOf: (date: string) => number;
+  /** The last day shown (a week column runs to its Sunday). */
+  lastDay: string;
+  /** Where today's line sits, in columns from the left (fractional inside a week); null: not shown. */
+  todayAt: number | null;
+  /** Where the sprint-end line sits (the end of its due day), in columns; null: not shown. */
+  sprintEndAt: number | null;
   todayCol: number | null;
   sprintEndCol: number | null;
   lanes: Lane[];
@@ -233,6 +250,8 @@ export function buildRoadmap(
     notPeople?: readonly string[];
     /** The days to show (#140); without, fit to the sprint, today and the tickets. */
     window?: { from: string; to: string } | null;
+    /** Day or week columns (#140); auto: days up to DAILY_HEADER_DAYS, then weeks. */
+    columns?: ColumnChoice;
   } = {},
 ): Roadmap {
   const hidden = hiddenSet(options.notPeople);
@@ -288,19 +307,36 @@ export function buildRoadmap(
     }
   }
 
+  const choice = options.columns ?? "auto";
+  const unit: ColumnUnit =
+    choice === "weeks" || (choice === "auto" && daysBetween(from, to) + 1 > DAILY_HEADER_DAYS)
+      ? "week"
+      : "day";
+  if (unit === "week") {
+    // Whole weeks, Monday to Sunday.
+    from = shift(from, -((new Date(toUtc(from)).getUTCDay() + 6) % 7));
+    to = shift(to, (7 - new Date(toUtc(to)).getUTCDay()) % 7);
+  }
+  const step = unit === "week" ? 7 : 1;
   const days: Day[] = [];
-  for (let ms = toUtc(from); ms <= toUtc(to); ms += DAY_MS) {
+  for (let ms = toUtc(from); ms <= toUtc(to); ms += step * DAY_MS) {
     const date = fromUtc(ms);
     const dow = new Date(ms).getUTCDay();
+    const last = fromUtc(ms + (step - 1) * DAY_MS);
     days.push({
       date,
-      weekend: dow === 0 || dow === 6,
-      today: date === today,
-      monthStart: days.length === 0 || date.endsWith("-01"),
+      weekend: unit === "day" && (dow === 0 || dow === 6),
+      today: date <= today && today <= last,
+      // The column holding a month's 1st starts it (weeks: the 1st falls in it).
+      monthStart:
+        days.length === 0 ||
+        date.endsWith("-01") ||
+        (unit === "week" && last.slice(0, 7) !== date.slice(0, 7)),
+      month: last.slice(0, 7) !== date.slice(0, 7) ? last.slice(0, 7) : date.slice(0, 7),
     });
   }
   const n = days.length;
-  const col = (iso: string) => daysBetween(from, iso) + 1; // may fall outside 1..n
+  const col = (iso: string) => Math.floor(daysBetween(from, iso) / step) + 1; // may fall outside 1..n
   const clamp = (c: number) => Math.min(Math.max(c, 1), n + 1);
 
   const todayCol = today >= from && today <= to ? col(today) : null;
@@ -347,7 +383,21 @@ export function buildRoadmap(
     (a, b) => laneOrder(a, groupBy) - laneOrder(b, groupBy) || a.title.localeCompare(b.title),
   );
 
-  return { days, todayCol, sprintEndCol, lanes: ordered, unplacedCount, tray, counts };
+  const at = (iso: string) => daysBetween(from, iso) / step;
+  return {
+    days,
+    unit,
+    colOf: col,
+    lastDay: to,
+    todayAt: todayCol !== null ? at(today) : null,
+    sprintEndAt: sprintEndCol !== null && due ? (daysBetween(from, due) + 1) / step : null,
+    todayCol,
+    sprintEndCol,
+    lanes: ordered,
+    unplacedCount,
+    tray,
+    counts,
+  };
 }
 
 const STATUS_ORDER: Status[] = ["blocked", "in_progress", "review", "not_started", "done"];

@@ -347,3 +347,44 @@ describe("choosing the range (#140)", () => {
     ]);
   });
 });
+
+describe("day or week columns (#140)", () => {
+  const s = sprint([item(1, { startDate: "2026-11-12", dueDate: "2026-11-18" })]);
+  const w = { from: "2026-11-02", to: "2026-11-29" };
+  it("draws a column per day, or per week, as chosen", () => {
+    const days = buildRoadmap(s, "2026-11-15", { window: w, columns: "days" });
+    expect(days.unit).toBe("day");
+    expect(days.days).toHaveLength(28);
+    const weeks = buildRoadmap(s, "2026-11-15", { window: w, columns: "weeks" });
+    expect(weeks.unit).toBe("week");
+    expect(weeks.days.map((d) => d.date)).toEqual([
+      "2026-11-02",
+      "2026-11-09",
+      "2026-11-16",
+      "2026-11-23",
+    ]);
+    // The ticket (12–18 Nov) covers weeks 2 and 3; today (15 Nov) is in week 2.
+    const bar = weeks.lanes.flatMap((l) => l.bars)[0];
+    expect([bar?.startCol, bar?.endCol]).toEqual([2, 4]);
+    expect(weeks.todayCol).toBe(2);
+    // Today (Sun 15 Nov) is near the end of week 2: its line sits inside the column.
+    expect(weeks.todayAt).toBeCloseTo(13 / 7);
+    expect(weeks.lastDay).toBe("2026-11-29");
+    // Auto: days up to 120, then weeks.
+    expect(buildRoadmap(s, "2026-11-15", { window: w }).unit).toBe("day");
+    expect(
+      buildRoadmap(s, "2026-11-15", { window: { from: "2026-07-01", to: "2026-12-31" } }).unit,
+    ).toBe("week");
+  });
+  it("labels a week by the month its 1st starts", () => {
+    const r = buildRoadmap(s, "2026-11-15", {
+      window: { from: "2026-11-23", to: "2026-12-13" },
+      columns: "weeks",
+    });
+    expect(r.days.map((d) => `${d.date} ${d.month} ${d.monthStart}`)).toEqual([
+      "2026-11-23 2026-11 true",
+      "2026-11-30 2026-12 true",
+      "2026-12-07 2026-12 false",
+    ]);
+  });
+});

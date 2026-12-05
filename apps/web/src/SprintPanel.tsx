@@ -3,6 +3,7 @@ import {
   AvailabilityResponseSchema,
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
+  MAX_RANGE_DAYS,
   type MilestonesResponse,
   MilestonesResponseSchema,
   type SprintResponse,
@@ -36,6 +37,7 @@ import {
 } from "./Roadmap.js";
 import {
   buildRoadmap,
+  type ColumnChoice,
   type Filter,
   type GroupBy,
   isRealDay,
@@ -271,6 +273,7 @@ export function readViewParams(search: string): {
   groupBy: GroupBy;
   filter: Filter;
   range: RoadmapRange;
+  columns: ColumnChoice;
 } {
   const q = new URLSearchParams(search);
   const by = q.get("by") as GroupBy | null;
@@ -279,12 +282,13 @@ export function readViewParams(search: string): {
     groupBy: by && GROUP_BYS.includes(by) ? by : "person",
     filter: filter && FILTER_IDS.includes(filter) ? filter : "all",
     range: readRange(q),
+    columns: q.get("cols") === "days" ? "days" : q.get("cols") === "weeks" ? "weeks" : "auto",
   };
 }
 
 export function writeViewParams(
   search: string,
-  view: { groupBy: GroupBy; filter: Filter; range?: RoadmapRange },
+  view: { groupBy: GroupBy; filter: Filter; range?: RoadmapRange; columns?: ColumnChoice },
 ): string {
   const q = new URLSearchParams(search);
   if (view.groupBy === "person") q.delete("by");
@@ -292,6 +296,8 @@ export function writeViewParams(
   if (view.filter === "all") q.delete("filter");
   else q.set("filter", view.filter);
   q.delete("range");
+  q.delete("cols");
+  if (view.columns && view.columns !== "auto") q.set("cols", view.columns);
   q.delete("from");
   q.delete("to");
   const r = view.range ?? { kind: "fit" };
@@ -323,7 +329,11 @@ function RangeControl({
   today,
   sprintDated,
   onChange,
+  columns,
+  onColumns,
 }: {
+  columns: ColumnChoice;
+  onColumns: (c: ColumnChoice) => void;
   range: RoadmapRange;
   /** The days drawn now: what ‹ › move from, and what the date fields show. */
   shown: { from: string; to: string } | null;
@@ -355,6 +365,19 @@ function RangeControl({
             </option>
           ))}
           <option value="custom">Chosen dates</option>
+        </select>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${id}-cols`}>Columns</Label>
+        <select
+          id={`${id}-cols`}
+          className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+          value={columns}
+          onChange={(e) => onColumns(e.target.value as ColumnChoice)}
+        >
+          <option value="auto">Auto (weeks past 120 days)</option>
+          <option value="days">Days</option>
+          <option value="weeks">Weeks</option>
         </select>
       </div>
       {range.kind === "custom" && shown && (
@@ -539,14 +562,15 @@ function RoadmapPage({
 
 /** Each person lane's time off as grid columns, from the availability in the chart's range. */
 export function laneTimeOff(
-  layout: Pick<Layout, "days">,
+  layout: Pick<Layout, "days" | "colOf" | "unit" | "lastDay">,
   data: Pick<AvailabilityResponse, "people" | "timeOff" | "types">,
 ): Map<string, LaneOff[]> {
   const out = new Map<string, LaneOff[]>();
   const first = layout.days[0]?.date;
-  const last = layout.days.at(-1)?.date;
+  const last = layout.lastDay;
   if (!first || !last) return out;
-  const col = (date: string) => layout.days.findIndex((d) => d.date === date) + 1;
+  // Day or week columns alike (#140).
+  const col = (date: string) => layout.colOf(date);
   for (const t of data.timeOff) {
     const person = data.people.find((p) => p.gitlabUserId === t.gitlabUserId);
     if (!person || t.endDate < first || t.startDate > last) continue;
@@ -565,7 +589,12 @@ export function laneTimeOff(
       startCol,
       endCol,
       row,
-      label: `${timeOffType(data.types, t.kind).name}${half}`,
+      // A week column can't show which days: say how many.
+      label: `${timeOffType(data.types, t.kind).name}${half}${
+        layout.unit === "week"
+          ? `, ${t.portion === "full" ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 0.5} d`
+          : ""
+      }`,
       dates: from === to ? from : `${from} to ${to}`,
     });
     out.set(key, lane);
@@ -631,6 +660,7 @@ function RoadmapSection({
     statusLabels,
     notPeople,
     window: rangeWindow(view.range, sprint, today),
+    columns: view.columns,
   });
   const layout: Layout = showClosed
     ? full
@@ -645,7 +675,17 @@ function RoadmapSection({
     ? 0
     : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0);
   const from = full.days[0]?.date;
-  const to = full.days.at(-1)?.date;
+  // The last day shown; one availability request covers at most MAX_RANGE_DAYS, so whole
+  // weeks past that are asked for only as far as it goes.
+  const to =
+    from && Date.parse(full.lastDay) - Date.parse(from) >= MAX_RANGE_DAYS * 86_400_000
+      ? new Date(Date.parse(`${from}T00:00:00Z`) + (MAX_RANGE_DAYS - 1) * 86_400_000)
+          .toISOString()
+          .slice(0, 10)
+      : full.lastDay;
+  // What the person chose (not snapped to whole weeks), for the date fields and ‹ ›.
+  const chosen =
+    rangeWindow(view.range, sprint, today) ?? (from ? { from, to: full.lastDay } : null);
 
   // Time off for the lanes: an extra, so a failure just leaves it out.
   // syncedAt is a dependency only so a refresh from GitLab reloads it too.
@@ -692,10 +732,12 @@ function RoadmapSection({
       </div>
       <RangeControl
         range={view.range}
-        shown={from && to ? { from, to } : null}
+        shown={chosen}
         today={today}
         sprintDated={Boolean(sprint.milestone.startDate && sprint.milestone.dueDate)}
         onChange={(range) => update({ range })}
+        columns={view.columns}
+        onColumns={(columns) => update({ columns })}
       />
       <Roadmap
         sprint={sprint}

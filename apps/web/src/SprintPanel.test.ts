@@ -14,8 +14,9 @@ describe("syncedAgo", () => {
 
 describe("roadmap lane extras", () => {
   const days = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map(
-    (date) => ({ date, weekend: false, today: false, monthStart: false }),
+    (date) => ({ date, weekend: false, today: false, monthStart: false, month: date.slice(0, 7) }),
   );
+  const colOf = (date: string) => days.findIndex((d) => d.date === date) + 1;
   it("puts time off on the person's lane, clipped, stacked and with half days named", async () => {
     const { laneTimeOff } = await import("./SprintPanel.js");
     const t = (
@@ -34,7 +35,7 @@ describe("roadmap lane extras", () => {
       portion,
     });
     const off = laneTimeOff(
-      { days },
+      { days, colOf, unit: "day", lastDay: "2026-12-04" },
       {
         people: [{ gitlabUserId: 2, username: "alex" }] as never,
         types: LEGACY_TIME_OFF_TYPES,
