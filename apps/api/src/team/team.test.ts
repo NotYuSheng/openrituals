@@ -1809,6 +1809,29 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await back.json()).toEqual({ standupDays: MWF, ownDays: false });
   });
 
+  it("says when the next retro and session are due, by the team's cadence (#133)", async () => {
+    const { as } = await setup();
+    const next = async () =>
+      await (await as("sam").get("/api/v1/rituals/next?group=my-team&today=2026-11-23")).json();
+    const before = await next();
+    expect(before.retro).toMatchObject({ every: 1 });
+    expect(before.session).toMatchObject({ every: 1 });
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { retroEvery: 2, retroDay: 3 },
+    });
+    const after = await next();
+    expect(after.retro.every).toBe(2);
+    // Thursday of the sprint's last week.
+    expect(new Date(`${after.retro.date}T00:00:00Z`).getUTCDay()).toBe(4);
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          cadence: { retroEvery: 0 },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   it("can keep standups off the team's tickets (#133)", async () => {
     const { as, gl } = await setup();
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {

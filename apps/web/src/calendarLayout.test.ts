@@ -2,6 +2,7 @@ import type { CalendarEvent } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
 import { holidaySummary } from "./HolidayCalendars.js";
+import { nextRitualText } from "./NextRitual.js";
 
 const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
   id: "x",
@@ -96,5 +97,20 @@ describe("holiday summary on Availability (#141)", () => {
         { name: "Company day", holidays: 1 },
       ]),
     ).toBe("Singapore (22 days), Company day (1 day)");
+  });
+});
+
+describe("next retro and session (#133)", () => {
+  it("says when, and how often", () => {
+    expect(
+      nextRitualText("retro", {
+        milestone: { id: "m", title: "Sprint 4" },
+        date: "2026-12-25",
+        every: 2,
+      }),
+    ).toBe("Next retro: Sprint 4 · Fri 25 Dec (every 2 sprints).");
+    expect(nextRitualText("sprint session", null)).toBe(
+      "No sprint is planned for the next sprint session yet.",
+    );
   });
 });

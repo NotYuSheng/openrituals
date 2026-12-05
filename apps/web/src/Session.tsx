@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
@@ -229,6 +230,7 @@ export function SessionSection({ group }: { group: string }) {
               planning in one sitting
             </span>
           )}
+          {!present && <NextRitualLine group={group} kind="session" />}
         </div>
         <div className="ml-auto flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">

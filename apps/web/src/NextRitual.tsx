@@ -1,0 +1,41 @@
+import { type NextRituals, NextRitualsSchema } from "@openrituals/shared";
+import { useEffect, useState } from "react";
+import { fetchParsed } from "./api.js";
+import { localToday } from "./Roadmap.js";
+
+const longDay = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+
+/** "Next retro: Sprint 5 · Fri 12 Dec (every 2 sprints)." */
+export function nextRitualText(name: string, next: NextRituals["retro"]): string {
+  if (!next) return `No sprint is planned for the next ${name} yet.`;
+  const every = next.every === 1 ? "every sprint" : `every ${next.every} sprints`;
+  return `Next ${name}: ${next.milestone.title} · ${longDay(next.date)} (${every}).`;
+}
+
+/** On Retro and Sprint session (#133): when the next one is due, by the team's cadence. */
+export function NextRitualLine({ group, kind }: { group: string; kind: "retro" | "session" }) {
+  const [next, setNext] = useState<NextRituals | null>(null);
+  useEffect(() => {
+    let live = true;
+    setNext(null);
+    const q = new URLSearchParams({ group, today: localToday() });
+    fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
+      .then((v) => live && setNext(v))
+      .catch(() => undefined); // a help; the page works without it
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  if (!next) return null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {nextRitualText(kind === "retro" ? "retro" : "sprint session", next[kind])}
+    </p>
+  );
+}

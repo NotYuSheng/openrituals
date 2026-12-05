@@ -373,3 +373,9 @@ none (a stakeholder, or a lead who facilitates); a lead can set anyone's. A day 
 someone's standup day is "off" in the record (never missed), gets no reminder, and Today says so
 (posting still works). The record shows the days someone works; days without a standup show
 as off.
+
+Retros and sprint sessions follow the team's cadence too: every N sprints (1 by default), on
+the sprint's last day or a weekday of its last week. Counting goes on from the last sprint that
+had one (a retro opened, a session run), so a skipped sprint doesn't shift the rhythm.
+`GET /api/v1/rituals/next` says when each is next due; the Retro and Sprint session pages show
+it.

@@ -66,6 +66,7 @@ export function TeamSettingsDialog({
   );
   const [agents, setAgents] = useState(settings.agents);
   const [standup, setStandup] = useState(settings.standup);
+  const [cadence, setCadence] = useState(settings.cadence);
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
   const [busy, setBusy] = useState(false);
@@ -96,6 +97,7 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
+        cadence,
         // An emptied prompt goes back to the default rather than being refused.
         standup: {
           ...standup,
@@ -224,6 +226,50 @@ export function TeamSettingsDialog({
                 value={spikeCap}
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
+            ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Retros and sprint sessions</legend>
+            {(
+              [
+                ["retro", "Retro"],
+                ["session", "Sprint session"],
+              ] as const
+            ).map(([k, name]) => (
+              <div key={k} className="grid grid-cols-2 gap-3">
+                {field(`${name}: every … sprints`, (fid) => (
+                  <Input
+                    id={fid}
+                    type="number"
+                    min={1}
+                    max={6}
+                    value={cadence[`${k}Every`]}
+                    onChange={(e) =>
+                      setCadence({ ...cadence, [`${k}Every`]: Number(e.target.value) || 1 })
+                    }
+                  />
+                ))}
+                {field(`${name}: on`, (fid) => (
+                  <select
+                    id={fid}
+                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                    value={String(cadence[`${k}Day`])}
+                    onChange={(e) =>
+                      setCadence({
+                        ...cadence,
+                        [`${k}Day`]: e.target.value === "last" ? "last" : Number(e.target.value),
+                      })
+                    }
+                  >
+                    <option value="last">The sprint's last day</option>
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                      <option key={d} value={i}>
+                        {d} of the sprint's last week
+                      </option>
+                    ))}
+                  </select>
+                ))}
+              </div>
             ))}
           </fieldset>
           <fieldset className={GROUP}>
