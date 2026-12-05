@@ -5986,6 +5986,7 @@
           "reaction",
           "thread_reply",
           "mention",
+          "comment_reply",
           "late",
           "team_late"
         ]
@@ -6921,6 +6922,14 @@
             "default": null,
             "description": "For a reaction: the reply it reacts to; null for the update (#172)"
           },
+          "replyTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "For a reply: the comment it answers (#206); null when it answers the update. The comment may since have been deleted"
+          },
           "editedAt": {
             "type": [
               "string",
@@ -7271,6 +7280,15 @@
             "format": "uuid",
             "default": null,
             "description": "For a reaction: the reply to react to; null or left out for the update"
+          },
+          "replyTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "description": "For a reply: the comment (another reply on this update) it answers (#206)"
           }
         },
         "required": [

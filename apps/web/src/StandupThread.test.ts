@@ -10,6 +10,7 @@ const r = (id: string, kind: StandupResponse["kind"], at: string): StandupRespon
   kind,
   text: kind === "reply" ? "ok" : kind === "reaction" ? "👍" : "",
   on: null,
+  replyTo: null,
   editedAt: null,
   createdAt: `2026-11-24T${at}:00Z`,
 });
@@ -51,5 +52,18 @@ describe("seen, in the team's time zone (#193)", () => {
     const at = "2026-12-07T23:30:00Z";
     expect(seenWhen(at, "2026-12-07", "UTC")).toMatch(/^at /);
     expect(seenWhen(at, "2026-12-07", "Asia/Singapore")).toMatch(/^on /);
+  });
+});
+
+describe("a reply's quote (#206)", () => {
+  it("is the first line with something in it, plain and short", async () => {
+    const { quoteLine } = await import("./StandupThread.js");
+    expect(quoteLine("\n> **Which** parser?\nThe second line")).toBe("Which parser?");
+    expect(quoteLine("x".repeat(200), 10)).toBe(`${"x".repeat(9)}…`);
+    // A code fence isn't the first line; underscores inside words stay; emoji aren't cut.
+    expect(quoteLine("```\nnpm test\n```")).toBe("npm test");
+    expect(quoteLine("Check _user_id_ please")).toBe("Check user_id please");
+    expect(quoteLine("🎉🎉🎉", 3)).toBe("🎉🎉🎉");
+    expect(quoteLine("🎉🎉🎉🎉", 3)).toBe("🎉🎉…");
   });
 });
