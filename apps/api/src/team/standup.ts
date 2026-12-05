@@ -741,24 +741,44 @@ export function registerStandupRoutes(
         );
       }
       // Help and seen are for someone else's update; help only when they asked (amber/red).
-      if (input.kind !== "reply" && input.owner === me.gitlabUserId) {
+      if ((input.kind === "help" || input.kind === "seen") && input.owner === me.gitlabUserId) {
         return c.json({ error: "invalid_request", message: "That's your own update" }, 400);
       }
-      if (
-        input.kind === "seen" &&
-        (await settingsOf(availability, team)).standup.readReceipts === "off"
-      ) {
+      const { standup } = await settingsOf(availability, team);
+      if (input.kind === "seen" && standup.readReceipts === "off") {
         return c.json(
           { error: "invalid_request", message: "Read receipts are off in this team" },
           400,
         );
       }
-      // Accounts the team lists as not people (#132) aren't shown, so their receipts wouldn't be.
-      if (input.kind === "seen" && !team.members.some((m) => m.gitlabUserId === me.gitlabUserId)) {
+      // Accounts the team lists as not people (#132) aren't shown, so their receipts and
+      // reactions wouldn't be.
+      const person = team.members.some((m) => m.gitlabUserId === me.gitlabUserId);
+      if (input.kind === "seen" && !person) {
         return c.json(
           { error: "invalid_request", message: "Only the team's people leave read receipts" },
           400,
         );
+      }
+      if (input.kind === "reaction") {
+        if (standup.reactions.length === 0) {
+          return c.json(
+            { error: "invalid_request", message: "Reactions are off in this team" },
+            400,
+          );
+        }
+        if (!person) {
+          return c.json({ error: "invalid_request", message: "Only the team's people react" }, 400);
+        }
+        // On a reply, it must be a reply on this same update.
+        if (input.on) {
+          const reply = (
+            await stored(availability.store.standupResponses(team.group.id, input.date, input.date))
+          ).find((x) => x.id === input.on);
+          if (!reply || reply.kind !== "reply" || reply.owner !== input.owner) {
+            return c.json({ error: "not_found", message: "No such reply on that update" }, 404);
+          }
+        }
       }
       if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
         return c.json(
@@ -766,20 +786,28 @@ export function registerStandupRoutes(
           400,
         );
       }
-      const r = { owner: input.owner, date: input.date, author: me.gitlabUserId, kind: input.kind };
-      const saved = await stored(
-        availability.store.addStandupResponse(team.group.id, {
-          ...r,
-          text: input.kind === "reply" ? input.text : "",
-        }),
-      );
+      const r = {
+        owner: input.owner,
+        date: input.date,
+        author: me.gitlabUserId,
+        kind: input.kind,
+        text: input.kind === "reply" || input.kind === "reaction" ? input.text : "",
+        on: input.kind === "reaction" ? input.on : null,
+      };
+      const saved = await stored(availability.store.addStandupResponse(team.group.id, r));
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `${input.kind} on ${input.date}`);
       if (saved) return c.json(saved, 200);
-      // Already there (help or seen): answer with the one there is.
+      // Already there (help, seen or that reaction): answer with the one there is.
       const existing = (
         await stored(availability.store.standupResponses(team.group.id, input.date, input.date))
-      ).find((x) => x.owner === r.owner && x.author === r.author && x.kind === r.kind);
+      ).find(
+        (x) =>
+          x.owner === r.owner &&
+          x.author === r.author &&
+          x.kind === r.kind &&
+          (r.kind !== "reaction" || (x.text === r.text && x.on === r.on)),
+      );
       return existing
         ? c.json(existing, 200)
         : c.json({ error: "conflict", message: "Try again" }, 409);
@@ -1008,17 +1036,25 @@ export function registerStandupRoutes(
   });
 }
 
-/** Responses as the team's settings show them: no read receipts when they're off (#171). */
+/**
+ * Responses as the team's settings show them: no read receipts when they're off (#171), no
+ * reactions when the team has none (#172).
+ */
 function shownResponses(
   settings: Awaited<ReturnType<typeof settingsOf>>,
   responses: StandupResponse[],
 ): StandupResponse[] {
-  return settings.standup.readReceipts === "off"
-    ? responses.filter((r) => r.kind !== "seen")
-    : responses;
+  return responses.filter(
+    (r) =>
+      !(r.kind === "seen" && settings.standup.readReceipts === "off") &&
+      !(r.kind === "reaction" && settings.standup.reactions.length === 0),
+  );
 }
 
 /** How conversations on updates work in a team (#171), for the feed and an update's page. */
 function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): StandupConversation {
-  return { readReceipts: settings.standup.readReceipts };
+  return {
+    readReceipts: settings.standup.readReceipts,
+    reactions: settings.standup.reactions,
+  };
 }

@@ -2014,7 +2014,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
       ).json();
     const before = await feed();
-    expect(before.conversation).toEqual({ readReceipts: "auto" });
+    expect(before.conversation).toMatchObject({ readReceipts: "auto" });
     const sam = (before.people as { username: string; gitlabUserId: number }[]).find(
       (p) => p.username === "sam",
     )?.gitlabUserId;
@@ -2038,9 +2038,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       standup: { readReceipts: "off" },
     });
     expect(set.status).toBe(200);
-    expect((await feed()).conversation).toEqual({ readReceipts: "off" });
+    expect((await feed()).conversation).toMatchObject({ readReceipts: "off" });
     expect((await feed()).responses).toEqual([]);
-    expect((await page()).conversation).toEqual({ readReceipts: "off" });
+    expect((await page()).conversation).toMatchObject({ readReceipts: "off" });
     expect((await page()).responses).toEqual([]);
     const refused = await as("alex").send("POST", R, { owner: sam, date: day, kind: "seen" });
     expect(refused.status).toBe(400);
@@ -2050,6 +2050,85 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await as("alex").send("POST", R, { owner: sam, date: day, kind: "reply", text: "Nice" }))
         .status,
     ).toBe(200);
+  });
+
+  it("lets the team react to updates and replies, with its quick set (#172)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "More work",
+      rag: "green",
+    });
+    const feed = async () =>
+      await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json();
+    const first = await feed();
+    expect(first.conversation.reactions).toEqual(["👍", "🎉", "👀", "🙏", "❤️", "😄"]);
+    const sam = (first.people as { username: string; gitlabUserId: number }[]).find(
+      (p) => p.username === "sam",
+    )?.gitlabUserId;
+    const R = "/api/v1/standups/responses?group=my-team";
+    const react = (who: Who, body: Record<string, unknown>) =>
+      as(who).send("POST", R, { owner: sam, date: day, kind: "reaction", ...body });
+
+    const thumbs = await react("jordan", { text: "👍" });
+    expect(thumbs.status).toBe(200);
+    const again = await react("jordan", { text: "👍" });
+    expect((await again.json()).id).toBe((await thumbs.json()).id); // once per emoji
+    expect((await react("jordan", { text: "🧑‍💻" })).status).toBe(200); // any one emoji
+    // Not text, not two emoji; reacting to your own update is fine.
+    expect((await react("jordan", { text: "ok" })).status).toBe(400);
+    expect((await react("jordan", { text: "👍👍" })).status).toBe(400);
+    expect((await react("sam", { text: "🎉" })).status).toBe(200);
+    // On a reply on this update; not on one elsewhere, and only reactions go on replies.
+    const reply = await (
+      await as("alex").send("POST", R, { owner: sam, date: day, kind: "reply", text: "Nice" })
+    ).json();
+    const onReply = await react("sam", { text: "🙏", on: reply.id });
+    expect(onReply.status).toBe(200);
+    expect((await onReply.json()).on).toBe(reply.id);
+    expect((await react("sam", { text: "🙏", on: crypto.randomUUID() })).status).toBe(404);
+    // A reaction isn't a reply to react to.
+    const thumbsId = (await (await react("jordan", { text: "👍" })).json()).id;
+    expect((await react("sam", { text: "🙏", on: thumbsId })).status).toBe(404);
+    expect(
+      (
+        await as("alex").send("POST", R, {
+          owner: sam,
+          date: day,
+          kind: "reply",
+          text: "x",
+          on: reply.id,
+        })
+      ).status,
+    ).toBe(400);
+    // Deleting the reply takes its reactions with it.
+    await as("alex").send("DELETE", `/api/v1/standups/responses/${reply.id}?group=my-team`);
+    const kinds = ((await feed()).responses as { kind: string; text: string; on: string | null }[])
+      .filter((r) => r.kind === "reaction")
+      .map((r) => `${r.text}${r.on ? " on reply" : ""}`);
+    expect(kinds).toEqual(["👍", "🧑‍💻", "🎉"]);
+
+    // An empty set turns reactions off: hidden, and refused.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { reactions: [] },
+    });
+    const off = await feed();
+    expect(off.conversation.reactions).toEqual([]);
+    expect(off.responses.filter((r: { kind: string }) => r.kind === "reaction")).toEqual([]);
+    const refused = await react("jordan", { text: "👀" });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).message).toBe("Reactions are off in this team");
+    // The set takes emoji only, each once.
+    for (const bad of [["ok"], ["👍", "👍"]]) {
+      expect(
+        (
+          await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+            standup: { reactions: bad },
+          })
+        ).status,
+      ).toBe(400);
+    }
   });
 
   it("needs Done and Doing next on a working day, unless the team turns it off (#157)", async () => {

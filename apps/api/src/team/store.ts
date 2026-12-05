@@ -105,7 +105,10 @@ export interface AvailabilityStore {
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
   /** Replies, help and seen on a team's standups from–to (#146), oldest first. */
   standupResponses(groupId: number, from: string, to: string): Promise<StandupResponse[]>;
-  /** Adds a response; help and seen are once per person (null when already there). */
+  /**
+   * Adds a response; help and seen are once per person, a reaction once per person per emoji
+   * per target (null when already there).
+   */
   addStandupResponse(
     groupId: number,
     r: Omit<StandupResponse, "id" | "createdAt">,
@@ -749,10 +752,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
         author_id: string;
         kind: StandupResponse["kind"];
         text: string;
+        on_id: string | null;
         created_at: Date;
       }[]
     >`
-      select id, owner_id, date, author_id, kind, text, created_at from standup_responses
+      select id, owner_id, date, author_id, kind, text, on_id, created_at from standup_responses
       where group_id = ${groupId} and date between ${from}::date and ${to}::date
       order by created_at, id`;
     return rows.map((r) => ({
@@ -762,14 +766,16 @@ export class PgAvailabilityStore implements AvailabilityStore {
       author: Number(r.author_id),
       kind: r.kind,
       text: r.text,
+      on: r.on_id,
       createdAt: r.created_at.toISOString(),
     }));
   }
 
   async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
     const [row] = await this.sql<{ id: string; created_at: Date }[]>`
-      insert into standup_responses (group_id, owner_id, date, author_id, kind, text)
-      values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text})
+      insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
+      values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
+        ${r.on}::uuid)
       on conflict do nothing
       returning id, created_at`;
     return row ? { ...r, id: row.id, createdAt: row.created_at.toISOString() } : null;
@@ -1361,7 +1367,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         x.owner === r.owner &&
         x.date === r.date &&
         x.author === r.author &&
-        x.kind === r.kind,
+        x.kind === r.kind &&
+        // A reaction is once per emoji per target (#172).
+        (r.kind !== "reaction" || (x.text === r.text && x.on === r.on)),
     );
     if (dupe) return null;
     const saved = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
@@ -1373,7 +1381,11 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       (x) => x.id === id && x.groupId === groupId && x.author === author,
     );
     if (i < 0) return false;
-    this.#responses.splice(i, 1);
+    const [gone] = this.#responses.splice(i, 1);
+    // Its reactions go with it, as in Postgres (#172).
+    for (let j = this.#responses.length - 1; j >= 0; j--) {
+      if (this.#responses[j]?.on === gone?.id) this.#responses.splice(j, 1);
+    }
     return true;
   }
 

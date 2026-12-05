@@ -164,6 +164,11 @@ export const DEFAULT_AMBER_PROMPT =
   "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.";
 export const DEFAULT_RED_PROMPT =
   "What won't make it (ticket, date), what you need, from whom (@name), and by when.";
+/** One emoji (a sequence such as 👍🏽 or 🧑‍💻 counts as one). */
+const ONE_EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
+export const isOneEmoji = (text: string) => ONE_EMOJI.test(text);
+export const DEFAULT_REACTIONS = ["👍", "🎉", "👀", "🙏", "❤️", "😄"];
+
 const prompt = (which: string) =>
   z
     .string()
@@ -220,6 +225,15 @@ const standupField = {
   requireDoneNext: z
     .boolean()
     .meta({ description: "Whether a working-day standup must say what got done and what's next" }),
+  reactions: z
+    .array(z.string().refine(isOneEmoji, "One emoji each"))
+    .max(12)
+    .refine((list) => new Set(list).size === list.length, "Each emoji once")
+    .meta({
+      description:
+        "The quick set of emoji for reactions on updates and replies (#172); empty turns reactions off",
+      example: DEFAULT_REACTIONS,
+    }),
   readReceipts: z.enum(["auto", "manual", "off"]).meta({
     description:
       "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing",
@@ -237,6 +251,7 @@ export const StandupSettingsSchema = z
     mode: standupField.mode.default("async"),
     ticketComments: standupField.ticketComments.default(true),
     readReceipts: standupField.readReceipts.default("auto"),
+    reactions: standupField.reactions.default(DEFAULT_REACTIONS),
   })
   .refine((s) => s.mode === "async" || s.time !== null, {
     message: "A meeting needs a standup time",

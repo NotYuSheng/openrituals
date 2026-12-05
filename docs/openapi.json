@@ -2034,6 +2034,30 @@
             ],
             "default": "auto",
             "description": "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing"
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "default": [
+              "👍",
+              "🎉",
+              "👀",
+              "🙏",
+              "❤️",
+              "😄"
+            ],
+            "description": "The quick set of emoji for reactions on updates and replies (#172); empty turns reactions off",
+            "example": [
+              "👍",
+              "🎉",
+              "👀",
+              "🙏",
+              "❤️",
+              "😄"
+            ]
           }
         },
         "default": {
@@ -2054,7 +2078,15 @@
           "timeZone": null,
           "mode": "async",
           "ticketComments": true,
-          "readReceipts": "auto"
+          "readReceipts": "auto",
+          "reactions": [
+            "👍",
+            "🎉",
+            "👀",
+            "🙏",
+            "❤️",
+            "😄"
+          ]
         }
       },
       "StandupDays": {
@@ -2662,6 +2694,22 @@
               "requireDoneNext": {
                 "type": "boolean",
                 "description": "Whether a working-day standup must say what got done and what's next"
+              },
+              "reactions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "description": "The quick set of emoji for reactions on updates and replies (#172); empty turns reactions off",
+                "example": [
+                  "👍",
+                  "🎉",
+                  "👀",
+                  "🙏",
+                  "❤️",
+                  "😄"
+                ]
               },
               "readReceipts": {
                 "type": "string",
@@ -4669,7 +4717,15 @@
           },
           "text": {
             "type": "string",
-            "description": "A reply's text; empty for help and seen"
+            "description": "A reply's text, or a reaction's emoji; empty for help and seen"
+          },
+          "on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "For a reaction: the reply it reacts to; null for the update (#172)"
           },
           "createdAt": {
             "type": "string",
@@ -4691,7 +4747,8 @@
         "enum": [
           "reply",
           "help",
-          "seen"
+          "seen",
+          "reaction"
         ]
       },
       "StandupConversation": {
@@ -4705,10 +4762,18 @@
               "off"
             ],
             "description": "auto: seen is recorded on opening or viewing; manual: a Seen button; off (#171)"
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The team's quick set of reaction emoji; empty when reactions are off"
           }
         },
         "required": [
-          "readReceipts"
+          "readReceipts",
+          "reactions"
         ]
       },
       "StandupEntry": {
@@ -4924,6 +4989,15 @@
             "type": "string",
             "maxLength": 1000,
             "default": ""
+          },
+          "on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "description": "For a reaction: the reply to react to; null or left out for the update"
           }
         },
         "required": [
