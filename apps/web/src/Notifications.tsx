@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { openPage, pageHref } from "./nav.js";
 import { UpdateLink } from "./StandupUpdate.js";
 
 /** Fired when notifications are read, so the badge catches up at once (#173). */
@@ -29,6 +30,9 @@ let pending: Promise<void> = Promise.resolve();
 /** Settles once views being recorded are stored, so Team today reads them back (#182). */
 export const viewsRecorded = () => pending;
 
+/** Notices from OpenRituals itself (#183), not from a person. */
+const fromOpenRituals = (n: Notification) => n.kind === "late" || n.kind === "team_late";
+
 /** What happened, as a sentence (without the actor, who comes first in bold). */
 export function notificationSentence(n: Notification, me: number): string {
   const whose = n.update.gitlabUserId === me ? "your update" : `${n.update.name}'s update`;
@@ -43,6 +47,11 @@ export function notificationSentence(n: Notification, me: number): string {
       return `replied on ${whose}`;
     case "mention":
       return n.inReply ? `mentioned you in a reply on ${whose}` : `mentioned you in ${whose}`;
+    // From OpenRituals itself, at the team's deadline (#183).
+    case "late":
+      return `your standup isn't posted yet (${n.text.toLowerCase()})`;
+    case "team_late":
+      return `not posted yet: ${n.text}`;
   }
 }
 
@@ -128,7 +137,9 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                     New
                   </span>
                 )}
-                <strong>{n.actor.name}</strong> {notificationSentence(n, me)}
+                <strong>{n.actor.name}</strong>
+                {fromOpenRituals(n) ? ": " : " "}
+                {notificationSentence(n, me)}
               </p>
               {n.text && n.kind !== "reaction" && (
                 <p className="line-clamp-2 whitespace-pre-line text-ink-2">{n.text}</p>
@@ -137,19 +148,35 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                 <span>
                   {when(n.createdAt)} · {n.group}
                 </span>
-                <UpdateLink
-                  group={n.group}
-                  username={n.update.username}
-                  date={n.update.date}
-                  className="inline-flex min-h-11 items-center text-primary underline"
-                >
-                  Open the update
-                  <span className="sr-only">
-                    {" "}
-                    ({n.update.gitlabUserId === me ? "yours" : `${n.update.name}'s`},{" "}
-                    {n.update.date})
-                  </span>
-                </UpdateLink>
+                {fromOpenRituals(n) ? (
+                  // Late: to post yours (Today), or to see the team's (Standup).
+                  <a
+                    href={pageHref(n.kind === "late" ? "today" : "standup", n.group)}
+                    className="inline-flex min-h-11 items-center text-primary underline"
+                    onClick={(e) => {
+                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+                        return;
+                      e.preventDefault();
+                      openPage(n.kind === "late" ? "today" : "standup", n.group);
+                    }}
+                  >
+                    {n.kind === "late" ? "Post your standup" : "See the team's standups"}
+                  </a>
+                ) : (
+                  <UpdateLink
+                    group={n.group}
+                    username={n.update.username}
+                    date={n.update.date}
+                    className="inline-flex min-h-11 items-center text-primary underline"
+                  >
+                    Open the update
+                    <span className="sr-only">
+                      {" "}
+                      ({n.update.gitlabUserId === me ? "yours" : `${n.update.name}'s`},{" "}
+                      {n.update.date})
+                    </span>
+                  </UpdateLink>
+                )}
               </p>
             </li>
           ))}

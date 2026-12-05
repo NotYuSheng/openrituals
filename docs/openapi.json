@@ -1988,6 +1988,20 @@
             "default": true,
             "description": "Whether a working-day standup must say what got done and what's next"
           },
+          "postBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": null,
+            "description": "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none"
+          },
+          "lateToLeads": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the team's leads are told who is late, once a day (#183)"
+          },
           "days": {
             "$ref": "#/components/schemas/StandupDays"
           },
@@ -2065,6 +2079,8 @@
           "redPrompt": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
           "requireHelpOnRed": false,
           "requireDoneNext": true,
+          "postBy": null,
+          "lateToLeads": false,
           "days": [
             true,
             true,
@@ -2652,6 +2668,18 @@
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                 "description": "The usual standup time, HH:MM, in timeZone; null for any time"
+              },
+              "postBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "description": "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none"
+              },
+              "lateToLeads": {
+                "type": "boolean",
+                "description": "Whether the team's leads are told who is late, once a day (#183)"
               },
               "timeZone": {
                 "type": [
@@ -4082,7 +4110,9 @@
           "help",
           "reaction",
           "thread_reply",
-          "mention"
+          "mention",
+          "late",
+          "team_late"
         ]
       },
       "NotificationsRead": {
@@ -4731,6 +4761,22 @@
                 "ownDays": {
                   "type": "boolean",
                   "description": "Whether they have their own standup days"
+                },
+                "late": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "late",
+                      "posted_late",
+                      null
+                    ]
+                  },
+                  "default": [],
+                  "description": "One per day in `days`: late against the team's deadline (#183)"
                 }
               },
               "required": [

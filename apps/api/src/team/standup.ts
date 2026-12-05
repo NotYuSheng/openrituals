@@ -3,6 +3,7 @@ import {
   addDays,
   clip,
   DEFAULT_PATTERN,
+  latenessOf,
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
@@ -617,6 +618,8 @@ export function registerStandupRoutes(
       );
       const members = new Set(ids);
       const mine = entries.filter((e) => members.has(e.gitlabUserId));
+      // The team as seen now, for the deadline run when nobody's signed in (#183).
+      await keepRoster(availability, team, scope);
       const marks = standupMarks({
         people: team.members.map((m) => ({
           gitlabUserId: m.gitlabUserId,
@@ -647,6 +650,19 @@ export function registerStandupRoutes(
             marks: marks.get(m.gitlabUserId) ?? [],
             standupDays: [...(standupDays.get(m.gitlabUserId) ?? settings.standup.days)],
             ownDays: ownDays.has(m.gitlabUserId),
+            // Against the team's deadline (#183), per day.
+            late: (marks.get(m.gitlabUserId) ?? []).map((mark, i) => {
+              const date = days[i] ?? "";
+              const entry = mine.find((e) => e.gitlabUserId === m.gitlabUserId && e.date === date);
+              return latenessOf({
+                date,
+                mark,
+                postedAt: entry ? (entry.postedAt ?? entry.updatedAt) : null,
+                postBy: settings.standup.postBy,
+                timeZone: settings.standup.timeZone,
+                now: clock(),
+              });
+            }),
           })),
           entries: mine,
           // On and by the team's people (as listed), so every name shows.
@@ -1372,4 +1388,34 @@ async function notifyMentions(
   } catch (err) {
     console.warn("Notifications failed:", String(err));
   }
+}
+
+/** When each team's people were last kept, so the feed doesn't write them on every load. */
+const rosterKept = new WeakMap<object, Map<number, number>>();
+const ROSTER_EVERY_MS = 10 * 60_000;
+
+/** Keeps a team's people for work on a timer (#183): at most every ten minutes per team. */
+async function keepRoster(availability: AvailabilityDeps, team: Team, scope: string) {
+  // Per store, so separate instances (and tests) don't share it.
+  const kept = rosterKept.get(availability.store) ?? new Map<number, number>();
+  rosterKept.set(availability.store, kept);
+  const last = kept.get(team.group.id) ?? 0;
+  if (Date.now() - last < ROSTER_EVERY_MS) return;
+  kept.set(team.group.id, Date.now());
+  await availability.store
+    .saveRoster({
+      groupId: team.group.id,
+      groupPath: team.group.path,
+      scope,
+      members: team.members.map((m) => ({
+        gitlabUserId: m.gitlabUserId,
+        username: m.username,
+        name: m.name,
+        lead: m.lead,
+      })),
+    })
+    .catch((err) => {
+      kept.delete(team.group.id);
+      console.warn("Keeping the team's people failed:", String(err));
+    });
 }

@@ -181,6 +181,10 @@ export const StandupFeedSchema = z
           description: "Their standup days, Monday first: their own if set, else the team's (#133)",
         }),
         ownDays: z.boolean().meta({ description: "Whether they have their own standup days" }),
+        late: z
+          .array(z.enum(["late", "posted_late"]).nullable())
+          .default([])
+          .meta({ description: "One per day in `days`: late against the team's deadline (#183)" }),
       }),
     ),
     entries: z
@@ -525,3 +529,51 @@ export const StandupEntrySchema = z
   })
   .meta({ id: "StandupEntry" });
 export type StandupEntry = z.infer<typeof StandupEntrySchema>;
+
+/** The date and HH:MM somewhere at an instant. */
+export function zonedNow(zone: string, at: Date): { date: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .formatToParts(at)
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+/** Late against a standup deadline (#183): not posted by it, or posted after it. */
+export type Lateness = "late" | "posted_late" | null;
+
+/**
+ * Whether someone was late on a day they were due to post (their mark: posted, due or
+ * missed), against the team's deadline (HH:MM in its time zone).
+ */
+export function latenessOf(input: {
+  date: string;
+  mark: StandupMark;
+  /** When their update was first posted, if it was. */
+  postedAt: string | null;
+  postBy: string | null;
+  timeZone: string | null;
+  now: Date;
+}): Lateness {
+  const { date, mark, postedAt, postBy, timeZone, now } = input;
+  if (!postBy || !timeZone) return null;
+  if (mark === "posted" && postedAt) {
+    const at = zonedNow(timeZone, new Date(postedAt));
+    return at.date > date || (at.date === date && at.time >= postBy) ? "posted_late" : null;
+  }
+  if (mark !== "due" && mark !== "missed") return null;
+  const here = zonedNow(timeZone, now);
+  return here.date > date || (here.date === date && here.time >= postBy) ? "late" : null;
+}

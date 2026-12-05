@@ -665,6 +665,43 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("keeps team rosters, claims deadline runs once, and stores late notices (#183)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const members = [{ gitlabUserId: 1, username: "alex", name: "Alex", lead: false }];
+    await store.saveRoster({ groupId: 12, groupPath: "my-team", scope: "my-team", members });
+    await store.saveRoster({
+      groupId: 12,
+      groupPath: "my-team",
+      scope: "my-team",
+      members: [...members, { gitlabUserId: 2, username: "jordan", name: "Jordan", lead: true }],
+    });
+    const [r] = (await store.rosters()).filter((x) => x.groupId === 12);
+    expect(r?.members.map((m) => m.username)).toEqual(["alex", "jordan"]);
+    expect(await store.claimDeadline(12, "2026-11-23")).toBe(true);
+    expect(await store.claimDeadline(12, "2026-11-23")).toBe(false);
+    // A late notice and a mention for the same person and day both stay.
+    const base = {
+      groupId: 12,
+      groupPath: "my-team",
+      recipient: 1,
+      actor: { gitlabUserId: 0, name: "OpenRituals" },
+      owner: { gitlabUserId: 1, username: "alex", name: "Alex" },
+      date: "2026-11-23",
+      responseId: null,
+      onReply: false,
+      text: "Due by 09:30",
+    };
+    await store.addNotifications([
+      { ...base, kind: "late" },
+      { ...base, kind: "mention", owner: { gitlabUserId: 2, username: "jordan", name: "Jordan" } },
+    ]);
+    await store.dropUpdateMentions(12, 1, "2026-11-23", []);
+    expect((await store.notifications(1, 10)).map((n) => n.kind).sort()).toEqual([
+      "late",
+      "mention",
+    ]);
+  });
+
   it("remembers when someone opened an update (#182)", async () => {
     const store = new PgAvailabilityStore(sql);
     const first = await store.viewStandup(11, 4, 3, "2026-11-24", "2026-11-24T10:00:00.123Z");

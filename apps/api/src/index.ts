@@ -17,6 +17,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
+import { noteLateStandups } from "./team/deadline.js";
 import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
 import { PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
@@ -246,6 +247,21 @@ const reminders =
       }, 60_000)
     : undefined;
 
+// Standup deadlines (#183): checked every minute; each team's runs once a day.
+let deadlining = false;
+const deadlines = availability
+  ? setInterval(() => {
+      if ((sql && !migrated) || !availability || deadlining) return;
+      deadlining = true;
+      void noteLateStandups(availability.store, new Date())
+        .then((n) => n && console.log(`Sent ${n} late-standup notification(s)`))
+        .catch((err) => console.warn("Standup deadlines failed:", String(err)))
+        .finally(() => {
+          deadlining = false;
+        });
+    }, 60_000)
+  : undefined;
+
 const cleanup =
   sessions || audit
     ? setInterval(() => {
@@ -262,6 +278,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(cleanup);
     clearInterval(syncTimer);
     clearInterval(reminders);
+    clearInterval(deadlines);
     await sql?.end({ timeout: 5 });
     process.exit(0);
   });

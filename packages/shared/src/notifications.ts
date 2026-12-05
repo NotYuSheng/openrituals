@@ -6,7 +6,16 @@ import { mentionsIn } from "./refs.js";
  * reacted to your update (or reacted to your reply), replied in a conversation you're in, or
  * @mentioned you.
  */
-export const NOTIFICATION_KINDS = ["reply", "help", "reaction", "thread_reply", "mention"] as const;
+export const NOTIFICATION_KINDS = [
+  "reply",
+  "help",
+  "reaction",
+  "thread_reply",
+  "mention",
+  // A standup deadline passed (#183): yours isn't posted, or (for leads) whose aren't.
+  "late",
+  "team_late",
+] as const;
 export const NotificationKindSchema = z.enum(NOTIFICATION_KINDS).meta({ id: "NotificationKind" });
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
 
