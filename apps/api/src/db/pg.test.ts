@@ -5,6 +5,7 @@ import { PgAuditStore } from "../audit.js";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
 import { PgTokenStore } from "../auth/tokens.js";
+import { runExclusive } from "../jobs.js";
 import { PgGitLabCache } from "../sprints/cache.js";
 import { PgDraftStore } from "../team/drafts.js";
 import { PgRetroBus } from "../team/retro-bus.js";
@@ -853,6 +854,28 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.notifications(3, 10)).toEqual([]);
     await store.addNotifications([n]);
     expect(await store.notifications(3, 10)).toEqual([]);
+  });
+
+  it("runs a job in one place at a time (#194)", async () => {
+    let running = 0;
+    let most = 0;
+    const job = async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 50));
+      running--;
+    };
+    const ran = await Promise.all([
+      runExclusive(sql, "test-job", job),
+      runExclusive(sql, "test-job", job),
+      runExclusive(sql, "other-job", job),
+    ]);
+    // One of the two same-named runs was skipped; the other job ran alongside.
+    expect(ran.slice(0, 2).filter(Boolean)).toHaveLength(1);
+    expect(ran[2]).toBe(true);
+    expect(most).toBe(2);
+    // Once it's done, it can run again.
+    expect(await runExclusive(sql, "test-job", job)).toBe(true);
   });
 
   it("stores team settings per group", async () => {

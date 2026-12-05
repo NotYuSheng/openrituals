@@ -1,11 +1,42 @@
 # Local development: API, web app, Postgres and a throwaway GitLab CE.
 #   cp .env.example .env && docker compose up -d --build
 # Web app: http://127.0.0.1:8080   API: http://127.0.0.1:3100   GitLab: http://127.0.0.1:8929
-# Without GitLab (e.g. pointing at your own): docker compose up -d --build web api postgres
+# Without GitLab (e.g. pointing at your own): docker compose up -d --build web api worker postgres
 name: openrituals
 
 include:
   - dev/gitlab/docker-compose.yml
+
+# The API's settings, shared with the worker (#194).
+x-api-env: &api-env
+  # Separate PG* variables so the password reaches Postgres unchanged (no URL decoding).
+  PGHOST: postgres
+  PGUSER: openrituals
+  PGPASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}
+  PGDATABASE: openrituals
+  OPENRITUALS_VERSION: 0.0.0-dev
+  PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
+  # The API reaches GitLab on the compose network; browsers use the published port.
+  GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
+  GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-http://localhost:${GITLAB_PORT:-8929}}
+  # Written by dev/gitlab/oauth-app.sh
+  GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
+  GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:-}
+  SESSION_SECRET: ${SESSION_SECRET:-}
+  DEFAULT_GROUP: ${DEFAULT_GROUP:-my-team}
+  HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
+  CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+  # Add api (e.g. "openid profile email read_api api") to let people write to GitLab.
+  GITLAB_SCOPES: ${GITLAB_SCOPES:-}
+  # Ritual assistance (#145): an OpenAI-compatible (or Anthropic) endpoint; off when unset.
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  LLM_API_BASE_URL: ${LLM_API_BASE_URL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_TIMEOUT: ${LLM_TIMEOUT:-120}
 
 services:
   postgres:
@@ -24,36 +55,21 @@ services:
   api:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     environment:
-      # Separate PG* variables so the password reaches Postgres unchanged (no URL decoding).
-      PGHOST: postgres
-      PGUSER: openrituals
-      PGPASSWORD: ${POSTGRES_PASSWORD:-openrituals-dev-only}
-      PGDATABASE: openrituals
-      OPENRITUALS_VERSION: 0.0.0-dev
-      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
-      # The API reaches GitLab on the compose network; browsers use the published port.
-      GITLAB_URL: http://gitlab:${GITLAB_PORT:-8929}
-      GITLAB_PUBLIC_URL: ${GITLAB_PUBLIC_URL:-http://localhost:${GITLAB_PORT:-8929}}
-      # Written by dev/gitlab/oauth-app.sh
-      GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
-      GITLAB_CLIENT_SECRET: ${GITLAB_CLIENT_SECRET:-}
-      SESSION_SECRET: ${SESSION_SECRET:-}
-      DEFAULT_GROUP: ${DEFAULT_GROUP:-my-team}
-      HOLIDAY_FETCH_ALLOW_PRIVATE: ${HOLIDAY_FETCH_ALLOW_PRIVATE:-false}
-      CHAT_WEBHOOK_ALLOW_PRIVATE: ${CHAT_WEBHOOK_ALLOW_PRIVATE:-false}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      # Add api (e.g. "openid profile email read_api api") to let people write to GitLab.
-      GITLAB_SCOPES: ${GITLAB_SCOPES:-}
-      # Ritual assistance (#145): an OpenAI-compatible (or Anthropic) endpoint; off when unset.
-      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
-      LLM_API_BASE_URL: ${LLM_API_BASE_URL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_TIMEOUT: ${LLM_TIMEOUT:-120}
+      <<: *api-env
+      # The worker runs the background jobs (#194); the API only serves.
+      BACKGROUND_JOBS: worker
     ports:
       - "127.0.0.1:${API_PORT:-3100}:3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Background jobs (#194): the GitLab sync refresh, standup reminders, deadline notices and
+  # cleanup. Same image as the API; /healthz on its own port, inside the network only.
+  worker:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *api-env
     depends_on:
       postgres: { condition: service_healthy }
 

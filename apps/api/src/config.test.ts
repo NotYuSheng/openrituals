@@ -47,4 +47,11 @@ describe("config", () => {
   it("rejects a short session secret", () => {
     expect(() => loadConfig({ SESSION_SECRET: "too-short" })).toThrow();
   });
+
+  it("runs background jobs in the API unless the worker takes them (#194)", () => {
+    expect(loadConfig({}).backgroundJobs).toBe("api");
+    expect(loadConfig({ BACKGROUND_JOBS: "worker" }).backgroundJobs).toBe("worker");
+    expect(() => loadConfig({ BACKGROUND_JOBS: "elsewhere" })).toThrow();
+    expect(loadConfig({}).workerPort).toBe(3000);
+  });
 });
