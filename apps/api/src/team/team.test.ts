@@ -1836,14 +1836,34 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:drafts"] })
       ).json()
     ).token as string;
-    for (const change of [{ cadence: { retroEvery: 3 } }, { standup: { mode: "async" } }]) {
+    for (const change of [
+      { cadence: { retroEvery: 3 } },
+      { standup: { mode: "meeting", time: "10:00" } },
+      { members: { notPeople: ["sam"] } },
+    ]) {
       const res = await app.request("/api/v1/team-settings?group=my-team", {
         method: "PATCH",
         headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
         body: JSON.stringify(change),
       });
       expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("browser_only");
     }
+    // Nothing changed.
+    const kept = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())
+      .settings;
+    expect(kept).toMatchObject({
+      cadence: { retroEvery: 2 },
+      standup: { mode: "async" },
+      members: { notPeople: [] },
+    });
+    // A token can't set someone else's standup days, even a lead's.
+    const days = await app.request("/api/v1/standups/days?group=my-team&person=sam", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ days: Array(7).fill(false) }),
+    });
+    expect(days.status).toBe(403);
   });
 
   it("can keep standups off the team's tickets (#133)", async () => {

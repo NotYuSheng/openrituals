@@ -7769,6 +7769,7 @@
           "team"
         ],
         "summary": "Change some of the team's settings; others keep their values (Maintainers and Owners)",
+        "description": "`agents`, `members`, `standup` and `cadence` change only from a signed-in browser: an API token gets 403 `browser_only` for them.",
         "parameters": [
           {
             "schema": {
