@@ -37,6 +37,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
@@ -102,21 +103,6 @@ export function sprintDay(m: Pick<Milestone, "startDate" | "dueDate">, date: str
     if (d <= date) n++;
   }
   return { n, total };
-}
-
-const AVATARS = ["#0F766E", "#7C3AED", "#3B4350", "#2557D6", "#B45309", "#BE185D"];
-const avatarColour = (id: number) => AVATARS[id % AVATARS.length];
-
-function Avatar({ id, name, size = 32 }: { id: number; name: string; size?: number }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white"
-      style={{ width: size, height: size, background: avatarColour(id), fontSize: size * 0.4 }}
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
-  );
 }
 
 /**

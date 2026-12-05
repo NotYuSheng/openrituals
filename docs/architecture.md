@@ -255,7 +255,13 @@ new replies and offers of help at the top of their Today; leads see which of the
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page
 (`/rituals/standup/update?person=&date=`, #162; `GET /api/v1/standups/entry`): the update in
-full and its whole conversation, with the reply box open. Names in Team today, the asks for you
+full and its whole conversation, laid out like an issue thread (#178): the update as its own
+card (author, when it was posted, due dates, reactions), each reply as a card below it, offers
+of help and who has seen it as small events between them, and a comment box at the end with
+I'll help and Seen. Authors edit their update in place on any day (`PATCH
+/api/v1/standups/mine/text`: the text only, under the same rules as posting; due dates and
+tickets stay) and their replies (`PATCH /api/v1/standups/responses/{id}`); an edited one says
+"edited" with when, and someone an edit newly @mentions is told once. Names in Team today, the asks for you
 and the notices on your update link to it.
 
 ### Assistance (an LLM)

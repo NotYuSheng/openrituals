@@ -10,7 +10,7 @@ import { fetchParsed } from "./api.js";
 import { readUpdate } from "./Notifications.js";
 import { openPage, pageHref } from "./nav.js";
 import { LinkedText } from "./StandupRefs.js";
-import { StandupResponses } from "./StandupResponses.js";
+import { UpdateThread } from "./StandupThread.js";
 
 /** A link to one update's page (#162). */
 export const updateHref = (group: string, username: string, date: string) =>
@@ -158,15 +158,7 @@ export function StandupUpdatePage({ group }: { group: string }) {
           {data.person.gitlabUserId === data.me.gitlabUserId ? "Your" : `${data.person.name}'s`}{" "}
           update
         </h2>
-        <p className="text-muted-foreground">
-          {longDay(date)}
-          {entry?.rag && ` · due dates ${RAG_NAME[entry.rag]}`}
-          {entry &&
-            ` · posted ${new Date(entry.updatedAt).toLocaleTimeString("en-GB", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}`}
-        </p>
+        <p className="text-muted-foreground">{longDay(date)}</p>
       </div>
       {error && (
         <p role="alert" className="text-warn-ink">
@@ -176,31 +168,7 @@ export function StandupUpdatePage({ group }: { group: string }) {
       {!entry && <p>Nothing was posted that day.</p>}
       {entry?.notWorking && <p>Not working that day.</p>}
       {entry && !entry.notWorking && (
-        <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-          {entry.tickets.length > 0 && (
-            <p className="font-mono text-sm text-accent-foreground">
-              <LinkedText text={entry.tickets.join(", ")} ctx={ctx} />
-            </p>
-          )}
-          <dl className="flex flex-col gap-2">
-            {lines.map(([label, t]) => (
-              <div key={label}>
-                <dt className="font-semibold">{label}</dt>
-                <dd className="whitespace-pre-line text-ink-2">
-                  <LinkedText text={t} ctx={ctx} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <StandupResponses
-            feed={data}
-            group={group}
-            entry={entry}
-            ctx={ctx}
-            onChanged={load}
-            startReplying
-          />
-        </article>
+        <UpdateThread data={data} entry={entry} group={group} ctx={ctx} onChanged={load} />
       )}
     </section>
   );

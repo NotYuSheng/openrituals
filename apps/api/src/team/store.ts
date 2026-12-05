@@ -140,8 +140,22 @@ export interface AvailabilityStore {
    */
   addStandupResponse(
     groupId: number,
-    r: Omit<StandupResponse, "id" | "createdAt">,
+    r: Omit<StandupResponse, "id" | "createdAt" | "editedAt">,
   ): Promise<StandupResponse | null>;
+  /** Changes someone's own reply (#178); null when it isn't theirs, isn't a reply, or is gone. */
+  editStandupReply(
+    groupId: number,
+    id: string,
+    author: number,
+    text: string,
+  ): Promise<StandupResponse | null>;
+  /** Changes what someone's update for a day says (#178); null when there's none. */
+  editStandupText(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    text: Pick<Standup, "done" | "next" | "blockers">,
+  ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
   /** Adds notifications (#173); one per person per response, an update's mention once a day. */
@@ -163,7 +177,10 @@ export interface AvailabilityStore {
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
   /** Saves (or replaces) someone's standup for a day. */
-  saveStandup(groupId: number, s: Omit<Standup, "updatedAt">): Promise<Standup>;
+  saveStandup(
+    groupId: number,
+    s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">,
+  ): Promise<Standup>;
   /** A person's calendar feeds in a group, newest first. */
   feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
   createFeed(
@@ -518,10 +535,12 @@ interface StandupRow {
   rag: Standup["rag"];
   not_working: boolean;
   updated_at: Date;
+  posted_at: Date;
+  edited_at: Date | null;
 }
 
 const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done, next,
-  blockers, rag, not_working, updated_at`;
+  blockers, rag, not_working, updated_at, posted_at, edited_at`;
 
 const fromStandupRow = (r: StandupRow): Standup => ({
   gitlabUserId: Number(r.gitlab_user_id),
@@ -534,6 +553,8 @@ const fromStandupRow = (r: StandupRow): Standup => ({
   rag: r.rag,
   notWorking: r.not_working,
   updatedAt: r.updated_at.toISOString(),
+  postedAt: r.posted_at.toISOString(),
+  editedAt: r.edited_at?.toISOString() ?? null,
 });
 
 /** A group by GitLab ID and lowercase full path. */
@@ -836,9 +857,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
         text: string;
         on_id: string | null;
         created_at: Date;
+        edited_at: Date | null;
       }[]
     >`
-      select id, owner_id, date, author_id, kind, text, on_id, created_at from standup_responses
+      select id, owner_id, date, author_id, kind, text, on_id, created_at, edited_at
+      from standup_responses
       where group_id = ${groupId} and date between ${from}::date and ${to}::date
       order by created_at, id`;
     return rows.map((r) => ({
@@ -849,11 +872,26 @@ export class PgAvailabilityStore implements AvailabilityStore {
       kind: r.kind,
       text: r.text,
       on: r.on_id,
+      editedAt: r.edited_at?.toISOString() ?? null,
       createdAt: r.created_at.toISOString(),
     }));
   }
 
-  async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
+  async editStandupReply(groupId: number, id: string, author: number, text: string) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<{ id: string }[]>`
+      update standup_responses set text = ${text}, edited_at = now()
+      where id = ${id}::uuid and group_id = ${groupId} and author_id = ${author} and kind = 'reply'
+      returning id, date::text as date`;
+    if (!row) return null;
+    const date = (row as unknown as { date: string }).date;
+    return (await this.standupResponses(groupId, date, date)).find((x) => x.id === id) ?? null;
+  }
+
+  async addStandupResponse(
+    groupId: number,
+    r: Omit<StandupResponse, "id" | "createdAt" | "editedAt">,
+  ) {
     let row: { id: string; created_at: Date } | undefined;
     try {
       [row] = await this.sql<{ id: string; created_at: Date }[]>`
@@ -867,7 +905,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
       if ((err as { code?: string }).code === "23503") throw new MissingReplyError();
       throw err;
     }
-    return row ? { ...r, id: row.id, createdAt: row.created_at.toISOString() } : null;
+    return row
+      ? { ...r, id: row.id, editedAt: null, createdAt: row.created_at.toISOString() }
+      : null;
   }
 
   async addNotifications(list: readonly NewNotification[]) {
@@ -936,7 +976,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.length > 0;
   }
 
-  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt">) {
+  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const [row] = await this.sql<StandupRow[]>`
       insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
         blockers, rag, not_working)
@@ -945,9 +985,23 @@ export class PgAvailabilityStore implements AvailabilityStore {
       on conflict (group_id, gitlab_user_id, date) do update set
         milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, rag = excluded.rag,
-        not_working = excluded.not_working, updated_at = now()
+        not_working = excluded.not_working, updated_at = now(), edited_at = now()
       returning ${this.sql.unsafe(STANDUP_COLUMNS)}`;
     return fromStandupRow(row as StandupRow);
+  }
+
+  async editStandupText(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    text: Pick<Standup, "done" | "next" | "blockers">,
+  ) {
+    const [row] = await this.sql<StandupRow[]>`
+      update standups set done = ${text.done}, next = ${text.next}, blockers = ${text.blockers},
+        updated_at = now(), edited_at = now()
+      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date
+      returning ${this.sql.unsafe(STANDUP_COLUMNS)}`;
+    return row ? fromStandupRow(row) : null;
   }
 
   async feeds(userId: number, groupId: number) {
@@ -1505,7 +1559,10 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .filter((r) => r.groupId === groupId && r.date >= from && r.date <= to)
       .map(({ groupId: _, ...r }) => ({ ...r }));
   }
-  async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
+  async addStandupResponse(
+    groupId: number,
+    r: Omit<StandupResponse, "id" | "createdAt" | "editedAt">,
+  ) {
     const dupe = this.#responses.some(
       (x) =>
         r.kind !== "reply" &&
@@ -1521,7 +1578,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     if (r.on && !this.#responses.some((x) => x.id === r.on && x.groupId === groupId)) {
       throw new MissingReplyError();
     }
-    const saved = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    const saved = {
+      ...r,
+      id: crypto.randomUUID(),
+      editedAt: null,
+      createdAt: new Date().toISOString(),
+    };
     this.#responses.push({ ...saved, groupId });
     return saved;
   }
@@ -1608,6 +1670,16 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     }
     return count;
   }
+  async editStandupReply(groupId: number, id: string, author: number, text: string) {
+    const r = this.#responses.find(
+      (x) => x.id === id && x.groupId === groupId && x.author === author && x.kind === "reply",
+    );
+    if (!r) return null;
+    r.text = text;
+    r.editedAt = new Date().toISOString();
+    const { groupId: _, ...out } = r;
+    return { ...out };
+  }
   async deleteStandupResponse(groupId: number, id: string, author: number) {
     const i = this.#responses.findIndex(
       (x) => x.id === id && x.groupId === groupId && x.author === author,
@@ -1638,10 +1710,32 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt))
       .map(({ groupId: _, ...s }) => ({ ...s, tickets: [...s.tickets] }));
   }
-  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt">) {
-    const saved = { ...s, tickets: [...s.tickets], updatedAt: new Date().toISOString() };
-    this.#standups.set(`${groupId}:${s.gitlabUserId}:${s.date}`, { ...saved, groupId });
+  async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
+    const key = `${groupId}:${s.gitlabUserId}:${s.date}`;
+    const before = this.#standups.get(key);
+    const now = new Date().toISOString();
+    const saved = {
+      ...s,
+      tickets: [...s.tickets],
+      updatedAt: now,
+      postedAt: before?.postedAt ?? now,
+      editedAt: before ? now : null,
+    };
+    this.#standups.set(key, { ...saved, groupId });
     return saved;
+  }
+  async editStandupText(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    text: Pick<Standup, "done" | "next" | "blockers">,
+  ) {
+    const s = this.#standups.get(`${groupId}:${gitlabUserId}:${date}`);
+    if (!s) return null;
+    const now = new Date().toISOString();
+    Object.assign(s, text, { updatedAt: now, editedAt: now });
+    const { groupId: _, ...out } = s;
+    return { ...out, tickets: [...out.tickets] };
   }
 
   readonly #feeds = new Map<string, StoredFeed & { tokenHash: string }>();

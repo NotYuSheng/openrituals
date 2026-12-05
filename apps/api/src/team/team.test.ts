@@ -2163,6 +2163,94 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await fromJordan("sam")).toBe(0);
   });
 
+  it("lets people edit their update on any day and their replies (#178)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    const first = await (
+      await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        next: "Tests",
+        rag: "red",
+        blockers: "Review",
+      })
+    ).json();
+    expect(first.standup ?? first).toBeDefined();
+    const T = `/api/v1/standups/mine/text?group=my-team&date=${day}`;
+    const edited = await as("sam").send("PATCH", T, {
+      done: "Parser, **merged**",
+      next: "Tests",
+      blockers: "Review from @alex",
+    });
+    expect(edited.status).toBe(200);
+    const body = await edited.json();
+    expect(body).toMatchObject({ done: "Parser, **merged**", rag: "red" });
+    expect(body.editedAt).not.toBeNull();
+    expect(body.postedAt <= body.editedAt).toBe(true);
+    // The new mention is heard.
+    const alex = (await (await as("alex").get("/api/v1/notifications")).json()).notifications;
+    expect(alex.map((n: { kind: string }) => n.kind)).toEqual(["mention"]);
+    // The posting rules hold; no update, no edit; someone else's is out of reach (it's "mine").
+    expect((await as("sam").send("PATCH", T, { done: "", next: "Tests" })).status).toBe(400);
+    expect(
+      (
+        await as("sam").send("PATCH", "/api/v1/standups/mine/text?group=my-team&date=2026-11-20", {
+          done: "x",
+          next: "y",
+        })
+      ).status,
+    ).toBe(404);
+    expect((await as("jordan").send("PATCH", T, { done: "x", next: "y" })).status).toBe(404);
+
+    // A reply: only its author edits it; a new @mention is heard once.
+    const feed = await (
+      await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)
+    ).json();
+    const sam = (feed.people as { username: string; gitlabUserId: number }[]).find(
+      (p) => p.username === "sam",
+    )?.gitlabUserId;
+    const reply = await (
+      await as("jordan").send("POST", "/api/v1/standups/responses?group=my-team", {
+        owner: sam,
+        date: day,
+        kind: "reply",
+        text: "On it",
+      })
+    ).json();
+    expect(reply.editedAt).toBeNull();
+    const R = `/api/v1/standups/responses/${reply.id}?group=my-team`;
+    expect((await as("alex").send("PATCH", R, { text: "Mine now" })).status).toBe(404);
+    expect((await as("jordan").send("PATCH", R, { text: " " })).status).toBe(400);
+    for (const text of ["On it, @alex can pair", "On it, @alex can pair today"]) {
+      const res = await as("jordan").send("PATCH", R, { text });
+      expect(res.status).toBe(200);
+      expect((await res.json()).text).toBe(text);
+    }
+    const page = await (
+      await as("sam").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+    ).json();
+    expect(page.responses[0]).toMatchObject({ text: "On it, @alex can pair today" });
+    expect(page.responses[0].editedAt).not.toBeNull();
+    const alexNow = (await (await as("alex").get("/api/v1/notifications")).json()).notifications;
+    expect(
+      alexNow.map((n: { kind: string; inReply: boolean }) => `${n.kind} ${n.inReply}`),
+    ).toEqual(["mention true", "mention false"]);
+    // Only replies are edited.
+    const help = await (
+      await as("jordan").send("POST", "/api/v1/standups/responses?group=my-team", {
+        owner: sam,
+        date: day,
+        kind: "help",
+      })
+    ).json();
+    expect(
+      (
+        await as("jordan").send("PATCH", `/api/v1/standups/responses/${help.id}?group=my-team`, {
+          text: "x",
+        })
+      ).status,
+    ).toBe(404);
+  });
+
   it("refuses a reaction whose reply is gone by the time it's saved (#172)", async () => {
     const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
     const base = { owner: 3, date: "2026-11-24", author: 4, kind: "reaction" as const };

@@ -35,6 +35,7 @@ describe("shouldRecordSeen (#171)", () => {
       date: "2026-11-24",
       text: "",
       on: null,
+      editedAt: null,
       createdAt: "2026-11-24T10:00:00Z",
       ...r,
     })),

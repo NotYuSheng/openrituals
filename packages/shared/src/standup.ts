@@ -64,9 +64,33 @@ export const StandupSchema = z
     rag: RagLevelSchema.nullable(),
     notWorking: z.boolean(),
     updatedAt: z.iso.datetime({ offset: true }),
+    postedAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .meta({ description: "When it was first posted (#178); updatedAt moves with each change" }),
+    editedAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .default(null)
+      .meta({ description: "When it was last changed after posting; null if never" }),
   })
   .meta({ id: "Standup" });
 export type Standup = z.infer<typeof StandupSchema>;
+
+/** Changing what an update says, on any day (#178): due dates and tickets stay as posted. */
+export const StandupTextEditSchema = z
+  .object({
+    done: text("What got done"),
+    next: text("What's next"),
+    blockers: text("What's in the way, or what would help"),
+  })
+  .meta({ id: "StandupTextEdit" });
+export type StandupTextEdit = z.input<typeof StandupTextEditSchema>;
+
+/** Changing a reply's text (#178). */
+export const StandupReplyEditSchema = z
+  .object({ text: z.string().trim().min(1, "A reply needs some text").max(1000) })
+  .meta({ id: "StandupReplyEdit" });
 
 /** A merge request someone can pick in their standup (#112): theirs, open or just merged. */
 export const MergeRequestChoiceSchema = z
@@ -349,6 +373,11 @@ export const StandupResponseSchema = z
       .nullable()
       .default(null)
       .meta({ description: "For a reaction: the reply it reacts to; null for the update (#172)" }),
+    editedAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .default(null)
+      .meta({ description: "When a reply was last edited (#178); null if never" }),
     createdAt: z.iso.datetime({ offset: true }),
   })
   .meta({ id: "StandupResponse" });
