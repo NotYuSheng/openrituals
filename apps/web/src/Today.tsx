@@ -358,7 +358,13 @@ export function TodayPage({
     if (shown && !wasShown.current && group) loadFeed();
     wasShown.current = shown;
   }, [shown, group, loadFeed]);
-  const [editingStandup, setEditingStandup] = useState(false);
+  const [editingStandup, setEditingStandupState] = useState(false);
+  // Each ask to edit opens the form once (#201).
+  const [openSignal, setOpenSignal] = useState(0);
+  const setEditingStandup = (v: boolean) => {
+    setEditingStandupState(v);
+    if (v) setOpenSignal((n) => n + 1);
+  };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
     : false;
@@ -448,7 +454,8 @@ export function TodayPage({
         <div className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
-            className="flex w-full min-w-0 flex-col gap-4"
+            // The form is full width; the list's cards keep a readable width (#201).
+            className="flex w-full min-w-0 flex-col gap-4 [&>:not(form)]:max-w-[920px]"
           >
             {todo && (
               <>
@@ -526,7 +533,8 @@ export function TodayPage({
               }}
               myDays={feed.me.standupDays}
               refTeam={refTeam}
-              startOpen={todo && editingStandup}
+              openSignal={openSignal}
+              onFold={() => setEditingStandup(false)}
             />
             {!todo && day !== today && (
               <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
@@ -756,10 +764,13 @@ function StandupForm({
   onPosted,
   myDays,
   refTeam,
-  startOpen = false,
+  openSignal = 0,
+  onFold,
 }: {
-  /** Open the form (when someone asked to edit or post). */
-  startOpen?: boolean;
+  /** Opens the form each time it changes (someone asked to edit or post). */
+  openSignal?: number;
+  /** Folded by its own Hide (Today then stops editing). */
+  onFold?: () => void;
   /** For previews' links (#179) and @ suggestions (#186). */
   refTeam: Parameters<typeof refContext>[0] & {
     peopleChoices: readonly PersonChoice[];
@@ -781,11 +792,17 @@ function StandupForm({
   // Open when you're due to post; folded when you're away, it isn't your standup day, or
   // it's posted (#201). Folded, the header says why.
   const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
-  const [open, setOpen] = useState(!off && !notToday && !existing);
-  // Asked to edit (Today's "Edit", "Post one anyway"): open it.
+  // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (!off && !notToday && !existing);
+  const setOpen = (v: boolean) => {
+    setChosen(v);
+    if (!v) onFold?.();
+  };
+  // Asked to edit (Today's "Edit", "Post one anyway"): each ask opens it once.
   useEffect(() => {
-    if (startOpen) setOpen(true);
-  }, [startOpen]);
+    if (openSignal) setChosen(true);
+  }, [openSignal]);
   const folded = existing
     ? existing.notWorking
       ? "Marked not working today"
@@ -929,6 +946,7 @@ function StandupForm({
           onClick={() => setOpen(!open)}
         >
           {open ? "Hide" : existing ? "Show" : "Write one"}
+          <span className="sr-only"> your update</span>
         </Button>
       </div>
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
@@ -1000,8 +1018,8 @@ function StandupForm({
         )}
 
         {/* Two columns on wide screens (#201): what you write, and what you decide and post. */}
-        <div className="flex flex-wrap items-start gap-6">
-          <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5">
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-5">
             <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
               Type <kbd className="font-mono">#</kbd> for an issue or{" "}
               <kbd className="font-mono">!</kbd> for a merge request to mention it; it links to
@@ -1088,38 +1106,8 @@ function StandupForm({
                 }}
               />
             )}
-            {asking && (
-              <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
-                <p id={`${id}-ask`}>
-                  {RAG[asking].name} means you could use support. Say what would help, and @mention
-                  who could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
-                </p>
-                {atRisk.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span>At risk:</span>
-                    {atRisk.map((ref) => (
-                      <Button
-                        key={ref}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-11 font-mono text-xs"
-                        aria-describedby={`${id}-ask`}
-                        onClick={() =>
-                          setBlockers(
-                            (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
-                          )
-                        }
-                      >
-                        Add {shortRef(ref, group)}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
-          <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-5 md:border-l md:border-[#eef0f3] md:pl-6">
+          <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-[#eef0f3] xl:pl-6">
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 font-semibold">
                 Tickets you touched{" "}
@@ -1278,6 +1266,36 @@ function StandupForm({
                 </p>
               )}
             </fieldset>
+            {asking && (
+              <div className="flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+                <p id={`${id}-ask`}>
+                  {RAG[asking].name} means you could use support. Say what would help, and @mention
+                  who could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
+                </p>
+                {atRisk.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>At risk:</span>
+                    {atRisk.map((ref) => (
+                      <Button
+                        key={ref}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 font-mono text-xs"
+                        aria-describedby={`${id}-ask`}
+                        onClick={() =>
+                          setBlockers(
+                            (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
+                          )
+                        }
+                      >
+                        Add {shortRef(ref, group)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
             <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
               <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
