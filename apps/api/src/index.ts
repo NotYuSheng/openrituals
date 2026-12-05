@@ -14,6 +14,7 @@ import {
   sessions,
   sprints,
   sql,
+  standups,
 } from "./runtime.js";
 import { PgDraftStore } from "./team/drafts.js";
 import { MemoryRetroBus, PgRetroBus } from "./team/retro-bus.js";
@@ -68,6 +69,7 @@ const stopJobs =
         checkMember,
         syncIntervalMs: config.sync.intervalMs,
         auditRetentionDays: config.auditRetentionDays,
+        standups,
       })
     : (console.log("Background jobs run in the worker (BACKGROUND_JOBS=worker)"), async () => {});
 

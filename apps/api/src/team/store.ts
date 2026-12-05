@@ -13,6 +13,7 @@ import {
   type RagLevel,
   type RagReported,
   type Standup,
+  type StandupAhead,
   type StandupResponse,
   type TeamEventInput,
   type TimeOff,
@@ -36,6 +37,14 @@ export class MissingReplyError extends Error {
   constructor(message = "No such reply on that update") {
     super(message);
   }
+}
+
+/** An update written ahead (#214), as stored: whose, for which team, and where they were. */
+export interface StoredAhead extends StandupAhead {
+  groupId: number;
+  groupPath: string;
+  gitlabUserId: number;
+  timeZone: string | null;
 }
 
 /** What deleting an update does to the sprint's reported RAG (#203). */
@@ -196,6 +205,17 @@ export interface AvailabilityStore {
   rosters(): Promise<Roster[]>;
   /** Claims a team's deadline run for a day; false if it's been done (#183). */
   claimDeadline(groupId: number, date: string): Promise<boolean>;
+  /** Someone's update written ahead for a team (#214), or null. */
+  aheadOf(groupId: number, gitlabUserId: number): Promise<StoredAhead | null>;
+  /** Keeps an update written ahead, replacing theirs for that team. */
+  saveAhead(a: Omit<StoredAhead, "updatedAt">): Promise<StoredAhead>;
+  /** Every update written ahead, for the worker to post on its day. */
+  allAhead(): Promise<StoredAhead[]>;
+  /**
+   * Takes someone's update written ahead for a day out of the store, so it's posted (or
+   * deleted) once; null when it isn't there (taken already, or another day).
+   */
+  takeAhead(groupId: number, gitlabUserId: number, date: string): Promise<StoredAhead | null>;
   /** Gives a claimed run back after it failed, so the next tick tries again. */
   releaseDeadline(groupId: number, date: string): Promise<void>;
   /** When someone last opened each update's page in a team, from–to (#182). */
@@ -1136,6 +1156,39 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count;
   }
 
+  async aheadOf(groupId: number, gitlabUserId: number) {
+    const [row] = await this.sql<AheadRow[]>`
+      select ${this.sql.unsafe(AHEAD_COLUMNS)} from standups_ahead
+      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId}`;
+    return row ? fromAheadRow(row) : null;
+  }
+
+  async saveAhead(a: Omit<StoredAhead, "updatedAt">) {
+    const [row] = await this.sql<AheadRow[]>`
+      insert into standups_ahead (group_id, gitlab_user_id, group_path, date, input, time_zone)
+      values (${a.groupId}, ${a.gitlabUserId}, ${a.groupPath}, ${a.date}::date,
+        ${this.sql.json(aheadInput(a) as never)}, ${a.timeZone})
+      on conflict (group_id, gitlab_user_id) do update set group_path = excluded.group_path,
+        date = excluded.date, input = excluded.input, time_zone = excluded.time_zone,
+        updated_at = now()
+      returning ${this.sql.unsafe(AHEAD_COLUMNS)}`;
+    return fromAheadRow(row as AheadRow);
+  }
+
+  async allAhead() {
+    const rows = await this.sql<AheadRow[]>`
+      select ${this.sql.unsafe(AHEAD_COLUMNS)} from standups_ahead order by date`;
+    return rows.map(fromAheadRow);
+  }
+
+  async takeAhead(groupId: number, gitlabUserId: number, date: string) {
+    const [row] = await this.sql<AheadRow[]>`
+      delete from standups_ahead
+      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date
+      returning ${this.sql.unsafe(AHEAD_COLUMNS)}`;
+    return row ? fromAheadRow(row) : null;
+  }
+
   async deleteStandupResponse(groupId: number, id: string, author: number) {
     if (!UUID.test(id)) return false;
     const rows = await this.sql`
@@ -1968,6 +2021,29 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return true;
   }
 
+  readonly #ahead = new Map<string, StoredAhead>();
+  async aheadOf(groupId: number, gitlabUserId: number) {
+    const a = this.#ahead.get(`${groupId}:${gitlabUserId}`);
+    return a ? structuredClone(a) : null;
+  }
+  async saveAhead(a: Omit<StoredAhead, "updatedAt">) {
+    const saved = { ...structuredClone(a), updatedAt: new Date().toISOString() };
+    this.#ahead.set(`${a.groupId}:${a.gitlabUserId}`, saved);
+    return structuredClone(saved);
+  }
+  async allAhead() {
+    return [...this.#ahead.values()]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((a) => structuredClone(a));
+  }
+  async takeAhead(groupId: number, gitlabUserId: number, date: string) {
+    const key = `${groupId}:${gitlabUserId}`;
+    const a = this.#ahead.get(key);
+    if (!a || a.date !== date) return null;
+    this.#ahead.delete(key);
+    return a;
+  }
+
   readonly #standups = new Map<string, Standup & { groupId: number }>();
   async deleteStandup(groupId: number, gitlabUserId: number, date: string, report?: ReportChange) {
     if (!this.#standups.delete(`${groupId}:${gitlabUserId}:${date}`)) return false;
@@ -2326,3 +2402,40 @@ function summarise(
 }
 
 const strip = ({ scope: _, ...t }: TimeOff & { scope: string }): TimeOff => ({ ...t });
+
+const AHEAD_COLUMNS =
+  "group_id, gitlab_user_id, group_path, date::text as date, input, time_zone, updated_at";
+
+interface AheadRow {
+  group_id: string;
+  gitlab_user_id: string;
+  group_path: string;
+  date: string;
+  input: Omit<StandupAhead, "date" | "updatedAt">;
+  time_zone: string | null;
+  updated_at: Date;
+}
+
+/** What an update written ahead says, as kept in its JSON column. */
+const aheadInput = (
+  a: Omit<StandupAhead, "updatedAt">,
+): Omit<StandupAhead, "date" | "updatedAt"> => ({
+  milestone: a.milestone,
+  tickets: a.tickets,
+  done: a.done,
+  next: a.next,
+  blockers: a.blockers,
+  notes: a.notes,
+  rag: a.rag,
+  share: a.share,
+});
+
+const fromAheadRow = (r: AheadRow): StoredAhead => ({
+  ...aheadInput({ ...r.input, date: r.date }),
+  date: r.date,
+  groupId: Number(r.group_id),
+  gitlabUserId: Number(r.gitlab_user_id),
+  groupPath: r.group_path,
+  timeZone: r.time_zone,
+  updatedAt: r.updated_at.toISOString(),
+});

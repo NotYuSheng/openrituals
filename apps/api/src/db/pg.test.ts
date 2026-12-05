@@ -737,6 +737,37 @@ describe.skipIf(!url)("Postgres", () => {
     ).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("keeps one update written ahead per person per team, taken once (#214)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const a = {
+      groupId: 22,
+      groupPath: "my-team",
+      gitlabUserId: 32,
+      date: "2026-11-24",
+      milestone: "m1",
+      tickets: ["my-team/core#1"],
+      done: "Parser",
+      next: "Tests",
+      blockers: "",
+      notes: "**n**",
+      rag: "amber" as const,
+      share: { chat: true, comment: false },
+      timeZone: "Europe/London",
+    };
+    expect(await store.aheadOf(22, 32)).toBeNull();
+    await store.saveAhead(a);
+    await store.saveAhead({ ...a, date: "2026-11-25", done: "Again" }); // replaces it
+    expect(await store.aheadOf(22, 32)).toMatchObject({
+      date: "2026-11-25",
+      done: "Again",
+      notes: "**n**",
+    });
+    expect((await store.allAhead()).filter((x) => x.groupId === 22)).toHaveLength(1);
+    expect(await store.takeAhead(22, 32, "2026-11-24")).toBeNull(); // another day
+    expect(await store.takeAhead(22, 32, "2026-11-25")).toMatchObject({ share: { chat: true } });
+    expect(await store.takeAhead(22, 32, "2026-11-25")).toBeNull(); // once
+  });
+
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

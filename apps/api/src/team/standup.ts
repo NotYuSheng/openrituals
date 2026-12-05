@@ -3,12 +3,14 @@ import {
   addDays,
   clip,
   DEFAULT_PATTERN,
+  dayAvailability,
   latenessOf,
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
+  readTeamSettings,
   type Standup,
   type StandupConversation,
   StandupDaysChangeSchema,
@@ -34,12 +36,13 @@ import {
   updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
+import type { AuditStore } from "../audit.js";
 import type { AuthVariables } from "../auth/routes.js";
-import type { Session } from "../auth/sessions.js";
+import type { Session, SessionStore } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
-import type { Member, Team } from "./directory.js";
+import { type Member, NotAMemberError, type Team } from "./directory.js";
 import { AGENTS_OFF, agentWrite, type DraftStore, saveDraft } from "./drafts.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
@@ -53,7 +56,7 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
-import type { ReportChange } from "./store.js";
+import type { ReportChange, StoredAhead } from "./store.js";
 
 const today = z.iso.date().optional().meta({
   description: "Today in your time zone. Defaults to the server's UTC date",
@@ -370,25 +373,28 @@ const datesOnEarth = (now: Date) => [
 ];
 
 /** What happens to an agent's chat post and ticket comments (#128), and how to draft one. */
-interface AgentWrites {
+export interface AgentWrites {
   chat: "write" | "draft" | "off";
   comment: "write" | "draft" | "off";
   save: (d: Parameters<typeof saveDraft>[4]) => Promise<string>;
 }
 
-export function registerStandupRoutes(
-  app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: {
-    availability: AvailabilityDeps | null;
-    sprints: SprintService | null;
-    gitlab: GitLabClient | null;
-    /** GitLab's address people open, for links in chat posts (#112). */
-    gitlabUrl?: string | null;
-    /** Where an agent's outward writes wait for approval (#31). */
-    drafts: DraftStore;
-  },
-  clock: () => Date = () => new Date(),
-) {
+/** What posting a standup needs: the routes and the worker (#214) build it from the same. */
+export interface StandupDeps {
+  availability: AvailabilityDeps | null;
+  sprints: SprintService | null;
+  gitlab: GitLabClient | null;
+  /** GitLab's address people open, for links in chat posts (#112). */
+  gitlabUrl?: string | null;
+  /** Where an agent's outward writes wait for approval (#31). */
+  drafts: DraftStore;
+}
+
+/**
+ * Posting a standup and sharing it (#214): used by the routes, and by the worker to post an
+ * update written ahead when its day starts.
+ */
+export function standupService(deps: StandupDeps, clock: () => Date = () => new Date()) {
   /** Posts a saved standup where asked; failures are reported, never thrown. */
   async function share(
     availability: AvailabilityDeps,
@@ -538,6 +544,276 @@ export function registerStandupRoutes(
     return { chat, comments };
   }
 
+  /**
+   * What #12 and core!34 resolve against in a chat post: the group's projects (the list the app
+   * uses too, so a post links the same everywhere) and the picked tickets'.
+   */
+  async function refContext(
+    session: Session,
+    group: { id: number; path: string },
+    tickets: readonly string[],
+    /** Team members' usernames, so @mentions link to them (#134). */
+    people: readonly string[] = [],
+  ): Promise<RefContext | undefined> {
+    if (!deps.gitlabUrl) return undefined;
+    const projects = new Set(tickets.map((t) => REF.exec(t)?.[1]).filter(Boolean) as string[]);
+    if (deps.gitlab) {
+      try {
+        for (const p of await groupProjects(deps.gitlab, session, group.id)) projects.add(p);
+      } catch {
+        // Links are a help: the post goes out with full paths and the tickets' projects.
+      }
+    }
+    return {
+      gitlabUrl: deps.gitlabUrl,
+      projects: [...projects],
+      groupPath: group.path,
+      defaultProject: sharedProject(tickets),
+      people,
+    };
+  }
+
+  /** For an agent (#31, #128): what happens to its chat post and comments; null for a person. */
+  async function drafting(
+    session: Session,
+    team: Team,
+    ask: { chat: boolean; comment: boolean },
+  ): Promise<AgentWrites | null> {
+    if (!session.via || (!ask.chat && !ask.comment) || !deps.availability) return null;
+    let settings: Awaited<ReturnType<typeof settingsOf>>;
+    try {
+      settings = await settingsOf(deps.availability, team);
+    } catch (err) {
+      // Unsure whether it may go direct: it doesn't. Each draft save then reports the failure.
+      return {
+        chat: "draft",
+        comment: "draft",
+        save: async () => {
+          throw err;
+        },
+      };
+    }
+    const drafts = deps.drafts;
+    return {
+      chat: agentWrite(session, settings, "chat_post"),
+      comment: agentWrite(session, settings, "ticket_comment"),
+      save: async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id,
+    };
+  }
+
+  /** A milestone the team has, or null, so reports can't pile up under made-up IDs. */
+  async function validMilestone(session: Session, group: string, milestone: string | null) {
+    const { sprints } = deps;
+    if (!milestone || !sprints) return null;
+    const known = async (refresh: boolean) =>
+      (await sprints.milestones(session, group, refresh)).data.some((m) => m.id === milestone);
+    return (await known(false)) || (await known(true)) ? milestone : null;
+  }
+
+  /**
+   * Saves someone's update for a day and does what posting does: tells who it @mentions, sets
+   * the sprint's reported RAG, and shares it where asked (#214: also for an update written
+   * ahead, on its day). Without a session (nobody signed in to post as), it isn't shared.
+   */
+  async function postStandup(
+    availability: AvailabilityDeps,
+    session: Session | null,
+    team: Team,
+    me: Member,
+    date: string,
+    input: StandupInputParsed,
+    milestone: string | null,
+  ) {
+    const { standup } = await settingsOf(availability, team);
+    const saved = await stored(
+      availability.store.saveStandup(team.group.id, {
+        gitlabUserId: me.gitlabUserId,
+        date,
+        milestone: input.notWorking ? null : milestone,
+        tickets: input.notWorking ? [] : input.tickets,
+        done: input.notWorking ? "" : input.done,
+        next: input.notWorking ? "" : input.next,
+        blockers: input.notWorking ? "" : input.blockers,
+        notes: input.notWorking ? "" : input.notes,
+        rag: input.notWorking ? null : input.rag,
+        notWorking: input.notWorking,
+      }),
+    );
+    await notifyMentions(availability, team, me, saved);
+    // The standup's answer is what Health shows as reported for the sprint.
+    // Blockers become its note; with none, a note written in Health stays.
+    if (saved.milestone && saved.rag) {
+      const previous = (
+        await stored(availability.store.reports(team.group.id, saved.milestone))
+      ).get(me.gitlabUserId);
+      await stored(
+        availability.store.setReport(team.group.id, saved.milestone, me.gitlabUserId, {
+          level: saved.rag,
+          note: saved.blockers ? saved.blockers.slice(0, 280) : (previous?.note ?? ""),
+        }),
+      );
+    }
+    // A team can keep standups off its tickets (#133).
+    const ask = { ...input.share, comment: input.share.comment && standup.ticketComments };
+    const sharedRaw = session
+      ? await share(
+          availability,
+          session,
+          team.group.id,
+          { name: me.name, lead: me.lead },
+          saved,
+          ask,
+          input.share.chat
+            ? await refContext(
+                session,
+                team.group,
+                saved.tickets,
+                team.members.map((m) => m.username),
+              )
+            : undefined,
+          await drafting(session, team, input.share),
+        )
+      : {
+          chat: input.share.chat
+            ? { ok: false, error: "You weren't signed in to post it as", draftId: null }
+            : null,
+          comments: [],
+        };
+    const shared =
+      input.share.comment && !standup.ticketComments && !saved.notWorking
+        ? {
+            ...sharedRaw,
+            comments: saved.tickets.slice(0, MAX_COMMENTS).map((ref) => ({
+              ref,
+              ok: false,
+              error: "This team doesn't add standups to its tickets",
+              draftId: null,
+            })),
+          }
+        : sharedRaw;
+    // For the audit log (#32): the standup is saved either way; say what became of sharing.
+    const items = [
+      ...(shared.chat ? [{ what: "chat post", ...shared.chat }] : []),
+      ...shared.comments.map((x) => ({ what: `comment on ${x.ref}`, ...x })),
+    ];
+    const drafted = items.filter((x) => x.draftId).map((x) => x.what);
+    const notShared = items.filter((x) => !x.ok && !x.draftId).map((x) => x.what);
+    const said = [
+      ...(drafted.length ? [`drafted: ${drafted.join(", ")}`] : []),
+      ...(notShared.length ? [`not shared: ${notShared.join(", ")}`] : []),
+    ];
+    return { saved, shared, drafted: drafted.length > 0, said };
+  }
+
+  /**
+   * Posts the updates written ahead whose day has started (#214), in the team's time zone (or
+   * the author's, for a team without one): as the author, through their latest sign-in. Each is
+   * taken from the store first, so it's posted once. One that can't be posted (its author left
+   * the team) is dropped. Returns how many were posted.
+   */
+  async function publishAhead(
+    now: Date,
+    extra: { sessions?: SessionStore | undefined; audit?: AuditStore | null } = {},
+  ): Promise<number> {
+    const { availability } = deps;
+    if (!availability) return 0;
+    let posted = 0;
+    for (const a of await stored(availability.store.allAhead())) {
+      try {
+        const { standup } = readTeamSettings(
+          await stored(availability.store.getSettings(a.groupId)),
+        ).settings;
+        const zone = standup.timeZone ?? a.timeZone ?? "UTC";
+        const today = todayIn(zone, now) ?? now.toISOString().slice(0, 10);
+        if (a.date > today) continue;
+        const session = (await extra.sessions?.latestForUser(a.gitlabUserId, now)) ?? null;
+        let found: { team: Team; me: Member } | null = null;
+        if (session) {
+          found = await availability.directory
+            .team(session, a.groupPath, { fresh: true })
+            .catch((err) => {
+              if (err instanceof NotAMemberError) return null;
+              throw err; // GitLab unreachable: next run
+            });
+        } else {
+          // Signed out everywhere: the team as last seen, and no sharing.
+          const roster = (await stored(availability.store.rosters())).find(
+            (r) => r.groupId === a.groupId,
+          );
+          const people = (roster?.members ?? []).map((m) => ({
+            ...m,
+            avatarUrl: null,
+            accessLevel: m.lead ? 40 : 30,
+          }));
+          const me = people.find((m) => m.gitlabUserId === a.gitlabUserId);
+          found =
+            roster && me
+              ? {
+                  me,
+                  team: {
+                    group: { id: a.groupId, path: roster.groupPath, name: roster.groupPath },
+                    scope: roster.scope,
+                    topGroupId: null,
+                    members: people,
+                    everyone: people,
+                  },
+                }
+              : null;
+        }
+        const taken = await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date));
+        if (!taken || !found) continue;
+        // Posted by hand that day meanwhile: that one stands.
+        const already = (await stored(availability.store.standups(a.groupId, a.date, a.date))).some(
+          (e) => e.gitlabUserId === a.gitlabUserId,
+        );
+        if (already) continue;
+        const { team, me } = found;
+        const input = { ...taken, notWorking: false };
+        const { said } = await postStandup(
+          availability,
+          session,
+          team,
+          me,
+          a.date,
+          input,
+          taken.milestone,
+        );
+        posted++;
+        await extra.audit
+          ?.add({
+            at: now.toISOString(),
+            gitlabUserId: me.gitlabUserId,
+            username: me.username,
+            via: "browser",
+            agent: null,
+            tokenId: null,
+            group: team.group.path,
+            method: "PUT",
+            path: "/api/v1/standups/mine",
+            action: "Post an update written ahead, on its day",
+            status: 200,
+            outcome: "done",
+            detail: [`standup ${a.date} posted (written ahead)`, ...said].join("; "),
+          })
+          .catch((err: Error) =>
+            console.warn("Auditing an update written ahead failed:", err.message),
+          );
+      } catch (err) {
+        console.warn(`Posting an update written ahead (group ${a.groupId}) failed:`, String(err));
+      }
+    }
+    return posted;
+  }
+
+  return { share, refContext, drafting, validMilestone, postStandup, publishAhead };
+}
+
+export function registerStandupRoutes(
+  app: OpenAPIHono<{ Variables: AuthVariables }>,
+  deps: StandupDeps,
+  clock: () => Date = () => new Date(),
+) {
+  const { refContext, drafting, postStandup, validMilestone } = standupService(deps, clock);
   app.openapi(integrationsRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -636,6 +912,8 @@ export function registerStandupRoutes(
       );
       const members = new Set(ids);
       const mine = entries.filter((e) => members.has(e.gitlabUserId));
+      // Yours, written ahead (#214): only you see it, until its day.
+      const ahead = await stored(availability.store.aheadOf(team.group.id, me.gitlabUserId));
       // The team as seen now, for the deadline run when nobody's signed in (#183).
       await keepRoster(availability, team, scope);
       const marks = standupMarks({
@@ -658,6 +936,25 @@ export function registerStandupRoutes(
             gitlabUserId: me.gitlabUserId,
             standupDays: [...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId))],
             ownDays: ownDays.has(me.gitlabUserId),
+            nextDay: await nextStandupDay(
+              availability,
+              team,
+              me.gitlabUserId,
+              day,
+              settings.standup.days,
+            ),
+            ahead: ahead && {
+              date: ahead.date,
+              milestone: ahead.milestone,
+              tickets: ahead.tickets,
+              done: ahead.done,
+              next: ahead.next,
+              blockers: ahead.blockers,
+              notes: ahead.notes,
+              rag: ahead.rag,
+              share: ahead.share,
+              updatedAt: ahead.updatedAt,
+            },
           },
           days,
           people: team.members.map((m) => ({
@@ -698,63 +995,6 @@ export function registerStandupRoutes(
       return c.json(f.body, f.status);
     }
   });
-
-  /**
-   * What #12 and core!34 resolve against in a chat post: the group's projects (the list the app
-   * uses too, so a post links the same everywhere) and the picked tickets'.
-   */
-  async function refContext(
-    session: Session,
-    group: { id: number; path: string },
-    tickets: readonly string[],
-    /** Team members' usernames, so @mentions link to them (#134). */
-    people: readonly string[] = [],
-  ): Promise<RefContext | undefined> {
-    if (!deps.gitlabUrl) return undefined;
-    const projects = new Set(tickets.map((t) => REF.exec(t)?.[1]).filter(Boolean) as string[]);
-    if (deps.gitlab) {
-      try {
-        for (const p of await groupProjects(deps.gitlab, session, group.id)) projects.add(p);
-      } catch {
-        // Links are a help: the post goes out with full paths and the tickets' projects.
-      }
-    }
-    return {
-      gitlabUrl: deps.gitlabUrl,
-      projects: [...projects],
-      groupPath: group.path,
-      defaultProject: sharedProject(tickets),
-      people,
-    };
-  }
-
-  /** For an agent (#31, #128): what happens to its chat post and comments; null for a person. */
-  async function drafting(
-    session: Session,
-    team: Team,
-    ask: { chat: boolean; comment: boolean },
-  ): Promise<AgentWrites | null> {
-    if (!session.via || (!ask.chat && !ask.comment) || !deps.availability) return null;
-    let settings: Awaited<ReturnType<typeof settingsOf>>;
-    try {
-      settings = await settingsOf(deps.availability, team);
-    } catch (err) {
-      // Unsure whether it may go direct: it doesn't. Each draft save then reports the failure.
-      return {
-        chat: "draft",
-        comment: "draft",
-        save: async () => {
-          throw err;
-        },
-      };
-    }
-    const drafts = deps.drafts;
-    return {
-      chat: agentWrite(session, settings, "chat_post"),
-      comment: agentWrite(session, settings, "ticket_comment"),
-      save: async (d) => (await stored(saveDraft(drafts, session, team, settings, d, clock()))).id,
-    };
-  }
 
   app.openapi(entryRoute, async (c) => {
     const session = c.get("session");
@@ -1073,6 +1313,12 @@ export function registerStandupRoutes(
       const mine = (
         await stored(availability.store.standups(team.group.id, from, "9999-12-31"))
       ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+      // Written ahead and not yet posted (#214): nobody else has seen it; it just goes.
+      if (await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date))) {
+        c.set("auditGroup", team.group.path);
+        c.set("auditDetail", `standup ${date} (written ahead) deleted`);
+        return c.body(null, 204);
+      }
       const gone = mine.find((e) => e.date === date);
       if (!gone) {
         return c.json({ error: "not_found", message: "You have no update that day" }, 404);
@@ -1185,25 +1431,31 @@ export function registerStandupRoutes(
 
   app.openapi(postRoute, async (c) => {
     const session = c.get("session");
-    const { availability, sprints } = deps;
+    const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group, date, tz } = c.req.valid("query");
     const input = c.req.valid("json");
-    // Only today: yours, when you say where you are; otherwise a date it is somewhere now.
+    // Today: yours, when you say where you are; otherwise a date it is somewhere now. Or
+    // ahead, for your next standup day (#214); never an earlier day.
     const now = clock();
     const yours = tz ? todayIn(tz, now) : null;
     if (tz && !yours) {
       return c.json({ error: "invalid_request", message: `Unknown time zone ${tz}` }, 400);
     }
-    if (yours ? date !== yours : !datesOnEarth(now).includes(date)) {
+    const isToday = yours ? date === yours : datesOnEarth(now).includes(date);
+    const latest = yours ?? datesOnEarth(now).at(-1) ?? date;
+    if (!isToday && date <= latest) {
       return c.json(
-        { error: "invalid_request", message: "Standups can be posted for today only" },
+        {
+          error: "invalid_request",
+          message: "Standups can be posted for today, or written ahead for your next standup day",
+        },
         400,
       );
     }
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
-      const { standup } = await settingsOf(availability, team);
+      const { standup, ...settings } = await settingsOf(availability, team);
       // Done and Doing next are the update; blockers only when there are some (#157).
       if (
         standup.requireDoneNext &&
@@ -1230,91 +1482,160 @@ export function registerStandupRoutes(
           );
         }
       }
-      // Only a milestone the team has, so reports can't pile up under made-up IDs.
-      let milestone = input.notWorking || !sprints ? null : input.milestone;
-      if (milestone && sprints) {
-        const known = async (refresh: boolean) =>
-          (await sprints.milestones(session, group, refresh)).data.some((m) => m.id === milestone);
-        if (!(await known(false)) && !(await known(true))) milestone = null;
-      }
-      const saved = await stored(
-        availability.store.saveStandup(team.group.id, {
-          gitlabUserId: me.gitlabUserId,
-          date,
-          milestone,
-          tickets: input.notWorking ? [] : input.tickets,
-          done: input.notWorking ? "" : input.done,
-          next: input.notWorking ? "" : input.next,
-          blockers: input.notWorking ? "" : input.blockers,
-          notes: input.notWorking ? "" : input.notes,
-          rag: input.notWorking ? null : input.rag,
-          notWorking: input.notWorking,
-        }),
-      );
-      await notifyMentions(availability, team, me, saved);
-      // The standup's answer is what Health shows as reported for the sprint.
-      // Blockers become its note; with none, a note written in Health stays.
-      if (milestone && saved.rag) {
-        const previous = (await stored(availability.store.reports(team.group.id, milestone))).get(
-          me.gitlabUserId,
-        );
-        await stored(
-          availability.store.setReport(team.group.id, milestone, me.gitlabUserId, {
-            level: saved.rag,
-            note: saved.blockers ? saved.blockers.slice(0, 280) : (previous?.note ?? ""),
+      if (!isToday) {
+        if (input.notWorking || !input.rag) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: "Not working that day is time off: add it in Availability",
+            },
+            400,
+          );
+        }
+        // An agent's chat post and comments wait as drafts, which can't wait for a day: written
+        // ahead, it shares only what it may send itself (#128).
+        if (session.via) {
+          for (const kind of ["chat_post", "ticket_comment"] as const) {
+            const asked = kind === "chat_post" ? input.share.chat : input.share.comment;
+            if (asked && agentWrite(session, { standup, ...settings }, kind) !== "write") {
+              return c.json(
+                {
+                  error: "invalid_request",
+                  message:
+                    "An agent can write ahead with sharing only where it may write directly; leave sharing off, or share on the day",
+                },
+                400,
+              );
+            }
+          }
+        }
+        const today =
+          yours ??
+          (standup.timeZone ? todayIn(standup.timeZone, now) : null) ??
+          now.toISOString().slice(0, 10);
+        const next = await nextStandupDay(availability, team, me.gitlabUserId, today, standup.days);
+        if (date !== next) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: next
+                ? `You can write ahead for your next standup day only: ${longDate(next)}`
+                : "You have no standup day in the next two weeks to write ahead for",
+            },
+            400,
+          );
+        }
+        const kept = await stored(
+          availability.store.saveAhead({
+            groupId: team.group.id,
+            groupPath: team.group.path,
+            gitlabUserId: me.gitlabUserId,
+            date,
+            milestone: await validMilestone(session, group, input.milestone),
+            tickets: input.tickets,
+            done: input.done,
+            next: input.next,
+            blockers: input.blockers,
+            notes: input.notes,
+            rag: input.rag,
+            share: input.share,
+            timeZone: yours ? (tz ?? null) : null,
           }),
         );
+        c.set("auditGroup", team.group.path);
+        c.set("auditDetail", `standup ${date} written ahead`);
+        return c.json(
+          {
+            ...aheadAsStandup(kept),
+            shared: { chat: null, comments: [] },
+            ahead: true,
+          },
+          200,
+        );
       }
-      const sharedRaw = await share(
+      // Posting today replaces anything written ahead for it.
+      await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
+      const milestone = input.notWorking
+        ? null
+        : await validMilestone(session, group, input.milestone);
+      const { saved, shared, drafted, said } = await postStandup(
         availability,
         session,
-        team.group.id,
-        { name: me.name, lead: me.lead },
-        saved,
-        // A team can keep standups off its tickets (#133).
-        { ...input.share, comment: input.share.comment && standup.ticketComments },
-        input.share.chat
-          ? await refContext(
-              session,
-              team.group,
-              saved.tickets,
-              team.members.map((m) => m.username),
-            )
-          : undefined,
-        await drafting(session, team, input.share),
+        team,
+        me,
+        date,
+        input,
+        milestone,
       );
-      const shared =
-        input.share.comment && !standup.ticketComments && !saved.notWorking
-          ? {
-              ...sharedRaw,
-              comments: saved.tickets.slice(0, MAX_COMMENTS).map((ref) => ({
-                ref,
-                ok: false,
-                error: "This team doesn't add standups to its tickets",
-                draftId: null,
-              })),
-            }
-          : sharedRaw;
-      // For the audit log (#32): the standup is saved either way; say what became of sharing.
-      const items = [
-        ...(shared.chat ? [{ what: "chat post", ...shared.chat }] : []),
-        ...shared.comments.map((x) => ({ what: `comment on ${x.ref}`, ...x })),
-      ];
-      const drafted = items.filter((x) => x.draftId).map((x) => x.what);
-      const notShared = items.filter((x) => !x.ok && !x.draftId).map((x) => x.what);
-      if (drafted.length) c.set("auditOutcome", "drafted");
-      const said = [
-        ...(drafted.length ? [`drafted: ${drafted.join(", ")}`] : []),
-        ...(notShared.length ? [`not shared: ${notShared.join(", ")}`] : []),
-      ];
+      if (drafted) c.set("auditOutcome", "drafted");
       if (said.length) c.set("auditDetail", said.join("; "));
-      return c.json({ ...saved, shared }, 200);
+      return c.json({ ...saved, shared, ahead: false }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });
 }
+
+/** How far ahead to look for someone's next standup day (#214). */
+const AHEAD_DAYS = 14;
+
+/**
+ * Someone's next standup day after `today` (#214): a day that's one of their standup days and
+ * that they work (not off for time off, a holiday or their pattern), within two weeks.
+ */
+async function nextStandupDay(
+  availability: AvailabilityDeps,
+  team: Team,
+  userId: number,
+  today: string,
+  teamDays: readonly boolean[],
+): Promise<string | null> {
+  const scope = await scopeOf(availability, team);
+  const last = addDays(today, AHEAD_DAYS);
+  const first = addDays(today, 1);
+  const { paths, own } = await teamHolidays(availability, team);
+  const [patterns, ownDays, timeOff, holidays] = await stored(
+    Promise.all([
+      availability.store.patterns(scope, [userId]),
+      availability.store.standupDays(team.group.id, [userId]),
+      availability.store.timeOff(scope, [userId], first, last),
+      availability.store.holidays(paths, own, first, last),
+    ]),
+  );
+  const days = standupDaysFor(teamDays, ownDays.get(userId));
+  const holidaySet = new Set(holidays.map((h) => h.date));
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    if (!days[weekdayIndex(d)]) continue;
+    const day = dayAvailability(
+      d,
+      patterns.get(userId) ?? DEFAULT_PATTERN,
+      timeOff.filter((t) => t.gitlabUserId === userId),
+      holidaySet,
+    );
+    if (day.available > 0) return d;
+  }
+  return null;
+}
+
+/** An update written ahead, shaped like a posted one (not yet posted, so no times). */
+const aheadAsStandup = (a: StoredAhead): Standup => ({
+  gitlabUserId: a.gitlabUserId,
+  date: a.date,
+  milestone: a.milestone,
+  tickets: a.tickets,
+  done: a.done,
+  next: a.next,
+  blockers: a.blockers,
+  notes: a.notes,
+  rag: a.rag,
+  notWorking: false,
+  updatedAt: a.updatedAt,
+  editedAt: null,
+});
+
+/** What the PUT body becomes once parsed. */
+type StandupInputParsed = z.output<typeof StandupInputSchema>;
 
 /**
  * What deleting an update does to the sprint's reported RAG (#203). The report follows the

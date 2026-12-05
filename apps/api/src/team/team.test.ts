@@ -11,10 +11,12 @@ import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
 import { notPeopleFrom, TeamDirectory } from "./directory.js";
+import { MemoryDraftStore } from "./drafts.js";
 import { FetchIcsError } from "./fetch-ics.js";
 import { pushEndpointProblem, remindStandups } from "./push.js";
 import { MemoryRetroBus } from "./retro-bus.js";
 import { MemoryRetroStore } from "./retro-store.js";
+import { standupService } from "./standup.js";
 import { MemoryAvailabilityStore, MissingReplyError } from "./store.js";
 
 const GITLAB = "http://gitlab.internal:8929";
@@ -343,9 +345,19 @@ async function setup(opts: { llm?: Llm } = {}) {
         }),
     };
   };
+  // Posting updates written ahead on their day (#214), as the worker does.
+  const standups = standupService({
+    availability: { directory, store, fetchIcs, postWebhook, push: pushSender },
+    sprints,
+    gitlab: client,
+    gitlabUrl: GITLAB,
+    drafts: new MemoryDraftStore(),
+  });
   return {
     gl,
     store,
+    sessions,
+    standups,
     clock,
     as,
     app,
@@ -2179,6 +2191,127 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([0, 1]);
     await put("", true);
     expect(await fromJordan("sam")).toBe(0);
+  });
+
+  it("lets people write their update ahead for their next standup day (#214)", async () => {
+    const { as, store, sessions, standups, chat } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-integrations?group=my-team", {
+      chatWebhookUrl: "https://chat.example/hook",
+    });
+    const tz = "Europe/London";
+    const P = (date: string) => `/api/v1/standups/mine?group=my-team&date=${date}&tz=${tz}`;
+    const body = {
+      milestone: "gid://gitlab/Milestone/1",
+      done: "Parser",
+      next: "Tests, with @alex",
+      blockers: "Review",
+      rag: "amber",
+      share: { chat: true, comment: false },
+    };
+    // Today is Mon 23 Nov: Tuesday is Sam's next standup day.
+    const feed = async (who: "sam" | "jordan", today: string) =>
+      (await as(who).get(`/api/v1/standups?group=my-team&today=${today}`)).json();
+    expect((await feed("sam", "2026-11-23")).me).toMatchObject({
+      nextDay: "2026-11-24",
+      ahead: null,
+    });
+    const res = await as("sam").send("PUT", P("2026-11-24"), body);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ahead: true,
+      date: "2026-11-24",
+      shared: { chat: null, comments: [] },
+    });
+    // Only Sam sees it; nobody is told, nothing is shared, Health is unchanged.
+    expect((await feed("sam", "2026-11-23")).me.ahead).toMatchObject({
+      date: "2026-11-24",
+      next: "Tests, with @alex",
+      share: { chat: true, comment: false },
+    });
+    expect((await feed("jordan", "2026-11-24")).entries).toEqual([]);
+    expect((await feed("jordan", "2026-11-24")).me.ahead).toBeNull();
+    const alexHears = async () =>
+      (await (await as("alex").get("/api/v1/notifications")).json()).notifications.length;
+    expect(await alexHears()).toBe(0);
+    expect(chat).toHaveLength(0);
+    // Edited before its day: written again.
+    expect(
+      (await as("sam").send("PUT", P("2026-11-24"), { ...body, done: "Parser, merged" })).status,
+    ).toBe(200);
+
+    // Only the next standup day; never an earlier day; not "not working".
+    const refused = async (date: string, b: unknown) => {
+      const r = await as("sam").send("PUT", P(date), b);
+      return [r.status, (await r.json()).message];
+    };
+    expect(await refused("2026-11-25", body)).toEqual([
+      400,
+      "You can write ahead for your next standup day only: Tue 24 Nov",
+    ]);
+    expect((await refused("2026-11-20", body))[0]).toBe(400);
+    expect((await refused("2026-11-24", { notWorking: true }))[0]).toBe(400);
+
+    // Not before its day starts (in Sam's time zone, the team having none).
+    expect(await standups.publishAhead(new Date("2026-11-23T23:30:00Z"), { sessions })).toBe(0);
+    expect(await standups.publishAhead(new Date("2026-11-24T00:05:00Z"), { sessions })).toBe(1);
+    // Posted once.
+    expect(await standups.publishAhead(new Date("2026-11-24T00:06:00Z"), { sessions })).toBe(0);
+    const posted = (await feed("jordan", "2026-11-24")).entries;
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ done: "Parser, merged", rag: "amber" });
+    expect((await feed("sam", "2026-11-24")).me.ahead).toBeNull();
+    expect(await alexHears()).toBe(1);
+    expect(chat).toHaveLength(1);
+    const health = await (
+      await as("sam").get(
+        "/api/v1/health?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-24",
+      )
+    ).json();
+    expect(
+      health.people.find((p: { username: string }) => p.username === "sam").reported,
+    ).toMatchObject({ level: "amber", note: "Review" });
+    // Written ahead, then deleted before its day: gone, and audited.
+    const samFeed = await feed("sam", "2026-11-24");
+    await store.saveAhead({
+      groupId: samFeed.group.id,
+      groupPath: "my-team",
+      gitlabUserId: samFeed.me.gitlabUserId,
+      date: "2026-11-25",
+      milestone: null,
+      tickets: [],
+      done: "a",
+      next: "b",
+      blockers: "",
+      notes: "",
+      rag: "green",
+      share: { chat: false, comment: false },
+      timeZone: tz,
+    });
+    expect(
+      (await as("sam").send("DELETE", "/api/v1/standups/mine?group=my-team&date=2026-11-25"))
+        .status,
+    ).toBe(204);
+    expect((await feed("sam", "2026-11-24")).me.ahead).toBeNull();
+  });
+
+  it("keeps an agent's sharing off for an update written ahead (#214)", async () => {
+    const { app, as } = await setup();
+    const token = (
+      await (
+        await as("sam").send("POST", "/api/v1/tokens", {
+          name: "claude-code",
+          scopes: ["write:drafts"],
+        })
+      ).json()
+    ).token as string;
+    const put = (share: { chat: boolean; comment: boolean }) =>
+      app.request("/api/v1/standups/mine?group=my-team&date=2026-11-24&tz=Europe/London", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ done: "a", next: "b", rag: "green", share }),
+      });
+    expect((await put({ chat: true, comment: false })).status).toBe(400);
+    expect((await put({ chat: false, comment: false })).status).toBe(200);
   });
 
   it("lets people delete their own update, with its conversation (#203)", async () => {

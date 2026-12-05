@@ -21,6 +21,7 @@ import {
   type SprintItem,
   SprintResponseSchema,
   type Standup,
+  type StandupAhead,
   type StandupFeed,
   StandupFeedSchema,
   type StandupPosted,
@@ -53,6 +54,7 @@ import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
+  DELETE_AHEAD_QUESTION,
   deleteStandup,
   ResponsesForYou,
   responsesForMe,
@@ -372,6 +374,13 @@ export function TodayPage({
     setEditingStandupState(v);
     if (v) setOpenSignal((n) => n + 1);
   };
+  // Writing ahead for your next standup day (#214), as editing today's opens its form.
+  const [editingAhead, setEditingAheadState] = useState(false);
+  const [aheadSignal, setAheadSignal] = useState(0);
+  const setEditingAhead = (v: boolean) => {
+    setEditingAheadState(v);
+    if (v) setAheadSignal((n) => n + 1);
+  };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
     : false;
@@ -382,6 +391,15 @@ export function TodayPage({
     weekday: weekdayIndex(today),
     off: offToday,
   });
+  const aheadDay = feed?.me.nextDay ?? null;
+  const aheadExisting: Standup | null = feed?.me.ahead
+    ? {
+        ...feed.me.ahead,
+        gitlabUserId: myId,
+        notWorking: false,
+        editedAt: null,
+      }
+    : null;
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const overdue = overdueFor(context?.items ?? [], me?.username, today);
   // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
@@ -540,6 +558,24 @@ export function TodayPage({
                 </Button>
               </p>
             )}
+            {todo && aheadDay && standupState !== "due" && !editingStandup && !editingAhead && (
+              <AheadLine
+                ahead={feed.me.ahead}
+                day={aheadDay}
+                group={group}
+                onEdit={() => setEditingAhead(true)}
+                onDeleted={loadFeed}
+              />
+            )}
+            {todo && editingAhead && (
+              <Button
+                variant="outline"
+                className="self-start"
+                onClick={() => setEditingAhead(false)}
+              >
+                Cancel{feed.me.ahead ? " editing" : ""}
+              </Button>
+            )}
             {todo && editingStandup && (
               <Button
                 variant="outline"
@@ -569,6 +605,34 @@ export function TodayPage({
               openSignal={openSignal}
               onFold={() => setEditingStandup(false)}
             />
+            {aheadDay && (
+              // Your next standup day's update, written ahead (#214): on the Standup page once
+              // today's is done or not due; on Today when you ask to write or edit it.
+              <StandupForm
+                key={`${group}:ahead:${aheadDay}:${feed.me.ahead?.updatedAt ?? ""}`}
+                hidden={
+                  day !== today ||
+                  standupState === "due" ||
+                  editingStandup ||
+                  (todo && !editingAhead)
+                }
+                group={group}
+                today={aheadDay}
+                name={me?.name ?? null}
+                myId={myId}
+                context={context}
+                existing={aheadExisting}
+                ahead={{ share: feed.me.ahead?.share ?? null }}
+                onPosted={() => {
+                  loadFeed();
+                  setEditingAhead(false);
+                }}
+                myDays={feed.me.standupDays}
+                refTeam={refTeam}
+                openSignal={aheadSignal}
+                onFold={() => setEditingAhead(false)}
+              />
+            )}
             {!todo && day !== today && (
               <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
                 Updates are posted for today. This shows what the team posted on {longDay(day)}.
@@ -700,6 +764,72 @@ export function TodayPage({
 }
 
 /** A card in Today's list (#189): what's waiting, a few lines, and where to deal with it. */
+/**
+ * Your next standup day's update (#214): written ahead (with Edit and Delete), or an offer to
+ * write it now.
+ */
+function AheadLine({
+  ahead,
+  day,
+  group,
+  onEdit,
+  onDeleted,
+}: {
+  ahead: StandupAhead | null;
+  day: string;
+  group: string;
+  onEdit: () => void;
+  onDeleted: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  if (!ahead) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Busy when your next standup comes round?{" "}
+        <Button variant="link" className="h-auto min-h-11 px-0 align-baseline" onClick={onEdit}>
+          Write your update for {longDay(day)} now
+        </Button>
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-2">
+      <span>
+        <span aria-hidden="true">✓ </span>
+        Your update for {longDay(ahead.date)} is written: only you see it until that day starts,
+        when it posts.
+      </span>
+      <span className="flex flex-wrap gap-1">
+        <Button variant="link" onClick={onEdit}>
+          Edit<span className="sr-only"> your update for {longDay(ahead.date)}</span>
+        </Button>
+        <Button
+          variant="link"
+          disabled={deleting}
+          onClick={() => {
+            setError(null);
+            setDeleting(true);
+            deleteStandup(window.confirm.bind(window), group, ahead.date, DELETE_AHEAD_QUESTION)
+              .then((gone) => gone && onDeleted())
+              .catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : "Couldn't delete it"),
+              )
+              .finally(() => setDeleting(false));
+          }}
+        >
+          Delete<span className="sr-only"> your update for {longDay(ahead.date)}</span>
+        </Button>
+      </span>
+      {error && (
+        <p role="alert" className="basis-full text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function TodoCard({
   title,
   to,
@@ -799,7 +929,13 @@ function StandupForm({
   refTeam,
   openSignal = 0,
   onFold,
+  ahead = null,
 }: {
+  /**
+   * Written ahead for your next standup day (#214): `today` is that day; what it shares is
+   * kept until it posts.
+   */
+  ahead?: { share: { chat: boolean; comment: boolean } | null } | null;
   /** Opens the form each time it changes (someone asked to edit or post). */
   openSignal?: number;
   /** Folded by its own Hide (Today then stops editing). */
@@ -827,7 +963,7 @@ function StandupForm({
   const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
   // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? (!off && !notToday && !existing);
+  const open = chosen ?? (!ahead && !off && !notToday && !existing);
   const setOpen = (v: boolean) => {
     setChosen(v);
     if (!v) onFold?.();
@@ -836,15 +972,19 @@ function StandupForm({
   useEffect(() => {
     if (openSignal) setChosen(true);
   }, [openSignal]);
-  const folded = existing
-    ? existing.notWorking
-      ? "Marked not working today"
-      : `Posted at ${new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-    : off
-      ? "You're away today: no need to post"
-      : notToday
-        ? "Not one of your standup days"
-        : "Not posted yet";
+  const folded = ahead
+    ? existing
+      ? `Written ahead: it posts when ${longDay(today)} starts`
+      : `For ${longDay(today)}, your next standup day`
+    : existing
+      ? existing.notWorking
+        ? "Marked not working today"
+        : `Posted at ${new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+      : off
+        ? "You're away today: no need to post"
+        : notToday
+          ? "Not one of your standup days"
+          : "Not posted yet";
   const suggested = context.suggestion?.level ?? null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   const [done, setDone] = useState(existing?.done ?? "");
@@ -853,8 +993,8 @@ function StandupForm({
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? suggested);
   const [showAll, setShowAll] = useState(false);
-  const [toChat, setToChat] = useState(false);
-  const [toTickets, setToTickets] = useState(false);
+  const [toChat, setToChat] = useState(ahead?.share?.chat ?? false);
+  const [toTickets, setToTickets] = useState(ahead?.share?.comment ?? false);
   const chatReady = context.integrations?.chat.configured ?? false;
   const commentsReady = context.integrations?.comments.available ?? false;
   const [busy, setBusy] = useState(false);
@@ -940,10 +1080,17 @@ function StandupForm({
           },
         ),
       );
-      setStatus(postedMessage(posted));
-      // Sharing is per post: an update shouldn't post to the chat or the tickets again.
-      setToChat(false);
-      setToTickets(false);
+      setStatus(
+        posted.ahead
+          ? `Saved. Only you can see it until ${longDay(posted.date)} starts, when it posts.`
+          : postedMessage(posted),
+      );
+      // Sharing is per post: an update shouldn't post to the chat or the tickets again. One
+      // written ahead hasn't shared yet: what you picked stays picked.
+      if (!posted.ahead) {
+        setToChat(false);
+        setToTickets(false);
+      }
       onPosted();
     } catch (err) {
       setStatus((err as Error).message);
@@ -965,7 +1112,11 @@ function StandupForm({
       <div className="flex flex-wrap items-center gap-2.5">
         {name && <Avatar id={myId} name={name} />}
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
-          {name ? `Your update, ${name}` : "Your update"}
+          {ahead
+            ? `Your update for ${longDay(today)}`
+            : name
+              ? `Your update, ${name}`
+              : "Your update"}
         </h3>
         {!open && <span className="text-sm text-muted-foreground">{folded}</span>}
         {/* Folded when there's nothing you need to do here (#201). */}
@@ -983,7 +1134,14 @@ function StandupForm({
         </Button>
       </div>
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
-        {existing && (
+        {ahead && (
+          <p className="text-sm text-muted-foreground">
+            Written ahead: only you can see it until {longDay(today)} starts. Then it posts, with
+            the sharing you pick here, and the team is told about any @mentions. Until then you can
+            change or delete it.
+          </p>
+        )}
+        {existing && !ahead && (
           <p className="text-sm text-muted-foreground">
             Posted at{" "}
             {new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
@@ -1356,7 +1514,7 @@ function StandupForm({
                 </CheckRow>
               )}
               <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
-                {existing ? "Update" : "Post update"}
+                {ahead ? `Save for ${longDay(today)}` : existing ? "Update" : "Post update"}
               </Button>
               <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">
                 {status}

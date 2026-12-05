@@ -5,6 +5,7 @@ import type { SprintService } from "./sprints/service.js";
 import { noteLateStandups } from "./team/deadline.js";
 import { type MemberCheck, type PushSender, remindStandups } from "./team/push.js";
 import type { AvailabilityDeps } from "./team/routes.js";
+import type { standupService } from "./team/standup.js";
 
 /** What the background jobs need (#194): the same things the API is built from. */
 export interface JobDeps {
@@ -18,6 +19,8 @@ export interface JobDeps {
   checkMember: MemberCheck | undefined;
   syncIntervalMs: number;
   auditRetentionDays: number;
+  /** Posts updates written ahead on their day (#214). */
+  standups?: Pick<ReturnType<typeof standupService>, "publishAhead"> | undefined;
 }
 
 /** Each job's last run, attempt and failure, for the worker's /healthz. */
@@ -116,6 +119,16 @@ export function startJobs(deps: JobDeps): () => Promise<void> {
       every("deadlines", 60_000, async () => {
         const n = await noteLateStandups(availability.store, new Date(), push, checkMember);
         if (n) console.log(`Sent ${n} late-standup notification(s)`);
+      }),
+    );
+  }
+  // Updates written ahead (#214): each posted once, when its day starts.
+  if (deps.standups) {
+    const standups = deps.standups;
+    timers.push(
+      every("ahead", 60_000, async () => {
+        const n = await standups.publishAhead(new Date(), { sessions, audit });
+        if (n) console.log(`Posted ${n} update(s) written ahead`);
       }),
     );
   }

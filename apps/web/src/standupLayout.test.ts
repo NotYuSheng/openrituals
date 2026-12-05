@@ -121,6 +121,7 @@ describe("postedMessage", () => {
       updatedAt: "2026-11-23T09:00:00Z",
       editedAt: null,
       notes: "",
+      ahead: false,
     };
     expect(postedMessage({ ...base, shared: { chat: null, comments: [] } })).toBe("Posted.");
     expect(
@@ -263,6 +264,8 @@ describe("asks for help (#134)", () => {
       gitlabUserId: 3,
       standupDays: [true, true, true, true, true, false, false],
       ownDays: false,
+      nextDay: null,
+      ahead: null,
     },
     days,
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
@@ -320,6 +323,8 @@ describe("responses to standups (#146)", () => {
       gitlabUserId: 3,
       standupDays: [true, true, true, true, true, false, false],
       ownDays: false,
+      nextDay: null,
+      ahead: null,
     },
     days: ["2026-11-20", "2026-11-23", "2026-11-24"],
     people: [],
@@ -539,6 +544,8 @@ describe("Team today's roster (#199)", () => {
         gitlabUserId: 2,
         standupDays: [true, true, true, true, true, false, false],
         ownDays: false,
+        nextDay: null,
+        ahead: null,
       },
       days: ["2026-12-07"],
       people: [

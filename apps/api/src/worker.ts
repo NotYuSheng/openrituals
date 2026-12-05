@@ -11,6 +11,7 @@ import {
   sessions,
   sprints,
   sql,
+  standups,
 } from "./runtime.js";
 
 /**
@@ -42,6 +43,7 @@ const stop = startJobs({
   checkMember,
   syncIntervalMs: config.sync.intervalMs,
   auditRetentionDays: config.auditRetentionDays,
+  standups,
 });
 console.log(`OpenRituals worker started: ${Object.keys(jobStatus).join(", ") || "no jobs"}`);
 

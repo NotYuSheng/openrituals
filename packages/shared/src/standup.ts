@@ -168,6 +168,15 @@ export const StandupFeedSchema = z
         .length(7)
         .meta({ description: "Your standup days, Monday first (#133)" }),
       ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
+      nextDay: z.iso.date().nullable().default(null).meta({
+        description:
+          "Your next standup day after today (by your standup days, time off and holidays, within two weeks), which you can write ahead for (#214)",
+      }),
+      ahead: z
+        .lazy(() => StandupAheadSchema)
+        .nullable()
+        .default(null)
+        .meta({ description: "What you've written ahead, not yet posted (#214)" }),
     }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
     people: z.array(
@@ -218,7 +227,28 @@ export const StandupPostedSchema = StandupSchema.extend({
     chat: ShareResult.nullable().meta({ description: "Null when not asked for" }),
     comments: z.array(ShareResult.extend({ ref: z.string() })),
   }),
+  ahead: z.boolean().default(false).meta({
+    description:
+      "Written ahead for your next standup day (#214): kept for you only, and posted (with its sharing) when that day starts",
+  }),
 }).meta({ id: "StandupPosted" });
+
+/** An update written ahead for the author's next standup day (#214); only they see it. */
+export const StandupAheadSchema = z
+  .object({
+    date: z.iso.date().meta({ description: "The day it posts on" }),
+    milestone: z.string().nullable(),
+    tickets: z.array(z.string()),
+    done: z.string(),
+    next: z.string(),
+    blockers: z.string(),
+    notes: z.string(),
+    rag: RagLevelSchema,
+    share: z.object({ chat: z.boolean(), comment: z.boolean() }),
+    updatedAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "StandupAhead" });
+export type StandupAhead = z.infer<typeof StandupAheadSchema>;
 export type StandupPosted = z.infer<typeof StandupPostedSchema>;
 
 export const TeamIntegrationsSchema = z
