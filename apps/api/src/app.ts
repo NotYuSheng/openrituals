@@ -42,6 +42,7 @@ import { registerNotificationRoutes } from "./team/notifications.js";
 import { registerPlanningRoutes } from "./team/planning.js";
 import { registerPrepRoutes } from "./team/prep.js";
 import { type PushSender, registerPushRoutes } from "./team/push.js";
+import { registerRefRoutes } from "./team/refs.js";
 import { registerRetroRoutes } from "./team/retro.js";
 import type { RetroBus } from "./team/retro-bus.js";
 import type { RetroStore } from "./team/retro-store.js";
@@ -286,6 +287,11 @@ export function createApp(deps: AppDeps) {
   registerSessionRoutes(app, teamDeps, deps.now);
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPrepRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
+  registerRefRoutes(
+    app,
+    { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null },
+    deps.now,
+  );
   registerPushRoutes(app, { availability: deps.availability ?? null, push: deps.push ?? null });
   registerNotificationRoutes(app, { availability: deps.availability ?? null });
   registerRetroRoutes(

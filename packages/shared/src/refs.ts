@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * GitLab references in standup text (#112): `#12` and `!34`, `core#12`, `my-team/core!34`.
  * Resolved against the team's known projects so ordinary words aren't linked: a short
@@ -153,4 +155,40 @@ export function mentionsIn(text: string, people: readonly string[]): string[] {
     if (u) found.add(u);
   }
   return [...found];
+}
+
+/**
+ * A referenced ticket's title and state (#221), as GitHub shows a reference: the number with
+ * what it is. Read from GitLab as the reader, so nobody sees a title they couldn't.
+ */
+export const RefTitleSchema = z
+  .object({
+    ref: z
+      .string()
+      .meta({ description: "As asked: project path, # or !, number", example: "my-team/core#12" }),
+    title: z.string(),
+    state: z.enum(["opened", "closed", "merged", "locked"]),
+  })
+  .meta({ id: "RefTitle" });
+export type RefTitle = z.infer<typeof RefTitleSchema>;
+
+export const RefTitlesSchema = z
+  .object({
+    refs: z
+      .array(RefTitleSchema)
+      .meta({ description: "Those GitLab knows and you can see; others are left out" }),
+    unresolved: z.array(z.string()).default([]).meta({
+      description:
+        "References GitLab couldn't answer for just now (an error, a rate limit): ask again later. Ones it doesn't know, or you can't see, are in neither list",
+    }),
+  })
+  .meta({ id: "RefTitles" });
+
+/** A full reference (`my-team/core#12`, `my-team/core!34`) split up; null if it isn't one. */
+export function parseFullRef(
+  ref: string,
+): { projectPath: string; kind: "issue" | "mr"; iid: number } | null {
+  const m = /^((?:[\w.-]+\/)+[\w.-]+|[\w.-]+)([#!])(\d{1,9})$/.exec(ref);
+  if (!m?.[1] || m[1].split("/").some((s) => s === "." || s === "..")) return null;
+  return { projectPath: m[1], kind: m[2] === "!" ? "mr" : "issue", iid: Number(m[3]) };
 }

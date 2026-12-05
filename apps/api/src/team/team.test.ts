@@ -58,10 +58,30 @@ function fakeGitLab() {
     issues: [] as { path: string; body: Record<string, unknown> }[],
     issueState: "opened",
     issueDue: undefined as string | null | undefined,
+    // Title lookups (#221): how many were asked; my-team/app answers with this status.
+    titleCalls: 0,
+    appStatus: 404,
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
+    // Referenced tickets' titles (#221): my-team/core has issues 1 and 2 and merge request 7.
+    const listed = /^\/api\/v4\/projects\/([^/]+)\/(issues|merge_requests)$/.exec(url.pathname);
+    if ((!init?.method || init.method === "GET") && listed && url.searchParams.has("iids[]")) {
+      state.titleCalls++;
+      const project = decodeURIComponent(listed[1] ?? "");
+      if (project === "my-team/app") return new Response("{}", { status: state.appStatus });
+      if (project !== "my-team/core") return new Response("{}", { status: 404 });
+      const all =
+        listed[2] === "issues"
+          ? [
+              { iid: 1, title: "Fix the parser retries", state: "opened" },
+              { iid: 2, title: "Load test harness", state: "closed" },
+            ]
+          : [{ iid: 7, title: "Parser retries", state: "merged" }];
+      const iids = url.searchParams.getAll("iids[]").map(Number);
+      return Response.json(all.filter((i) => iids.includes(i.iid)));
+    }
     if (init?.method === "POST" && /^\/api\/v4\/projects\/[^/]+\/issues$/.test(url.pathname)) {
       state.issues.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
       const iid = 40 + state.issues.length;
@@ -1850,6 +1870,52 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       days: null,
     });
     expect(await back.json()).toEqual({ standupDays: MWF, ownDays: false });
+  });
+
+  it("shows referenced tickets' titles, read as the reader (#221)", async () => {
+    const { as, gl } = await setup();
+    const titles = async (refs: string) =>
+      (
+        await as("sam").get(`/api/v1/refs/titles?group=my-team&refs=${encodeURIComponent(refs)}`)
+      ).json();
+    const first = await titles(
+      "my-team/core#1,my-team/core#2,my-team/core!7,my-team/core#99,my-team/app#1,not a ref",
+    );
+    expect(first.refs).toEqual(
+      expect.arrayContaining([
+        { ref: "my-team/core#1", title: "Fix the parser retries", state: "opened" },
+        { ref: "my-team/core#2", title: "Load test harness", state: "closed" },
+        { ref: "my-team/core!7", title: "Parser retries", state: "merged" },
+      ]),
+    );
+    // Unknown, unseen or not a reference: left out, and not to be asked again.
+    expect(first.refs).toHaveLength(3);
+    expect(first.unresolved).toEqual([]);
+    // One request per project and kind: core issues, core merge requests, app issues.
+    expect(gl.state.titleCalls).toBe(3);
+    // Asked again within the minute: from the cache, not GitLab.
+    await titles("my-team/core#1,my-team/core!7");
+    expect(gl.state.titleCalls).toBe(3);
+    // GitLab busy (a rate limit, an error): said so, not taken as "none", and not remembered.
+    gl.state.appStatus = 429;
+    expect((await titles("my-team/app#2")).unresolved).toEqual(["my-team/app#2"]);
+    gl.state.appStatus = 503;
+    expect((await titles("my-team/app#2")).unresolved).toEqual(["my-team/app#2"]);
+    // A sign-in GitLab no longer takes: the answer says so (sign in again), not "no titles".
+    gl.state.appStatus = 401;
+    expect(
+      (
+        await as("sam").get(
+          `/api/v1/refs/titles?group=my-team&refs=${encodeURIComponent("my-team/app#3")}`,
+        )
+      ).status,
+    ).toBe(401);
+    // Too many at once is refused.
+    const many = Array.from({ length: 51 }, (_, i) => `my-team/core#${i + 1}`).join(",");
+    expect(
+      (await as("sam").get(`/api/v1/refs/titles?group=my-team&refs=${encodeURIComponent(many)}`))
+        .status,
+    ).toBe(400);
   });
 
   it("gives each person a checklist to get ready for the next ritual (#204)", async () => {

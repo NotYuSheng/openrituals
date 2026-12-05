@@ -1,9 +1,18 @@
 import { linkRefs, type RefContext } from "@openrituals/shared";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
+import { RefTitleText } from "./RefTitle.js";
 
 /** The bit of a Markdown tree this file touches. */
 interface MdNode {
@@ -11,6 +20,7 @@ interface MdNode {
   value?: string;
   url?: string;
   children?: MdNode[];
+  data?: { hProperties?: Record<string, string> };
 }
 
 /** Where references and mentions are left as written. */
@@ -30,9 +40,15 @@ export function linkRefsInTree(tree: MdNode, ctx: RefContext): void {
       }
       return linkRefs(child.value, ctx).map((p) => {
         const url = p.ref?.url ?? p.mention?.url;
-        return url
-          ? { type: "link", url, children: [{ type: "text", value: p.text }] }
-          : { type: "text", value: p.text };
+        if (!url) return { type: "text", value: p.text };
+        // A ticket's link carries its full reference, so its title can follow it (#221).
+        const full = p.ref && `${p.ref.projectPath}${p.ref.kind === "mr" ? "!" : "#"}${p.ref.iid}`;
+        return {
+          type: "link",
+          url,
+          children: [{ type: "text", value: p.text }],
+          ...(full && { data: { hProperties: { dataRef: full } } }),
+        };
       });
     });
   };
@@ -52,16 +68,24 @@ export const MARKDOWN_HINT =
  */
 const COMPONENTS: Components = {
   // In-page links (footnotes) stay in the tab and keep their ids; others open a new tab.
-  a: ({ href, children, node: _, ...rest }) =>
-    href?.startsWith("#") ? (
-      <a href={href} {...rest} className={link}>
-        {children}
-      </a>
-    ) : (
-      <a href={href} target="_blank" rel="noreferrer noopener" className={link}>
-        {children}
-      </a>
-    ),
+  a: ({ href, children, node: _, ...rest }) => {
+    if (href?.startsWith("#")) {
+      return (
+        <a href={href} {...rest} className={link}>
+          {children}
+        </a>
+      );
+    }
+    const ref = (rest as { "data-ref"?: string })["data-ref"];
+    return (
+      <>
+        <a href={href} target="_blank" rel="noreferrer noopener" className={link}>
+          {children}
+        </a>
+        {ref && <TitleFor refText={ref} />}
+      </>
+    );
+  },
   img: ({ src, alt }) =>
     typeof src === "string" ? (
       <a href={src} target="_blank" rel="noreferrer noopener" className={link}>
@@ -124,6 +148,12 @@ const COMPONENTS: Components = {
   hr: () => <hr className="border-border" />,
 };
 
+/** The team whose GitLab a reference's title is read from (#221). */
+const RefGroup = createContext<string | null>(null);
+function TitleFor({ refText }: { refText: string }) {
+  return <RefTitleText group={useContext(RefGroup)} refText={refText} />;
+}
+
 /** Standup text as Markdown, with #tickets, !MRs and @people linked (#179). */
 export function Markdown({
   text,
@@ -138,18 +168,20 @@ export function Markdown({
   const prefix = `${useId().replace(/:/g, "")}-`;
   return (
     <div className={cn("flex flex-col gap-1.5 break-words", className)}>
-      <ReactMarkdown
-        remarkPlugins={[
-          // Only ~~two~~ strikes through: people write "~2h" to mean about.
-          [remarkGfm, { singleTilde: false }],
-          remarkBreaks,
-          () => (tree) => linkRefsInTree(tree as MdNode, ctx),
-        ]}
-        remarkRehypeOptions={{ clobberPrefix: prefix }}
-        components={COMPONENTS}
-      >
-        {text}
-      </ReactMarkdown>
+      <RefGroup.Provider value={ctx.groupPath}>
+        <ReactMarkdown
+          remarkPlugins={[
+            // Only ~~two~~ strikes through: people write "~2h" to mean about.
+            [remarkGfm, { singleTilde: false }],
+            remarkBreaks,
+            () => (tree) => linkRefsInTree(tree as MdNode, ctx),
+          ]}
+          remarkRehypeOptions={{ clobberPrefix: prefix }}
+          components={COMPONENTS}
+        >
+          {text}
+        </ReactMarkdown>
+      </RefGroup.Provider>
     </div>
   );
 }
