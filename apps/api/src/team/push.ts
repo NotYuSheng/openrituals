@@ -6,6 +6,9 @@ import {
   PushStatusSchema,
   PushSubscribeSchema,
   PushUnsubscribeSchema,
+  readTeamSettings,
+  standupDaysFor,
+  weekdayIndex,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { browserOnly, json, unauthenticated } from "../http.js";
@@ -296,9 +299,18 @@ export async function remindStandups(
   return sent;
 }
 
-/** Whether today's reminder should go: not posted yet, and working today. */
+/**
+ * Whether today's reminder should go: not posted yet, working today, and one of their standup
+ * days (#133: their own, else the team's).
+ */
 async function due(store: AvailabilityStore, sub: StoredPush, date: string) {
   const uid = sub.gitlabUserId;
+  const [settings, own] = await Promise.all([
+    store.getSettings(sub.groupId),
+    store.standupDays(sub.groupId, [uid]),
+  ]);
+  const days = standupDaysFor(readTeamSettings(settings).settings.standup.days, own.get(uid));
+  if (!days[weekdayIndex(date)]) return false;
   const [patterns, timeOff, holidays, standups] = await Promise.all([
     store.patterns(sub.scope, [uid]),
     store.timeOff(sub.scope, [uid], date, date),

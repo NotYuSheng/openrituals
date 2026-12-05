@@ -171,7 +171,47 @@ const prompt = (which: string) =>
     .min(1)
     .max(300)
     .meta({ description: `The prompt for ${which} standups` });
+/** Weekdays, Monday first: whether there's a standup that day (#133). */
+export const StandupDaysSchema = z
+  .array(z.boolean())
+  .length(7)
+  .meta({
+    id: "StandupDays",
+    description: "Monday to Sunday: whether there's a standup that day",
+    example: [true, true, true, true, true, false, false],
+  });
+export type StandupDays = z.infer<typeof StandupDaysSchema>;
+export const WEEKDAY_STANDUPS: StandupDays = [true, true, true, true, true, false, false];
+/** A person who doesn't post standups (a stakeholder, a lead who facilitates). */
+export const NO_STANDUPS: StandupDays = [false, false, false, false, false, false, false];
+
 const standupField = {
+  days: StandupDaysSchema,
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .meta({ description: "The usual standup time, HH:MM, in timeZone; null for any time" }),
+  timeZone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((z) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: z });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "A time zone, e.g. Asia/Singapore")
+    .nullable()
+    .meta({ description: "The team's time zone for the standup time", example: "Asia/Singapore" }),
+  mode: z
+    .enum(["async", "meeting"])
+    .meta({ description: "async: post any time that day; meeting: at the standup time" }),
+  ticketComments: z
+    .boolean()
+    .meta({ description: "Whether a standup may be added as a comment on its tickets" }),
   amberPrompt: prompt("amber"),
   redPrompt: prompt("red"),
   requireHelpOnRed: z
@@ -183,6 +223,15 @@ export const StandupSettingsSchema = z
     amberPrompt: standupField.amberPrompt.default(DEFAULT_AMBER_PROMPT),
     redPrompt: standupField.redPrompt.default(DEFAULT_RED_PROMPT),
     requireHelpOnRed: standupField.requireHelpOnRed.default(false),
+    days: standupField.days.default(WEEKDAY_STANDUPS),
+    time: standupField.time.default(null),
+    timeZone: standupField.timeZone.default(null),
+    mode: standupField.mode.default("async"),
+    ticketComments: standupField.ticketComments.default(true),
+  })
+  .refine((s) => s.mode === "async" || s.time !== null, {
+    message: "A meeting needs a standup time",
+    path: ["time"],
   })
   .meta({ id: "StandupSettings" });
 export type StandupSettings = z.infer<typeof StandupSettingsSchema>;

@@ -479,9 +479,17 @@ export function registerDraftRoutes(
       if (err instanceof NotAMemberError) return { outcome: "failed", result: err.message };
       throw err;
     }
+    const settings = await settingsOf(availability, team);
     // The team may have stopped agents doing this kind since it was drafted (#128).
-    if ((await settingsOf(availability, team)).agents.writes[d.kind] === "off") {
+    if (settings.agents.writes[d.kind] === "off") {
       return { outcome: "failed", result: `${AGENTS_OFF[d.kind]} any more` };
+    }
+    // Or stopped adding standups to tickets (#133).
+    if (d.kind === "ticket_comment" && !settings.standup.ticketComments) {
+      return {
+        outcome: "failed",
+        result: "This team doesn't add standups to its tickets any more",
+      };
     }
     const p = d.payload;
     if (p.kind === "replay") {

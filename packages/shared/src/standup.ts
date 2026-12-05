@@ -4,6 +4,7 @@ import {
   type HolidayDates,
   type TeamMember,
   type TimeOff,
+  weekdayIndex,
 } from "./availability.js";
 import { RagLevelSchema } from "./rag.js";
 import { linkRefs, type RefContext } from "./refs.js";
@@ -103,7 +104,14 @@ export const StandupFeedSchema = z
   .object({
     group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
     today: z.iso.date(),
-    me: z.object({ gitlabUserId: z.number().int() }),
+    me: z.object({
+      gitlabUserId: z.number().int(),
+      standupDays: z
+        .array(z.boolean())
+        .length(7)
+        .meta({ description: "Your standup days, Monday first (#133)" }),
+      ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
+    }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
     people: z.array(
       z.object({
@@ -112,6 +120,10 @@ export const StandupFeedSchema = z
         name: z.string(),
         avatarUrl: z.string().nullable(),
         marks: z.array(StandupMarkSchema).meta({ description: "One per day in `days`" }),
+        standupDays: z.array(z.boolean()).length(7).meta({
+          description: "Their standup days, Monday first: their own if set, else the team's (#133)",
+        }),
+        ownDays: z.boolean().meta({ description: "Whether they have their own standup days" }),
       }),
     ),
     entries: z
@@ -258,6 +270,8 @@ export function standupMarks(input: {
   entries: readonly Pick<Standup, "gitlabUserId" | "date" | "notWorking">[];
   days: readonly string[];
   today: string;
+  /** Each person's standup days (#133); without, every working day. */
+  standupDays?: ReadonlyMap<number, readonly boolean[]>;
 }): Map<number, StandupMark[]> {
   const posted = new Map(input.entries.map((e) => [`${e.gitlabUserId}:${e.date}`, e]));
   const out = new Map<number, StandupMark[]>();
@@ -270,9 +284,37 @@ export function standupMarks(input: {
         if (e) return e.notWorking ? "not_working" : "posted";
         if (date > input.today) return "upcoming";
         if (dayAvailability(date, p.pattern, off, input.holidays).available === 0) return "off";
+        // Not one of their standup days: nothing expected, so never missed.
+        if (input.standupDays?.get(p.gitlabUserId)?.[weekdayIndex(date)] === false) return "off";
         return date === input.today ? "due" : "missed";
       }),
     );
   }
   return out;
 }
+
+/** Someone's standup days: their own if set (#133), else the team's. */
+export const standupDaysFor = (
+  team: readonly boolean[],
+  own: readonly boolean[] | null | undefined,
+): readonly boolean[] => own ?? team;
+
+const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** "Mon–Fri", "Mon, Wed, Fri", "none". */
+export function describeDays(days: readonly boolean[]): string {
+  const on = WEEKDAY_SHORT.filter((_, i) => days[i]);
+  if (on.length === 0) return "none";
+  if (on.length === 7) return "every day";
+  const idx = days.map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
+  const run = idx.every((v, i) => i === 0 || v === (idx[i - 1] ?? 0) + 1);
+  return run && on.length > 2 ? `${on[0]}–${on[on.length - 1]}` : on.join(", ");
+}
+
+export const StandupDaysChangeSchema = z
+  .object({
+    days: z.array(z.boolean()).length(7).nullable().meta({
+      description: "Your own standup days, Monday first; all false for none; null for the team's",
+    }),
+  })
+  .meta({ id: "StandupDaysChange" });

@@ -1715,6 +1715,21 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     }
   });
 
+  it("won't send a waiting standup comment once the team keeps standups off tickets (#133)", async () => {
+    const { as, gl, token, standup } = await agentSetup();
+    const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const id = shared.comments[0].draftId;
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { ticketComments: false },
+    });
+    const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+    expect(res).toMatchObject({
+      status: "failed",
+      result: "This team doesn't add standups to its tickets any more",
+    });
+    expect(gl.state.notes).toHaveLength(0);
+  });
+
   it("won't send a waiting draft once the team stops agents doing that kind", async () => {
     const { as, chat, token, standup } = await agentSetup();
     const id = (await (await standup(await token(["write:drafts"]))).json()).shared.chat.draftId;
@@ -1733,6 +1748,92 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(entry.detail).toContain(
       "failed, This team doesn't let agents post to its chat any more",
     );
+  });
+
+  it("follows the team's standup days, and people's own (#133)", async () => {
+    const { as } = await setup();
+    const feed = async () =>
+      (await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json())
+        .people as {
+        username: string;
+        standupDays: boolean[];
+        ownDays: boolean;
+        marks: string[];
+      }[];
+    const MWF = [true, false, true, false, true, false, false];
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          standup: { days: MWF, time: "09:30", timeZone: "Asia/Singapore", mode: "meeting" },
+        })
+      ).status,
+    ).toBe(200);
+    // A meeting needs a time; a made-up zone is refused.
+    for (const bad of [{ mode: "meeting", time: null }, { timeZone: "Mars/Olympus" }]) {
+      expect(
+        (await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", { standup: bad }))
+          .status,
+      ).toBe(400);
+    }
+    const sam = (await feed()).find((p) => p.username === "sam");
+    expect(sam).toMatchObject({ standupDays: MWF, ownDays: false });
+    // Tue and Thu aren't standup days: off, never missed. A post on one keeps its column.
+    const record = await (
+      await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    const tue = record.days.indexOf("2026-11-17");
+    expect(record.people.find((p: { username: string }) => p.username === "sam").marks[tue]).toBe(
+      "off",
+    );
+    expect(record.me).toMatchObject({ standupDays: MWF, ownDays: false });
+    // Sam sets his own; Alex can't set Sam's; Jordan (a lead) can.
+    const none = Array(7).fill(false);
+    expect(
+      (await as("sam").send("PUT", "/api/v1/standups/days?group=my-team", { days: none })).status,
+    ).toBe(200);
+    expect(
+      (
+        await as("alex").send("PUT", "/api/v1/standups/days?group=my-team&person=sam", {
+          days: null,
+        })
+      ).status,
+    ).toBe(403);
+    expect((await feed()).find((p) => p.username === "sam")).toMatchObject({
+      standupDays: none,
+      ownDays: true,
+    });
+    expect((await feed()).find((p) => p.username === "sam")?.marks.includes("missed")).toBe(false);
+    const back = await as("jordan").send("PUT", "/api/v1/standups/days?group=my-team&person=sam", {
+      days: null,
+    });
+    expect(await back.json()).toEqual({ standupDays: MWF, ownDays: false });
+  });
+
+  it("can keep standups off the team's tickets (#133)", async () => {
+    const { as, gl } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { ticketComments: false },
+    });
+    const res = await as("jordan").send(
+      "PUT",
+      "/api/v1/standups/mine?group=my-team&date=2026-11-23",
+      {
+        tickets: ["my-team/core#1"],
+        done: "Parser",
+        rag: "green",
+        share: { comment: true },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).shared.comments).toEqual([
+      {
+        ref: "my-team/core#1",
+        ok: false,
+        error: "This team doesn't add standups to its tickets",
+        draftId: null,
+      },
+    ]);
+    expect(gl.state.notes).toHaveLength(0);
   });
 
   it("lets a team require red standups to say what would help (#134)", async () => {
@@ -3185,6 +3286,20 @@ describe("push reminders", () => {
     expect((await store.allPush()).map((x) => x.endpoint)).not.toContain(
       "https://push.example.com/gone/sam-old",
     );
+  });
+
+  it("reminds only on someone's standup days (#133)", async () => {
+    const { as, store, pushSender } = await setup();
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam"));
+    // Mon 23 Nov: Sam says he doesn't post standups.
+    expect(
+      (
+        await as("sam").send("PUT", "/api/v1/standups/days?group=my-team", {
+          days: Array(7).fill(false),
+        })
+      ).status,
+    ).toBe(200);
+    expect(await remindStandups(store, pushSender, new Date("2026-11-23T09:05:00Z"))).toBe(0);
   });
 
   it("forgets a browser's reminders in every team on sign-out", async () => {

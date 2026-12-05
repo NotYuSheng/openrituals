@@ -3,6 +3,7 @@ import {
   AvailabilityResponseSchema,
   addDays,
   DEFAULT_TEAM_SETTINGS,
+  describeDays,
   type HealthPerson,
   HealthResponseSchema,
   helpLabel,
@@ -24,6 +25,7 @@ import {
   type TeamIntegrations,
   TeamIntegrationsSchema,
   TeamSettingsSchema,
+  weekdayIndex,
 } from "@openrituals/shared";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -38,6 +40,7 @@ import { fetchParsed, send } from "./api.js";
 import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
+import { StandupDaysSetting } from "./StandupDays.js";
 import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
   asksFor,
@@ -319,6 +322,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             context={context}
             existing={mine}
             onPosted={loadFeed}
+            myDays={feed.me.standupDays}
           />
         )}
         {day !== today && (
@@ -336,6 +340,16 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         )}
       </div>
       <ReminderSetting group={group} />
+      {feed && context && (
+        <StandupDaysSetting
+          key={`${group}:${feed.me.gitlabUserId}`}
+          group={group}
+          feed={feed}
+          teamDays={context.standup.days}
+          lead={context.integrations?.editable ?? false}
+          onSaved={loadFeed}
+        />
+      )}
       {context?.integrations?.editable && (
         <ChatSetting
           group={group}
@@ -415,7 +429,10 @@ function StandupForm({
   context,
   existing,
   onPosted,
+  myDays,
 }: {
+  /** My standup days (#133), from the feed; null if not known. */
+  myDays: readonly boolean[] | null;
   hidden: boolean;
   group: string;
   today: string;
@@ -565,6 +582,22 @@ function StandupForm({
             Availability
           </a>
           . There's no need to post, and it won't count as missed. Working anyway? Post as usual.
+        </p>
+      )}
+      {!off && myDays && !myDays[weekdayIndex(today)] && (
+        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2">
+          <strong className="font-semibold">No standup today:</strong>{" "}
+          {myDays.some(Boolean)
+            ? `your standup days are ${describeDays(myDays)}.`
+            : "you don't post standups in this team."}{" "}
+          It won't count as missed. You can still post.
+        </p>
+      )}
+      {(context.standup.time || context.standup.mode === "meeting") && (
+        <p className="-mt-2 text-sm text-muted-foreground">
+          {context.standup.mode === "meeting" ? "Standup meeting" : "Usual standup time"}
+          {context.standup.time ? ` at ${context.standup.time}` : ""}
+          {context.standup.timeZone ? ` (${context.standup.timeZone})` : ""}.
         </p>
       )}
 
@@ -806,19 +839,21 @@ function StandupForm({
             </span>
           )}
         </CheckRow>
-        <CheckRow
-          checked={toTickets && commentsReady}
-          disabled={!commentsReady}
-          onChange={setToTickets}
-        >
-          Add as a comment on the tickets I picked
-          {!commentsReady && (
-            <span className="hidden text-muted-foreground sm:inline">
-              {" "}
-              (needs write access to GitLab)
-            </span>
-          )}
-        </CheckRow>
+        {context.standup.ticketComments && (
+          <CheckRow
+            checked={toTickets && commentsReady}
+            disabled={!commentsReady}
+            onChange={setToTickets}
+          >
+            Add as a comment on the tickets I picked
+            {!commentsReady && (
+              <span className="hidden text-muted-foreground sm:inline">
+                {" "}
+                (needs write access to GitLab)
+              </span>
+            )}
+          </CheckRow>
+        )}
         <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
           {existing ? "Update" : "Post update"}
         </Button>
