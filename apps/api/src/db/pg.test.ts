@@ -666,6 +666,38 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("pages notifications without skipping two in one millisecond (#207)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = {
+      groupId: 14,
+      groupPath: "my-team",
+      recipient: 9,
+      actor: { gitlabUserId: 0, name: "OpenRituals" },
+      owner: { gitlabUserId: 9, username: "x", name: "X" },
+      responseId: null,
+      onReply: false,
+      text: "",
+    };
+    await store.addNotifications(
+      ["2026-11-20", "2026-11-21", "2026-11-22"].map((date) => ({
+        ...base,
+        kind: "late" as const,
+        date,
+      })),
+    );
+    // Three in the same millisecond, apart only in microseconds.
+    await sql`update notifications set created_at = '2026-12-05T10:00:00.000500Z'::timestamptz + (random() * interval '0.0004 seconds') where recipient_id = 9`;
+    const seen: string[] = [];
+    let before: { at: string; id: string } | undefined;
+    for (let i = 0; i < 4; i++) {
+      const page = await store.notifications(9, 1, before);
+      if (!page.length) break;
+      seen.push(page[0]?.id as string);
+      before = { at: page[0]?.createdAt as string, id: page[0]?.id as string };
+    }
+    expect(new Set(seen).size).toBe(3);
+  });
+
   it("finds browsers that take notifications, and says which notifications were new (#173)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

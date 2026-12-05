@@ -16,6 +16,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { browserOnly, canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
 import { NotAMemberError, type Team } from "./directory.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
@@ -44,8 +45,17 @@ export interface StoredDraft extends Omit<Draft, "changeIn"> {
 
 export interface DraftStore {
   create(d: Omit<StoredDraft, "id" | "createdAt" | "status" | "result">): Promise<StoredDraft>;
-  /** The person's drafts, newest first; pending ones past their time are marked expired first. */
-  list(gitlabUserId: number, now: Date, status?: DraftStatus): Promise<StoredDraft[]>;
+  /**
+   * Someone's drafts, newest first (pending ones past their time are marked expired first):
+   * all, one status, or the decided ones (any but pending);
+   * `limit` of them, older than `before` when given (#207).
+   */
+  list(
+    gitlabUserId: number,
+    now: Date,
+    status?: DraftStatus | "decided",
+    page?: { limit: number; before?: { at: string; id: string } },
+  ): Promise<StoredDraft[]>;
   get(gitlabUserId: number, id: string): Promise<StoredDraft | null>;
   /** Changes a pending draft's text, unless it's being sent; null otherwise (or not theirs). */
   edit(
@@ -134,18 +144,30 @@ export class PgDraftStore implements DraftStore {
     return fromRow(row as DraftRow);
   }
 
-  async list(gitlabUserId: number, now: Date, status?: DraftStatus) {
+  async list(
+    gitlabUserId: number,
+    now: Date,
+    status?: DraftStatus | "decided",
+    page: { limit: number; before?: { at: string; id: string } } = { limit: 200 },
+  ) {
     await this.sql`
       update drafts set status = 'expired', decided_at = ${now}
       where gitlab_user_id = ${gitlabUserId} and status = 'pending' and expires_at <= ${now}`;
-    const rows = status
-      ? await this.sql<DraftRow[]>`
-          select ${this.sql.unsafe(COLUMNS)} from drafts
-          where gitlab_user_id = ${gitlabUserId} and status = ${status}
-          order by created_at desc limit 200`
-      : await this.sql<DraftRow[]>`
-          select ${this.sql.unsafe(COLUMNS)} from drafts
-          where gitlab_user_id = ${gitlabUserId} order by created_at desc limit 200`;
+    const sql = this.sql;
+    const which =
+      status === "decided"
+        ? sql`and status <> 'pending'`
+        : status
+          ? sql`and status = ${status}`
+          : sql``;
+    // To the millisecond, as cursors carry it (#207): rows in one millisecond are never skipped.
+    const after = page.before
+      ? sql`and (date_trunc('milliseconds', created_at), id) < (${page.before.at}::timestamptz, ${page.before.id}::uuid)`
+      : sql``;
+    const rows = await sql<DraftRow[]>`
+      select ${sql.unsafe(COLUMNS)} from drafts
+      where gitlab_user_id = ${gitlabUserId} ${which} ${after}
+      order by date_trunc('milliseconds', created_at) desc, id desc limit ${page.limit}`;
     return rows.map(fromRow);
   }
 
@@ -235,13 +257,25 @@ export class MemoryDraftStore implements DraftStore {
     this.#drafts.set(row.id, row);
     return this.#out(row);
   }
-  async list(gitlabUserId: number, now: Date, status?: DraftStatus) {
+  async list(
+    gitlabUserId: number,
+    now: Date,
+    status?: DraftStatus | "decided",
+    page: { limit: number; before?: { at: string; id: string } } = { limit: 200 },
+  ) {
     for (const d of this.#drafts.values()) {
       if (d.status === "pending" && Date.parse(d.expiresAt) <= now.getTime()) d.status = "expired";
     }
+    const before = page.before;
     return [...this.#drafts.values()]
-      .filter((d) => d.gitlabUserId === gitlabUserId && (!status || d.status === status))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .filter(
+        (d) =>
+          d.gitlabUserId === gitlabUserId &&
+          (!status || (status === "decided" ? d.status !== "pending" : d.status === status)) &&
+          (!before || d.createdAt < before.at || (d.createdAt === before.at && d.id < before.id)),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      .slice(0, page.limit)
       .map((d) => this.#out(d));
   }
   async get(gitlabUserId: number, id: string) {
@@ -381,8 +415,11 @@ const listRoute = createRoute({
   request: {
     query: z.object({
       status: z
-        .enum(["pending", "approved", "rejected", "failed", "expired", "all"])
-        .default("pending"),
+        .enum(["pending", "approved", "rejected", "failed", "expired", "decided", "all"])
+        .default("pending")
+        .meta({ description: "decided: any but pending (the Inbox's history)" }),
+      limit: limitParam(200, 200),
+      cursor: cursorParam,
       current: z
         .enum(["true", "false"])
         .default("false")
@@ -644,15 +681,22 @@ export function registerDraftRoutes(
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
     if (!session) return c.json(unauthenticated, 401);
-    const { status, current: current_ } = c.req.valid("query");
+    const { status, current: current_, limit, cursor } = c.req.valid("query");
+    const before = cursor ? decodeCursor(cursor, UUID_ID) : null;
+    if (cursor && !before) return c.json(badCursor, 400);
     try {
-      const list = await stored(
-        drafts.list(session.gitlabUserId, clock(), status === "all" ? undefined : status),
+      const fetched = await stored(
+        drafts.list(session.gitlabUserId, clock(), status === "all" ? undefined : status, {
+          limit: limit + 1,
+          ...(before && { before }),
+        }),
       );
-      if (!current_) return c.json({ drafts: list.map(present) }, 200);
+      // Older ones on request (#207).
+      const { items: list, next } = pageOf(fetched, limit, (d) => ({ at: d.createdAt, id: d.id }));
+      if (!current_) return c.json({ drafts: list.map(present), next }, 200);
       const teams = new Map<string, Promise<Team>>();
       return c.json(
-        { drafts: await Promise.all(list.map((d) => current(session, d, teams))) },
+        { drafts: await Promise.all(list.map((d) => current(session, d, teams))), next },
         200,
       );
     } catch (err) {

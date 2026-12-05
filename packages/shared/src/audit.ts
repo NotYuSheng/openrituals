@@ -46,7 +46,12 @@ export const AuditResponseSchema = z
     lead: z
       .boolean()
       .meta({ description: "Whether you see the whole team's entries (a lead) or only yours" }),
-    more: z.boolean().meta({ description: "More match than were returned; narrow the dates" }),
+    more: z.boolean().meta({ description: "More match than were returned (see `next`)" }),
+    next: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "Cursor for older entries (#207); null when there are no more" }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
       .default([])

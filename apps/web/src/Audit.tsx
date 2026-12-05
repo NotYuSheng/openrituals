@@ -4,7 +4,8 @@ import {
   type AuditResponse,
   AuditResponseSchema,
 } from "@openrituals/shared";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchParsed } from "./api.js";
@@ -69,10 +70,39 @@ export function AuditPage({ group }: { group: string }) {
     to: "",
   });
   const [data, setData] = useState<AuditResponse | null>(null);
+  /** The filters `data` (and its `next`) came from: older pages only ever follow them. */
+  const [dataQuery, setDataQuery] = useState("");
   /** Who leads can filter by: asked for once per team, as it rarely changes. */
   const [people, setPeople] = useState<AuditResponse["people"]>([]);
   const [error, setError] = useState<string | null>(null);
   const query = auditQuery(group, filters).toString();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const [loaded, setLoaded] = useState("");
+  /** The next page, after what's shown (#207). */
+  const loadOlder = async () => {
+    // Only for the filters the list shows: a change waits for its own first page.
+    if (!data?.next || dataQuery !== query) return;
+    const asked = query;
+    setLoadingOlder(true);
+    try {
+      const more = await fetchParsed(
+        `/api/v1/audit?${asked}&cursor=${encodeURIComponent(data.next)}`,
+        (v) => AuditResponseSchema.parse(v),
+      );
+      // The filters changed meanwhile: this page belongs to the old list.
+      if (queryRef.current !== asked) return;
+      setData((d) => (d ? { ...more, entries: [...d.entries, ...more.entries] } : d));
+      setLoaded(
+        `Loaded ${more.entries.length} older ${more.entries.length === 1 ? "entry" : "entries"}.`,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -80,7 +110,11 @@ export function AuditPage({ group }: { group: string }) {
     // A short wait, so stepping through dates doesn't ask on every change.
     const t = setTimeout(() => {
       fetchParsed(`/api/v1/audit?${query}`, (v) => AuditResponseSchema.parse(v))
-        .then((v) => live && setData(v))
+        .then((v) => {
+          if (!live) return;
+          setData(v);
+          setDataQuery(query);
+        })
         .catch((err: Error) => live && setError(err.message));
     }, 250);
     return () => {
@@ -246,12 +280,20 @@ export function AuditPage({ group }: { group: string }) {
           ))}
         </ul>
       )}
-      {data?.more && (
-        <p className="text-sm text-muted-foreground">
-          Showing the newest {data.entries.length}. Narrow the dates to see older ones; Export CSV
-          gives up to the newest 10,000.
-        </p>
+      {data?.next && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 self-start"
+          disabled={loadingOlder || dataQuery !== query}
+          onClick={() => void loadOlder()}
+        >
+          {loadingOlder ? "Loading…" : "Load older entries"}
+        </Button>
       )}
+      <p aria-live="polite" className="sr-only">
+        {loaded}
+      </p>
     </section>
   );
 }

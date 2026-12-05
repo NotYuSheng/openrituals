@@ -58,24 +58,60 @@ export function changeLink(d: Draft): { href: string; open: () => void; name: st
  */
 export function InboxPage({ onChange, active }: { onChange: () => void; active: boolean }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  /** Decided ones, a page at a time (#207). */
+  const [decided, setDecided] = useState<Draft[]>([]);
+  const [decidedNext, setDecidedNext] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const historySeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(() => {
     setError(null);
-    // current: GitLab changes as they'd be sent now, after changes in Planning, Session or Retro.
-    fetchParsed("/api/v1/drafts?status=all&current=true", (v) => DraftsResponseSchema.parse(v))
+    // Every waiting one; current: GitLab changes as they'd be sent now, after changes in
+    // Planning, Session or Retro.
+    fetchParsed("/api/v1/drafts?status=pending&current=true&limit=200", (v) =>
+      DraftsResponseSchema.parse(v),
+    )
       .then((v) => setDrafts(v.drafts))
       .catch((err: Error) => setError(err.message));
+    // The history: the newest ten, older on request. Each load starts it again, and an older
+    // page still on its way is then dropped.
+    const at = ++historySeq.current;
+    fetchParsed("/api/v1/drafts?status=decided&limit=10", (v) => DraftsResponseSchema.parse(v))
+      .then((v) => {
+        if (at !== historySeq.current) return;
+        setDecided(v.drafts);
+        setDecidedNext(v.next);
+      })
+      .catch((err: Error) => at === historySeq.current && setError(err.message));
   }, []);
+  const loadOlder = async () => {
+    if (!decidedNext) return;
+    const at = historySeq.current;
+    setLoadingOlder(true);
+    try {
+      const v = await fetchParsed(
+        `/api/v1/drafts?status=decided&limit=20&cursor=${encodeURIComponent(decidedNext)}`,
+        (x) => DraftsResponseSchema.parse(x),
+      );
+      if (at !== historySeq.current) return;
+      setDecided((d) => [...d, ...v.drafts]);
+      setDecidedNext(v.next);
+      setStatus(`Loaded ${v.drafts.length} older decided drafts.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
   // Kept mounted (edits and a new token survive leaving); fresh each time it's shown.
   useEffect(() => {
     if (active) load();
   }, [active, load]);
 
-  const pending = drafts?.filter((d) => d.status === "pending") ?? [];
-  const decided = drafts?.filter((d) => d.status !== "pending").slice(0, 10) ?? [];
+  const pending = drafts ?? [];
 
   const decide = async (d: Draft, action: "approve" | "reject") => {
     setError(null);
@@ -161,7 +197,7 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
             >
               <h3 id="decided-h" className="font-bold">
-                Recently decided
+                Decided
               </h3>
               <ul className="flex flex-col">
                 {decided.map((d) => (
@@ -178,6 +214,17 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
                   </li>
                 ))}
               </ul>
+              {decidedNext && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 self-start"
+                  disabled={loadingOlder}
+                  onClick={() => void loadOlder()}
+                >
+                  {loadingOlder ? "Loading…" : "Load older"}
+                </Button>
+              )}
             </section>
           )}
         </div>

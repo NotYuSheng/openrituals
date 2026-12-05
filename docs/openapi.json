@@ -4044,6 +4044,14 @@
           "unread": {
             "type": "integer",
             "description": "How many are unread, in all"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Cursor for older ones (#207); null when there are no more"
           }
         },
         "required": [
@@ -5701,6 +5709,14 @@
               "$ref": "#/components/schemas/Draft"
             },
             "description": "Newest first"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Cursor for older ones (#207); null when there are no more"
           }
         },
         "required": [
@@ -6105,7 +6121,15 @@
           },
           "more": {
             "type": "boolean",
-            "description": "More match than were returned; narrow the dates"
+            "description": "More match than were returned (see `next`)"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Cursor for older entries (#207); null when there are no more"
           },
           "people": {
             "type": "array",
@@ -10500,10 +10524,24 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
-              "default": 50
+              "default": 50,
+              "description": "How many per page (at most 100)"
             },
             "required": false,
+            "description": "How many per page (at most 100)",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "From the previous page's `next`: the page after it"
+            },
+            "required": false,
+            "description": "From the previous page's `next`: the page after it",
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -13788,12 +13826,40 @@
                 "rejected",
                 "failed",
                 "expired",
+                "decided",
                 "all"
               ],
-              "default": "pending"
+              "default": "pending",
+              "description": "decided: any but pending (the Inbox's history)"
             },
             "required": false,
+            "description": "decided: any but pending (the Inbox's history)",
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200,
+              "description": "How many per page (at most 200)"
+            },
+            "required": false,
+            "description": "How many per page (at most 200)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "From the previous page's `next`: the page after it"
+            },
+            "required": false,
+            "description": "From the previous page's `next`: the page after it",
+            "name": "cursor",
             "in": "query"
           },
           {
@@ -15283,6 +15349,31 @@
             },
             "required": false,
             "name": "format",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "description": "How many per page (at most 500)"
+            },
+            "required": false,
+            "description": "How many per page (at most 500)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "From the previous page's `next`: the page after it"
+            },
+            "required": false,
+            "description": "From the previous page's `next`: the page after it",
+            "name": "cursor",
             "in": "query"
           },
           {

@@ -12,6 +12,7 @@ import type { Sql } from "postgres";
 import type { AuthVariables } from "./auth/routes.js";
 import type { Session } from "./auth/sessions.js";
 import { json, unauthenticated } from "./http.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, NUMERIC_ID, pageOf } from "./paging.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import { errors, groupParam, plainFail, stored } from "./team/routes.js";
 
@@ -36,6 +37,8 @@ export interface AuditFilter {
   outcome?: AuditOutcome;
   from?: Date;
   to?: Date;
+  /** Only entries older than this one (#207): the last of the previous page. */
+  before?: { at: Date; id: string };
   limit: number;
 }
 
@@ -104,7 +107,8 @@ export class PgAuditStore implements AuditStore {
         ${f.outcome !== undefined ? sql`and outcome = ${f.outcome}` : sql``}
         ${f.from !== undefined ? sql`and at >= ${f.from}` : sql``}
         ${f.to !== undefined ? sql`and at < ${f.to}` : sql``}
-      order by at desc, id desc
+        ${f.before !== undefined ? sql`and (date_trunc('milliseconds', at), id) < (${f.before.at}, ${f.before.id}::bigint)` : sql``}
+      order by date_trunc('milliseconds', at) desc, id desc
       limit ${f.limit}`;
     return rows.map(fromRow);
   }
@@ -146,7 +150,10 @@ export class MemoryAuditStore implements AuditStore {
           (f.made === undefined || (f.made === "agents") === (e.via !== "browser")) &&
           (f.outcome === undefined || e.outcome === f.outcome) &&
           (f.from === undefined || Date.parse(e.at) >= f.from.getTime()) &&
-          (f.to === undefined || Date.parse(e.at) < f.to.getTime()),
+          (f.to === undefined || Date.parse(e.at) < f.to.getTime()) &&
+          (f.before === undefined ||
+            Date.parse(e.at) < f.before.at.getTime() ||
+            (Date.parse(e.at) === f.before.at.getTime() && Number(e.id) < Number(f.before.id))),
       )
       .sort((a, b) => b.at.localeCompare(a.at) || Number(b.id) - Number(a.id))
       .slice(0, f.limit)
@@ -266,8 +273,9 @@ export function auditWrites(
   });
 }
 
-/** Most entries one answer gives: JSON for the page, CSV for export. */
-const PAGE = 500;
+/** Most entries one answer gives: a page (see `limit`), or CSV for export. */
+const PAGE = 100;
+const MOST = 500;
 const EXPORT = 10_000;
 
 const instant = z.iso.datetime({ offset: true }).meta({ example: "2026-11-30T16:00:00Z" });
@@ -295,6 +303,8 @@ const listRoute = createRoute({
       }),
       to: instant.optional().meta({ description: "Up to this moment, exclusive" }),
       format: z.enum(["json", "csv"]).default("json"),
+      limit: limitParam(PAGE, MOST),
+      cursor: cursorParam,
       people: z
         .enum(["true", "false"])
         .default("false")
@@ -348,7 +358,10 @@ export function registerAuditRoutes(
         }
       }
 
-      const limit = q.format === "csv" ? EXPORT : PAGE;
+      const limit = q.format === "csv" ? EXPORT : q.limit;
+      // Pages go on from the last entry shown (#207); CSV always exports from the newest.
+      const before = q.cursor && q.format === "json" ? decodeCursor(q.cursor, NUMERIC_ID) : null;
+      if (q.cursor && q.format === "json" && !before) return c.json(badCursor, 400);
       const entries = await stored(
         deps.store.list({
           ...(lead ? {} : { gitlabUserId: session.gitlabUserId }),
@@ -358,6 +371,7 @@ export function registerAuditRoutes(
           ...(q.outcome && { outcome: q.outcome }),
           ...(q.from && { from: new Date(q.from) }),
           ...(q.to && { to: new Date(q.to) }),
+          ...(before && { before: { at: new Date(before.at), id: before.id } }),
           limit: limit + 1,
         }),
       );
@@ -372,7 +386,8 @@ export function registerAuditRoutes(
           ...(more && { "x-audit-truncated": String(EXPORT) }),
         });
       }
-      return c.json({ entries: shown, lead, more, people }, 200);
+      const { next } = pageOf(entries, limit, (e) => ({ at: e.at, id: e.id }));
+      return c.json({ entries: shown, lead, more, next, people }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

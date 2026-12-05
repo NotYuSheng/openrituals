@@ -46,6 +46,11 @@ export const NotificationsSchema = z
   .object({
     notifications: z.array(NotificationSchema).meta({ description: "Newest first" }),
     unread: z.number().int().meta({ description: "How many are unread, in all" }),
+    next: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "Cursor for older ones (#207); null when there are no more" }),
   })
   .meta({ id: "Notifications" });
 export type Notifications = z.infer<typeof NotificationsSchema>;

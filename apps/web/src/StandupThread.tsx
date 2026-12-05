@@ -45,6 +45,9 @@ export function stamp(iso: string, day: string): string {
 const full = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
 
+/** How many of a conversation's latest replies and events show at first (#207). */
+export const THREAD_SHOWN = 20;
+
 /** Things that happen in a thread, in order: replies as cards, offers of help as events. */
 export function threadItems(responses: readonly StandupResponse[]): StandupResponse[] {
   return responses
@@ -324,6 +327,11 @@ export function UpdateThread({
   const name = (who: number) => data.people.find((p) => p.gitlabUserId === who)?.name ?? "Someone";
   const person = (who: number) => ({ gitlabUserId: who, name: name(who) });
   const me = person(c.me);
+  // A long conversation shows its latest; the rest on request (#207).
+  const [showAll, setShowAll] = useState(false);
+  const items = threadItems(c.all);
+  const earlier = showAll ? 0 : Math.max(0, items.length - THREAD_SHOWN);
+  const shownItems = items.slice(earlier);
   // What #, ! and @ suggest in every box here (#186).
   const choices = useTicketChoices(
     group,
@@ -418,7 +426,19 @@ export function UpdateThread({
             Nobody has offered to help yet.
           </li>
         )}
-        {threadItems(c.all).map((r) =>
+        {earlier > 0 && (
+          <li className="pl-1 sm:pl-12">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setShowAll(true)}
+            >
+              Show {earlier} earlier
+            </Button>
+          </li>
+        )}
+        {shownItems.map((r) =>
           r.kind === "help" ? (
             <li
               key={r.id}

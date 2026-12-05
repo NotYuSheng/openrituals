@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { NotificationsReadSchema, NotificationsSchema } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
+import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
 import { type AvailabilityDeps, errors, plainFail, stored } from "./routes.js";
 
 /** How many notifications a list shows at most. */
@@ -14,7 +15,8 @@ const listRoute = createRoute({
   summary: "Your notifications about standup conversations, in every team, newest first (#173)",
   request: {
     query: z.object({
-      limit: z.coerce.number().int().min(1).max(MAX).default(50),
+      limit: limitParam(50, MAX),
+      cursor: cursorParam,
     }),
   },
   responses: { 200: json(NotificationsSchema, "Notifications and how many are unread"), ...errors },
@@ -42,13 +44,19 @@ export function registerNotificationRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
-    const { limit } = c.req.valid("query");
+    const { limit, cursor } = c.req.valid("query");
+    const before = cursor ? decodeCursor(cursor, UUID_ID) : null;
+    if (cursor && !before) return c.json(badCursor, 400);
     try {
-      const [notifications, unread] = await Promise.all([
-        stored(availability.store.notifications(session.gitlabUserId, limit)),
+      const [list, unread] = await Promise.all([
+        stored(
+          availability.store.notifications(session.gitlabUserId, limit + 1, before ?? undefined),
+        ),
         stored(availability.store.unreadNotifications(session.gitlabUserId)),
       ]);
-      return c.json({ notifications, unread }, 200);
+      // Older ones on request (#207).
+      const { items, next } = pageOf(list, limit, (n) => ({ at: n.createdAt, id: n.id }));
+      return c.json({ notifications: items, unread, next }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

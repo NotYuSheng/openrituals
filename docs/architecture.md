@@ -459,6 +459,23 @@ shows a waiting change as it would be sent now (shown only, never saved), and ap
 back the preview the person saw: if what would be sent differs, nothing is sent and the draft
 comes back with the newer preview to approve again.
 
+## Lists and pagination
+
+Lists that grow over time are paged the same way (#207): newest first, `limit` per page (each
+list has a maximum) and an opaque `cursor`; every answer carries `next`, the cursor for the
+following page, or null on the last. The cursor names the last item shown (its time and id),
+so a page never repeats or skips one when new items arrive; a cursor from elsewhere is refused
+(400). Paged: the audit log (`GET /api/v1/audit`, Load older entries; CSV export still takes
+everything the filters match, up to 10,000), notifications (`GET /api/v1/notifications`, Load
+older notifications) and drafts (`GET /api/v1/drafts`, with `status=decided` for the Inbox's
+history: waiting drafts are all shown, decided ones ten at a time with Load older). A long
+conversation on an update shows its latest twenty replies and events, with Show earlier.
+
+Bounded by design, so not paged: Team today (the team), the standup feed (five working days),
+sprint tickets, Health and planning (one sprint), Availability, the calendar and the roadmap (a
+date range), a retro (its cards), and holiday calendars, API tokens and calendar feeds (a few
+per team or person).
+
 ## Audit log
 
 Every write through the API (anything but GET, HEAD and OPTIONS under `/api/v1`) by a signed-in

@@ -2563,6 +2563,59 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(200);
   });
 
+  it("pages through the audit log and notifications (#207)", async () => {
+    const { as, store } = await setup();
+    // Three writes by Sam.
+    for (const day of ["2026-11-23", "2026-11-23", "2026-11-23"]) {
+      await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        next: "Tests",
+        rag: "green",
+      });
+    }
+    const page = async (q: string) => await (await as("sam").get(`/api/v1/audit?${q}`)).json();
+    const first = await page("limit=2");
+    expect(first.entries).toHaveLength(2);
+    expect(first.next).toEqual(expect.any(String));
+    const second = await page(`limit=2&cursor=${encodeURIComponent(first.next)}`);
+    expect(second.entries.length).toBeGreaterThanOrEqual(1);
+    const ids = [...first.entries, ...second.entries].map((e: { id: string }) => e.id);
+    expect(new Set(ids).size).toBe(ids.length); // nothing twice
+    expect((await as("sam").get("/api/v1/audit?cursor=nonsense")).status).toBe(400);
+
+    // Notifications: three for Sam, two to a page.
+    const feed = await (
+      await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    const sam = feed.me.gitlabUserId as number;
+    const groupId = feed.group.id as number;
+    for (const date of ["2026-11-20", "2026-11-21", "2026-11-22"]) {
+      await store.addNotifications([
+        {
+          groupId,
+          groupPath: "my-team",
+          recipient: sam,
+          kind: "late",
+          actor: { gitlabUserId: 0, name: "OpenRituals" },
+          owner: { gitlabUserId: sam, username: "sam", name: "Sam" },
+          date,
+          responseId: null,
+          onReply: false,
+          text: "Due by 09:30",
+        },
+      ]);
+    }
+    const n = 3;
+    const p1 = await (await as("sam").get("/api/v1/notifications?limit=1")).json();
+    expect(p1.notifications).toHaveLength(1);
+    expect(p1.unread).toBe(n);
+    const p2 = await (
+      await as("sam").get(`/api/v1/notifications?limit=50&cursor=${encodeURIComponent(p1.next)}`)
+    ).json();
+    expect(p2.notifications).toHaveLength(n - 1);
+    expect(p2.next).toBeNull();
+  });
+
   it("records every write by person and agent, for leads to filter and export (#32)", async () => {
     const { as, token, withToken, standup } = await agentSetup();
     // Jordan in a browser, Jordan's agent (drafted), a read-only token refused, Sam in a browser.

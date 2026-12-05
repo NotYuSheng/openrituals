@@ -54,7 +54,7 @@ function usePendingDrafts(on: boolean): [number, () => void] {
   const [n, setN] = useState(0);
   const refresh = useCallback(() => {
     if (!on) return;
-    fetchParsed("/api/v1/drafts?status=pending", (v) => DraftsResponseSchema.parse(v))
+    fetchParsed("/api/v1/drafts?status=pending&limit=200", (v) => DraftsResponseSchema.parse(v))
       .then((v) => setN(v.drafts.length))
       .catch(() => undefined); // the badge is a help; the Inbox shows the truth
   }, [on]);
