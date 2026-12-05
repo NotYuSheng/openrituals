@@ -315,5 +315,9 @@ describe("lateness against a deadline (#183)", () => {
       "posted_late",
     );
     expect(latenessOf({ ...base, postBy: null, mark: "due", postedAt: null, now })).toBeNull();
+    // Not before the deadline took effect.
+    expect(
+      latenessOf({ ...base, from: "2026-11-24", mark: "missed", postedAt: null, now }),
+    ).toBeNull();
   });
 });

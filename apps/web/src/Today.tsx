@@ -1135,6 +1135,13 @@ function TeamToday({
           <span className={cn("size-3 rounded-sm", DOT.due)} />
           Not posted yet
         </span>
+        {feed.conversation.deadline && (
+          // The red tag on a card (#183): a word, so it isn't read as the Red due-dates level.
+          <span className="flex items-center gap-1">
+            <span className={cn("rounded-full px-1.5 font-semibold", TONE.red)}>Late</span>
+            not posted by {feed.conversation.deadline}, the team's deadline
+          </span>
+        )}
       </div>
       {lead && unhelpedAsks(feed, day).length > 0 && (
         <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">

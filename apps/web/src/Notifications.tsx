@@ -141,7 +141,8 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                 {fromOpenRituals(n) ? ": " : " "}
                 {notificationSentence(n, me)}
               </p>
-              {n.text && n.kind !== "reaction" && (
+              {/* The sentence carries an emoji's or a late notice's text already. */}
+              {n.text && n.kind !== "reaction" && !fromOpenRituals(n) && (
                 <p className="line-clamp-2 whitespace-pre-line text-ink-2">{n.text}</p>
               )}
               <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">

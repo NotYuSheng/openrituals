@@ -45,6 +45,8 @@ export interface Roster {
   /** Where its people's patterns and time off live. */
   scope: string;
   members: { gitlabUserId: number; username: string; name: string; lead: boolean }[];
+  /** When it was last seen (set by the store). */
+  updatedAt?: string;
 }
 
 /** A notification to store (#173). */
@@ -173,6 +175,8 @@ export interface AvailabilityStore {
   rosters(): Promise<Roster[]>;
   /** Claims a team's deadline run for a day; false if it's been done (#183). */
   claimDeadline(groupId: number, date: string): Promise<boolean>;
+  /** Gives a claimed run back after it failed, so the next tick tries again. */
+  releaseDeadline(groupId: number, date: string): Promise<void>;
   /** When someone last opened each update's page in a team, from–to (#182). */
   standupViews(
     groupId: number,
@@ -954,13 +958,20 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async rosters() {
     const rows = await this.sql<
-      { group_id: string; group_path: string; scope: string; members: Roster["members"] }[]
-    >`select group_id, group_path, scope, members from team_rosters`;
+      {
+        group_id: string;
+        group_path: string;
+        scope: string;
+        members: Roster["members"];
+        updated_at: Date;
+      }[]
+    >`select group_id, group_path, scope, members, updated_at from team_rosters`;
     return rows.map((r) => ({
       groupId: Number(r.group_id),
       groupPath: r.group_path,
       scope: r.scope,
       members: r.members,
+      updatedAt: r.updated_at.toISOString(),
     }));
   }
 
@@ -969,6 +980,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
       insert into standup_deadline_runs (group_id, date) values (${groupId}, ${date}::date)
       on conflict do nothing returning group_id`;
     return rows.length > 0;
+  }
+
+  async releaseDeadline(groupId: number, date: string) {
+    await this.sql`
+      delete from standup_deadline_runs where group_id = ${groupId} and date = ${date}::date`;
   }
 
   async standupViews(groupId: number, viewer: number, from: string, to: string) {
@@ -1054,7 +1070,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
               where recipient_id = ${recipient} and read_at is null`
           : await this.sql`
               update notifications set read_at = now()
-              where recipient_id = ${recipient} and read_at is null
+              where recipient_id = ${recipient} and read_at is null and kind <> 'team_late'
                 and group_id = ${which.update.groupId}
                 and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
     return res.count;
@@ -1690,7 +1706,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   })[] = [];
   readonly #rosters = new Map<number, Roster>();
   async saveRoster(r: Roster) {
-    this.#rosters.set(r.groupId, structuredClone(r));
+    this.#rosters.set(r.groupId, { ...structuredClone(r), updatedAt: new Date().toISOString() });
   }
   async rosters() {
     return [...this.#rosters.values()].map((r) => structuredClone(r));
@@ -1701,6 +1717,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     if (this.#deadlines.has(key)) return false;
     this.#deadlines.add(key);
     return true;
+  }
+  async releaseDeadline(groupId: number, date: string) {
+    this.#deadlines.delete(`${groupId}:${date}`);
   }
   readonly #views = new Map<string, string>();
   async standupViews(groupId: number, viewer: number, from: string, to: string) {
@@ -1796,7 +1815,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           ? which.ids.includes(n.id)
           : "all" in which
             ? true
-            : n.groupId === which.update.groupId &&
+            : n.kind !== "team_late" &&
+              n.groupId === which.update.groupId &&
               n.owner.gitlabUserId === which.update.owner &&
               n.date === which.update.date;
       if (hit) {

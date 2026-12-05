@@ -277,7 +277,7 @@ export function createApp(deps: AppDeps) {
   registerAvailabilityRoutes(app, deps.availability ?? null);
   const teamDeps = { availability: deps.availability ?? null, sprints: deps.sprints ?? null };
   registerCapacityRoutes(app, teamDeps);
-  registerHealthRoutes(app, teamDeps);
+  registerHealthRoutes(app, teamDeps, deps.now);
   registerPlanningRoutes(app, teamDeps, deps.now);
   registerSessionRoutes(app, teamDeps, deps.now);
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);

@@ -499,6 +499,11 @@ export const StandupConversationSchema = z
     reactions: z.array(z.string()).meta({
       description: "The team's quick set of reaction emoji; empty when reactions are off",
     }),
+    deadline: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "The team's standup deadline, HH:MM in its time zone (#183)" }),
   })
   .meta({ id: "StandupConversation" });
 export type StandupConversation = z.infer<typeof StandupConversationSchema>;
@@ -565,10 +570,13 @@ export function latenessOf(input: {
   postedAt: string | null;
   postBy: string | null;
   timeZone: string | null;
+  /** The day the deadline took effect: earlier days aren't judged. */
+  from?: string | null;
   now: Date;
 }): Lateness {
   const { date, mark, postedAt, postBy, timeZone, now } = input;
   if (!postBy || !timeZone) return null;
+  if (input.from && date < input.from) return null;
   if (mark === "posted" && postedAt) {
     const at = zonedNow(timeZone, new Date(postedAt));
     return at.date > date || (at.date === date && at.time >= postBy) ? "posted_late" : null;

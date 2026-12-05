@@ -2309,6 +2309,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (p) => p.username === "alex",
     );
     expect(alex?.late.at(-1)).toBe("late");
+    // The deadline counts from the day it was set.
+    const saved = await (await as("jordan").get(S)).json();
+    expect(saved.settings.standup.postByFrom).toBe("2026-11-23");
     // Loading the feed kept the team's people for the deadline run.
     const [kept] = await store.rosters();
     expect(kept?.members.map((m) => m.username).sort()).toEqual(["alex", "jordan", "sam"]);

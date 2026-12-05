@@ -1997,6 +1997,15 @@
             "default": null,
             "description": "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none"
           },
+          "postByFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "The day the deadline took effect (set by the server when postBy changes): days before it aren't judged late"
+          },
           "lateToLeads": {
             "type": "boolean",
             "default": false,
@@ -2080,6 +2089,7 @@
           "requireHelpOnRed": false,
           "requireDoneNext": true,
           "postBy": null,
+          "postByFrom": null,
           "lateToLeads": false,
           "days": [
             true,
@@ -2676,6 +2686,14 @@
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                 "description": "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none"
+              },
+              "postByFrom": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The day the deadline took effect (set by the server when postBy changes): days before it aren't judged late"
               },
               "lateToLeads": {
                 "type": "boolean",
@@ -5008,6 +5026,14 @@
               "type": "string"
             },
             "description": "The team's quick set of reaction emoji; empty when reactions are off"
+          },
+          "deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "The team's standup deadline, HH:MM in its time zone (#183)"
           }
         },
         "required": [

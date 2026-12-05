@@ -28,7 +28,7 @@ describe("shouldRecordSeen (#171)", () => {
       { gitlabUserId: 1, name: "Alex" },
       { gitlabUserId: 3, name: "Sam" },
     ],
-    conversation: { readReceipts, reactions: [] },
+    conversation: { readReceipts, reactions: [], deadline: null },
     responses: responses.map((r, i) => ({
       id: `r${i}`,
       owner: 1,

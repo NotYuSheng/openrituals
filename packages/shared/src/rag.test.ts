@@ -309,3 +309,14 @@ describe("sprintFacts", () => {
     ]);
   });
 });
+
+describe("reading saved settings with a dependency (#183)", () => {
+  it("keeps a deadline whose time zone was saved after it, when another value is bad", () => {
+    const { settings, dropped } = readTeamSettings({
+      standup: { postBy: "09:30", timeZone: "UTC", requireDoneNext: "not a boolean" },
+    });
+    expect(settings.standup.postBy).toBe("09:30");
+    expect(settings.standup.timeZone).toBe("UTC");
+    expect(dropped).toEqual(["standup.requireDoneNext"]);
+  });
+});

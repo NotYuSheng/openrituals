@@ -8,6 +8,16 @@ import {
 } from "@openrituals/shared";
 import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
 
+/** How long after the deadline late notices still go out (not hours later, #183). */
+export const DEADLINE_WINDOW_MINUTES = 30;
+/** A team list older than this isn't trusted: nobody has loaded the team for days. */
+const ROSTER_MAX_AGE_MS = 3 * 86_400_000;
+
+const minutes = (hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
 /** Who notifications from OpenRituals itself come from. */
 const OPENRITUALS = { gitlabUserId: 0, name: "OpenRituals" };
 
@@ -60,12 +70,23 @@ async function lateToday(
 export async function noteLateStandups(store: AvailabilityStore, now: Date): Promise<number> {
   let sent = 0;
   for (const roster of await store.rosters()) {
+    let claimed: string | null = null;
     try {
+      // A team nobody has opened for days may have changed (people left, or it stopped
+      // using OpenRituals): no notices from an old list.
+      if (roster.updatedAt && now.getTime() - Date.parse(roster.updatedAt) > ROSTER_MAX_AGE_MS) {
+        continue;
+      }
       const { standup } = readTeamSettings(await store.getSettings(roster.groupId)).settings;
       if (!standup.postBy || !standup.timeZone) continue;
       const here = zonedNow(standup.timeZone, now);
-      if (here.time < standup.postBy) continue;
+      // Just after the deadline only: not hours later (a deadline set mid-afternoon, an API
+      // back after an outage), and not on days before the deadline took effect.
+      const past = minutes(here.time) - minutes(standup.postBy);
+      if (past < 0 || past > DEADLINE_WINDOW_MINUTES) continue;
+      if (standup.postByFrom && here.date < standup.postByFrom) continue;
       if (!(await store.claimDeadline(roster.groupId, here.date))) continue;
+      claimed = here.date;
       const late = await lateToday(store, roster, here.date, standup.days);
       if (!late.length) continue;
       const base = {
@@ -100,6 +121,8 @@ export async function noteLateStandups(store: AvailabilityStore, now: Date): Pro
       sent += notes.length;
     } catch (err) {
       console.warn(`Standup deadline for ${roster.groupPath} failed:`, String(err));
+      // Given back, so the next tick tries again (what was added already isn't repeated).
+      if (claimed) await store.releaseDeadline(roster.groupId, claimed).catch(() => undefined);
     }
   }
   return sent;

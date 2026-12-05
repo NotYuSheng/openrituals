@@ -60,4 +60,33 @@ describe("standup deadlines (#183)", () => {
     const store = await team({});
     expect(await noteLateStandups(store, new Date("2026-11-23T23:00:00Z"))).toBe(0);
   });
+
+  it("only just after the deadline, from the day it took effect", async () => {
+    const store = await team({ postBy: "09:30" });
+    // Hours later (a deadline set mid-afternoon, an outage): nothing.
+    expect(await noteLateStandups(store, new Date("2026-11-23T16:00:00Z"))).toBe(0);
+    const later = await team({ postBy: "09:30", postByFrom: "2026-11-24" });
+    expect(await noteLateStandups(later, new Date("2026-11-23T09:31:00Z"))).toBe(0);
+  });
+
+  it("tries again next minute when a run fails partway", async () => {
+    const store = await team({ postBy: "09:30" });
+    const real = store.addNotifications.bind(store);
+    let fail = true;
+    store.addNotifications = async (list) => {
+      if (fail) {
+        fail = false;
+        throw new Error("database blip");
+      }
+      return real(list);
+    };
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"))).toBe(0);
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:32:00Z"))).toBe(2);
+  });
+
+  it("doesn't trust a team list nobody has loaded for days", async () => {
+    const store = await team({ postBy: "09:30" });
+    // The list was kept now; a week on, it's too old.
+    expect(await noteLateStandups(store, new Date(Date.now() + 7 * 86_400_000))).toBe(0);
+  });
 });

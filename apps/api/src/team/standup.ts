@@ -660,6 +660,7 @@ export function registerStandupRoutes(
                 postedAt: entry ? (entry.postedAt ?? entry.updatedAt) : null,
                 postBy: settings.standup.postBy,
                 timeZone: settings.standup.timeZone,
+                from: settings.standup.postByFrom,
                 now: clock(),
               });
             }),
@@ -1281,6 +1282,7 @@ function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): Stand
   return {
     readReceipts: settings.standup.readReceipts,
     reactions: settings.standup.reactions,
+    deadline: settings.standup.postBy,
   };
 }
 
