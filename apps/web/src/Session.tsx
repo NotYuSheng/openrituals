@@ -196,6 +196,20 @@ export function SessionSection({ group }: { group: string }) {
     }
   };
 
+  /** A POST that answers with the session (#236): busy while it runs, behind the poll's guard. */
+  const post = async (path: string, body: unknown) => {
+    setBusy(true);
+    try {
+      const n = ++seq.current;
+      const raw = await send("POST", path, body);
+      const v = SessionStateSchema.parse(raw);
+      if (n === seq.current) setS(v);
+      return raw as { notice?: string | null };
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const apply = async () => {
     setBusy(true);
     setStatus("");
@@ -316,7 +330,7 @@ export function SessionSection({ group }: { group: string }) {
               busy={busy}
               present={present}
               onChange={change}
-              onState={setS}
+              onPost={post}
             />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>

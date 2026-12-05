@@ -137,10 +137,39 @@ const feedbackRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: FeedbackInputSchema } } },
   },
   responses: {
-    200: json(SessionStateSchema, "The session, with the feedback recorded"),
+    200: json(
+      SessionStateSchema.extend({
+        notice: z
+          .string()
+          .nullable()
+          .meta({ description: "Set when GitLab took it but the session couldn't record it" }),
+      }),
+      "The session, with the feedback recorded",
+    ),
     ...errors,
   },
 });
+
+/**
+ * Per ticket, what the latest standup that picked it said would help (#236), oldest first by
+ * day and then by when it was written; a later one saying nothing clears it.
+ */
+export function latestBlockers(
+  updates: { date: string; updatedAt: string; blockers: string; tickets: string[] }[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const order = [...updates].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.updatedAt.localeCompare(b.updatedAt),
+  );
+  for (const u of order) {
+    const said = u.blockers.trim();
+    for (const ref of u.tickets) {
+      if (said) out.set(ref, said.slice(0, 500));
+      else out.delete(ref);
+    }
+  }
+  return out;
+}
 
 class Refusal extends Error {
   constructor(
@@ -234,14 +263,11 @@ export function registerSessionRoutes(
     // Dates in the team's time zone, so "past due" doesn't flip around UTC midnight.
     const dayOf = (iso: string) => localNow(timeZone, new Date(iso)).date;
     const today = localNow(timeZone, clock()).date;
-    // What would help, per ticket: the latest standup in the sprint that picked it and said (#236).
+    // What would help, per ticket (#236): what the latest standup in the sprint that picked it
+    // said; a later one saying nothing clears it.
     const since = m.startDate ?? addDays(today, -31);
     const updates = await stored(d.availability.store.standups(team.group.id, since, today));
-    const blockers = new Map<string, string>();
-    for (const u of [...updates].sort((a, b) => a.date.localeCompare(b.date))) {
-      if (!u.blockers.trim()) continue;
-      for (const ref of u.tickets) blockers.set(ref, u.blockers.trim().slice(0, 500));
-    }
+    const blockers = latestBlockers(updates);
     const ticket = (i: SprintItem, planned: boolean, inMilestone: boolean) =>
       toTicket(
         i,
@@ -381,7 +407,9 @@ export function registerSessionRoutes(
       const from = body.ref ?? now.tickets[0]?.ref;
       if (!from)
         throw new Refusal(400, "invalid_request", "Say which ticket (or project) it's about");
-      if (body.kind === "comment" && !now.tickets.some((t) => t.ref === from)) {
+      // About this session's work: a comment on one of its tickets, a new ticket in one of
+      // its tickets' projects.
+      if (!now.tickets.some((t) => t.ref === from)) {
         throw new Refusal(400, "invalid_request", `${from} isn't in ${m.title}`);
       }
       const t = ticketPath(from);
@@ -423,25 +451,32 @@ export function registerSessionRoutes(
         ref = `${t.projectPath}#${made.iid}`;
         url = made.web_url ?? null;
       }
-      await stored(
-        d.availability.store.saveSession(
-          team.group.id,
-          m.id,
-          {
-            reviewChange: {
-              feedback: {
-                id: crypto.randomUUID(),
-                kind: body.kind,
-                ref,
-                text: body.kind === "ticket" ? `${body.title}: ${body.text}` : body.text,
-                url,
-                at: clock().toISOString(),
+      // GitLab has it now: a failure to record it mustn't read as "not taken", or a retry
+      // would write it twice.
+      let recorded = true;
+      try {
+        await stored(
+          d.availability.store.saveSession(
+            team.group.id,
+            m.id,
+            {
+              reviewChange: {
+                feedback: {
+                  id: crypto.randomUUID(),
+                  kind: body.kind,
+                  ref,
+                  text: body.kind === "ticket" ? `${body.title}: ${body.text}` : body.text,
+                  url,
+                  at: clock().toISOString(),
+                },
               },
             },
-          },
-          me.gitlabUserId,
-        ),
-      );
+            me.gitlabUserId,
+          ),
+        );
+      } catch {
+        recorded = false;
+      }
       c.set("auditGroup", team.group.path);
       c.set(
         "auditDetail",
@@ -449,7 +484,12 @@ export function registerSessionRoutes(
           ? `review feedback on ${ref}`
           : `review feedback: new ticket ${ref}`,
       );
-      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
+      // Unrecorded, the session as it was (the store may be down): said, never an error.
+      const state = recorded ? await load(d, session, team, me, m, false, timeZone) : now;
+      const notice = recorded
+        ? null
+        : `GitLab has it (${ref}), but it couldn't be added to the session's record`;
+      return c.json({ ...state, notice }, 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
@@ -531,8 +571,16 @@ export function registerSessionRoutes(
         if (!inSession(ref))
           throw new Refusal(400, "invalid_request", `${ref} isn't in ${m.title}`);
       }
+      // A new or changed owner must be one of the team's; an unchanged one may have left since.
       const f = body.followup;
-      if (f && !("remove" in f) && f.owner && !now.people.some((p) => p.username === f.owner)) {
+      const was = f && now.review.followups.find((x) => x.id === f.id);
+      if (
+        f &&
+        !("remove" in f) &&
+        f.owner &&
+        f.owner !== was?.owner &&
+        !now.people.some((p) => p.username === f.owner)
+      ) {
         throw new Refusal(400, "invalid_request", `${f.owner} isn't one of the team's people`);
       }
       const reviewChange = {

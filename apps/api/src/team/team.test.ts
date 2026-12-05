@@ -4782,6 +4782,41 @@ describe("sprint session API", () => {
       body: JSON.stringify({ kind: "comment", ref: core1, text: "x" }),
     });
     expect(viaToken.status).toBe(403);
+    // A new ticket goes in a project of the session's tickets only.
+    const elsewhere = await as("jordan").send("POST", FB, {
+      kind: "ticket",
+      ref: "other-group/secret#1",
+      title: "Sneaky",
+      text: "x",
+    });
+    expect(elsewhere.status).toBe(400);
+    // Ticking a follow-up resends its owner; unchanged, it isn't checked again.
+    await patch(as, "jordan", { followup: { ...f, id: "f4" } });
+    const ticked = await patch(as, "jordan", { followup: { ...f, id: "f4", done: true } });
+    expect(ticked.status).toBe(200);
+  });
+
+  it("shows the blocker the latest standup on a ticket gave, cleared by a later one with none (#236)", async () => {
+    const { latestBlockers } = await import("./session.js");
+    const u = (date: string, at: string, blockers: string) => ({
+      date,
+      updatedAt: `${date}T${at}:00Z`,
+      blockers,
+      tickets: ["core#1"],
+    });
+    // The store hands them newest first; the same day goes by when each was written.
+    expect(
+      latestBlockers([
+        u("2026-11-23", "10:00", "Ops sign-off"),
+        u("2026-11-23", "08:00", "Review"),
+      ]).get("core#1"),
+    ).toBe("Ops sign-off");
+    expect(
+      latestBlockers([
+        u("2026-11-24", "09:00", ""),
+        u("2026-11-23", "09:00", "Waiting on ops"),
+      ]).has("core#1"),
+    ).toBe(false);
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

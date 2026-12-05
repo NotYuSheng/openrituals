@@ -2,16 +2,15 @@ import {
   type Criteria,
   CriteriaSchema,
   type SessionState,
-  SessionStateSchema,
   sessionSummary,
 } from "@openrituals/shared";
 import { Flag, MessageSquarePlus } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { fetchParsed, send } from "./api.js";
+import { fetchParsed } from "./api.js";
 
 const CARD = "rounded-xl border border-border bg-card";
 
@@ -27,7 +26,7 @@ export function ReviewPanel({
   busy,
   present,
   onChange,
-  onState,
+  onPost,
 }: {
   s: SessionState;
   /** The session's query string (group, milestone, time zone). */
@@ -35,13 +34,19 @@ export function ReviewPanel({
   busy: boolean;
   present: boolean;
   onChange: (body: unknown) => Promise<boolean>;
-  onState: (v: SessionState) => void;
+  /** POSTs and takes the session it answers with; busy while it runs. */
+  onPost: (path: string, body: unknown) => Promise<{ notice?: string | null }>;
 }) {
   const id = useId();
   const done = s.tickets.filter((t) => t.inMilestone && t.state === "closed");
   const open = s.tickets.filter((t) => t.inMilestone && t.state === "open");
   const [at, setAt] = useState(0);
+  // Fewer done tickets than before (some reopened): stay on the last one.
+  useEffect(() => {
+    if (at > 0 && at >= done.length) setAt(Math.max(0, done.length - 1));
+  }, [at, done.length]);
   const t = done[Math.min(at, Math.max(0, done.length - 1))];
+  const shown = t?.ref ?? null;
   const [criteria, setCriteria] = useState<Record<string, Criteria | "failed">>({});
   const [deviation, setDeviation] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -50,34 +55,37 @@ export function ReviewPanel({
   const name = (u: string | null) =>
     u ? (s.people.find((p) => p.username === u)?.name ?? u) : null;
 
-  // The shown ticket's criteria, once; its deviation note as saved.
+  // The deviation box starts from the saved note when another ticket is shown, and only then:
+  // a refresh mid-sentence mustn't wipe what's being typed.
+  const deviations = useRef(s.review.deviations);
+  deviations.current = s.review.deviations;
   useEffect(() => {
-    if (!t) return;
-    setDeviation(s.review.deviations[t.ref] ?? "");
-    if (criteria[t.ref]) return;
-    fetchParsed(`/api/v1/sessions/criteria?${q}&ref=${encodeURIComponent(t.ref)}`, (v) =>
+    if (shown) setDeviation(deviations.current[shown] ?? "");
+  }, [shown]);
+  // The shown ticket's criteria, read once.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!shown || asked.current.has(shown)) return;
+    asked.current.add(shown);
+    fetchParsed(`/api/v1/sessions/criteria?${q}&ref=${encodeURIComponent(shown)}`, (v) =>
       CriteriaSchema.parse(v),
     )
-      .then((c) => setCriteria((x) => ({ ...x, [t.ref]: c })))
-      .catch(() => setCriteria((x) => ({ ...x, [t.ref]: "failed" })));
-  }, [t, q, criteria, s.review.deviations]);
+      .then((c) => setCriteria((x) => ({ ...x, [shown]: c })))
+      .catch(() => setCriteria((x) => ({ ...x, [shown]: "failed" })));
+  }, [shown, q]);
 
   const give = async (kind: "comment" | "ticket", ref: string) => {
     setStatus("");
     try {
-      onState(
-        SessionStateSchema.parse(
-          await send("POST", `/api/v1/sessions/feedback?${q}`, {
-            kind,
-            ref,
-            text: feedback.trim(),
-            ...(kind === "ticket" && { title: title.trim() }),
-          }),
-        ),
-      );
+      const r = await onPost(`/api/v1/sessions/feedback?${q}`, {
+        kind,
+        ref,
+        text: feedback.trim(),
+        ...(kind === "ticket" && { title: title.trim() }),
+      });
       setFeedback("");
       setTitle("");
-      setStatus(kind === "comment" ? `Commented on ${ref}.` : "Ticket created.");
+      setStatus(r.notice ?? (kind === "comment" ? `Commented on ${ref}.` : "Ticket created."));
     } catch (err) {
       setStatus((err as Error).message);
     }
@@ -155,8 +163,8 @@ export function ReviewPanel({
               )}
               {c && c !== "failed" && c.criteria.length > 0 && (
                 <ul className="flex flex-col gap-0.5 text-sm">
-                  {c.criteria.map((x) => (
-                    <li key={x.text} className="flex gap-2">
+                  {c.criteria.map((x, i) => (
+                    <li key={i} className="flex gap-2">
                       <span aria-hidden="true" className={x.done ? "text-ok-ink" : "text-warn-ink"}>
                         {x.done ? "✓" : "○"}
                       </span>
