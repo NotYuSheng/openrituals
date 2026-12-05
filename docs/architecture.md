@@ -568,7 +568,10 @@ someone's standup day is "off" in the record (never missed), gets no reminder, a
 as off.
 
 Retros and sprint sessions follow the team's cadence too: every N sprints (1 by default), on
-the sprint's last day or a weekday of its last week. Counting goes on from the last sprint that
+the sprint's last day, a weekday of its last week, or the first day of the next sprint (#242:
+the next milestone's start date, else the first working day after the sprint ends). A session
+a lead schedules for a particular day is held then, whatever the cadence says, and a retro on
+the session's day moves with it; Today's "Next: …" and the prep checklist follow that date. Counting goes on from the last sprint that
 had one (a retro opened, a session run), so a skipped sprint doesn't shift the rhythm.
 `GET /api/v1/rituals/next` says when each is next due; the Retro and Sprint session pages show
 it.

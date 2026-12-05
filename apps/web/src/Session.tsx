@@ -10,6 +10,7 @@ import {
   HOURS_PER_DAY,
   type Milestone,
   MilestonesResponseSchema,
+  NextRitualsSchema,
   OUTCOME_NAMES,
   type SessionState,
   SessionStateSchema,
@@ -124,10 +125,26 @@ export function SessionSection({ group }: { group: string }) {
   }, [wanted, done, milestones]);
 
   useEffect(() => {
-    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
-      .then((v) => {
+    const today = localToday();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    Promise.all([
+      fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v)),
+      // The sprint whose session is next (#242): on the next sprint's first day it's the one
+      // just ended, not the one starting. A help: without it, the current sprint.
+      fetchParsed(
+        `/api/v1/rituals/next?${new URLSearchParams({ group, today, timeZone: tz })}`,
+        (v) => NextRitualsSchema.parse(v),
+      ).catch(() => null),
+    ])
+      .then(([v, next]) => {
         setMilestones(v.milestones);
-        setMilestone(currentSprint(v.milestones, localToday())?.id ?? v.milestones[0]?.id ?? "");
+        const due = next?.session?.milestone.id;
+        setMilestone(
+          (due && v.milestones.some((m) => m.id === due) ? due : null) ??
+            currentSprint(v.milestones, today)?.id ??
+            v.milestones[0]?.id ??
+            "",
+        );
       })
       .catch((err: Error) => setError(err.message));
   }, [g]);
@@ -236,7 +253,11 @@ export function SessionSection({ group }: { group: string }) {
             <NextRitualLine
               group={group}
               kind="session"
-              version={s ? `${s.milestone.id}:${s.itemStartedAt ?? ""}:${s.notes.length > 0}` : ""}
+              version={
+                s
+                  ? `${s.milestone.id}:${s.itemStartedAt ?? ""}:${s.notes.length > 0}:${s.scheduledAt ?? ""}`
+                  : ""
+              }
             />
           )}
         </div>

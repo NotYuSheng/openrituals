@@ -7,11 +7,11 @@ delivered against the plan, **decide** what happens to unfinished work, hold the
 **refine** the next sprint's tickets, and **plan**. Doing them together, with the prep done
 beforehand, keeps the whole thing to about two hours.
 
-|              |                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------ |
-| **Who**      | The whole team; stakeholders join the review if they can                             |
-| **When**     | At the end of each sprint (the team's cadence sets the day)                          |
-| **How long** | About 2 hours: review 20, decisions 10, retro 30, refinement 20, planning 30 minutes |
+|              |                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Who**      | The whole team; stakeholders join the review if they can                                                                                          |
+| **When**     | At the end of a sprint or the first day of the next (Team settings); when it has to move, the lead schedules it for another day and Today follows |
+| **How long** | About 2 hours: review 20, decisions 10, retro 30, refinement 20, planning 30 minutes                                                              |
 
 ## Before you start
 

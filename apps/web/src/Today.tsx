@@ -188,15 +188,17 @@ function useTodoExtras(group: string, active: boolean, today: string) {
       .then(mine((v: { drafts: unknown[] }) => setDrafts(v.drafts.length)))
       .catch(() => n === seq.current && setFailed(true));
     if (group) {
-      fetchParsed(`/api/v1/rituals/next?group=${encodeURIComponent(group)}`, (v) =>
-        NextRitualsSchema.parse(v),
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      fetchParsed(
+        `/api/v1/rituals/next?${new URLSearchParams({ group, today, timeZone: tz })}`,
+        (v) => NextRitualsSchema.parse(v),
       )
         .then(mine(setNext))
         .catch(() => n === seq.current && setNext(null));
       // Getting ready for the next ritual (#204); a failure only leaves it out.
       const p = ++prepSeq.current;
       const ours = () => p === prepSeq.current && groupNow.current === group;
-      fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today })}`, (v) =>
+      fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today, timeZone: tz })}`, (v) =>
         PrepSchema.parse(v),
       )
         .then((v) => ours() && setPrep(v))
