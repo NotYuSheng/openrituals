@@ -33,14 +33,26 @@ export interface AuditFilters {
   to: string;
 }
 
+/** Midnight at the start of a YYYY-MM-DD day, in the viewer's time zone. */
+const localDayStart = (day: string) => {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1);
+};
+
 /** The audit API's query for a team and filters, without the format. */
 export function auditQuery(group: string, f: AuditFilters): URLSearchParams {
   const q = new URLSearchParams({ group });
   if (f.made) q.set("made", f.made);
   if (f.person.trim()) q.set("person", f.person.trim());
   if (f.outcome) q.set("outcome", f.outcome);
-  if (f.from) q.set("from", f.from);
-  if (f.to) q.set("to", f.to);
+  // Days in the viewer's time zone, as the list shows times: from the start of From to the
+  // end of To.
+  if (f.from) q.set("from", localDayStart(f.from).toISOString());
+  if (f.to) {
+    const end = localDayStart(f.to);
+    end.setDate(end.getDate() + 1);
+    q.set("to", end.toISOString());
+  }
   return q;
 }
 
@@ -214,7 +226,8 @@ export function AuditPage({ group }: { group: string }) {
       )}
       {data?.more && (
         <p className="text-sm text-muted-foreground">
-          Showing the newest {data.entries.length}. Narrow the dates, or export, to see more.
+          Showing the newest {data.entries.length}. Narrow the dates to see older ones; Export CSV
+          gives up to the newest 10,000.
         </p>
       )}
     </section>

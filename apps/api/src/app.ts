@@ -142,7 +142,15 @@ export function createApp(deps: AppDeps) {
 
   // Before sign-in, so writes the sign-in middleware refuses are recorded too (#32).
   const audit = deps.audit ?? new MemoryAuditStore();
-  app.use("*", auditWrites(app, audit, deps.now));
+  const availabilityForAudit = deps.availability;
+  app.use(
+    "*",
+    auditWrites(app, audit, deps.now, async (session, group) =>
+      availabilityForAudit
+        ? (await availabilityForAudit.directory.team(session, group)).team.group.path
+        : null,
+    ),
+  );
   app.use(
     "*",
     sessionMiddleware(

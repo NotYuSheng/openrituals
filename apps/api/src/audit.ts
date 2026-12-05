@@ -10,6 +10,7 @@ import {
 import { createMiddleware } from "hono/factory";
 import type { Sql } from "postgres";
 import type { AuthVariables } from "./auth/routes.js";
+import type { Session } from "./auth/sessions.js";
 import { json, unauthenticated } from "./http.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import { errors, groupParam, plainFail, stored } from "./team/routes.js";
@@ -112,12 +113,18 @@ export class PgAuditStore implements AuditStore {
   }
 }
 
+/** Entries an in-memory store keeps (no database: tests and demos). */
+const MEMORY_CAP = 10_000;
+
 export class MemoryAuditStore implements AuditStore {
   readonly #entries: (StoredAuditEntry & { id: string })[] = [];
   #next = 1;
 
   async add(e: StoredAuditEntry) {
     this.#entries.push({ ...e, id: String(this.#next++) });
+    // Without a database nothing prunes it: keep the newest, so memory stays bounded.
+    if (this.#entries.length > MEMORY_CAP)
+      this.#entries.splice(0, this.#entries.length - MEMORY_CAP);
   }
 
   async list(f: AuditFilter) {
@@ -155,6 +162,9 @@ export function outcomeOf(status: number): AuditOutcome {
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** Longest a write's answer waits for its audit entry; past it the entry is still tried. */
+const RECORD_WAIT_MS = 2_000;
+
 /**
  * Records every write under /api/v1 once it's answered. Registered before the sign-in
  * middleware, so writes it refuses (a read-only token) are recorded too. A failure to record
@@ -164,6 +174,11 @@ export function auditWrites(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   store: AuditStore,
   now: () => Date = () => new Date(),
+  /**
+   * The team's path for a ?group= the person really belongs to, else null: an entry is filed
+   * under a team only when its writer is in it, so nobody can add to another team's log.
+   */
+  teamOf: (session: Session, group: string) => Promise<string | null> = async () => null,
 ) {
   /** Route summaries in the spec, as the action's words. Built on first use. */
   let actions: { method: string; match: RegExp; summary: string }[] | null = null;
@@ -194,6 +209,13 @@ export function auditWrites(
     if (!session) return; // nobody to trace it to (not signed in)
     const status = c.res.status;
     const via = session.via;
+    const asked = c.req.query("group");
+    // Recording is bounded in time: a slow database or GitLab never holds the answer for long.
+    const record = async () => {
+      const group =
+        c.get("auditGroup") ?? (asked ? await teamOf(session, asked).catch(() => null) : null);
+      await store.add({ ...entry, group });
+    };
     const entry: StoredAuditEntry = {
       at: now().toISOString(),
       gitlabUserId: session.gitlabUserId,
@@ -201,18 +223,26 @@ export function auditWrites(
       via: via?.kind ?? "browser",
       agent: via?.name ?? null,
       tokenId: via?.id ?? null,
-      group: c.get("auditGroup") ?? c.req.query("group") ?? null,
+      group: null,
       method,
       path: c.req.path,
       action: actionOf(method, c.req.path),
       status,
-      outcome: outcomeOf(status),
+      outcome: c.get("auditOutcome") ?? outcomeOf(status),
       detail: c.get("auditDetail")?.slice(0, 500) ?? null,
     };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await store.add(entry);
+      await Promise.race([
+        record(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timed out")), RECORD_WAIT_MS);
+        }),
+      ]);
     } catch (err) {
       console.error("Recording an audit entry failed:", (err as Error).message);
+    } finally {
+      clearTimeout(timer);
     }
   });
 }
@@ -221,7 +251,7 @@ export function auditWrites(
 const PAGE = 500;
 const EXPORT = 10_000;
 
-const day = z.iso.date().meta({ example: "2026-12-01" });
+const instant = z.iso.datetime({ offset: true }).meta({ example: "2026-11-30T16:00:00Z" });
 
 const listRoute = createRoute({
   method: "get",
@@ -241,8 +271,10 @@ const listRoute = createRoute({
         .optional()
         .meta({ description: "agents: only with a token; people: only from a browser" }),
       outcome: z.enum(AUDIT_OUTCOMES).optional(),
-      from: day.optional().meta({ description: "First day (UTC), inclusive" }),
-      to: day.optional().meta({ description: "Last day (UTC), inclusive" }),
+      from: instant.optional().meta({
+        description: "From this moment, inclusive (e.g. the start of a day in your time zone)",
+      }),
+      to: instant.optional().meta({ description: "Up to this moment, exclusive" }),
       format: z.enum(["json", "csv"]).default("json"),
     }),
   },
@@ -270,12 +302,17 @@ export function registerAuditRoutes(
       let lead = false;
       let group: string | undefined;
       if (q.group) {
-        if (!deps.availability) return c.json(unauthenticated, 401);
+        if (!deps.availability) {
+          return c.json(
+            { error: "not_configured", message: "Teams aren't set up on this instance" },
+            503,
+          );
+        }
         const { team, me } = await deps.availability.directory.team(session, q.group);
         lead = me.lead;
         group = team.group.path;
       }
-      const to = q.to ? new Date(Date.parse(`${q.to}T00:00:00Z`) + 86_400_000) : undefined;
+
       const limit = q.format === "csv" ? EXPORT : PAGE;
       const entries = await stored(
         deps.store.list({
@@ -284,8 +321,8 @@ export function registerAuditRoutes(
           ...(lead && q.person && { username: q.person }),
           ...(q.made && { made: q.made }),
           ...(q.outcome && { outcome: q.outcome }),
-          ...(q.from && { from: new Date(`${q.from}T00:00:00Z`) }),
-          ...(to && { to }),
+          ...(q.from && { from: new Date(q.from) }),
+          ...(q.to && { to: new Date(q.to) }),
           limit: limit + 1,
         }),
       );
@@ -296,6 +333,8 @@ export function registerAuditRoutes(
         return c.body(auditCsv(shown), 200, {
           "content-type": "text/csv; charset=utf-8",
           "content-disposition": `attachment; filename="${name}"`,
+          // Only the newest EXPORT entries: say so, so a review knows it's incomplete.
+          ...(more && { "x-audit-truncated": String(EXPORT) }),
         });
       }
       return c.json({ entries: shown, lead, more }, 200);

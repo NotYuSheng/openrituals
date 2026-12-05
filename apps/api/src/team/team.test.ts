@@ -1686,6 +1686,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       result: "This team doesn't let agents post to its chat any more",
     });
     expect(chat).toHaveLength(0);
+    // The log says it failed, though the answer was a 200.
+    const [entry] = (await (await as("jordan").get("/api/v1/audit?group=my-team")).json()).entries;
+    expect(entry).toMatchObject({ status: 200, outcome: "failed" });
+    expect(entry.detail).toContain(
+      "failed, This team doesn't let agents post to its chat any more",
+    );
   });
 
   it("records every write by person and agent, for leads to filter and export (#32)", async () => {
@@ -1719,7 +1725,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(rows).toEqual([
       "sam browser - PUT done",
       "jordan token claude-code PUT refused",
-      "jordan token claude-code PUT done",
+      "jordan token claude-code PUT drafted",
       "jordan browser - PATCH done",
       "jordan browser - PATCH done", // agentSetup's chat webhook
     ]);
@@ -1732,6 +1738,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // Filters: agents only, one person, an outcome.
     const agents = await (await as("jordan").get("/api/v1/audit?group=my-team&made=agents")).json();
     expect(agents.entries).toHaveLength(2);
+    expect(agents.entries[1].detail).toBe("drafted: chat post, comment on my-team/core#1");
+    // A ?group= its writer isn't in files nothing under that team.
+    await as("sam").send("POST", "/api/v1/tokens?group=someone-elses-team", {
+      name: "x",
+      scopes: ["read"],
+    });
+    const mine = await (await as("sam").get("/api/v1/audit")).json();
+    expect(mine.entries[0]).toMatchObject({ path: "/api/v1/tokens", group: null });
     const sam = await (await as("jordan").get("/api/v1/audit?group=my-team&person=sam")).json();
     expect(sam.entries.map((e: { username: string }) => e.username)).toEqual(["sam"]);
     const refused = await (

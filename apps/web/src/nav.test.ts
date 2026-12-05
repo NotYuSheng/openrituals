@@ -1,5 +1,6 @@
 import type { Draft } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
+import { auditQuery } from "./Audit.js";
 import { changeLink } from "./Inbox.js";
 import { pageHref, pageOf, readGroup, SECTIONS, sectionOf } from "./nav.js";
 
@@ -80,5 +81,22 @@ describe("draft change links", () => {
     expect(changeLink(draft({ page: "retro", milestone: null, retro: "r1" }))?.href).toBe(
       "/rituals/retro?group=my-team&retro=r1",
     );
+  });
+});
+
+describe("audit filters", () => {
+  it("asks for whole days in the viewer's time zone", () => {
+    const q = auditQuery("my-team", {
+      made: "agents",
+      person: " sam ",
+      outcome: "",
+      from: "2026-12-05",
+      to: "2026-12-05",
+    });
+    expect(q.get("made")).toBe("agents");
+    expect(q.get("person")).toBe("sam");
+    expect(q.has("outcome")).toBe(false);
+    expect(new Date(q.get("from") ?? "").getTime()).toBe(new Date(2026, 11, 5).getTime());
+    expect(new Date(q.get("to") ?? "").getTime()).toBe(new Date(2026, 11, 6).getTime());
   });
 });

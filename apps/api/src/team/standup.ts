@@ -635,6 +635,19 @@ export function registerStandupRoutes(
         input.share.chat ? await refContext(session, team.group, saved.tickets) : undefined,
         await drafting(session, team, input.share),
       );
+      // For the audit log (#32): the standup is saved either way; say what became of sharing.
+      const items = [
+        ...(shared.chat ? [{ what: "chat post", ...shared.chat }] : []),
+        ...shared.comments.map((x) => ({ what: `comment on ${x.ref}`, ...x })),
+      ];
+      const drafted = items.filter((x) => x.draftId).map((x) => x.what);
+      const notShared = items.filter((x) => !x.ok && !x.draftId).map((x) => x.what);
+      if (drafted.length) c.set("auditOutcome", "drafted");
+      const said = [
+        ...(drafted.length ? [`drafted: ${drafted.join(", ")}`] : []),
+        ...(notShared.length ? [`not shared: ${notShared.join(", ")}`] : []),
+      ];
+      if (said.length) c.set("auditDetail", said.join("; "));
       return c.json({ ...saved, shared }, 200);
     } catch (err) {
       const f = plainFail(err);

@@ -717,6 +717,8 @@ export function registerDraftRoutes(
         sent = { outcome: "retry", result: "Something went wrong sending it; try again" };
       }
       if (sent.outcome === "changed") {
+        c.set("auditOutcome", "refused");
+        c.set("auditDetail", `${d.title}: not sent, it changed since it was seen`);
         await stored(drafts.repreview(d.id, sent.preview ?? d.preview, sent.result));
         return c.json(
           present({
@@ -729,11 +731,14 @@ export function registerDraftRoutes(
         );
       }
       if (sent.outcome === "retry") {
+        c.set("auditOutcome", "failed");
+        c.set("auditDetail", `${d.title}: not sent yet (still waiting), ${sent.result}`);
         // Not sent: it stays waiting, with why, for another try.
         await stored(drafts.release(d.id, sent.result));
         return c.json(present({ ...d, status: "pending", result: sent.result }), 200);
       }
       const status = sent.outcome === "sent" ? "approved" : "failed";
+      if (status === "failed") c.set("auditOutcome", "failed");
       c.set(
         "auditDetail",
         `${d.title}: ${status === "approved" ? "sent" : "failed"}, ${sent.result}`,

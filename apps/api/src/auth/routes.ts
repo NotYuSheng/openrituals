@@ -30,6 +30,8 @@ export type AuthVariables = {
   /** For the audit log (#32): more on what a write was, and its team when not in ?group=. */
   auditDetail?: string;
   auditGroup?: string;
+  /** How it really ended, when the status alone would say otherwise (a 200 that sent nothing). */
+  auditOutcome?: "done" | "drafted" | "refused" | "failed";
 };
 
 interface OAuthState {

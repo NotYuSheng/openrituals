@@ -18,3 +18,4 @@ compose.override.yaml
 
 # A local run of the GitLab API probe; the recorded results are named per edition
 scripts/gitlab-probe/results-local*.txt
+ui-audit/
