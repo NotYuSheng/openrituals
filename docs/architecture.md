@@ -558,5 +558,27 @@ had one (a retro opened, a session run), so a skipped sprint doesn't shift the r
 `GET /api/v1/rituals/next` says when each is next due; the Retro and Sprint session pages show
 it.
 
-Standup settings, retro and session cadence, who counts as a person, and other people's standup
-days change only from a signed-in browser by a lead; an API token gets 403 `browser_only`.
+### Getting ready for the next ritual
+
+In the working days before the next retro or sprint session (2 by default), Today shows a
+checklist for getting ready (#204), which each person ticks off on their own: prep done
+beforehand keeps the session short. The suggested items follow common end-of-sprint practice:
+
+- everyone: bring your tickets' status up to date (dropped work is closed with a comment,
+  never done), write your retro notes, check your actions from the last retro are done, be
+  ready to show finished tickets against their acceptance criteria, comment on and roughly
+  estimate next sprint's tickets, add time off for the next sprint;
+- leads: refine the backlog (acceptance criteria, estimate, priority), draft the next sprint
+  goal, invite stakeholders to the review or plan a written summary.
+
+Each item says who it's for and, where OpenRituals has a page for it (your tickets, the retro,
+Availability, Planning, the sprint session), links there. Ticking is always the person's own.
+A lead changes the list and the number of days in Team settings; an empty list turns it off.
+Ticks are kept per person per sprint (`prep_ticks`), against each item's ID, so rewording an
+item keeps them. Until everything is ticked the card counts in Today's "things need you"; done,
+it folds to one line. `GET /api/v1/prep` gives your checklist for the next ritual (with
+`shown` for whether it's in its days), and `PUT /api/v1/prep/ticks` ticks one item of it;
+only the next ritual's sprint and your own items (leads' items for leads) can be ticked.
+
+Standup settings, retro and session cadence, the prep checklist, who counts as a person, and
+other people's standup days change only from a signed-in browser by a lead; an API token gets 403 `browser_only`.

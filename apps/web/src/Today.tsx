@@ -17,6 +17,9 @@ import {
   type Notifications,
   NotificationsSchema,
   notificationSentence,
+  type Prep,
+  type PrepLink,
+  PrepSchema,
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
@@ -150,8 +153,9 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
  * ritual (for when everything's done). Refreshed when shown, when notifications are read, and
  * when the tab comes back.
  */
-function useTodoExtras(group: string, active: boolean) {
+function useTodoExtras(group: string, active: boolean, today: string) {
   const [unread, setUnread] = useState<Notifications | null>(null);
+  const [prep, setPrep] = useState<Prep | null>(null);
   const [drafts, setDrafts] = useState<number | null>(null);
   const [next, setNext] = useState<NextRituals | null>(null);
   const [failed, setFailed] = useState(false);
@@ -159,6 +163,7 @@ function useTodoExtras(group: string, active: boolean) {
   // Another team's answers never count for this one.
   useEffect(() => {
     setNext(null);
+    setPrep(null);
   }, [group]);
   const load = useCallback(() => {
     if (!active) return;
@@ -180,8 +185,14 @@ function useTodoExtras(group: string, active: boolean) {
       )
         .then(mine(setNext))
         .catch(() => n === seq.current && setNext(null));
+      // Getting ready for the next ritual (#204); a failure only leaves it out.
+      fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today })}`, (v) =>
+        PrepSchema.parse(v),
+      )
+        .then(mine(setPrep))
+        .catch(() => n === seq.current && setPrep(null));
     }
-  }, [group, active]);
+  }, [group, active, today]);
   useEffect(() => {
     load();
     if (!active) return;
@@ -194,7 +205,15 @@ function useTodoExtras(group: string, active: boolean) {
     };
   }, [active, load]);
   // Known once both have answered; until then nothing is said to be clear.
-  return { unread, drafts: drafts ?? 0, next, loaded: unread !== null && drafts !== null, failed };
+  return {
+    unread,
+    drafts: drafts ?? 0,
+    next,
+    prep,
+    setPrep,
+    loaded: unread !== null && drafts !== null,
+    failed,
+  };
 }
 
 export function TodayPage({
@@ -358,7 +377,7 @@ export function TodayPage({
   const asks = feed && me ? asksFor(feed, me.username, today) : [];
   // Today's to-do list (#189).
   const shown = page === "today" || page === "standup";
-  const extras = useTodoExtras(group, dashboard && shown);
+  const extras = useTodoExtras(group, dashboard && shown, today);
   // Coming back (by a link too, not only Back): what you opened or answered meanwhile is done.
   const wasShown = useRef(shown);
   useEffect(() => {
@@ -413,7 +432,10 @@ export function TodayPage({
     standupState === "due",
     today,
   );
+  // The checklist for the next ritual counts until everything on it is ticked (#204).
+  const prepLeft = Boolean(extras.prep?.shown && extras.prep.items.some((i) => !i.done));
   const left =
+    (prepLeft ? 1 : 0) +
     (standupState === "due" ? 1 : 0) +
     asksLeft.length +
     unreadCount +
@@ -707,6 +729,9 @@ export function TodayPage({
                 </ul>
               </TodoCard>
             )}
+            {todo && extras.prep?.shown && (
+              <PrepCard prep={extras.prep} group={group} today={today} onChange={extras.setPrep} />
+            )}
             {todo && extras.loaded && !extras.failed && left === 0 && (
               <div className="rounded-xl border border-border bg-card px-4 py-5 text-center">
                 <p className="text-lg font-semibold">All clear</p>
@@ -774,6 +799,119 @@ export function TodayPage({
 }
 
 /** A card in Today's list (#189): what's waiting, a few lines, and where to deal with it. */
+/** Where each prep item is done (#204). */
+const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
+  tickets: { page: "roadmap", name: "your tickets" },
+  retro: { page: "retro", name: "the retro" },
+  availability: { page: "availability", name: "Availability" },
+  planning: { page: "planning", name: "Planning" },
+  session: { page: "session", name: "the sprint session" },
+};
+
+/**
+ * Getting ready for the next retro or sprint session (#204): a checklist each person ticks off
+ * in the days before it. Done, it folds to one line; the list is still there to look at.
+ */
+function PrepCard({
+  prep,
+  group,
+  today,
+  onChange,
+}: {
+  prep: Prep;
+  group: string;
+  today: string;
+  onChange: (p: Prep) => void;
+}) {
+  const id = useId();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ritual = prep.ritual;
+  if (!ritual) return null;
+  const done = prep.items.filter((i) => i.done).length;
+  const all = done === prep.items.length;
+  const when = ritual.date === today ? "today" : `on ${longDay(ritual.date)}`;
+  const tick = async (item: string, value: boolean) => {
+    setBusy(item);
+    setError(null);
+    try {
+      onChange(
+        PrepSchema.parse(
+          await send("PUT", `/api/v1/prep/ticks?${new URLSearchParams({ group, today })}`, {
+            milestone: ritual.milestone.id,
+            item,
+            done: value,
+          }),
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const list = (
+    <ul className="flex flex-col">
+      {prep.items.map((i) => (
+        <li key={i.id} className="flex flex-wrap items-center gap-x-3">
+          <CheckRow checked={i.done} disabled={busy !== null} onChange={(v) => void tick(i.id, v)}>
+            {i.text}
+            {i.who === "leads" && <span className="text-muted-foreground"> (leads)</span>}
+          </CheckRow>
+          {i.link && (
+            <a
+              href={pageHref(PREP_PAGE[i.link].page, group)}
+              className="inline-flex min-h-11 items-center text-sm text-primary underline"
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                openPage(PREP_PAGE[i.link as PrepLink].page, group);
+              }}
+            >
+              Open {PREP_PAGE[i.link].name}
+            </a>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3.5"
+    >
+      <h3 id={id} className="font-bold">
+        {all ? (
+          <>
+            <span aria-hidden="true">✓ </span>Ready for the {ritual.name.toLowerCase()} {when}
+          </>
+        ) : (
+          `Get ready for the ${ritual.name.toLowerCase()} ${when} (${ritual.milestone.title})`
+        )}
+      </h3>
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {done} of {prep.items.length} done
+        {all ? "." : ": prep done on your own beforehand keeps the session short."}
+      </p>
+      {all ? (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
+            Show the checklist
+          </summary>
+          <div className="max-w-[75ch]">{list}</div>
+        </details>
+      ) : (
+        <div className="max-w-[75ch]">{list}</div>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /**
  * Your next standup day's update (#214): written ahead (with Edit and Delete), or an offer to
  * write it now.

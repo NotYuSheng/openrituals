@@ -1,8 +1,15 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { type DatedSprint, NextRitualsSchema, nextRitual } from "@openrituals/shared";
+import {
+  type DatedSprint,
+  type NextRituals,
+  NextRitualsSchema,
+  nextRitual,
+} from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
 import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
+import type { Team } from "./directory.js";
 import { settingsOf } from "./health.js";
 import { ownMilestone } from "./planning.js";
 import type { RetroStore } from "./retro-store.js";
@@ -43,50 +50,8 @@ export function registerCadenceRoutes(
     const today = asked ?? clock().toISOString().slice(0, 10);
     try {
       const { team } = await availability.directory.team(session, group);
-      const [settings, milestones, retros] = await Promise.all([
-        settingsOf(availability, team),
-        sprints.milestones(session, group),
-        deps.retros ? stored(deps.retros.list(team.group.id)) : Promise.resolve([]),
-      ]);
-      // The team's own sprints: a parent group's release milestone isn't one.
-      const dated: DatedSprint[] = milestones.data
-        .filter((m): m is typeof m & { dueDate: string } => Boolean(m.dueDate))
-        .filter((m) => ownMilestone(m, team.group.path))
-        .map((m) => ({ id: m.id, title: m.title, startDate: m.startDate, dueDate: m.dueDate }))
-        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-      // A session counts as held once it was run: an item started, notes or decisions.
-      // The same sprints for both: recent ones and those ahead (planned early counts only once
-      // its date has passed, see nextRitual).
-      const checked = [
-        ...dated.filter((s) => s.dueDate < today).slice(-LOOK_BACK),
-        ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
-      ];
-      const inRange = new Set(checked.map((s) => s.id));
-      const sessions = await Promise.all(
-        checked.map(async (s) => {
-          const st = await stored(availability.store.getSession(team.group.id, s.id));
-          const ran = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
-          return ran ? s.id : null;
-        }),
-      );
-      const { cadence } = settings;
       return c.json(
-        {
-          retro: nextRitual({
-            sprints: dated,
-            held: new Set(retros.map((r) => r.milestoneId).filter((id) => inRange.has(id))),
-            every: cadence.retroEvery,
-            day: cadence.retroDay,
-            today,
-          }),
-          session: nextRitual({
-            sprints: dated,
-            held: new Set(sessions.filter((s): s is string => s !== null)),
-            every: cadence.sessionEvery,
-            day: cadence.sessionDay,
-            today,
-          }),
-        },
+        await nextRituals({ ...deps, availability, sprints }, session, team, today),
         200,
       );
     } catch (err) {
@@ -94,4 +59,61 @@ export function registerCadenceRoutes(
       return c.json(f.body, f.status);
     }
   });
+}
+
+/**
+ * When the next retro and sprint session are due, by the team's cadence (#133); also what the
+ * prep checklist (#204) is for.
+ */
+export async function nextRituals(
+  deps: { availability: AvailabilityDeps; sprints: SprintService; retros: RetroStore | null },
+  session: Session,
+  team: Team,
+  today: string,
+): Promise<NextRituals> {
+  const { availability, sprints } = deps;
+  const group = team.group.path;
+  const [settings, milestones, retros] = await Promise.all([
+    settingsOf(availability, team),
+    sprints.milestones(session, group),
+    deps.retros ? stored(deps.retros.list(team.group.id)) : Promise.resolve([]),
+  ]);
+  // The team's own sprints: a parent group's release milestone isn't one.
+  const dated: DatedSprint[] = milestones.data
+    .filter((m): m is typeof m & { dueDate: string } => Boolean(m.dueDate))
+    .filter((m) => ownMilestone(m, team.group.path))
+    .map((m) => ({ id: m.id, title: m.title, startDate: m.startDate, dueDate: m.dueDate }))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // A session counts as held once it was run: an item started, notes or decisions.
+  // The same sprints for both: recent ones and those ahead (planned early counts only once
+  // its date has passed, see nextRitual).
+  const checked = [
+    ...dated.filter((s) => s.dueDate < today).slice(-LOOK_BACK),
+    ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
+  ];
+  const inRange = new Set(checked.map((s) => s.id));
+  const sessions = await Promise.all(
+    checked.map(async (s) => {
+      const st = await stored(availability.store.getSession(team.group.id, s.id));
+      const ran = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
+      return ran ? s.id : null;
+    }),
+  );
+  const { cadence } = settings;
+  return {
+    retro: nextRitual({
+      sprints: dated,
+      held: new Set(retros.map((r) => r.milestoneId).filter((id) => inRange.has(id))),
+      every: cadence.retroEvery,
+      day: cadence.retroDay,
+      today,
+    }),
+    session: nextRitual({
+      sprints: dated,
+      held: new Set(sessions.filter((s): s is string => s !== null)),
+      every: cadence.sessionEvery,
+      day: cadence.sessionDay,
+      today,
+    }),
+  };
 }

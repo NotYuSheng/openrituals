@@ -1708,6 +1708,9 @@
           },
           "assist": {
             "$ref": "#/components/schemas/AssistSettings"
+          },
+          "prep": {
+            "$ref": "#/components/schemas/PrepSettings"
           }
         }
       },
@@ -2217,6 +2220,186 @@
           "standups": false,
           "includeNames": false
         }
+      },
+      "PrepSettings": {
+        "type": "object",
+        "properties": {
+          "daysBefore": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "default": 2,
+            "description": "Working days before the next retro or sprint session that the checklist shows"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrepItem"
+            },
+            "maxItems": 20,
+            "default": [
+              {
+                "id": "ticket-status",
+                "text": "Bring each of your tickets' status up to date (dropped work is closed with a comment, never marked done)",
+                "who": "everyone",
+                "link": "tickets"
+              },
+              {
+                "id": "retro-notes",
+                "text": "Write your retro notes: what went well, what went badly, what we can do better",
+                "who": "everyone",
+                "link": "retro"
+              },
+              {
+                "id": "retro-actions",
+                "text": "Check the actions you took on at the last retro are done",
+                "who": "everyone",
+                "link": "retro"
+              },
+              {
+                "id": "demo-ready",
+                "text": "Be ready to show your finished tickets against their acceptance criteria, and what's left and why",
+                "who": "everyone",
+                "link": "tickets"
+              },
+              {
+                "id": "next-estimates",
+                "text": "Comment on and roughly estimate your tickets for the next sprint",
+                "who": "everyone",
+                "link": "planning"
+              },
+              {
+                "id": "time-off",
+                "text": "Add your time off and part-time days for the next sprint",
+                "who": "everyone",
+                "link": "availability"
+              },
+              {
+                "id": "backlog-ready",
+                "text": "Refine the backlog: next sprint's tickets have acceptance criteria, an estimate and a priority",
+                "who": "leads",
+                "link": "planning"
+              },
+              {
+                "id": "goal-draft",
+                "text": "Draft the next sprint goal",
+                "who": "leads",
+                "link": "planning"
+              },
+              {
+                "id": "stakeholders",
+                "text": "Invite stakeholders to the review, or plan a written summary for them",
+                "who": "leads",
+                "link": null
+              }
+            ],
+            "description": "The checklist, in order; empty turns it off"
+          }
+        },
+        "default": {
+          "daysBefore": 2,
+          "items": [
+            {
+              "id": "ticket-status",
+              "text": "Bring each of your tickets' status up to date (dropped work is closed with a comment, never marked done)",
+              "who": "everyone",
+              "link": "tickets"
+            },
+            {
+              "id": "retro-notes",
+              "text": "Write your retro notes: what went well, what went badly, what we can do better",
+              "who": "everyone",
+              "link": "retro"
+            },
+            {
+              "id": "retro-actions",
+              "text": "Check the actions you took on at the last retro are done",
+              "who": "everyone",
+              "link": "retro"
+            },
+            {
+              "id": "demo-ready",
+              "text": "Be ready to show your finished tickets against their acceptance criteria, and what's left and why",
+              "who": "everyone",
+              "link": "tickets"
+            },
+            {
+              "id": "next-estimates",
+              "text": "Comment on and roughly estimate your tickets for the next sprint",
+              "who": "everyone",
+              "link": "planning"
+            },
+            {
+              "id": "time-off",
+              "text": "Add your time off and part-time days for the next sprint",
+              "who": "everyone",
+              "link": "availability"
+            },
+            {
+              "id": "backlog-ready",
+              "text": "Refine the backlog: next sprint's tickets have acceptance criteria, an estimate and a priority",
+              "who": "leads",
+              "link": "planning"
+            },
+            {
+              "id": "goal-draft",
+              "text": "Draft the next sprint goal",
+              "who": "leads",
+              "link": "planning"
+            },
+            {
+              "id": "stakeholders",
+              "text": "Invite stakeholders to the review, or plan a written summary for them",
+              "who": "leads",
+              "link": null
+            }
+          ]
+        }
+      },
+      "PrepItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "Stable ID; ticks are kept against it",
+            "example": "retro-notes"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "who": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "leads"
+            ],
+            "description": "Who it's for: everyone, or the team's leads only"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tickets",
+              "retro",
+              "availability",
+              "planning",
+              "session",
+              null
+            ],
+            "description": "Where it's done in OpenRituals, if anywhere"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "who",
+          "link"
+        ]
       },
       "RagLevel": {
         "type": "string",
@@ -2812,6 +2995,26 @@
               "includeNames": {
                 "type": "boolean",
                 "description": "Send people's names to the model; otherwise they're replaced (Person A…)"
+              }
+            },
+            "additionalProperties": false
+          },
+          "prep": {
+            "type": "object",
+            "properties": {
+              "daysBefore": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "Working days before the next retro or sprint session that the checklist shows"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PrepItem"
+                },
+                "maxItems": 20,
+                "description": "The checklist, in order; empty turns it off"
               }
             },
             "additionalProperties": false
@@ -3915,6 +4118,150 @@
           "milestone",
           "date",
           "every"
+        ]
+      },
+      "Prep": {
+        "type": "object",
+        "properties": {
+          "ritual": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "retro",
+                  "session"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "example": "Retro"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "date",
+              "milestone"
+            ],
+            "description": "The next retro or sprint session; null when none is planned"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day the checklist shows (daysBefore working days before)"
+          },
+          "shown": {
+            "type": "boolean",
+            "description": "Whether it shows today"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+                  "description": "Stable ID; ticks are kept against it",
+                  "example": "retro-notes"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "who": {
+                  "type": "string",
+                  "enum": [
+                    "everyone",
+                    "leads"
+                  ],
+                  "description": "Who it's for: everyone, or the team's leads only"
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "tickets",
+                    "retro",
+                    "availability",
+                    "planning",
+                    "session",
+                    null
+                  ],
+                  "description": "Where it's done in OpenRituals, if anywhere"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "who",
+                "link",
+                "done"
+              ]
+            },
+            "description": "Your items (leads' items only for leads), with what you've ticked"
+          }
+        },
+        "required": [
+          "ritual",
+          "from",
+          "shown",
+          "items"
+        ]
+      },
+      "PrepTick": {
+        "type": "object",
+        "properties": {
+          "milestone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The sprint (milestone ID) it's for"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "milestone",
+          "item",
+          "done"
         ]
       },
       "PushStatus": {
@@ -10132,6 +10479,246 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NextRituals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prep": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Your checklist for getting ready for the next retro or sprint session (#204), with what you've ticked",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The checklist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prep"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prep/ticks": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Tick or untick one item of your prep checklist for the next ritual's sprint (#204)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepTick"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The checklist as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prep"
                 }
               }
             }
