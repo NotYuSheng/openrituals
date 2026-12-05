@@ -178,7 +178,7 @@ export function outcomeOf(status: number): AuditOutcome {
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Writes that only change the writer's own view, not team data: not worth an entry. */
-const NOT_AUDITED = new Set(["/api/v1/notifications/read"]);
+const NOT_AUDITED = new Set(["/api/v1/notifications/read", "/api/v1/standups/views"]);
 
 /** Longest a write's answer waits for its audit entry; past it the entry is still tried. */
 const RECORD_WAIT_MS = 2_000;

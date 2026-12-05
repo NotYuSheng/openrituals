@@ -665,6 +665,18 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("remembers when someone opened an update (#182)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const first = await store.viewStandup(11, 4, 3, "2026-11-24");
+    const second = await store.viewStandup(11, 4, 3, "2026-11-24");
+    expect(second >= first).toBe(true);
+    await store.viewStandup(11, 5, 3, "2026-11-24");
+    expect(await store.standupViews(11, 4, "2026-11-20", "2026-11-24")).toEqual([
+      { owner: 3, date: "2026-11-24", viewedAt: second },
+    ]);
+    expect(await store.standupViews(11, 4, "2026-11-25", "2026-11-30")).toEqual([]);
+  });
+
   it("edits an update's text and a reply, marking when (#178)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

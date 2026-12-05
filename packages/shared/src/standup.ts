@@ -147,6 +147,16 @@ export const StandupMarkSchema = z.enum(STANDUP_MARKS).meta({
 });
 export type StandupMark = z.infer<typeof StandupMarkSchema>;
 
+/** When someone last opened an update's page (#182). */
+export const StandupViewSchema = z
+  .object({
+    owner: z.number().int().meta({ description: "Whose update (GitLab user ID)" }),
+    date: z.iso.date(),
+    viewedAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "StandupView" });
+export type StandupView = z.infer<typeof StandupViewSchema>;
+
 export const StandupFeedSchema = z
   .object({
     group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
@@ -181,6 +191,10 @@ export const StandupFeedSchema = z
       .default([])
       .meta({ description: "Replies, help and seen on those updates (#146), oldest first" }),
     conversation: z.lazy(() => StandupConversationSchema),
+    views: z
+      .array(StandupViewSchema)
+      .default([])
+      .meta({ description: "When you last opened each update's page (#182)" }),
   })
   .meta({ id: "StandupFeed" });
 export type StandupFeed = z.infer<typeof StandupFeedSchema>;

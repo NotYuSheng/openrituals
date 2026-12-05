@@ -133,6 +133,28 @@ const unrespondRoute = createRoute({
   responses: { 204: { description: "Removed" }, ...errors },
 });
 
+const viewRoute = createRoute({
+  method: "post",
+  path: "/api/v1/standups/views",
+  tags: ["rituals"],
+  summary: "Record that you opened an update's page (#182): what's new to you is since then",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({ owner: z.number().int(), date: z.iso.date() }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: json(z.object({ viewedAt: z.iso.datetime({ offset: true }) }), "Recorded"),
+    ...errors,
+  },
+});
+
 const editReplyRoute = createRoute({
   method: "patch",
   path: "/api/v1/standups/responses/{id}",
@@ -578,12 +600,13 @@ export function registerStandupRoutes(
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
-      const [timeOff, holidays, entries, responses] = await stored(
+      const [timeOff, holidays, entries, responses, views] = await stored(
         Promise.all([
           availability.store.timeOff(scope, ids, from, day),
           availability.store.holidays(paths, own, from, day),
           availability.store.standups(team.group.id, from, day),
           availability.store.standupResponses(team.group.id, from, day),
+          availability.store.standupViews(team.group.id, me.gitlabUserId, from, day),
         ]),
       );
       const members = new Set(ids);
@@ -625,6 +648,7 @@ export function registerStandupRoutes(
             (r) => members.has(r.owner) && members.has(r.author),
           ),
           conversation: conversationOf(settings),
+          views,
         },
         200,
       );
@@ -845,6 +869,24 @@ export function registerStandupRoutes(
       return existing
         ? c.json(existing, 200)
         : c.json({ error: "conflict", message: "Try again" }, 409);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(viewRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const { owner, date } = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const viewedAt = await stored(
+        availability.store.viewStandup(team.group.id, me.gitlabUserId, owner, date),
+      );
+      return c.json({ viewedAt }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

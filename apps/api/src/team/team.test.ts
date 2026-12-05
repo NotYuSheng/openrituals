@@ -2287,6 +2287,37 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("remembers when you opened each update, for what's new to you (#182)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "Tests",
+      rag: "green",
+    });
+    const feed = async () =>
+      await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json();
+    const first = await feed();
+    expect(first.views).toEqual([]);
+    const sam = (first.people as { username: string; gitlabUserId: number }[]).find(
+      (p) => p.username === "sam",
+    )?.gitlabUserId;
+    const V = "/api/v1/standups/views?group=my-team";
+    const once = await (await as("jordan").send("POST", V, { owner: sam, date: day })).json();
+    expect((await feed()).views).toEqual([{ owner: sam, date: day, viewedAt: once.viewedAt }]);
+    // Opening it again moves the time; it's yours only; it isn't audited.
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await (await as("jordan").send("POST", V, { owner: sam, date: day })).json();
+    expect(again.viewedAt > once.viewedAt).toBe(true);
+    expect(
+      (await (await as("alex").get(`/api/v1/standups?group=my-team&today=${day}`)).json()).views,
+    ).toEqual([]);
+    const audited = (await (await as("jordan").get("/api/v1/audit")).json()).entries as {
+      path: string;
+    }[];
+    expect(audited.some((e) => e.path === "/api/v1/standups/views")).toBe(false);
+  });
+
   it("keeps what an edit leaves out, and today's status when an old day is edited (#178)", async () => {
     const { as, store } = await setup();
     const M = "gid://gitlab/Milestone/1";

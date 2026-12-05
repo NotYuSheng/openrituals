@@ -158,6 +158,15 @@ export interface AvailabilityStore {
   ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
+  /** When someone last opened each update's page in a team, from–to (#182). */
+  standupViews(
+    groupId: number,
+    viewer: number,
+    from: string,
+    to: string,
+  ): Promise<{ owner: number; date: string; viewedAt: string }[]>;
+  /** Records that someone opened an update's page now; returns when. */
+  viewStandup(groupId: number, viewer: number, owner: number, date: string): Promise<string>;
   /** Adds notifications (#173); one per person per response, an update's mention once a day. */
   addNotifications(list: readonly NewNotification[]): Promise<void>;
   /** Someone's notifications in every team, newest first. */
@@ -914,6 +923,27 @@ export class PgAvailabilityStore implements AvailabilityStore {
       : null;
   }
 
+  async standupViews(groupId: number, viewer: number, from: string, to: string) {
+    const rows = await this.sql<{ owner_id: string; date: string; viewed_at: Date }[]>`
+      select owner_id, date::text as date, viewed_at from standup_views
+      where group_id = ${groupId} and viewer_id = ${viewer}
+        and date between ${from}::date and ${to}::date`;
+    return rows.map((r) => ({
+      owner: Number(r.owner_id),
+      date: r.date,
+      viewedAt: r.viewed_at.toISOString(),
+    }));
+  }
+
+  async viewStandup(groupId: number, viewer: number, owner: number, date: string) {
+    const [row] = await this.sql<{ viewed_at: Date }[]>`
+      insert into standup_views (group_id, viewer_id, owner_id, date)
+      values (${groupId}, ${viewer}, ${owner}, ${date}::date)
+      on conflict (group_id, viewer_id, owner_id, date) do update set viewed_at = now()
+      returning viewed_at`;
+    return (row as { viewed_at: Date }).viewed_at.toISOString();
+  }
+
   async addNotifications(list: readonly NewNotification[]) {
     for (const n of list) {
       // A response deleted meanwhile takes its notifications with it, so none to add.
@@ -1607,6 +1637,20 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     createdAt: string;
     read: boolean;
   })[] = [];
+  readonly #views = new Map<string, string>();
+  async standupViews(groupId: number, viewer: number, from: string, to: string) {
+    return [...this.#views].flatMap(([key, viewedAt]) => {
+      const [g, v, owner, date = ""] = key.split(":");
+      return Number(g) === groupId && Number(v) === viewer && date >= from && date <= to
+        ? [{ owner: Number(owner), date, viewedAt }]
+        : [];
+    });
+  }
+  async viewStandup(groupId: number, viewer: number, owner: number, date: string) {
+    const now = new Date().toISOString();
+    this.#views.set(`${groupId}:${viewer}:${owner}:${date}`, now);
+    return now;
+  }
   async addNotifications(list: readonly NewNotification[]) {
     for (const n of list) {
       if (n.responseId && !this.#responses.some((r) => r.id === n.responseId)) continue;
