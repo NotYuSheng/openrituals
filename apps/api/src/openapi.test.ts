@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { createApp } from "./app.js";
 import { formatDocument, openApiDocument } from "./openapi.js";
 
 describe("committed OpenAPI spec", () => {
@@ -10,5 +11,32 @@ describe("committed OpenAPI spec", () => {
       "utf8",
     );
     expect(committed).toBe(formatDocument(await openApiDocument(pkg.version)));
+  });
+});
+
+describe("/llms.txt (#34)", () => {
+  it("describes the API in plain words, with every endpoint in the spec", async () => {
+    const app = createApp({ version: "test", gitlabUrl: null });
+    const res = await app.request("/llms.txt");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    const text = await res.text();
+    expect(text).toContain("Authorization: Bearer");
+    expect(text).toContain("### Mid-sprint check");
+    expect(text).toContain("### Standup digest for a lead");
+    // Public, even with a bad token: that's when an agent needs it most.
+    const bad = await app.request("/llms.txt", {
+      headers: { authorization: "Bearer or_pat_nope" },
+    });
+    expect(bad.status).toBe(200);
+    const spec = (await (await app.request("/openapi.json")).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    for (const [path, ops] of Object.entries(spec.paths)) {
+      if (!path.startsWith("/api/")) continue;
+      for (const method of Object.keys(ops)) {
+        expect(text, `${method} ${path}`).toContain(`- ${method.toUpperCase()} ${path}:`);
+      }
+    }
   });
 });

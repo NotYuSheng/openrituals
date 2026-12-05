@@ -32,6 +32,10 @@ self.addEventListener("activate", (event) => {
 // Who you are (/api/v1/me) is cached too, so the app opens offline; sign-out clears it.
 const neverCache = (url) =>
   url.pathname.startsWith("/auth/") ||
+  // Served by the API, not the app: never the offline shell.
+  url.pathname === "/llms.txt" ||
+  url.pathname === "/openapi.json" ||
+  url.pathname.startsWith("/docs") ||
   url.pathname.endsWith("/events") ||
   url.pathname.startsWith("/api/v1/calendar/feed/");
 
@@ -58,7 +62,8 @@ async function page(req) {
   const cache = await caches.open(SHELL);
   try {
     const res = await fetch(req);
-    if (res.ok) {
+    // Only the app's own page becomes the offline shell, never another document.
+    if (res.ok && (res.headers.get("content-type") ?? "").includes("text/html")) {
       await cache.put("/", res.clone());
       await pruneAssets(cache, await res.clone().text());
     }
