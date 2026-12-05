@@ -2097,6 +2097,30 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(notes).toMatchObject({ done: true, ticked: false, check: { state: "done" } });
     // Leads' items need the next sprint; without one, they're ticked by hand.
     expect((await item("jordan", "goal-draft"))?.check).toBeNull();
+    // A tick answers with the checklist as the next read gives it: ticked, and still checked.
+    const ticked = await (
+      await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-25", {
+        milestone: "gid://gitlab/Milestone/1",
+        item: "ticket-status",
+        done: true,
+      })
+    ).json();
+    expect(ticked.items.find((i: { id: string }) => i.id === "ticket-status")).toMatchObject({
+      done: true,
+      ticked: true,
+      check: { state: "todo" },
+    });
+    // A built-in item reworded by the team may ask for something else: not checked.
+    const defaults = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())
+      .settings.prep.items as { id: string; text: string }[];
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      prep: {
+        items: defaults.map((d) =>
+          d.id === "incomplete" ? { ...d, text: "Demo your unfinished work too" } : d,
+        ),
+      },
+    });
+    expect((await item("sam", "incomplete"))?.check).toBeNull();
   });
 
   it("holds the session on the first day of the next sprint, or the day a lead sets (#242)", async () => {

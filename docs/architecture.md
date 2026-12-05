@@ -688,7 +688,10 @@ your tickets in the next sprint with no estimate; whether your working pattern i
 your time off in the next sprint; and for leads, the next sprint's tickets not marked Ready and
 whether its plan has a goal. A check that finds nothing left counts the item as done by itself
 (`done` without `ticked`); one that lists what only the person can judge (`info`: comments,
-time off), a team's own items and any check that can't be worked out are ticked by hand.
+time off), a team's own items (and built-in ones it has reworded), and any check that can't be
+worked out are ticked by hand. A check that couldn't read everything (GitLab refused a ticket,
+or more than 12 to read) never says done: it says how many it couldn't check. Merge requests
+aren't your tickets here; only issues are. Ticking answers with the checklist checked again.
 A lead changes the list and the number of days in Team settings; an empty list turns it off.
 Ticks are kept per person per sprint (`prep_ticks`), against each item's ID, so rewording an
 item keeps them. Until everything is ticked the card counts in Today's "things need you"; done,

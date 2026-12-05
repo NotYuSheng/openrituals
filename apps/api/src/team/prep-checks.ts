@@ -37,6 +37,21 @@ const line = (i: Pick<SprintItem, "ref" | "title" | "webUrl">, why: string) => (
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * A check that couldn't look at everything (unreadable, or past the cap) never says done: it
+ * lists what it found, and says how many it couldn't check.
+ */
+const unsure = (check: PrepCheck, unchecked: number, thing: string): PrepCheck =>
+  unchecked > 0 && check.state === "done"
+    ? {
+        state: "info",
+        summary: `${plural(unchecked, thing)} couldn't be checked: look at them yourself`,
+        items: check.items,
+      }
+    : unchecked > 0
+      ? { ...check, summary: `${check.summary} (${plural(unchecked, "more")} not checked)` }
+      : check;
+
 /** Done when nothing's left; else what's left, said in `what`. */
 const left = (items: PrepCheck["items"], what: (n: number) => string, none: string): PrepCheck =>
   items.length
@@ -55,8 +70,13 @@ export async function prepChecks(
   const out: Record<string, PrepCheck> = {};
   const { availability, sprints } = deps;
   const group = team.group.path;
+  const myName = me.username.toLowerCase();
+  // Your tickets: issues assigned to you (a merge request has no status or criteria of its own).
   const mineOf = (items: readonly SprintItem[]) =>
-    items.filter((i) => i.assignees.some((a) => a.username === me.username));
+    items.filter(
+      (i) =>
+        i.type !== "MergeRequest" && i.assignees.some((a) => a.username.toLowerCase() === myName),
+    );
 
   // The sprint the ritual closes, and the one after it.
   const sprint = (await sprints.sprint(session, group, milestoneId)).data;
@@ -97,20 +117,32 @@ export async function prepChecks(
 
   // Demo ready: done tickets whose acceptance criteria aren't all ticked.
   if (deps.gitlab) {
-    const done = mine.filter((i) => i.state === "closed").slice(0, READ_CAP);
+    const gitlab = deps.gitlab;
+    const allDone = mine.filter((i) => i.state === "closed");
+    const done = allDone.slice(0, READ_CAP);
+    // Read together, not one after another.
+    const read = await Promise.all(
+      done.map((i) => readDescription(gitlab, session, i).catch(() => undefined)),
+    );
     const found: PrepCheck["items"] = [];
-    for (const i of done) {
-      const description = await readDescription(deps.gitlab, session, i).catch(() => undefined);
-      if (description === undefined) continue; // unreadable: not claimed either way
+    done.forEach((i, n) => {
+      const description = read[n];
+      if (description === undefined) return;
       const criteria = taskList(description ?? "");
       const open = criteria.filter((c) => !c.done).length;
       if (!criteria.length) found.push(line(i, "no acceptance criteria to show it against"));
       else if (open) found.push(line(i, `${open} of ${criteria.length} criteria not ticked`));
-    }
-    out["demo-ready"] = left(
-      found,
-      (n) => `${plural(n, "done ticket")} to get ready to demo`,
-      done.length ? "Your done tickets' criteria are ticked" : "No done tickets of yours to demo",
+    });
+    out["demo-ready"] = unsure(
+      left(
+        found,
+        (n) => `${plural(n, "done ticket")} to get ready to demo`,
+        allDone.length
+          ? "Your done tickets' criteria are ticked"
+          : "No done tickets of yours to demo",
+      ),
+      read.filter((d) => d === undefined).length + (allDone.length - done.length),
+      "done ticket",
     );
   }
 
@@ -133,29 +165,40 @@ export async function prepChecks(
       };
     }
     // Last retro's actions: yours, approved, whose issue is still open.
+    // The retro before this sprint's: by its sprint's due date, as `previous` orders them.
+    const due = sprint.milestone.dueDate ?? day;
     const previous = retro
       ? await stored(deps.retros.previous(team.group.id, retro))
       : (retros
-          .filter((r) => r.milestoneId !== milestoneId && r.createdAt <= `${day}T23:59:59Z`)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null);
+          .filter((r) => r.milestoneId !== milestoneId && r.milestoneDue && r.milestoneDue < due)
+          .sort((a, b) => (b.milestoneDue ?? "").localeCompare(a.milestoneDue ?? ""))[0] ?? null);
     if (previous && deps.gitlab) {
+      const gitlab = deps.gitlab;
       const ownedActions = (await stored(deps.retros.actions(previous.id))).filter(
-        (a) => a.status === "approved" && a.owner === me.username && a.issue,
+        (a) => a.status === "approved" && a.owner?.toLowerCase() === myName && a.issue,
+      );
+      const checked = ownedActions.slice(0, READ_CAP);
+      const states = await Promise.all(
+        checked.map((a) =>
+          a.issue ? issueState(gitlab, session, a.issue).catch(() => null) : null,
+        ),
       );
       const stillOpen: PrepCheck["items"] = [];
-      for (const a of ownedActions.slice(0, READ_CAP)) {
-        if (!a.issue) continue;
-        const state = await issueState(deps.gitlab, session, a.issue).catch(() => null);
-        if (state === "opened") {
+      checked.forEach((a, n) => {
+        if (a.issue && states[n] === "opened") {
           stillOpen.push({ ref: a.issue.ref, title: a.text, url: a.issue.url, why: "still open" });
         }
-      }
-      out["retro-actions"] = left(
-        stillOpen,
-        (n) => `${plural(n, "action")} from the last retro still open`,
-        ownedActions.length
-          ? "Your actions from the last retro are done"
-          : "No actions of yours from the last retro",
+      });
+      out["retro-actions"] = unsure(
+        left(
+          stillOpen,
+          (n) => `${plural(n, "action")} from the last retro still open`,
+          ownedActions.length
+            ? "Your actions from the last retro are done"
+            : "No actions of yours from the last retro",
+        ),
+        states.filter((x) => x === null).length + (ownedActions.length - checked.length),
+        "action",
       );
     }
   }
@@ -205,6 +248,9 @@ export async function prepChecks(
       (n) => `${plural(n, "ticket")} in ${next.title} not ready yet`,
       `Every ticket in ${next.title} is marked Ready`,
     );
+  }
+  // The goal needs only the plan, not the sprint's tickets.
+  if (me.lead && next) {
     const plan = await stored(availability.store.getPlan(team.group.id, next.id));
     out["goal-draft"] = plan?.goal?.trim()
       ? { state: "done", summary: `${next.title}'s goal: ${plan.goal.trim()}`, items: [] }
