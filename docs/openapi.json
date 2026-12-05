@@ -6815,6 +6815,14 @@
           "includeNames": {
             "type": "boolean",
             "description": "Whether people's names are sent; otherwise they're replaced"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Why the team's own connection can't be used (#202), e.g. its key can't be read"
           }
         },
         "required": [

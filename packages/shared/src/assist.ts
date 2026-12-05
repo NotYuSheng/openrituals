@@ -15,6 +15,9 @@ export const AssistStatusSchema = z
     includeNames: z
       .boolean()
       .meta({ description: "Whether people's names are sent; otherwise they're replaced" }),
+    problem: z.string().nullable().default(null).meta({
+      description: "Why the team's own connection can't be used (#202), e.g. its key can't be read",
+    }),
   })
   .meta({ id: "AssistStatus" });
 export type AssistStatus = z.infer<typeof AssistStatusSchema>;

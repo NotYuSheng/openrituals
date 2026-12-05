@@ -3492,6 +3492,12 @@ describe("a team's own LLM connection (#202)", () => {
   async function modelServer() {
     const { createServer } = await import("node:http");
     const server = createServer((req, res) => {
+      // An endpoint answering a status no Response can carry (205 with a body).
+      if (req.url === "/odd/v1/models") {
+        res.writeHead(205, { "content-type": "application/json" });
+        res.end('{"data":[]}');
+        return;
+      }
       if (req.headers.authorization !== "Bearer k1") {
         res.writeHead(401).end("{}");
         return;
@@ -3519,6 +3525,13 @@ describe("a team's own LLM connection (#202)", () => {
       ).json();
       expect(res.ok).toBe(false);
       expect(res.message).toMatch(/https|private/);
+      // Nor can it be saved: refused now, not at the first use.
+      const saved = await as("jordan").send("PUT", C, {
+        provider: "openai",
+        baseUrl: srv.base,
+        model: "model-a",
+      });
+      expect(saved.status).toBe(400);
     } finally {
       srv.close();
     }
@@ -3579,6 +3592,25 @@ describe("a team's own LLM connection (#202)", () => {
         available: true,
         model: "model-a",
       });
+      // A new endpoint with no key typed: refused, so the stored key isn't lost unseen.
+      expect(
+        (
+          await as("jordan").send("PUT", C, {
+            provider: "openai",
+            baseUrl: `${srv.base}/`,
+            model: "model-a",
+          })
+        ).status,
+      ).toBe(400);
+      // An odd answer from an endpoint is a plain failure, not a crash.
+      const odd = await (
+        await as("jordan").send("POST", T, {
+          provider: "openai",
+          baseUrl: srv.base.replace("/v1", "/odd/v1"),
+          apiKey: "k1",
+        })
+      ).json();
+      expect(odd.ok).toBe(false);
       // Saving again without a key keeps it; null clears it.
       await as("jordan").send("PUT", C, {
         provider: "openai",

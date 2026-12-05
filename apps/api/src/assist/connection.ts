@@ -13,7 +13,7 @@ import { json, unauthenticated } from "../http.js";
 import type { Team } from "../team/directory.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "../team/routes.js";
 import type { TeamLlm } from "../team/store.js";
-import { EndpointError, guardedFetch } from "./guarded-fetch.js";
+import { checkEndpoint, EndpointError, guardedFetch } from "./guarded-fetch.js";
 import { HttpLlm, type Llm } from "./llm.js";
 
 /** How long a test (listing the models) may take. */
@@ -114,7 +114,10 @@ export function registerLlmConnectionRoutes(
   async function lead(c: Context<{ Variables: AuthVariables }>, group: string, write: boolean) {
     const session = c.get("session");
     if (!session || !deps.availability) return { fail: c.json(unauthenticated, 401) } as const;
-    const { team, me } = await deps.availability.directory.team(session, group);
+    // Writes check who's a lead afresh: a demoted lead mustn't keep changing it.
+    const { team, me } = await deps.availability.directory.team(session, group, {
+      fresh: write,
+    });
     if (!me.lead) {
       return {
         fail: c.json(
@@ -190,6 +193,25 @@ export function registerLlmConnectionRoutes(
       if ("fail" in l) return l.fail;
       const { availability } = deps;
       if (!availability) return c.json(unauthenticated, 401);
+      // An endpoint it would never call is refused now, not at the first use.
+      try {
+        checkEndpoint(body.baseUrl, deps.allowPrivate);
+      } catch (err) {
+        return c.json({ error: "invalid_request", message: (err as Error).message }, 400);
+      }
+      // A stored key goes only to its own endpoint: a new endpoint needs the key given again,
+      // rather than losing it without a word.
+      const before = await stored(availability.store.teamLlm(l.team.group.id));
+      if (body.apiKey === undefined && before?.apiKeySealed && before.baseUrl !== body.baseUrl) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message:
+              "The endpoint changed: give the API key again (or remove it), as the stored one is only sent to the endpoint it was given for",
+          },
+          400,
+        );
+      }
       const apiKey = await keyFor(l.team, body.apiKey, body.baseUrl);
       if (apiKey && !deps.sealer) {
         return c.json(

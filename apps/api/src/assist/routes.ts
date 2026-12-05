@@ -22,6 +22,7 @@ import { json, unauthenticated } from "../http.js";
 import { settingsOf } from "../team/health.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail } from "../team/routes.js";
 import { type LlmConnectionDeps, llmFor } from "./connection.js";
+import { EndpointError } from "./guarded-fetch.js";
 import { jsonIn, type Llm } from "./llm.js";
 
 /**
@@ -328,19 +329,21 @@ export function registerAssistRoutes(
     }
     const { team } = await deps.availability.directory.team(session, group);
     const { assist, planning } = await settingsOf(deps.availability, team);
-    // The team's own connection when it has one (#202), else the instance's.
-    const llm = await llmFor(deps, team).catch((err: Error) => {
-      throw new AssistFailure(502, "model_failed", err.message);
-    });
-    if (!llm) {
-      throw new AssistFailure(503, "assist_unavailable", "No model is configured on this instance");
-    }
     if (!assist[ritual]) {
       throw new AssistFailure(
         403,
         "assist_off",
         `The team hasn't turned on assistance for ${ritual} (Team settings → Assistance)`,
       );
+    }
+    // The team's own connection when it has one (#202), else the instance's. Only a problem
+    // with the connection itself is the model's; storage failures stay what they are.
+    const llm = await llmFor(deps, team).catch((err: unknown) => {
+      if (err instanceof EndpointError) throw new AssistFailure(502, "model_failed", err.message);
+      throw err;
+    });
+    if (!llm) {
+      throw new AssistFailure(503, "assist_unavailable", "No model is configured on this instance");
     }
     return {
       llm,
@@ -512,8 +515,17 @@ export function registerAssistRoutes(
     try {
       const { team } = await deps.availability.directory.team(session, c.req.valid("query").group);
       const { assist } = await settingsOf(deps.availability, team);
-      const llm = await llmFor(deps, team).catch(() => null);
-      return c.json({ available: llm !== null, model: llm?.model ?? null, ...assist }, 200);
+      // A connection that can't be used (an unreadable key) says why; storage failures are 503s.
+      let problem: string | null = null;
+      const llm = await llmFor(deps, team).catch((err: unknown) => {
+        if (!(err instanceof EndpointError)) throw err;
+        problem = err.message;
+        return null;
+      });
+      return c.json(
+        { available: llm !== null, model: llm?.model ?? null, problem, ...assist },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

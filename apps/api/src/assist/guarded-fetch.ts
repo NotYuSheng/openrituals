@@ -9,6 +9,32 @@ const MAX_BYTES = 5_000_000;
 export class EndpointError extends Error {}
 
 /**
+ * Whether a team may use an endpoint (#202), before anything is sent: https (or http when the
+ * instance allows private addresses), and no private IP literal. Names are checked as each
+ * connection is made (guardedLookup). Throws EndpointError with the reason.
+ */
+export function checkEndpoint(raw: string, allowPrivate: boolean): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new EndpointError("The endpoint isn't a valid URL");
+  }
+  if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) {
+    throw new EndpointError(
+      allowPrivate
+        ? "Only http:// and https:// endpoints can be used"
+        : "Only https:// endpoints can be used",
+    );
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && !allowPrivate && isPrivateAddress(host)) {
+    throw new EndpointError(`${url.hostname} is a private network address`);
+  }
+  return url;
+}
+
+/**
  * A fetch for an endpoint a team sets (#202): https only, and never to a private network address
  * (checked as the socket connects, so DNS can't be used to get round it) unless the instance
  * allows it, in which case plain http is allowed too (a model on the local network). No
@@ -16,23 +42,7 @@ export class EndpointError extends Error {}
  */
 export function guardedFetch(allowPrivate: boolean): typeof fetch {
   return (async (input: string | URL | Request, init: RequestInit = {}) => {
-    let url: URL;
-    try {
-      url = new URL(input instanceof Request ? input.url : String(input));
-    } catch {
-      throw new EndpointError("The endpoint isn't a valid URL");
-    }
-    if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) {
-      throw new EndpointError(
-        allowPrivate
-          ? "Only http:// and https:// endpoints can be used"
-          : "Only https:// endpoints can be used",
-      );
-    }
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(host) && !allowPrivate && isPrivateAddress(host)) {
-      throw new EndpointError(`${url.hostname} is a private network address`);
-    }
+    const url = checkEndpoint(input instanceof Request ? input.url : String(input), allowPrivate);
     const headers = Object.fromEntries(new Headers(init.headers).entries());
     const body =
       init.body === undefined || init.body === null ? null : Buffer.from(String(init.body));
@@ -62,17 +72,31 @@ export function guardedFetch(allowPrivate: boolean): typeof fetch {
           });
           res.on("end", () => {
             const status = res.statusCode ?? 502;
-            const empty = status === 204 || status === 304;
-            resolve(
-              new Response(empty ? null : Buffer.concat(chunks), {
-                status,
-                headers: Object.entries(res.headers).flatMap(([k, v]) =>
-                  v === undefined
-                    ? []
-                    : [[k, Array.isArray(v) ? v.join(", ") : v] as [string, string]],
+            // Only what a Response can be: an odd status (205 with a body, 999) is an error
+            // here, never an exception thrown inside this callback.
+            if (status < 200 || status > 599) {
+              reject(new EndpointError(`The endpoint answered an unusable HTTP ${status}`));
+              return;
+            }
+            const empty = status === 204 || status === 205 || status === 304;
+            try {
+              resolve(
+                new Response(empty ? null : Buffer.concat(chunks), {
+                  status,
+                  headers: Object.entries(res.headers).flatMap(([k, v]) =>
+                    v === undefined
+                      ? []
+                      : [[k, Array.isArray(v) ? v.join(", ") : v] as [string, string]],
+                  ),
+                }),
+              );
+            } catch (err) {
+              reject(
+                new EndpointError(
+                  `The endpoint's answer couldn't be read: ${(err as Error).message}`,
                 ),
-              }),
-            );
+              );
+            }
           });
           res.on("error", reject);
         },

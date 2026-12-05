@@ -115,7 +115,10 @@ export function LlmConnectionCard({ group, className }: { group: string; classNa
             id={`${id}-provider`}
             className="h-11 rounded-md border border-input bg-card px-2 text-sm"
             value={provider}
-            onChange={(e) => setProvider(e.target.value === "anthropic" ? "anthropic" : "openai")}
+            onChange={(e) => {
+              setProvider(e.target.value === "anthropic" ? "anthropic" : "openai");
+              setTest(null);
+            }}
           >
             <option value="openai">OpenAI-compatible (OpenAI, vLLM, Ollama, LM Studio…)</option>
             <option value="anthropic">Anthropic</option>
@@ -131,8 +134,16 @@ export function LlmConnectionCard({ group, className }: { group: string; classNa
               provider === "anthropic" ? "https://api.anthropic.com" : "https://api.openai.com/v1"
             }
             value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            onChange={(e) => {
+              setBaseUrl(e.target.value);
+              setTest(null);
+            }}
           />
+          {view?.team?.keySet && baseUrl.trim() !== view.team.baseUrl && !apiKey && !clearKey && (
+            <span className="text-xs text-warn-ink">
+              A new endpoint needs the API key again: the stored one is only sent to its own.
+            </span>
+          )}
           {view && !view.allowPrivate && (
             <span className="text-xs text-muted-foreground">
               https:// only, and not on a private network (this instance doesn't allow it).
@@ -152,7 +163,10 @@ export function LlmConnectionCard({ group, className }: { group: string; classNa
                 : "If the endpoint needs one"
             }
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={(e) => {
+              setApiKey(e.target.value);
+              setTest(null);
+            }}
           />
           {view?.team?.keySet && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
