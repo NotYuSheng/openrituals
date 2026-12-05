@@ -239,7 +239,7 @@ export function App() {
     }
     switch (instance) {
       case "today":
-        return <TodayPage key={reload} group={group} myId={myId} dashboard={page === "today"} />;
+        return <TodayPage key={reload} group={group} myId={myId} page={page} />;
       case "roadmap":
         return <SprintPanel key={reload} group={group} view="roadmap" />;
       case "health":

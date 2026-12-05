@@ -250,3 +250,29 @@ export function overdueFor<
       i.assignees.some((a) => a.username === username),
   );
 }
+
+/**
+ * Unread notifications that aren't on Today's list already (#189): a mention on an ask that's
+ * listed, or a late notice for a standup that's listed, isn't counted twice. Returns the ones
+ * to show and how many unread are left in all (the server's total, less those).
+ */
+export function unreadToShow<
+  N extends { read: boolean; kind: string; update: { gitlabUserId: number; date: string } },
+>(
+  fetched: readonly N[],
+  total: number,
+  asks: readonly { gitlabUserId: number; date: string }[],
+  standupDue: boolean,
+  today: string,
+): { list: N[]; count: number } {
+  const unread = fetched.filter((n) => !n.read);
+  const list = unread.filter(
+    (n) =>
+      !(
+        (n.kind === "mention" &&
+          asks.some((a) => a.gitlabUserId === n.update.gitlabUserId && a.date === n.update.date)) ||
+        (n.kind === "late" && n.update.date === today && standupDue)
+      ),
+  );
+  return { list, count: Math.max(0, total - (unread.length - list.length)) };
+}

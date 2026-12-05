@@ -260,8 +260,12 @@ minutes).
 it's due and not posted, asks for help that mention you and you haven't answered or opened,
 unread notifications, drafts waiting for your approval, and your overdue tickets in the
 sprint), each gone once it's done. A posted standup is one line with Edit. With nothing left
-it says **All clear** and names the next ritual. Team today stays beside the list, and the
-standup settings fold away below it. Rituals → Standup keeps the full standup page.
+it says **All clear** and names the next ritual. Team today stays beside the list. Rituals →
+Standup keeps the full standup page and the standup settings (reminders, your standup days,
+team chat), with
+replies and offers of help on your update; on Today they come as notifications. A "not
+working today" answer counts as done, and nothing is counted twice (an ask's mention, or a
+late notice for a standup already listed).
 
 ### Notifications
 

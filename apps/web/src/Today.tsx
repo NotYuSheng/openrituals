@@ -74,6 +74,7 @@ import {
   standupTodo,
   TICKET_CHOICES_SHOWN,
   ticketChoices,
+  unreadToShow,
   viewedAtOf,
   weekdayShort,
 } from "./standupLayout.js";
@@ -155,22 +156,34 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
  */
 function useTodoExtras(group: string, active: boolean) {
   const [unread, setUnread] = useState<Notifications | null>(null);
-  const [drafts, setDrafts] = useState(0);
+  const [drafts, setDrafts] = useState<number | null>(null);
   const [next, setNext] = useState<NextRituals | null>(null);
+  const [failed, setFailed] = useState(false);
+  const seq = useRef(0);
+  // Another team's answers never count for this one.
+  useEffect(() => {
+    setNext(null);
+  }, [group]);
   const load = useCallback(() => {
     if (!active) return;
+    const n = ++seq.current;
+    const mine =
+      <T,>(f: (v: T) => void) =>
+      (v: T) =>
+        n === seq.current && f(v);
+    setFailed(false);
     fetchParsed("/api/v1/notifications?limit=50", (v) => NotificationsSchema.parse(v))
-      .then(setUnread)
-      .catch(() => undefined);
+      .then(mine(setUnread))
+      .catch(() => n === seq.current && setFailed(true));
     fetchParsed("/api/v1/drafts?status=pending", (v) => DraftsResponseSchema.parse(v))
-      .then((v) => setDrafts(v.drafts.length))
-      .catch(() => undefined);
+      .then(mine((v: { drafts: unknown[] }) => setDrafts(v.drafts.length)))
+      .catch(() => n === seq.current && setFailed(true));
     if (group) {
       fetchParsed(`/api/v1/rituals/next?group=${encodeURIComponent(group)}`, (v) =>
         NextRitualsSchema.parse(v),
       )
-        .then(setNext)
-        .catch(() => setNext(null));
+        .then(mine(setNext))
+        .catch(() => n === seq.current && setNext(null));
     }
   }, [group, active]);
   useEffect(() => {
@@ -184,19 +197,28 @@ function useTodoExtras(group: string, active: boolean) {
       window.removeEventListener(NOTIFICATIONS_CHANGED, load);
     };
   }, [active, load]);
-  return { unread, drafts, next };
+  // Known once both have answered; until then nothing is said to be clear.
+  return { unread, drafts: drafts ?? 0, next, loaded: unread !== null && drafts !== null, failed };
 }
 
 export function TodayPage({
   group,
   myId,
-  dashboard = false,
+  page,
 }: {
   group: string;
   myId: number;
-  /** On Today (not Rituals → Standup): a list of what needs you, each gone once done (#189). */
-  dashboard?: boolean;
+  /**
+   * The page shown: on Today, a list of what needs you, each gone once done (#189); on
+   * Rituals → Standup, the full page. Elsewhere (hidden), it keeps the last of the two.
+   */
+  page: Page;
 }) {
+  const [dashboard, setDashboard] = useState(page !== "standup");
+  useEffect(() => {
+    if (page === "today") setDashboard(true);
+    if (page === "standup") setDashboard(false);
+  }, [page]);
   // Re-read the date every minute, so a page left open overnight moves on with it.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -339,24 +361,39 @@ export function TodayPage({
   };
   const asks = feed && me ? asksFor(feed, me.username, today) : [];
   // Today's to-do list (#189).
-  const extras = useTodoExtras(group, dashboard);
+  const shown = page === "today" || page === "standup";
+  const extras = useTodoExtras(group, dashboard && shown);
+  // Coming back (by a link too, not only Back): what you opened or answered meanwhile is done.
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    if (shown && !wasShown.current && group) loadFeed();
+    wasShown.current = shown;
+  }, [shown, group, loadFeed]);
   const [editingStandup, setEditingStandup] = useState(false);
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
     : false;
+  // "Not working today" is an answer too: done, not due.
   const standupState = standupTodo({
-    posted: Boolean(mine && !mine.notWorking),
+    posted: Boolean(mine),
     standupDays: feed?.me.standupDays ?? null,
     weekday: weekdayIndex(today),
     off: offToday,
   });
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const overdue = overdueFor(context?.items ?? [], me?.username, today);
-  const unreadList = (extras.unread?.notifications ?? []).filter((n) => !n.read);
+  // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
+  const { list: unreadList, count: unreadCount } = unreadToShow(
+    extras.unread?.notifications ?? [],
+    extras.unread?.unread ?? 0,
+    asksLeft,
+    standupState === "due",
+    today,
+  );
   const left =
     (standupState === "due" ? 1 : 0) +
     asksLeft.length +
-    (extras.unread?.unread ?? 0) +
+    unreadCount +
     extras.drafts +
     overdue.length;
   const todo = dashboard && day === today;
@@ -415,55 +452,53 @@ export function TodayPage({
         </p>
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
-      {todo && context && feed && (
-        // What needs you, each gone once done (#189); the team's day beside it.
-        <div className="flex flex-wrap items-start gap-4">
+      {context && feed && (
+        // One layout for Today's list and the Standup page, so the form and Team today keep
+        // their place (and a draft or a half-written reply survives switching, #189). The
+        // team's day is below, full width.
+        <div className="flex flex-col gap-6">
           <section
-            aria-labelledby="todo-h"
-            className="flex min-w-0 flex-[999_1_560px] flex-col gap-4"
+            aria-labelledby={todo ? "todo-h" : undefined}
+            className="flex w-full max-w-[920px] min-w-0 flex-col gap-4"
           >
-            <h3 id="todo-h" className="sr-only">
-              What needs you
-            </h3>
-            <p role="status" className="font-semibold">
-              {left === 0
-                ? "All clear: nothing needs you right now."
-                : `${left} ${left === 1 ? "thing needs" : "things need"} you`}
-            </p>
-            {(standupState === "due" || editingStandup) && (
-              <StandupForm
-                key={`${group}:${today}`}
-                hidden={false}
-                group={group}
-                today={today}
-                name={me?.name ?? null}
-                myId={myId}
-                context={context}
-                existing={mine}
-                onPosted={() => {
-                  loadFeed();
-                  setEditingStandup(false);
-                }}
-                myDays={feed.me.standupDays}
-                refTeam={refTeam}
+            {todo && (
+              <>
+                <h3 id="todo-h" className="sr-only">
+                  What needs you
+                </h3>
+                <p role="status" className="font-semibold">
+                  {extras.failed
+                    ? "Some of what needs you couldn't be checked just now."
+                    : !extras.loaded
+                      ? "Checking what needs you…"
+                      : left === 0
+                        ? "All clear: nothing needs you right now."
+                        : `${left} ${left === 1 ? "thing needs" : "things need"} you`}
+                </p>
+              </>
+            )}
+            {!todo && asks.length > 0 && <AsksForYou feed={feed} asks={asks} refTeam={refTeam} />}
+            {!todo && responsesForMe(feed, today).length > 0 && (
+              <ResponsesForYou
+                feed={feed}
+                responses={responsesForMe(feed, today)}
+                ctx={refContext(refTeam, [])}
               />
             )}
-            {standupState === "posted" && !editingStandup && mine && (
+            {todo && standupState === "posted" && !editingStandup && mine && (
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-2">
                 <span>
-                  <span aria-hidden="true">✓ </span>Your standup is posted (
-                  {new Date(mine.postedAt ?? mine.updatedAt).toLocaleTimeString("en-GB", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                  )
+                  <span aria-hidden="true">✓ </span>
+                  {mine.notWorking
+                    ? "You said you're not working today"
+                    : `Your standup is posted (${new Date(mine.postedAt ?? mine.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})`}
                 </span>
                 <Button variant="link" className="ml-auto" onClick={() => setEditingStandup(true)}>
                   Edit<span className="sr-only"> your standup</span>
                 </Button>
               </div>
             )}
-            {standupState === "not_due" && !editingStandup && (
+            {todo && standupState === "not_due" && !editingStandup && (
               // Not counted as something to do; still possible (#189).
               <p className="text-sm text-muted-foreground">
                 No standup due from you today.{" "}
@@ -476,28 +511,62 @@ export function TodayPage({
                 </Button>
               </p>
             )}
-            {asksLeft.length > 0 && <AsksForYou feed={feed} asks={asksLeft} refTeam={refTeam} />}
-            {unreadList.length > 0 && (
+            {todo && editingStandup && (
+              <Button
+                variant="outline"
+                className="self-start"
+                onClick={() => setEditingStandup(false)}
+              >
+                Cancel{standupState === "posted" ? " editing" : ""}
+              </Button>
+            )}
+            {/* Always mounted: shown on the Standup page for today, and on Today when it's due
+                or being edited; hidden otherwise, so a draft is kept. */}
+            <StandupForm
+              key={`${group}:${today}`}
+              hidden={day !== today || (todo && standupState !== "due" && !editingStandup)}
+              group={group}
+              today={today}
+              name={me?.name ?? null}
+              myId={myId}
+              context={context}
+              existing={mine}
+              onPosted={() => {
+                loadFeed();
+                setEditingStandup(false);
+              }}
+              myDays={feed.me.standupDays}
+              refTeam={refTeam}
+            />
+            {!todo && day !== today && (
+              <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
+                Updates are posted for today. This shows what the team posted on {longDay(day)}.
+              </p>
+            )}
+            {todo && asksLeft.length > 0 && (
+              <AsksForYou feed={feed} asks={asksLeft} refTeam={refTeam} />
+            )}
+            {todo && unreadCount > 0 && (
               <TodoCard
-                title={`${extras.unread?.unread ?? unreadList.length} unread ${
-                  (extras.unread?.unread ?? 0) === 1 ? "notification" : "notifications"
-                }`}
+                title={`${unreadCount} unread ${unreadCount === 1 ? "notification" : "notifications"}`}
                 to="notifications"
                 group={group}
                 action="See them all"
               >
-                <ul className="flex flex-col gap-1 text-sm">
-                  {unreadList.slice(0, 3).map((n) => (
-                    <li key={n.id}>
-                      <strong>{n.actor.name}</strong>
-                      {fromOpenRituals(n) ? ": " : " "}
-                      {notificationSentence(n, myId)}
-                    </li>
-                  ))}
-                </ul>
+                {unreadList.length > 0 && (
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {unreadList.slice(0, 3).map((n) => (
+                      <li key={n.id}>
+                        <strong>{n.actor.name}</strong>
+                        {fromOpenRituals(n) ? ": " : " "}
+                        {notificationSentence(n, myId)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </TodoCard>
             )}
-            {extras.drafts > 0 && (
+            {todo && extras.drafts > 0 && (
               <TodoCard
                 title={`${extras.drafts} ${extras.drafts === 1 ? "draft waits" : "drafts wait"} for your approval`}
                 to="inbox"
@@ -509,7 +578,7 @@ export function TodayPage({
                 </p>
               </TodoCard>
             )}
-            {overdue.length > 0 && (
+            {todo && overdue.length > 0 && (
               <TodoCard
                 title={`${overdue.length} of your tickets ${overdue.length === 1 ? "is" : "are"} overdue`}
                 to="health"
@@ -523,7 +592,7 @@ export function TodayPage({
                         href={i.webUrl}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="text-primary underline"
+                        className="inline-flex min-h-11 items-center text-primary underline"
                       >
                         {shortRef(i.ref, group)}
                       </a>{" "}
@@ -533,7 +602,7 @@ export function TodayPage({
                 </ul>
               </TodoCard>
             )}
-            {left === 0 && (
+            {todo && extras.loaded && !extras.failed && left === 0 && (
               <div className="rounded-xl border border-border bg-card px-4 py-5 text-center">
                 <p className="text-lg font-semibold">All clear</p>
                 <p className="text-muted-foreground">
@@ -553,89 +622,47 @@ export function TodayPage({
           />
         </div>
       )}
-      {!todo && feed && asks.length > 0 && <AsksForYou feed={feed} asks={asks} refTeam={refTeam} />}
-      {!todo && feed && responsesForMe(feed, today).length > 0 && (
-        <ResponsesForYou
-          feed={feed}
-          responses={responsesForMe(feed, today)}
-          ctx={refContext(refTeam, [])}
-        />
+      {/* Settings live on Rituals → Standup only: Today is the day's list (#189). */}
+      {!dashboard && (
+        <details className="rounded-xl border border-border bg-card px-4 py-2">
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+            Standup settings: reminders, your standup days
+            {context?.integrations?.editable ? ", team chat" : ""}
+          </summary>
+          <div className="flex flex-col gap-4 py-3">
+            <ReminderSetting group={group} />
+            {feed && context && (
+              <StandupDaysSetting
+                key={`${group}:${feed.me.gitlabUserId}`}
+                group={group}
+                feed={feed}
+                teamDays={context.standup.days}
+                lead={context.integrations?.editable ?? false}
+                onSaved={loadFeed}
+              />
+            )}
+            {context?.integrations?.editable && (
+              <ChatSetting
+                group={group}
+                current={context.integrations.chat.url}
+                onSaved={(url) =>
+                  setContext((c) =>
+                    c?.integrations
+                      ? {
+                          ...c,
+                          integrations: {
+                            ...c.integrations,
+                            chat: { configured: Boolean(url), url },
+                          },
+                        }
+                      : c,
+                  )
+                }
+              />
+            )}
+          </div>
+        </details>
       )}
-      {!todo && (
-        <div className="flex flex-wrap items-start gap-4">
-          {/* Kept mounted while looking back, so a draft survives a look at yesterday. */}
-          {context && feed && (
-            <StandupForm
-              key={`${group}:${today}`}
-              hidden={day !== today}
-              group={group}
-              today={today}
-              name={me?.name ?? null}
-              myId={myId}
-              context={context}
-              existing={mine}
-              onPosted={loadFeed}
-              myDays={feed.me.standupDays}
-              refTeam={refTeam}
-            />
-          )}
-          {day !== today && (
-            <p className="min-w-0 flex-[999_1_560px] rounded-xl border border-border bg-card p-5 text-muted-foreground">
-              Updates are posted for today. This shows what the team posted on {longDay(day)}.
-            </p>
-          )}
-          {feed && (
-            <TeamToday
-              feed={feed}
-              day={day}
-              group={group}
-              lead={context?.integrations?.editable ?? false}
-              onChanged={loadFeed}
-              availability={context?.availability ?? null}
-              refTeam={refTeam}
-            />
-          )}
-        </div>
-      )}
-      {/* Settings, out of the way of the day's list (#189). */}
-      <details className="rounded-xl border border-border bg-card px-4 py-2">
-        <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
-          Standup settings: reminders, your standup days
-          {context?.integrations?.editable ? ", team chat" : ""}
-        </summary>
-        <div className="flex flex-col gap-4 py-3">
-          <ReminderSetting group={group} />
-          {feed && context && (
-            <StandupDaysSetting
-              key={`${group}:${feed.me.gitlabUserId}`}
-              group={group}
-              feed={feed}
-              teamDays={context.standup.days}
-              lead={context.integrations?.editable ?? false}
-              onSaved={loadFeed}
-            />
-          )}
-          {context?.integrations?.editable && (
-            <ChatSetting
-              group={group}
-              current={context.integrations.chat.url}
-              onSaved={(url) =>
-                setContext((c) =>
-                  c?.integrations
-                    ? {
-                        ...c,
-                        integrations: {
-                          ...c.integrations,
-                          chat: { configured: Boolean(url), url },
-                        },
-                      }
-                    : c,
-                )
-              }
-            />
-          )}
-        </div>
-      </details>
     </section>
   );
 }
@@ -868,7 +895,7 @@ function StandupForm({
     <form
       aria-labelledby={`${id}-h`}
       hidden={hidden}
-      className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-xl border border-border bg-card p-5"
+      className="flex min-w-0 flex-col gap-5 rounded-xl border border-border bg-card p-5"
       onSubmit={(e) => {
         e.preventDefault();
         void post();
@@ -1402,8 +1429,9 @@ function TeamToday({
     (a, b) => urgency(a.gitlabUserId) - urgency(b.gitlabUserId),
   );
   return (
-    <aside aria-labelledby="su-team-h" className="flex min-w-0 flex-[1_1_380px] flex-col gap-3">
-      <h3 id="su-team-h" className="text-base font-bold">
+    // Its own full-width section, with room to read everyone's update (#189).
+    <section aria-labelledby="su-team-h" className="flex w-full min-w-0 flex-col gap-3">
+      <h3 id="su-team-h" className="text-lg font-bold">
         Team {isToday ? "today" : `on ${longDay(day)}`}
       </h3>
       {/* What the squares on each card mean, before the cards (#182). */}
@@ -1447,146 +1475,151 @@ function TeamToday({
           .
         </p>
       )}
-      {ordered.map((p) => {
-        const entry = feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day);
-        const mark = col >= 0 ? p.marks[col] : undefined;
-        // offReason speaks to you; on someone else's card it's "not a working day".
-        const off =
-          availability && isToday
-            ? (offReason(availability, p.gitlabUserId, day)?.replace(
-                "not one of your working days",
-                "not a working day",
-              ) ?? null)
-            : null;
-        const tag = dayTag(entry, mark, off, col >= 0 ? (p.late[col] ?? null) : null);
-        const lines = entry
-          ? (
-              [
-                ["Done", entry.done],
-                ["Next", entry.next],
-                [helpLabel(entry.rag), entry.blockers],
-                ["Notes", entry.notes],
-              ] as const
-            ).filter(([, t]) => t)
-          : [];
-        const ctx = refContext(refTeam, entry?.tickets ?? []);
-        // New to you until you open the update's page (#182).
-        const viewedAt = entry ? viewedAtOf(feed, entry.gitlabUserId, entry.date) : null;
-        const fresh =
-          entry && !entry.notWorking
-            ? newnessOf(
-                { createdAt: entry.postedAt ?? entry.updatedAt, editedAt: entry.editedAt },
-                viewedAt,
-                entry.gitlabUserId === feed.me.gitlabUserId,
-              )
-            : null;
-        return (
-          <article
-            key={p.gitlabUserId}
-            aria-label={p.name}
-            className={cn(
-              "flex flex-col gap-2 rounded-xl border bg-card px-4 py-3.5",
-              "border-border",
-              fresh && "border-l-4 border-l-primary",
-            )}
-          >
-            <div className="flex items-center gap-2.5">
-              <Avatar id={p.gitlabUserId} name={p.name} size={28} />
-              {entry ? (
-                // The update's own page, with its whole conversation (#162).
-                <UpdateLink
-                  group={feed.group.path}
-                  username={p.username}
-                  date={day}
-                  className="inline-flex min-h-11 items-center font-bold text-foreground underline-offset-2 hover:underline"
-                >
-                  {p.name}
-                  <span className="sr-only">: open the update and its conversation</span>
-                </UpdateLink>
-              ) : (
-                <span className="font-bold">{p.name}</span>
+      {/* Columns, so a long update doesn't leave gaps beside it; reading order is unchanged. */}
+      <div className="columns-[340px] gap-3 [&>article]:mb-3 [&>article]:break-inside-avoid">
+        {ordered.map((p) => {
+          const entry = feed.entries.find(
+            (e) => e.gitlabUserId === p.gitlabUserId && e.date === day,
+          );
+          const mark = col >= 0 ? p.marks[col] : undefined;
+          // offReason speaks to you; on someone else's card it's "not a working day".
+          const off =
+            availability && isToday
+              ? (offReason(availability, p.gitlabUserId, day)?.replace(
+                  "not one of your working days",
+                  "not a working day",
+                ) ?? null)
+              : null;
+          const tag = dayTag(entry, mark, off, col >= 0 ? (p.late[col] ?? null) : null);
+          const lines = entry
+            ? (
+                [
+                  ["Done", entry.done],
+                  ["Next", entry.next],
+                  [helpLabel(entry.rag), entry.blockers],
+                  ["Notes", entry.notes],
+                ] as const
+              ).filter(([, t]) => t)
+            : [];
+          const ctx = refContext(refTeam, entry?.tickets ?? []);
+          // New to you until you open the update's page (#182).
+          const viewedAt = entry ? viewedAtOf(feed, entry.gitlabUserId, entry.date) : null;
+          const fresh =
+            entry && !entry.notWorking
+              ? newnessOf(
+                  { createdAt: entry.postedAt ?? entry.updatedAt, editedAt: entry.editedAt },
+                  viewedAt,
+                  entry.gitlabUserId === feed.me.gitlabUserId,
+                )
+              : null;
+          return (
+            <article
+              key={p.gitlabUserId}
+              aria-label={p.name}
+              className={cn(
+                "flex flex-col gap-2 rounded-xl border bg-card px-4 py-3.5",
+                "border-border",
+                fresh && "border-l-4 border-l-primary",
               )}
-              {fresh && (
-                <span className="ml-auto">
-                  <NewBadge kind={fresh} />
-                </span>
-              )}
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-xs font-semibold",
-                  !fresh && "ml-auto",
-                  TONE[tag.tone],
+            >
+              <div className="flex items-center gap-2.5">
+                <Avatar id={p.gitlabUserId} name={p.name} size={28} />
+                {entry ? (
+                  // The update's own page, with its whole conversation (#162).
+                  <UpdateLink
+                    group={feed.group.path}
+                    username={p.username}
+                    date={day}
+                    className="inline-flex min-h-11 items-center font-bold text-foreground underline-offset-2 hover:underline"
+                  >
+                    {p.name}
+                    <span className="sr-only">: open the update and its conversation</span>
+                  </UpdateLink>
+                ) : (
+                  <span className="font-bold">{p.name}</span>
                 )}
-              >
-                {tag.text}
-              </span>
-            </div>
-            {entry?.tickets.length ? (
-              <span className="font-mono text-xs text-accent-foreground">
-                {entry.tickets.join(", ")}
-              </span>
-            ) : null}
-            {lines.length ? (
-              // Markdown, with tickets and people linked (#179).
-              <dl className="flex flex-col gap-1.5 text-ink-2">
-                {lines.map(([label, t]) => (
-                  <div key={label}>
-                    <dt className="font-semibold text-foreground">{label}</dt>
-                    <dd>
-                      <Markdown text={t} ctx={ctx} />
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <span className="text-ink-2">
-                {mark === "off" || entry?.notWorking
-                  ? isToday
-                    ? "No update expected today."
-                    : "No update expected."
-                  : mark === "missed"
-                    ? "No update posted."
-                    : "No update yet."}
-              </span>
-            )}
-            {entry && !entry.notWorking && (
-              <StandupResponses
-                // A draft reply belongs to this day's update, never the next one shown.
-                key={`${entry.gitlabUserId}:${entry.date}`}
-                feed={feed}
-                group={group}
-                entry={entry}
-                ctx={ctx}
-                onChanged={onChanged}
-                ownerUsername={p.username}
-                viewedAt={viewedAt}
-                choices={refTeam.myChoices}
-                people={refTeam.peopleChoices}
-              />
-            )}
-            {/* Their standup record (not time off): each working day's square, its weekday under it. */}
-            <div className="flex items-end gap-1.5 text-xs text-muted-foreground">
-              <span className="mr-1 pb-3">Standups, last {feed.days.length} days</span>
-              {p.marks.map((m, i) => (
+                {fresh && (
+                  <span className="ml-auto">
+                    <NewBadge kind={fresh} />
+                  </span>
+                )}
                 <span
-                  key={feed.days[i]}
-                  title={`${dayLabel(feed.days[i] ?? "")}: ${MARK[m].label}`}
-                  className="flex flex-col items-center gap-0.5"
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-xs font-semibold",
+                    !fresh && "ml-auto",
+                    TONE[tag.tone],
+                  )}
                 >
-                  <span className={cn("size-3.5 rounded", DOT[m])} />
-                  <span aria-hidden="true" className="text-[10px] leading-none">
-                    {weekdayShort(feed.days[i] ?? "")}
-                  </span>
-                  <span className="sr-only">
-                    {dayLabel(feed.days[i] ?? "")}: {MARK[m].label}
-                  </span>
+                  {tag.text}
                 </span>
-              ))}
-            </div>
-          </article>
-        );
-      })}
-    </aside>
+              </div>
+              {entry?.tickets.length ? (
+                <span className="font-mono text-xs text-accent-foreground">
+                  {entry.tickets.join(", ")}
+                </span>
+              ) : null}
+              {lines.length ? (
+                // Markdown, with tickets and people linked (#179).
+                <dl className="flex flex-col gap-1.5 text-ink-2">
+                  {lines.map(([label, t]) => (
+                    <div key={label}>
+                      <dt className="font-semibold text-foreground">{label}</dt>
+                      <dd>
+                        <Markdown text={t} ctx={ctx} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <span className="text-ink-2">
+                  {mark === "off" || entry?.notWorking
+                    ? isToday
+                      ? "No update expected today."
+                      : "No update expected."
+                    : mark === "missed"
+                      ? "No update posted."
+                      : "No update yet."}
+                </span>
+              )}
+              {entry && !entry.notWorking && (
+                <StandupResponses
+                  // A draft reply belongs to this day's update, never the next one shown.
+                  key={`${entry.gitlabUserId}:${entry.date}`}
+                  feed={feed}
+                  group={group}
+                  entry={entry}
+                  ctx={ctx}
+                  onChanged={onChanged}
+                  ownerUsername={p.username}
+                  viewedAt={viewedAt}
+                  choices={refTeam.myChoices}
+                  people={refTeam.peopleChoices}
+                />
+              )}
+              {/* Their standup record (not time off): each working day's square, its weekday under it. */}
+              <div className="flex items-end gap-1.5 text-xs text-muted-foreground">
+                <span className="mr-1 pb-3">Standups, last {feed.days.length} days</span>
+                {p.marks.map((m, i) => (
+                  <span
+                    key={feed.days[i]}
+                    title={`${dayLabel(feed.days[i] ?? "")}: ${MARK[m].label}`}
+                    className="flex flex-col items-center gap-0.5"
+                  >
+                    <span className={cn("size-3.5 rounded", DOT[m])} />
+                    <span aria-hidden="true" className="text-[10px] leading-none">
+                      {weekdayShort(feed.days[i] ?? "")}
+                    </span>
+                    <span className="sr-only">
+                      {dayLabel(feed.days[i] ?? "")}: {MARK[m].label}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

@@ -500,3 +500,26 @@ describe("what's next when all's clear (#189)", () => {
     expect(nextRitualLine(null, "2026-12-07")).toBeNull();
   });
 });
+
+describe("unread on Today, counted once (#189)", () => {
+  it("leaves out an ask's mention and a late notice already listed", async () => {
+    const { unreadToShow } = await import("./standupLayout.js");
+    const n = (kind: string, owner: number, read = false) => ({
+      kind,
+      read,
+      update: { gitlabUserId: owner, date: "2026-11-24" },
+    });
+    const fetched = [n("mention", 1), n("late", 3), n("reply", 3), n("reply", 3, true)];
+    const out = unreadToShow(
+      fetched,
+      5,
+      [{ gitlabUserId: 1, date: "2026-11-24" }],
+      true,
+      "2026-11-24",
+    );
+    expect(out.list.map((x) => x.kind)).toEqual(["reply"]);
+    // 5 unread in all, less the 2 already listed elsewhere.
+    expect(out.count).toBe(3);
+    expect(unreadToShow(fetched, 3, [], false, "2026-11-24").list).toHaveLength(3);
+  });
+});
