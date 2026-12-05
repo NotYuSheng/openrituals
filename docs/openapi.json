@@ -11125,7 +11125,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, from a browser, with the api scope",
+        "summary": "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
         "parameters": [
           {
             "schema": {
@@ -11365,6 +11365,16 @@
                     "canWrite",
                     "notice"
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
                 }
               }
             }

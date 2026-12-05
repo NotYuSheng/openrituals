@@ -4770,18 +4770,30 @@ describe("sprint session API", () => {
       "ticket",
     ]);
     expect(made.review.feedback[1].ref).toMatch(/^my-team\/core#\d+$/);
-    // Not from a token: GitLab writes from a browser only here.
+    // From a token: drafted for the lead to approve, nothing written yet (#31).
     const tok = (
       await (
         await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
       ).json()
     ).token as string;
+    const notesBefore = gl.state.notes.length;
     const viaToken = await app.request(FB, {
       method: "POST",
       headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
-      body: JSON.stringify({ kind: "comment", ref: core1, text: "x" }),
+      body: JSON.stringify({ kind: "comment", ref: core1, text: "From the bot" }),
     });
-    expect(viaToken.status).toBe(403);
+    expect(viaToken.status).toBe(202);
+    const draft = await viaToken.json();
+    expect(draft).toMatchObject({
+      kind: "gitlab_change",
+      title: `Comment on ${core1} from the review`,
+      changeIn: { page: "session" },
+    });
+    expect(gl.state.notes.length).toBe(notesBefore);
+    // Approved from the lead's browser, it's written as them.
+    const approved = await as("jordan").send("POST", `/api/v1/drafts/${draft.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    expect(gl.state.notes.at(-1)?.body).toContain("From the bot");
     // A new ticket goes in a project of the session's tickets only.
     const elsewhere = await as("jordan").send("POST", FB, {
       kind: "ticket",

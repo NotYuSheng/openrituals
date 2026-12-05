@@ -275,6 +275,9 @@ export function ReviewPanel({
         </div>
       )}
 
+      {/* What slipped: past due on the roadmap, and what's moving on (#236). */}
+      <SlippedLinks s={s} q={q} />
+
       {/* 3. Feedback: as a comment on the shown ticket, or a new ticket. */}
       {s.lead && !present && (
         <div className="flex flex-col gap-1.5">
@@ -508,6 +511,35 @@ function CopySummary({ s }: { s: SessionState }) {
       <span aria-live="polite" className="text-sm text-muted-foreground">
         {said}
       </span>
+    </div>
+  );
+}
+
+/** What slipped: this sprint's overdue tickets on the roadmap, and those moving to the next. */
+function SlippedLinks({ s, q }: { s: SessionState; q: string }) {
+  const p = new URLSearchParams(q);
+  const roadmap = new URLSearchParams({
+    group: p.get("group") ?? "",
+    milestone: p.get("milestone") ?? "",
+    filter: "overdue",
+  });
+  const late = s.tickets.filter((t) => t.inMilestone && t.pastDue).length;
+  const moving = s.tickets.filter(
+    (t) => t.inMilestone && t.state === "open" && s.decisions[t.ref] === "move",
+  );
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <h5 className="font-semibold">What slipped</h5>
+      <a href={`/?${roadmap}`} className="inline-flex min-h-11 items-center text-primary underline">
+        {late
+          ? `${late} past due: see them on the roadmap`
+          : "Nothing went past due: see the roadmap"}
+      </a>
+      {moving.length > 0 && (
+        <p className="text-ink-2">
+          Moving to the next sprint: {moving.map((t) => t.ref).join(", ")}
+        </p>
+      )}
     </div>
   );
 }

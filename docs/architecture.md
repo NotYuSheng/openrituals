@@ -439,9 +439,12 @@ The Sprint Review panel (#236) walks the done tickets one at a time: each shows 
 the acceptance criteria read from the ticket's task list (`GET /api/v1/sessions/criteria`,
 ticked or not). Leads note a deviation from the requirements and flag tickets for refinement;
 unfinished tickets show the blocker last said in a standup since the sprint started, and a
-"blocked" status label. Feedback is taken as a comment on the shown ticket or as a new ticket
-in its project (`POST /api/v1/sessions/feedback`, from the browser, by a lead, with the api
-scope; audited). Follow-ups get an owner from the team and a date, and are ticked off. All of
+"blocked" status label, beside their close / move / backlog decision. A link opens the
+roadmap on the sprint's overdue tickets (the roadmap takes `?milestone=`), and the tickets
+being moved on are listed. Feedback is taken as a comment on the shown ticket or as a new ticket
+in its project (`POST /api/v1/sessions/feedback`, by a lead, with the api scope; audited).
+From an API token it's drafted for approval like other GitLab changes (a comment as
+`gitlab_change`, a new ticket as `gitlab_issue`), unless the team lets agents write at once. Follow-ups get an owner from the team and a date, and are ticked off. All of
 it is kept with the session (`review`, changed under the session's lock) and goes in the
 summary, which the panel also copies for stakeholders who weren't there.
 

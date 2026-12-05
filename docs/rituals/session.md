@@ -49,7 +49,8 @@ session is held; if it has to move (a day off), schedule it for another day and 
    help in standup), and decide each: close it, move it to the next
    sprint, or send it back to the backlog. Closed means dropped, never "done".
 4. Take feedback as comments or new tickets, straight from the panel.
-5. Review the impact on the roadmap and priorities.
+5. Review the impact on the roadmap and priorities (the panel links to the sprint's overdue
+   tickets on the roadmap and lists what's moving on).
 6. Flag items for refinement or the next planning (the flag on each ticket).
 7. Confirm owners and timelines for follow-ups (add them in the panel). No stakeholders this
    time? Send them the written summary: copy it from the panel, or export it into the

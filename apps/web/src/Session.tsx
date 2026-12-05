@@ -897,6 +897,13 @@ function Delivery({
                     {!t.planned && <Tag>added</Tag>}
                     {!t.inMilestone && <Tag>taken out</Tag>}
                     {t.pastDue && <Tag late>past due</Tag>}
+                    {t.state === "open" && t.blocked && <Tag late>blocked</Tag>}
+                    {/* What's in the way, beside the decision (#236): from standups. */}
+                    {t.state === "open" && t.blocker && (
+                      <p className="mt-0.5 text-xs text-ink-2">
+                        <span className="font-semibold">Blocker:</span> {t.blocker}
+                      </p>
+                    )}
                   </td>
                   <td className="p-2 text-ink-2">
                     {t.assignees.map((a) => a.name).join(", ") || "—"}

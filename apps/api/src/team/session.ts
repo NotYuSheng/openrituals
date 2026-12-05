@@ -131,12 +131,16 @@ const feedbackRoute = createRoute({
   path: "/api/v1/sessions/feedback",
   tags: ["rituals"],
   summary:
-    "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, from a browser, with the api scope",
+    "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
   request: {
     query,
     body: { required: true, content: { "application/json": { schema: FeedbackInputSchema } } },
   },
   responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
     200: json(
       SessionStateSchema.extend({
         notice: z
@@ -326,7 +330,13 @@ export function registerSessionRoutes(
       : plainFail(err);
 
   /** A lead's change: fresh membership, the milestone, then the change. */
-  async function asLead(session: Session, group: string, milestone: string, write = false) {
+  async function asLead(
+    session: Session,
+    group: string,
+    milestone: string,
+    write = false,
+    kind: "gitlab_issue" | "gitlab_change" = "gitlab_change",
+  ) {
     const d = ready();
     if (!d) return null;
     const { team, me } = await d.availability.directory.team(session, group, { fresh: true });
@@ -338,9 +348,7 @@ export function registerSessionRoutes(
       );
     }
     // A token the team wants drafted (or kept out) never writes here, however it arrived.
-    const refused = write
-      ? await agentRefusal(d.availability, session, team, "gitlab_change")
-      : null;
+    const refused = write ? await agentRefusal(d.availability, session, team, kind) : null;
     if (refused) throw new Refusal(403, refused.error, refused.message);
     if (write && !canWrite(session)) {
       throw new Refusal(403, "forbidden", whyCantWrite(session));
@@ -396,11 +404,15 @@ export function registerSessionRoutes(
     const { group, milestone, timeZone } = c.req.valid("query");
     const body = c.req.valid("json");
     try {
-      // Writes to GitLab as the person: from their own browser (an agent's would be a draft).
-      if (session.via) {
-        throw new Refusal(403, "browser_only", "Take review feedback from a signed-in browser");
-      }
-      const ctx = await asLead(session, group, milestone, true);
+      // Writes to GitLab as the person; an agent's is drafted for them first, unless the team
+      // lets it write at once (the drafting middleware, #31).
+      const ctx = await asLead(
+        session,
+        group,
+        milestone,
+        true,
+        body.kind === "ticket" ? "gitlab_issue" : "gitlab_change",
+      );
       if (!ctx) return c.json(unauthenticated, 401);
       const { d, team, me, m } = ctx;
       const now = await load(d, session, team, me, m, false, timeZone);
