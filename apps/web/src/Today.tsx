@@ -52,7 +52,12 @@ import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
-import { ResponsesForYou, responsesForMe, unhelpedAsks } from "./StandupResponses.js";
+import {
+  deleteStandup,
+  ResponsesForYou,
+  responsesForMe,
+  unhelpedAsks,
+} from "./StandupResponses.js";
 import { UpdateLink } from "./StandupUpdate.js";
 import {
   asksFor,
@@ -359,6 +364,8 @@ export function TodayPage({
     wasShown.current = shown;
   }, [shown, group, loadFeed]);
   const [editingStandup, setEditingStandupState] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // Each ask to edit opens the form once (#201).
   const [openSignal, setOpenSignal] = useState(0);
   const setEditingStandup = (v: boolean) => {
@@ -489,9 +496,34 @@ export function TodayPage({
                     ? "You said you're not working today"
                     : `Your standup is posted (${new Date(mine.postedAt ?? mine.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})`}
                 </span>
-                <Button variant="link" className="ml-auto" onClick={() => setEditingStandup(true)}>
-                  Edit<span className="sr-only"> your standup</span>
-                </Button>
+                <span className="ml-auto flex flex-wrap gap-1">
+                  <Button variant="link" onClick={() => setEditingStandup(true)}>
+                    Edit<span className="sr-only"> your standup</span>
+                  </Button>
+                  <Button
+                    variant="link"
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleting(true);
+                      deleteStandup(window.confirm.bind(window), group, today)
+                        .then((gone) => gone && loadFeed())
+                        .catch((err: unknown) =>
+                          setDeleteError(
+                            err instanceof Error ? err.message : "Couldn't delete your standup",
+                          ),
+                        )
+                        .finally(() => setDeleting(false));
+                    }}
+                  >
+                    Delete<span className="sr-only"> your standup</span>
+                  </Button>
+                </span>
+                {deleteError && (
+                  <p role="alert" className="basis-full text-sm text-warn-ink">
+                    {deleteError}
+                  </p>
+                )}
               </div>
             )}
             {todo && standupState === "not_due" && !editingStandup && (

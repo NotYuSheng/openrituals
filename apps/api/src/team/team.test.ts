@@ -1590,6 +1590,24 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await as("sam").send("POST", `/api/v1/drafts/${chatDraft}/approve`)).status).toBe(404);
   });
 
+  it("doesn't send drafts made from an update deleted since (#203)", async () => {
+    const { as, gl, chat, token, standup } = await agentSetup();
+    const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(
+      (await as("jordan").send("DELETE", "/api/v1/standups/mine?group=my-team&date=2026-11-23"))
+        .status,
+    ).toBe(204);
+    for (const id of [shared.chat.draftId, shared.comments[0].draftId]) {
+      const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+      expect(res).toMatchObject({
+        status: "failed",
+        result: "The standup it was drafted from has been deleted",
+      });
+    }
+    expect(chat).toHaveLength(0);
+    expect(gl.state.notes).toHaveLength(0);
+  });
+
   it("lets the person edit, approve (sent as them, once) or reject a draft", async () => {
     const { as, gl, chat, token, standup } = await agentSetup();
     const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
@@ -2161,6 +2179,128 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([0, 1]);
     await put("", true);
     expect(await fromJordan("sam")).toBe(0);
+  });
+
+  it("lets people delete their own update, with its conversation (#203)", async () => {
+    const { as, store } = await setup();
+    const M = "gid://gitlab/Milestone/1";
+    const day = "2026-11-23";
+    const D = (date: string) => `/api/v1/standups/mine?group=my-team&date=${date}`;
+    expect(
+      (
+        await as("sam").send("PUT", D(day), {
+          milestone: M,
+          done: "Parser, with @alex",
+          next: "Tests",
+          blockers: "Review",
+          rag: "amber",
+        })
+      ).status,
+    ).toBe(200);
+    const feed = await (
+      await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)
+    ).json();
+    const groupId = feed.group.id as number;
+    const sam = (feed.people as { username: string; gitlabUserId: number }[]).find(
+      (p) => p.username === "sam",
+    )?.gitlabUserId as number;
+    const respond = (body: Record<string, unknown>) =>
+      as("jordan").send("POST", "/api/v1/standups/responses?group=my-team", {
+        owner: sam,
+        date: day,
+        ...body,
+      });
+    expect((await respond({ kind: "reply", text: "On it" })).status).toBe(200);
+    expect((await respond({ kind: "help" })).status).toBe(200);
+    expect((await respond({ kind: "seen" })).status).toBe(200);
+    await as("jordan").send("POST", "/api/v1/standups/views?group=my-team", {
+      owner: sam,
+      date: day,
+    });
+    const notes = async (who: "alex" | "sam") =>
+      (await (await as(who).get("/api/v1/notifications")).json()).notifications.length;
+    expect([await notes("alex"), await notes("sam")]).toEqual([1, 2]);
+    const health = async () =>
+      (
+        await (
+          await as("sam").get(
+            `/api/v1/health?group=my-team&milestone=${encodeURIComponent(M)}&today=${day}`,
+          )
+        ).json()
+      ).people.find((p: { username: string }) => p.username === "sam").reported;
+    expect(await health()).toMatchObject({ level: "amber" });
+
+    // Only the author's own: someone else can't reach it ("mine"), and a day with none is 404.
+    expect((await as("jordan").send("DELETE", D(day))).status).toBe(404);
+    expect((await as("sam").send("DELETE", D("2026-11-20"))).status).toBe(404);
+
+    // An older update in the sprint goes without touching today's reported status.
+    await store.saveStandup(groupId, {
+      gitlabUserId: sam,
+      date: "2026-11-20",
+      milestone: M,
+      tickets: [],
+      done: "Old",
+      next: "Old next",
+      blockers: "",
+      rag: "red",
+      notWorking: false,
+    });
+    expect((await as("sam").send("DELETE", D("2026-11-20"))).status).toBe(204);
+    expect(await health()).toMatchObject({ level: "amber" });
+
+    // Today's goes with its replies, help, seen, notifications and views; status is cleared.
+    expect((await as("sam").send("DELETE", D(day))).status).toBe(204);
+    const page = await (
+      await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+    ).json();
+    expect(page.entry).toBeNull();
+    expect(page.responses).toEqual([]);
+    expect([await notes("alex"), await notes("sam")]).toEqual([0, 0]);
+    expect(await store.standupViews(groupId, feed.me.gitlabUserId, day, day)).toEqual([]);
+    expect(await health()).toBeNull();
+    const after = await (await as("sam").get(`/api/v1/standups?group=my-team&today=${day}`)).json();
+    expect(after.people.find((p: { username: string }) => p.username === "sam").marks.at(-1)).toBe(
+      "due",
+    );
+    // The audit log says who deleted which day.
+    const audited = (await (await as("sam").get("/api/v1/audit")).json()).entries as {
+      method: string;
+      path: string;
+      detail: string | null;
+    }[];
+    expect(
+      audited
+        .filter((e) => e.method === "DELETE" && e.path === "/api/v1/standups/mine" && e.detail)
+        .map((e) => e.detail),
+    ).toEqual([`standup ${day} deleted`, "standup 2026-11-20 deleted"]);
+    // Posted again: deleting it goes back to the update before it in the sprint.
+    expect(
+      (
+        await as("sam").send("PUT", D(day), {
+          milestone: M,
+          done: "Again",
+          next: "Tests",
+          rag: "green",
+        })
+      ).status,
+    ).toBe(200);
+    expect(await health()).toMatchObject({ level: "green" });
+    await store.saveStandup(groupId, {
+      gitlabUserId: sam,
+      date: "2026-11-19",
+      milestone: M,
+      tickets: [],
+      done: "Old",
+      next: "Old next",
+      blockers: "Older blocker",
+      rag: "amber",
+      notWorking: false,
+    });
+    expect((await as("sam").send("DELETE", D(day))).status).toBe(204);
+    expect(await health()).toMatchObject({ level: "amber", note: "Older blocker" });
+    // A reply to an update that's gone is refused.
+    expect((await respond({ kind: "reply", text: "Late" })).status).toBe(404);
   });
 
   it("lets people edit their update on any day and their replies (#178)", async () => {

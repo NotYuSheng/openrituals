@@ -33,9 +33,15 @@ export class TypesInUseError extends Error {
 /** Time off naming a type its scope doesn't have (it may have just been removed). */
 /** A reaction's reply was deleted before the reaction was saved (#172). */
 export class MissingReplyError extends Error {
-  constructor() {
-    super("No such reply on that update");
+  constructor(message = "No such reply on that update") {
+    super(message);
   }
+}
+
+/** What deleting an update does to the sprint's reported RAG (#203). */
+export interface ReportChange {
+  milestoneId: string;
+  to: { level: RagLevel; note: string } | null;
 }
 
 /** A notification as added (#173): what was new, to push. */
@@ -172,6 +178,18 @@ export interface AvailabilityStore {
   ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
+  /**
+   * Removes someone's update for a day with its conversation (replies, help, seen, reactions),
+   * the notifications about it (late notices stay) and who has opened it (#203). With `report`,
+   * the sprint's reported RAG changes in the same transaction: to `to`, or cleared when null.
+   * False when there's none.
+   */
+  deleteStandup(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    report?: ReportChange,
+  ): Promise<boolean>;
   /** Keeps a team's people as last seen, for work done on a timer (#183). */
   saveRoster(roster: Roster): Promise<void>;
   /** Every team's people as last seen. */
@@ -946,12 +964,24 @@ export class PgAvailabilityStore implements AvailabilityStore {
   ) {
     let row: { id: string; created_at: Date } | undefined;
     try {
+      // Only while the update is there: it may be deleted between the route's check and here
+      // (#203), and a response left behind would turn up on the next one posted that day.
       [row] = await this.sql<{ id: string; created_at: Date }[]>`
         insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
-        values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
-          ${r.on}::uuid)
+        select ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
+          ${r.on}::uuid
+        where exists (
+          select 1 from standups
+          where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date
+          for key share)
         on conflict do nothing
         returning id, created_at`;
+      if (!row) {
+        const [there] = await this.sql`
+          select 1 from standups
+          where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date`;
+        if (!there) throw new MissingReplyError("That update has been deleted");
+      }
     } catch (err) {
       // The reply went between the route's check and the insert.
       if ((err as { code?: string }).code === "23503") throw new MissingReplyError();
@@ -1113,6 +1143,39 @@ export class PgAvailabilityStore implements AvailabilityStore {
       where id = ${id}::uuid and group_id = ${groupId} and author_id = ${author}
       returning id`;
     return rows.length > 0;
+  }
+
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string, report?: ReportChange) {
+    return this.sql.begin(async (tx) => {
+      const gone = await tx`
+        delete from standups
+        where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date`;
+      if (gone.count === 0) return false;
+      // Reactions (on_id) and notifications (response_id) go with their responses.
+      await tx`
+        delete from standup_responses
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date`;
+      await tx`
+        delete from notifications
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date
+          and response_id is null and kind = 'mention'`;
+      await tx`
+        delete from standup_views
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date`;
+      if (report?.to) {
+        await tx`
+          update rag_reports set level = ${report.to.level}, note = ${report.to.note},
+            updated_at = now()
+          where group_id = ${groupId} and milestone_id = ${report.milestoneId}
+            and gitlab_user_id = ${gitlabUserId}`;
+      } else if (report) {
+        await tx`
+          delete from rag_reports
+          where group_id = ${groupId} and milestone_id = ${report.milestoneId}
+            and gitlab_user_id = ${gitlabUserId}`;
+      }
+      return true;
+    });
   }
 
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
@@ -1717,6 +1780,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         (r.kind !== "reaction" || (x.text === r.text && x.on === r.on)),
     );
     if (dupe) return null;
+    if (!this.#standups.has(`${groupId}:${r.owner}:${r.date}`)) {
+      throw new MissingReplyError("That update has been deleted");
+    }
     if (r.on && !this.#responses.some((x) => x.id === r.on && x.groupId === groupId)) {
       throw new MissingReplyError();
     }
@@ -1903,6 +1969,44 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
 
   readonly #standups = new Map<string, Standup & { groupId: number }>();
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string, report?: ReportChange) {
+    if (!this.#standups.delete(`${groupId}:${gitlabUserId}:${date}`)) return false;
+    if (report) {
+      const key = `${groupId}\n${report.milestoneId}\n${gitlabUserId}`;
+      if (!report.to) this.#reports.delete(key);
+      else if (this.#reports.has(key)) {
+        this.#reports.set(key, { ...report.to, updatedAt: new Date().toISOString() });
+      }
+    }
+    const on = (x: { groupId: number; owner: number; date: string }) =>
+      x.groupId === groupId && x.owner === gitlabUserId && x.date === date;
+    const dropped = new Set<string>();
+    for (let j = this.#responses.length - 1; j >= 0; j--) {
+      const x = this.#responses[j];
+      if (x && on(x)) {
+        dropped.add(x.id);
+        this.#responses.splice(j, 1);
+      }
+    }
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      const n = this.#notifications[j];
+      if (!n) continue;
+      const mention =
+        n.responseId === null &&
+        n.kind === "mention" &&
+        on({ groupId: n.groupId, owner: n.owner.gitlabUserId, date: n.date });
+      if (mention || (n.responseId && dropped.has(n.responseId))) {
+        this.#notifications.splice(j, 1);
+      }
+    }
+    for (const key of [...this.#views.keys()]) {
+      const [g, , owner, d] = key.split(":");
+      if (Number(g) === groupId && Number(owner) === gitlabUserId && d === date) {
+        this.#views.delete(key);
+      }
+    }
+    return true;
+  }
   async standups(groupId: number, from: string, to: string) {
     return [...this.#standups.values()]
       .filter((s) => s.groupId === groupId && s.date >= from && s.date <= to)

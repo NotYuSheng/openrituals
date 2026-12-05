@@ -53,6 +53,7 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
+import type { ReportChange } from "./store.js";
 
 const today = z.iso.date().optional().meta({
   description: "Today in your time zone. Defaults to the server's UTC date",
@@ -186,6 +187,16 @@ const editTextRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: StandupTextEditSchema } } },
   },
   responses: { 200: json(StandupSchema, "The update as it is now"), ...errors },
+});
+
+const deleteRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/standups/mine",
+  tags: ["rituals"],
+  summary:
+    "Delete your update for a day, with its replies, help, reactions, read receipts and the notifications about them and its mentions (late notices stay) (#203). The sprint's reported RAG goes back to your update before it. Chat posts and ticket comments already sent stay; drafts of them can't be approved",
+  request: { query: z.object({ group: groupParam, date: z.iso.date() }) },
+  responses: { 204: { description: "Deleted" }, ...errors },
 });
 
 const daysRoute = createRoute({
@@ -392,6 +403,12 @@ export function registerStandupRoutes(
   ) {
     const draft = agent?.save;
     const when = longDate(saved.date);
+    // So a draft from an update deleted since isn't sent (#203).
+    const origin = {
+      owner: saved.gitlabUserId,
+      date: saved.date,
+      postedAt: saved.postedAt ?? null,
+    };
     /** Saves one draft; a failure is that item's error, never the whole request's. */
     const saveOne = async (save: () => Promise<string>) => {
       try {
@@ -417,7 +434,7 @@ export function registerStandupRoutes(
             title: `Standup for the team chat, ${when}`,
             preview: text,
             editable: true,
-            payload: { kind: "chat_post", groupId, text },
+            payload: { kind: "chat_post", groupId, text, standup: origin },
           }),
         );
       }
@@ -483,7 +500,7 @@ export function registerStandupRoutes(
               title: `Standup comment on ${ref}, ${when}`,
               preview: body,
               editable: true,
-              payload: { kind: "ticket_comment", ref, body },
+              payload: { kind: "ticket_comment", ref, body, standup: origin },
             }),
           );
           comments.push({ ref, ...one });
@@ -1042,6 +1059,42 @@ export function registerStandupRoutes(
     }
   });
 
+  app.openapi(deleteRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      // A sprint is weeks, not years: a year back covers the updates before it in its sprint.
+      const from = new Date(Date.parse(`${date}T00:00:00Z`) - 366 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const mine = (
+        await stored(availability.store.standups(team.group.id, from, "9999-12-31"))
+      ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+      const gone = mine.find((e) => e.date === date);
+      if (!gone) {
+        return c.json({ error: "not_found", message: "You have no update that day" }, 404);
+      }
+      const report = gone.milestone
+        ? await reportAfter(availability, team.group.id, me.gitlabUserId, gone, mine)
+        : undefined;
+      const deleted = await stored(
+        availability.store.deleteStandup(team.group.id, me.gitlabUserId, date, report),
+      );
+      if (!deleted) {
+        return c.json({ error: "not_found", message: "You have no update that day" }, 404);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `standup ${date} deleted`);
+      return c.body(null, 204);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(unrespondRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -1261,6 +1314,39 @@ export function registerStandupRoutes(
       return c.json(f.body, f.status);
     }
   });
+}
+
+/**
+ * What deleting an update does to the sprint's reported RAG (#203). The report follows the
+ * newest update in the sprint that set one: when that's the one deleted, it goes back to the one
+ * before it (or is cleared when there's none). An older update's deletion, or a report changed
+ * in Health since, is left alone; a note written in Health stays when the update didn't set it.
+ */
+async function reportAfter(
+  availability: AvailabilityDeps,
+  groupId: number,
+  userId: number,
+  gone: Standup,
+  mine: readonly Standup[],
+): Promise<ReportChange | undefined> {
+  const milestone = gone.milestone;
+  if (!milestone || !gone.rag || gone.notWorking) return undefined;
+  const sets = (e: Standup) => e.milestone === milestone && !e.notWorking && e.rag !== null;
+  if (mine.some((e) => e.date > gone.date && sets(e))) return undefined;
+  const current = (await stored(availability.store.reports(groupId, milestone))).get(userId);
+  if (!current || current.level !== gone.rag) return undefined;
+  const fromGone = gone.blockers ? gone.blockers.slice(0, 280) : null;
+  const kept = fromGone !== null && current.note === fromGone ? "" : current.note;
+  const before = mine
+    .filter((e) => e.date < gone.date && sets(e))
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return {
+    milestoneId: milestone,
+    to:
+      before?.rag != null
+        ? { level: before.rag, note: before.blockers ? before.blockers.slice(0, 280) : kept }
+        : null,
+  };
 }
 
 /**
