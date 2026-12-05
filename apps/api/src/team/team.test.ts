@@ -1994,6 +1994,31 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(403);
   });
 
+  it("holds the session on the first day of the next sprint, or the day a lead sets (#242)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { sessionDay: "first", retroDay: "first" },
+    });
+    const next = async () =>
+      (await (await as("sam").get("/api/v1/rituals/next?group=my-team&today=2026-11-23")).json())
+        .session;
+    // Sprint 2 ends Fri 27 Nov: the session is the next sprint's first day (Mon 30 Nov here).
+    const first = await next();
+    expect(first.date > "2026-11-27").toBe(true);
+    // The lead moves this one to the Tuesday.
+    const moved = await as("jordan").send(
+      "PATCH",
+      "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+      { scheduledAt: "2026-12-01T06:00:00.000Z" },
+    );
+    expect(moved.status).toBe(200);
+    expect((await next()).date).toBe("2026-12-01");
+    // The prep checklist counts back from that day: two working days before is Fri 27 Nov.
+    const prep = await (await as("sam").get("/api/v1/prep?group=my-team&today=2026-11-23")).json();
+    expect(prep.ritual.date).toBe("2026-12-01");
+    expect(prep.from).toBe("2026-11-27");
+  });
+
   it("says when the next retro and session are due, by the team's cadence (#133)", async () => {
     const { as, app } = await setup();
     const next = async () =>

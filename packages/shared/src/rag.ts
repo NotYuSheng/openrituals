@@ -314,12 +314,17 @@ export const StandupSettingsSchema = z
 export type StandupSettings = z.infer<typeof StandupSettingsSchema>;
 const DEFAULT_STANDUP: StandupSettings = StandupSettingsSchema.parse({});
 
-/** When a ritual falls in its sprint: the sprint's last day, or a weekday of its last week. */
-export const RitualDaySchema = z.union([z.literal("last"), z.number().int().min(0).max(6)]).meta({
-  id: "RitualDay",
-  description:
-    "\"last\" (the sprint's last day) or a weekday, 0 = Monday, in the sprint's last week",
-});
+/**
+ * When a ritual falls: the sprint's last day, a weekday of its last week, or the first day of the
+ * next sprint (#242), for teams that hold the session as the new sprint starts.
+ */
+export const RitualDaySchema = z
+  .union([z.literal("last"), z.literal("first"), z.number().int().min(0).max(6)])
+  .meta({
+    id: "RitualDay",
+    description:
+      '"last" (the sprint\'s last day), "first" (the first day of the next sprint), or a weekday, 0 = Monday, in the sprint\'s last week',
+  });
 export type RitualDay = z.infer<typeof RitualDaySchema>;
 const cadenceField = {
   retroEvery: z.number().int().min(1).max(6).meta({ description: "A retro every N sprints" }),

@@ -2201,13 +2201,19 @@
             ]
           },
           {
+            "type": "string",
+            "enum": [
+              "first"
+            ]
+          },
+          {
             "type": "integer",
             "minimum": 0,
             "maximum": 6
           }
         ],
         "default": "last",
-        "description": "\"last\" (the sprint's last day) or a weekday, 0 = Monday, in the sprint's last week"
+        "description": "\"last\" (the sprint's last day), \"first\" (the first day of the next sprint), or a weekday, 0 = Monday, in the sprint's last week"
       },
       "AssistSettings": {
         "type": "object",

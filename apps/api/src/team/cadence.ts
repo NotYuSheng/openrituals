@@ -4,6 +4,7 @@ import {
   type NextRituals,
   NextRitualsSchema,
   nextRitual,
+  zonedNow,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
@@ -92,9 +93,14 @@ export async function nextRituals(
     ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
   ];
   const inRange = new Set(checked.map((s) => s.id));
+  // A session a lead scheduled for a particular day (#242) is held then, whatever the cadence
+  // says: its date in the team's time zone.
+  const zone = settings.standup.timeZone ?? "UTC";
+  const dates = new Map<string, string>();
   const sessions = await Promise.all(
     checked.map(async (s) => {
       const st = await stored(availability.store.getSession(team.group.id, s.id));
+      if (st?.scheduledAt) dates.set(s.id, zonedNow(zone, new Date(st.scheduledAt)).date);
       const ran = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
       return ran ? s.id : null;
     }),
@@ -107,6 +113,8 @@ export async function nextRituals(
       every: cadence.retroEvery,
       day: cadence.retroDay,
       today,
+      // A retro held in the session (the same day) moves with it.
+      ...(cadence.retroDay === cadence.sessionDay && { dates }),
     }),
     session: nextRitual({
       sprints: dated,
@@ -114,6 +122,7 @@ export async function nextRituals(
       every: cadence.sessionEvery,
       day: cadence.sessionDay,
       today,
+      dates,
     }),
   };
 }

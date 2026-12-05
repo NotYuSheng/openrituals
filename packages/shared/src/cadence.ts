@@ -35,8 +35,20 @@ export type NextRituals = z.infer<typeof NextRitualsSchema>;
  * (Mon–Sun) holding its last day; its last day when that weekday is after it or before the
  * sprint starts.
  */
-export function ritualDate(sprint: Pick<DatedSprint, "startDate" | "dueDate">, day: RitualDay) {
+export function ritualDate(
+  sprint: Pick<DatedSprint, "startDate" | "dueDate">,
+  day: RitualDay,
+  /** The sprint after it, for "first": its first day (#242). */
+  next?: Pick<DatedSprint, "startDate"> | null,
+) {
   if (day === "last") return sprint.dueDate;
+  if (day === "first") {
+    if (next?.startDate && next.startDate > sprint.dueDate) return next.startDate;
+    // No next sprint yet (or no start date): the first working day after this one ends.
+    let d = addDays(sprint.dueDate, 1);
+    while (weekdayIndex(d) > 4) d = addDays(d, 1);
+    return d;
+  }
   const monday = addDays(sprint.dueDate, -weekdayIndex(sprint.dueDate));
   const d = addDays(monday, day);
   if (d > sprint.dueDate || (sprint.startDate && d < sprint.startDate)) return sprint.dueDate;
@@ -50,13 +62,19 @@ export function nextRitual(input: {
   every: number;
   day: RitualDay;
   today: string;
+  /** Dates a lead set for particular sprints' rituals (#242), which win over the cadence. */
+  dates?: ReadonlyMap<string, string>;
 }): NextRitual | null {
   const sprints = [...input.sprints].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // The last sprint that had one, once its day has passed: a retro opened early this week
   // doesn't move this sprint's on to the next.
   let last = -1;
+  const dateOf = (i: number) => {
+    const s = sprints[i] as DatedSprint;
+    return input.dates?.get(s.id) ?? ritualDate(s, input.day, sprints[i + 1]);
+  };
   sprints.forEach((s, i) => {
-    if (input.held.has(s.id) && ritualDate(s, input.day) < input.today) last = i;
+    if (input.held.has(s.id) && dateOf(i) < input.today) last = i;
   });
   // From the sprint after the last one held, every N; with none held yet, the current one.
   for (
@@ -66,7 +84,7 @@ export function nextRitual(input: {
   ) {
     const s = sprints[i];
     if (!s) break;
-    const date = ritualDate(s, input.day);
+    const date = dateOf(i);
     if (date >= input.today) {
       return { milestone: { id: s.id, title: s.title }, date, every: input.every };
     }

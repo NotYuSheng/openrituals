@@ -323,11 +323,15 @@ export function TeamSettingsDialog({
                     onChange={(e) =>
                       setCadence({
                         ...cadence,
-                        [`${k}Day`]: e.target.value === "last" ? "last" : Number(e.target.value),
+                        [`${k}Day`]:
+                          e.target.value === "last" || e.target.value === "first"
+                            ? e.target.value
+                            : Number(e.target.value),
                       })
                     }
                   >
                     <option value="last">The sprint's last day</option>
+                    <option value="first">The first day of the next sprint</option>
                     {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
                       <option key={d} value={i}>
                         {d} of the sprint's last week

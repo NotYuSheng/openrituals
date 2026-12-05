@@ -17,6 +17,18 @@ describe("ritual cadence (#133)", () => {
     expect(ritualDate({ startDate: "2026-12-10", dueDate: "2026-12-11" }, 0)).toBe("2026-12-11");
     // Sat or Sun of a sprint ending Friday: never the weekend before, mid-sprint.
     expect(ritualDate(sprints[2] as (typeof sprints)[number], 5)).toBe("2026-12-11");
+    // The first day of the next sprint (#242); without one, the next working day.
+    expect(
+      ritualDate({ startDate: "2026-11-30", dueDate: "2026-12-11" }, "first", {
+        startDate: "2026-12-14",
+      }),
+    ).toBe("2026-12-14");
+    expect(ritualDate({ startDate: "2026-11-30", dueDate: "2026-12-11" }, "first", null)).toBe(
+      "2026-12-14",
+    );
+    expect(ritualDate({ startDate: "2026-11-30", dueDate: "2026-12-10" }, "first")).toBe(
+      "2026-12-11",
+    );
   });
 
   it("is every N sprints from the last one held; the current sprint when none was", () => {
@@ -30,5 +42,25 @@ describe("ritual cadence (#133)", () => {
     // Missed its turn (s3 ended without one): the next turn after that.
     expect(at(["s1"], 2, "2026-12-14")).toBeNull();
     expect(at(["s1"], 1, "2026-12-14")).toMatchObject({ milestone: { id: "s4" } });
+  });
+});
+
+describe("dates a lead sets (#242)", () => {
+  it("win over the cadence for that sprint", () => {
+    const sprints = [
+      { id: "a", title: "Sprint 1", startDate: "2026-11-16", dueDate: "2026-11-27" },
+      { id: "b", title: "Sprint 2", startDate: "2026-11-30", dueDate: "2026-12-11" },
+      { id: "c", title: "Sprint 3", startDate: "2026-12-14", dueDate: "2026-12-25" },
+    ];
+    const base = {
+      sprints,
+      held: new Set<string>(),
+      every: 1,
+      day: "first" as const,
+      today: "2026-12-05",
+    };
+    expect(nextRitual(base)?.date).toBe("2026-12-14");
+    // Monday is off this time: the lead set Tuesday.
+    expect(nextRitual({ ...base, dates: new Map([["b", "2026-12-15"]]) })?.date).toBe("2026-12-15");
   });
 });
