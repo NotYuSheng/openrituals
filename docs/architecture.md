@@ -230,7 +230,10 @@ the same links and @mentions), **I'll help** on an amber or red update (shown to
 the team as "Helping: …"; once per person, and can be taken back) and **Seen**. The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
-token with `write:drafts` can add them without a draft; each is in the audit log.
+token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page
+(`/rituals/standup/update?person=&date=`, #162; `GET /api/v1/standups/entry`): the update in
+full and its whole conversation, with the reply box open. Names in Team today, the asks for you
+and the notices on your update link to it.
 
 ### Assistance (an LLM)
 

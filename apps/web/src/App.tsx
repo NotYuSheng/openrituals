@@ -23,6 +23,7 @@ import { SessionSection } from "./Session.js";
 import { SettingsPage } from "./Shell.js";
 import { SignInCard, SignInLoading, type SignInState, signInErrorText } from "./SignIn.js";
 import { SprintPanel } from "./SprintPanel.js";
+import { StandupUpdatePage } from "./StandupUpdate.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
 
@@ -219,6 +220,8 @@ export function App() {
           "Sprint session",
           <SessionSection key={`${reload}:${group}`} group={group} />,
         );
+      case "update":
+        return <StandupUpdatePage group={group} />;
       case "inbox":
         return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
       case "audit":

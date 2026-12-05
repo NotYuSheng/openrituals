@@ -127,6 +127,7 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   settings: Settings,
   audit: ScrollText,
   inbox: Inbox,
+  update: MessagesSquare,
 };
 
 /** How many drafts wait, in words for screen readers and as a number to see. */

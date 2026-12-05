@@ -4670,6 +4670,174 @@
           "seen"
         ]
       },
+      "StandupEntry": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "name"
+            ]
+          },
+          "me": {
+            "type": "object",
+            "properties": {
+              "gitlabUserId": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "gitlabUserId"
+            ]
+          },
+          "person": {
+            "type": "object",
+            "properties": {
+              "gitlabUserId": {
+                "type": "integer"
+              },
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "gitlabUserId",
+              "username",
+              "name",
+              "avatarUrl"
+            ]
+          },
+          "entry": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "gitlabUserId": {
+                "type": "integer"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "milestone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tickets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "done": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "blockers": {
+                "type": "string"
+              },
+              "rag": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RagLevel"
+                  },
+                  {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "notWorking": {
+                "type": "boolean"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "gitlabUserId",
+              "date",
+              "milestone",
+              "tickets",
+              "done",
+              "next",
+              "blockers",
+              "rag",
+              "notWorking",
+              "updatedAt"
+            ],
+            "description": "Null when nothing was posted that day"
+          },
+          "responses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandupResponse"
+            },
+            "description": "Oldest first"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gitlabUserId": {
+                  "type": "integer"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "gitlabUserId",
+                "username",
+                "name"
+              ]
+            },
+            "description": "The team's people, for names"
+          }
+        },
+        "required": [
+          "group",
+          "me",
+          "person",
+          "entry",
+          "responses",
+          "people"
+        ]
+      },
       "StandupResponseInput": {
         "type": "object",
         "properties": {
@@ -11649,6 +11817,130 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StandupFeed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/entry": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "One person's standup for a day, with its replies, help and seen (#162)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Username"
+            },
+            "required": true,
+            "description": "Username",
+            "name": "person",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": true,
+            "name": "date",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The update and its conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandupEntry"
                 }
               }
             }

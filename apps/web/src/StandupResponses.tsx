@@ -5,9 +5,17 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
 import { LinkedText, type refContext } from "./StandupRefs.js";
+import { UpdateLink } from "./StandupUpdate.js";
 
 /** Responses on one person's update for a day (#146). */
-export function responsesOn(feed: StandupFeed, owner: number, date: string): StandupResponse[] {
+/** What responses need to know: who's who, who you are, and the responses. */
+export type ResponsesSource = {
+  me: { gitlabUserId: number };
+  people: readonly { gitlabUserId: number; name: string }[];
+  responses: readonly StandupResponse[];
+};
+
+export function responsesOn(feed: ResponsesSource, owner: number, date: string): StandupResponse[] {
   return feed.responses.filter((r) => r.owner === owner && r.date === date);
 }
 
@@ -58,7 +66,16 @@ export function ResponsesForYou({
       <ul className="flex flex-col gap-1.5">
         {responses.map((r) => (
           <li key={r.id} className="whitespace-pre-line text-ink-2">
-            <strong>{nameOf(feed, r.author)}</strong>
+            <UpdateLink
+              group={feed.group.path}
+              username={
+                feed.people.find((p) => p.gitlabUserId === feed.me.gitlabUserId)?.username ?? ""
+              }
+              date={r.date}
+              className="font-bold text-primary underline"
+            >
+              {nameOf(feed, r.author)}
+            </UpdateLink>
             {r.kind === "help" ? (
               " will help."
             ) : (
@@ -74,7 +91,7 @@ export function ResponsesForYou({
   );
 }
 
-const nameOf = (feed: StandupFeed, id: number) =>
+const nameOf = (feed: ResponsesSource, id: number) =>
   feed.people.find((p) => p.gitlabUserId === id)?.name ?? "Someone";
 
 /**
@@ -87,8 +104,11 @@ export function StandupResponses({
   entry,
   ctx,
   onChanged,
+  startReplying = false,
 }: {
-  feed: StandupFeed;
+  feed: ResponsesSource;
+  /** On an update's own page, the reply box is open from the start (#162). */
+  startReplying?: boolean;
   group: string;
   entry: Standup;
   ctx: ReturnType<typeof refContext>;
@@ -104,7 +124,7 @@ export function StandupResponses({
   const myHelp = helping.find((r) => r.author === me);
   const mySeen = seen.find((r) => r.author === me);
   const asking = entry.rag === "amber" || entry.rag === "red";
-  const [replying, setReplying] = useState(false);
+  const [replying, setReplying] = useState(startReplying);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +201,8 @@ export function StandupResponses({
             void add("reply", text).then((ok) => {
               if (!ok) return;
               setText("");
-              setReplying(false);
+              // On the update's own page the box stays open for the back and forth.
+              if (!startReplying) setReplying(false);
             });
           }}
         >

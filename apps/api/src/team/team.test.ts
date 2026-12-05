@@ -1965,6 +1965,25 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       "reply",
       "seen",
     ]);
+    // One update's page (#162): the update, its conversation, and names.
+    const page = await (
+      await as("alex").get(`/api/v1/standups/entry?group=my-team&person=SAM&date=${day}`)
+    ).json();
+    expect(page.person.username).toBe("sam");
+    expect(page.entry).toMatchObject({ rag: "amber", blockers: "Review from @jordan" });
+    expect(page.responses.map((r: { kind: string }) => r.kind)).toEqual(["reply", "seen"]);
+    expect(page.people.map((p: { username: string }) => p.username)).toContain("jordan");
+    expect(
+      (await as("alex").get(`/api/v1/standups/entry?group=my-team&person=nobody&date=${day}`))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await (
+          await as("alex").get(`/api/v1/standups/entry?group=my-team&person=sam&date=2026-11-20`)
+        ).json()
+      ).entry,
+    ).toBeNull();
     // A malformed id is simply not found; a not-working day has no update to respond to.
     expect(
       (

@@ -49,6 +49,7 @@ import {
   StandupResponses,
   unhelpedAsks,
 } from "./StandupResponses.js";
+import { UpdateLink } from "./StandupUpdate.js";
 import {
   asksFor,
   currentSprint,
@@ -1096,7 +1097,20 @@ function TeamToday({
           >
             <div className="flex items-center gap-2.5">
               <Avatar id={p.gitlabUserId} name={p.name} size={28} />
-              <span className="font-bold">{p.name}</span>
+              {entry ? (
+                // The update's own page, with its whole conversation (#162).
+                <UpdateLink
+                  group={feed.group.path}
+                  username={p.username}
+                  date={day}
+                  className="inline-flex min-h-11 items-center font-bold text-foreground underline-offset-2 hover:underline"
+                >
+                  {p.name}
+                  <span className="sr-only">: open the update and its conversation</span>
+                </UpdateLink>
+              ) : (
+                <span className="font-bold">{p.name}</span>
+              )}
               <span
                 className={cn(
                   "ml-auto rounded-full px-2 py-0.5 text-xs font-semibold",
@@ -1208,7 +1222,16 @@ function AsksForYou({
           const who = feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone";
           return (
             <li key={`${e.gitlabUserId}:${e.date}`} className="text-ink-2">
-              <strong>{who}</strong>{" "}
+              <UpdateLink
+                group={feed.group.path}
+                username={
+                  feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.username ?? ""
+                }
+                date={e.date}
+                className="font-bold text-primary underline"
+              >
+                {who}
+              </UpdateLink>{" "}
               <span className="text-sm">
                 ({RAG[e.rag ?? "amber"].name}, {e.date === feed.today ? "today" : longDay(e.date)})
               </span>

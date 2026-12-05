@@ -35,6 +35,12 @@ describe("navigation", () => {
     expect(sectionOf("settings")).toBe("team");
     expect(sectionOf("audit")).toBe("team");
     expect(pageOf("/team/audit")).toBe("audit");
+    // One update's page (#162) sits with the standups.
+    expect(pageOf("/rituals/standup/update")).toBe("update");
+    expect(sectionOf("update")).toBe("rituals");
+    expect(pageHref("update", "my-team", { person: "sam", date: "2026-12-05" })).toBe(
+      "/rituals/standup/update?group=my-team&person=sam&date=2026-12-05",
+    );
     const all = SECTIONS.flatMap((s) => s.pages);
     expect(new Set(all).size).toBe(all.length);
   });
