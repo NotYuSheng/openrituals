@@ -178,9 +178,24 @@ describe("multi-day bars (#136)", () => {
       for (const b of segments)
         if (a !== b && a.lane === b.lane)
           expect(a.endCol < b.startCol || b.endCol < a.startCol).toBe(true);
-    // A fourth lane is counted as "+N more" on its days.
-    expect(by("t3")?.lane).toBeGreaterThanOrEqual(VISIBLE_LANES);
+    // No row free on its day: counted as "+N more" there, not drawn.
+    expect(by("t3")).toBeUndefined();
     expect(more[2]).toBe(1);
+    expect(segments.every((g) => g.lane < VISIBLE_LANES)).toBe(true);
+  });
+
+  it("shows a crowded event on the days it fits, and counts only the full ones", () => {
+    const { segments, more } = weekSegments(week, [
+      // Sprint first (Wed), then longer ones: b all week, c Tue–Sun; "long" (Mon–Fri) last.
+      ev("a", "sprint", "2026-12-02", "2026-12-02"),
+      ev("b", "ticket", "2026-11-30", "2026-12-06"),
+      ev("c", "ticket", "2026-12-01", "2026-12-06"),
+      ev("long", "ticket", "2026-11-30", "2026-12-04"),
+    ]);
+    const long = segments.filter((g) => g.event.id === "long").map((g) => g.startCol);
+    // Mon, Tue, Thu, Fri drawn; Wed (full) in "+1 more".
+    expect(long).toEqual([1, 2, 4, 5]);
+    expect(more).toEqual([0, 0, 1, 0, 0, 0, 0]);
   });
 
   it("filters kinds and writes date ranges", () => {

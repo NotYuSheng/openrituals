@@ -220,8 +220,13 @@ export function CalendarView({
   );
   useEffect(() => {
     if (!focusAfter || (focusAfter.wait && !data)) return;
+    // A visible copy only: the phone agenda's is hidden on desktop, and the other way round.
     const target = focusAfter.eventId
-      ? document.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(focusAfter.eventId)}"]`)
+      ? ([
+          ...document.querySelectorAll<HTMLElement>(
+            `[data-event-id="${CSS.escape(focusAfter.eventId)}"]`,
+          ),
+        ].find((el) => el.offsetParent !== null) ?? null)
       : null;
     (target ?? addButton.current)?.focus();
     setFocusAfter(null);
@@ -246,7 +251,8 @@ export function CalendarView({
     return i < 0 ? "#8a94a3" : (PEOPLE_COLOURS[i % PEOPLE_COLOURS.length] as string);
   };
   const ready = data && data.from === from && data.to === to;
-  const weeks = ready ? monthGrid(month, data.events, today) : [];
+  // Dates only: the bars and the agenda work from the events themselves.
+  const weeks = ready ? monthGrid(month, [], today) : [];
   // Sprint days, for the lighter days outside any sprint.
   const sprints = (data?.events ?? []).filter((e) => e.kind === "sprint");
   const inSprint = (d: string) => sprints.some((s) => s.start <= d && s.end >= d);
@@ -532,7 +538,7 @@ export function CalendarView({
                     style={{
                       ...COLS,
                       // Row 1 holds the day numbers (drawn in the cells behind), so it needs its own height.
-                      gridTemplateRows: `30px repeat(${lanes}, 46px) auto`,
+                      gridTemplateRows: `30px ${lanes ? `repeat(${lanes}, 46px) ` : ""}auto`,
                       minHeight: 128,
                     }}
                   >
@@ -558,9 +564,13 @@ export function CalendarView({
                                   : "text-muted-foreground",
                             )}
                           >
-                            {d.dayOfMonth === 1
-                              ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
-                              : d.dayOfMonth}
+                            {/* The weekday for screen readers (the header row is visual). */}
+                            <span className="sr-only">{dateRange(d.date, d.date)}</span>
+                            <span aria-hidden="true">
+                              {d.dayOfMonth === 1
+                                ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
+                                : d.dayOfMonth}
+                            </span>
                             {d.isToday && " · Today"}
                           </span>
                         </div>
@@ -619,8 +629,14 @@ export function CalendarView({
                 key={e.id}
                 className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3"
               >
-                <span className="text-sm font-semibold text-ink-2">
+                <span
+                  className={cn(
+                    "text-sm font-semibold",
+                    e.start <= today && today <= e.end ? "text-primary" : "text-ink-2",
+                  )}
+                >
                   {dateRange(e.start, e.end)}
+                  {e.start <= today && today <= e.end && " · Today"}
                 </span>
                 <ul>{entry(asEntry(e), e.end)}</ul>
               </li>
@@ -636,7 +652,8 @@ export function CalendarView({
                 {dayOpen &&
                   visible
                     .filter((e) => e.start <= dayOpen && e.end >= dayOpen)
-                    .map((e) => entry(asEntry(e), dayOpen))}
+                    // A ticket is late by its own due date, not the day opened.
+                    .map((e) => entry(asEntry(e), e.kind === "ticket" ? e.end : dayOpen))}
               </ul>
             </DialogContent>
           </Dialog>

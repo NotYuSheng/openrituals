@@ -171,26 +171,46 @@ export function weekSegments(
   const lanes: boolean[][] = [];
   const segments: Segment[] = [];
   const more = week.map(() => 0);
+  const free = (lane: number, from: number, to: number) =>
+    (lanes[lane] ?? week.map(() => false)).slice(from - 1, to).every((u) => !u);
+  const take = (lane: number, from: number, to: number) => {
+    while (lanes.length <= lane) lanes.push(week.map(() => false));
+    for (let c = from; c <= to; c++) (lanes[lane] as boolean[])[c - 1] = true;
+  };
   for (const e of inWeek) {
     const startCol = e.start < first ? 1 : col(e.start);
     const endCol = e.end > last ? week.length : col(e.end);
-    let lane = lanes.findIndex((used) => used.slice(startCol - 1, endCol).every((u) => !u));
-    if (lane < 0) {
-      lane = lanes.length;
-      lanes.push(week.map(() => false));
+    const lane = [...Array(VISIBLE_LANES).keys()].find((l) => free(l, startCol, endCol));
+    if (lane !== undefined) {
+      take(lane, startCol, endCol);
+      segments.push({
+        event: e,
+        startCol,
+        endCol,
+        continuesBefore: e.start < first,
+        continuesAfter: e.end > last,
+        lane,
+      });
+      continue;
     }
-    for (let c = startCol; c <= endCol; c++) (lanes[lane] as boolean[])[c - 1] = true;
-    if (lane >= VISIBLE_LANES) {
-      for (let c = startCol; c <= endCol; c++) more[c - 1] = (more[c - 1] ?? 0) + 1;
+    // No row free for the whole span: shown day by day where a row is free that day, and
+    // counted in "+N more" only where none is.
+    for (let c = startCol; c <= endCol; c++) {
+      const l = [...Array(VISIBLE_LANES).keys()].find((x) => free(x, c, c));
+      if (l === undefined) {
+        more[c - 1] = (more[c - 1] ?? 0) + 1;
+        continue;
+      }
+      take(l, c, c);
+      segments.push({
+        event: e,
+        startCol: c,
+        endCol: c,
+        continuesBefore: c > startCol || e.start < first,
+        continuesAfter: c < endCol || e.end > last,
+        lane: l,
+      });
     }
-    segments.push({
-      event: e,
-      startCol,
-      endCol,
-      continuesBefore: e.start < first,
-      continuesAfter: e.end > last,
-      lane,
-    });
   }
   return { segments, more };
 }
