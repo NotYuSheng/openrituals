@@ -9,7 +9,7 @@ import { PgGitLabCache } from "../sprints/cache.js";
 import { PgDraftStore } from "../team/drafts.js";
 import { PgRetroBus } from "../team/retro-bus.js";
 import { PgRetroStore } from "../team/retro-store.js";
-import { PgAvailabilityStore, TypesInUseError } from "../team/store.js";
+import { MissingReplyError, PgAvailabilityStore, TypesInUseError } from "../team/store.js";
 import { migrate } from "./migrate.js";
 
 /** Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it). */
@@ -661,6 +661,8 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.deleteStandupResponse(7, reply?.id as string, 4)).toBe(true);
     const left = await store.standupResponses(7, "2026-11-24", "2026-11-24");
     expect(left.map((x) => x.text)).toEqual(["👍", "🎉"]);
+    // Its reply gone before the insert: a plain "not found", not a storage failure.
+    await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
   it("stores team settings per group", async () => {

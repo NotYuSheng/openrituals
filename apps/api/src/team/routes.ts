@@ -25,6 +25,7 @@ import { IcsError, parseIcs } from "./ics.js";
 import {
   type AvailabilityStore,
   groupScope,
+  MissingReplyError,
   type StoredCalendar,
   TypesInUseError,
   UnknownTypeError,
@@ -354,7 +355,13 @@ export async function stored<T>(p: Promise<T>): Promise<T> {
     return await p;
   } catch (err) {
     // The store's own refusals are answers, not storage failures.
-    if (err instanceof TypesInUseError || err instanceof UnknownTypeError) throw err;
+    if (
+      err instanceof TypesInUseError ||
+      err instanceof UnknownTypeError ||
+      err instanceof MissingReplyError
+    ) {
+      throw err;
+    }
     console.error("Availability storage failed", err);
     throw new StorageError(String(err));
   }
@@ -369,6 +376,9 @@ function toFail(err: unknown): Fail {
   if (err instanceof HttpError) return err.fail;
   if (err instanceof UnknownTypeError) {
     return { status: 400, body: { error: "invalid_request", message: err.message } };
+  }
+  if (err instanceof MissingReplyError) {
+    return { status: 404, body: { error: "not_found", message: err.message } };
   }
   if (err instanceof NotAMemberError)
     return { status: 403, body: { error: "not_a_member", message: err.message } };

@@ -15,7 +15,7 @@ import { FetchIcsError } from "./fetch-ics.js";
 import { pushEndpointProblem, remindStandups } from "./push.js";
 import { MemoryRetroBus } from "./retro-bus.js";
 import { MemoryRetroStore } from "./retro-store.js";
-import { MemoryAvailabilityStore } from "./store.js";
+import { MemoryAvailabilityStore, MissingReplyError } from "./store.js";
 
 const GITLAB = "http://gitlab.internal:8929";
 
@@ -2052,6 +2052,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(200);
   });
 
+  it("refuses a reaction whose reply is gone by the time it's saved (#172)", async () => {
+    const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
+    const base = { owner: 3, date: "2026-11-24", author: 4, kind: "reaction" as const };
+    await expect(
+      store.addStandupResponse(5, { ...base, text: "👍", on: crypto.randomUUID() }),
+    ).rejects.toBeInstanceOf(MissingReplyError);
+  });
+
   it("lets the team react to updates and replies, with its quick set (#172)", async () => {
     const { as } = await setup();
     const day = "2026-11-23";
@@ -2087,6 +2095,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const onReply = await react("sam", { text: "🙏", on: reply.id });
     expect(onReply.status).toBe(200);
     expect((await onReply.json()).on).toBe(reply.id);
+    // The reply's id in capitals finds it too (and is the same reaction).
+    const upper = await react("sam", { text: "🙏", on: reply.id.toUpperCase() });
+    expect((await upper.json()).on).toBe(reply.id);
     expect((await react("sam", { text: "🙏", on: crypto.randomUUID() })).status).toBe(404);
     // A reaction isn't a reply to react to.
     const thumbsId = (await (await react("jordan", { text: "👍" })).json()).id;
@@ -2119,7 +2130,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const refused = await react("jordan", { text: "👀" });
     expect(refused.status).toBe(400);
     expect((await refused.json()).message).toBe("Reactions are off in this team");
-    // The set takes emoji only, each once.
+    // The set takes emoji only, each once, and names what's wrong.
+    const named = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { reactions: ["👍", "；"] },
+    });
+    expect(named.status).toBe(400);
+    expect(JSON.stringify(await named.json())).toContain('\\"；\\" isn\'t one emoji');
     for (const bad of [["ok"], ["👍", "👍"]]) {
       expect(
         (

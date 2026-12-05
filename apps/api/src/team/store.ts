@@ -29,6 +29,13 @@ export class TypesInUseError extends Error {
 }
 
 /** Time off naming a type its scope doesn't have (it may have just been removed). */
+/** A reaction's reply was deleted before the reaction was saved (#172). */
+export class MissingReplyError extends Error {
+  constructor() {
+    super("No such reply on that update");
+  }
+}
+
 export class UnknownTypeError extends Error {
   constructor(readonly kind: string) {
     super(`"${kind}" isn't one of the team's time-off types`);
@@ -772,12 +779,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async addStandupResponse(groupId: number, r: Omit<StandupResponse, "id" | "createdAt">) {
-    const [row] = await this.sql<{ id: string; created_at: Date }[]>`
-      insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
-      values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
-        ${r.on}::uuid)
-      on conflict do nothing
-      returning id, created_at`;
+    let row: { id: string; created_at: Date } | undefined;
+    try {
+      [row] = await this.sql<{ id: string; created_at: Date }[]>`
+        insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
+        values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
+          ${r.on}::uuid)
+        on conflict do nothing
+        returning id, created_at`;
+    } catch (err) {
+      // The reply went between the route's check and the insert.
+      if ((err as { code?: string }).code === "23503") throw new MissingReplyError();
+      throw err;
+    }
     return row ? { ...r, id: row.id, createdAt: row.created_at.toISOString() } : null;
   }
 
@@ -1372,6 +1386,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         (r.kind !== "reaction" || (x.text === r.text && x.on === r.on)),
     );
     if (dupe) return null;
+    if (r.on && !this.#responses.some((x) => x.id === r.on && x.groupId === groupId)) {
+      throw new MissingReplyError();
+    }
     const saved = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
     this.#responses.push({ ...saved, groupId });
     return saved;

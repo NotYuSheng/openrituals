@@ -310,6 +310,8 @@ export function StandupResponses({
     <Reactions
       groups={reactionGroups(all, on, me)}
       choices={feed.conversation.reactions}
+      // Accounts the team lists as not people (#132) can't react: they only see who did.
+      readOnly={!canReact}
       nameOf={(a) => nameOf(feed, a)}
       what={what}
       busy={busy}
@@ -319,6 +321,7 @@ export function StandupResponses({
     />
   );
   const owner = mine ? "your" : `${nameOf(feed, entry.gitlabUserId)}'s`;
+  const canReact = feed.people.some((p) => p.gitlabUserId === me);
   const what = (r: StandupResponse) =>
     `${r.author === me ? "your" : `${nameOf(feed, r.author)}'s`} reply`;
   const remove = (r: StandupResponse) =>

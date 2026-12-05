@@ -165,8 +165,25 @@ export const DEFAULT_AMBER_PROMPT =
 export const DEFAULT_RED_PROMPT =
   "What won't make it (ticket, date), what you need, from whom (@name), and by when.";
 /** One emoji (a sequence such as 👍🏽 or 🧑‍💻 counts as one). */
-const ONE_EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
-export const isOneEmoji = (text: string) => ONE_EMOJI.test(text);
+/**
+ * Matches exactly one emoji. RGI_Emoji (the `v` flag) where the engine has it; older browsers
+ * (Safari 16, Chrome 111) get a close `u`-flag pattern, so loading never fails.
+ */
+/** For engines without the `v` flag. */
+export const ONE_EMOJI_FALLBACK =
+  /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)$/u;
+let oneEmoji: RegExp | undefined;
+function oneEmojiPattern(): RegExp {
+  if (!oneEmoji) {
+    try {
+      oneEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
+    } catch {
+      oneEmoji = ONE_EMOJI_FALLBACK;
+    }
+  }
+  return oneEmoji;
+}
+export const isOneEmoji = (text: string) => oneEmojiPattern().test(text);
 export const DEFAULT_REACTIONS = ["👍", "🎉", "👀", "🙏", "❤️", "😄"];
 
 const prompt = (which: string) =>
@@ -226,9 +243,17 @@ const standupField = {
     .boolean()
     .meta({ description: "Whether a working-day standup must say what got done and what's next" }),
   reactions: z
-    .array(z.string().refine(isOneEmoji, "One emoji each"))
+    .array(z.string())
     .max(12)
-    .refine((list) => new Set(list).size === list.length, "Each emoji once")
+    .superRefine((list, ctx) => {
+      // Say which one, so a stray character is easy to find.
+      for (const item of list) {
+        if (!isOneEmoji(item))
+          ctx.addIssue({ code: "custom", message: `"${item}" isn't one emoji` });
+      }
+      if (new Set(list).size !== list.length)
+        ctx.addIssue({ code: "custom", message: "Each emoji once" });
+    })
     .meta({
       description:
         "The quick set of emoji for reactions on updates and replies (#172); empty turns reactions off",

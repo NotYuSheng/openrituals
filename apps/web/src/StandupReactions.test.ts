@@ -43,5 +43,9 @@ describe("reactions (#172)", () => {
     expect(parseReactionSet("👍🎉👍")).toEqual(["👍", "🎉"]);
     expect(parseReactionSet("🧑‍💻 👍🏽")).toEqual(["🧑‍💻", "👍🏽"]);
     expect(parseReactionSet("  ")).toEqual([]);
+    // Other separators, and a heart typed without its emoji form.
+    expect(parseReactionSet("👍；🎉、👀; ❤")).toEqual(["👍", "🎉", "👀", "❤️"]);
+    // Not emoji: left in for the API to name.
+    expect(parseReactionSet("👍 ok")).toEqual(["👍", "o", "k"]);
   });
 });

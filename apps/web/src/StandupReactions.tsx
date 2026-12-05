@@ -34,10 +34,26 @@ export function reactionGroups(
  * says what's wrong rather than it vanishing.
  */
 export function parseReactionSet(text: string): string[] {
-  const parts = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(text)]
-    .map((p) => p.segment)
-    .filter((p) => !/^[\s,]+$/.test(p));
-  return [...new Set(parts)];
+  const parts =
+    typeof Intl.Segmenter === "function"
+      ? [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(text)].map(
+          (p) => p.segment,
+        )
+      : // Older browsers (Firefox before 125): emoji need spaces between them there.
+        text.split(/[\s\p{P}]+/u);
+  return [
+    ...new Set(
+      parts
+        // Spaces and punctuation (",", "；", "、"…) only separate.
+        .filter((p) => p && !/^[\s\p{P}\p{Z}]+$/u.test(p))
+        // A heart or star typed without its emoji form (❤ rather than ❤️).
+        .map((p) =>
+          /^\p{Extended_Pictographic}$/u.test(p) && !/\p{Emoji_Presentation}/u.test(p)
+            ? `${p}\uFE0F`
+            : p,
+        ),
+    ),
+  ];
 }
 
 /** Names in a short list: "Alex", "Alex and Sam", "Alex, Sam and Jordan". */
@@ -56,6 +72,7 @@ export function Reactions({
   onAdd,
   onRemove,
   inline = false,
+  readOnly = false,
 }: {
   groups: ReactionGroup[];
   /** The team's quick set; empty means reactions are off. */
@@ -68,6 +85,8 @@ export function Reactions({
   onRemove: (r: StandupResponse) => void;
   /** With no reactions yet, only the add button (no row of its own). */
   inline?: boolean;
+  /** Shows who reacted, with nothing to click (accounts that aren't people, #132). */
+  readOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   if (choices.length === 0) return null;
@@ -113,11 +132,29 @@ export function Reactions({
     </Popover>
   );
   // Nothing yet: just the button, to sit at the end of a line (a reply's).
+  if (readOnly && groups.length === 0) return null;
   if (inline && groups.length === 0) return picker;
   return (
     <ul aria-label={`Reactions to ${what}`} className="flex flex-wrap items-center gap-1.5">
       {groups.map((g) => {
         const who = nameList(g.authors.map(nameOf));
+        if (readOnly) {
+          return (
+            <li
+              key={g.emoji}
+              title={who}
+              className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-sm"
+            >
+              <span aria-hidden="true">{g.emoji}</span>
+              <span aria-hidden="true" className="tabular-nums">
+                {g.authors.length}
+              </span>
+              <span className="sr-only">
+                {g.emoji} {g.authors.length}: {who}
+              </span>
+            </li>
+          );
+        }
         return (
           <li key={g.emoji}>
             <Button
@@ -144,7 +181,7 @@ export function Reactions({
           </li>
         );
       })}
-      <li>{picker}</li>
+      {!readOnly && <li>{picker}</li>}
     </ul>
   );
 }

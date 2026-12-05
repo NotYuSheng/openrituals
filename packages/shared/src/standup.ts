@@ -360,7 +360,8 @@ export const StandupResponseInputSchema = z
     date: z.iso.date(),
     kind: StandupResponseKindSchema,
     text: z.string().trim().max(1000).default(""),
-    on: z.uuid().nullable().default(null).meta({
+    // Ids are stored lower-case; an upper-case one still finds its reply.
+    on: z.uuid().toLowerCase().nullable().default(null).meta({
       description: "For a reaction: the reply to react to; null or left out for the update",
     }),
   })
