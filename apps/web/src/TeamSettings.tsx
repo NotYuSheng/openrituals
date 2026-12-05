@@ -714,7 +714,11 @@ export function TeamSettingsDialog({
                           checked={listed.has(a.username.toLowerCase())}
                           onCheckedChange={(v) => toggleAccount(a.username, v === true)}
                         />
-                        <Label htmlFor={aid} className="font-normal">
+                        {/* The label fills the row: a 44 px target, not just the box. */}
+                        <Label
+                          htmlFor={aid}
+                          className="flex min-h-11 flex-1 cursor-pointer items-center font-normal"
+                        >
                           {a.name} (@{a.username})
                           {a.looksLikeBot && (
                             <span className="text-muted-foreground"> · looks like a bot</span>
