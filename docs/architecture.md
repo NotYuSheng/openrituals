@@ -449,6 +449,20 @@ lets agents write that at once. Follow-ups get an owner from the team and a date
 it is kept with the session (`review`, changed under the session's lock) and goes in the
 summary, which the panel also copies for stakeholders who weren't there.
 
+The Backlog refinement panel (#238, `GET /api/v1/sessions/refinement`) lists the tickets
+proposed for the next sprint (the milestone the session moves tickets to, else the team's
+first one starting after this one starts): in its saved plan's order, or its open tickets (the
+first 50), then every one flagged in the review. They're read from GitLab as the person only
+when refinement is running or someone asks, and checked against the team's
+`session.ready` setting: a description saying why (enough characters outside the task list),
+acceptance criteria (a task list), an estimate, a priority label; which checks apply, the
+Ready labels and the priority label prefixes are the team's. Leads mark a ticket ready (the
+first Ready label added, or every Ready label taken off: `POST …/refinement/ready`, which
+answers with that ticket alone, read again) and add
+notes as comments (`POST …/refinement/note`), only for tickets refinement shows. From an API
+token both are drafted for approval (a label change as a GitLab change, a note as a ticket
+comment) unless the team lets agents write them at once.
+
 ## Phones: install, offline, reminders
 
 The web app is installable (web manifest, icons, iOS home-screen tags; it opens on Today).

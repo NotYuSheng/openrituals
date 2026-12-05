@@ -62,11 +62,17 @@ with owners.
 
 **3. Backlog refinement (~20 min).**
 
+The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
+order, or its milestone's tickets) and those flagged in the review, and says plainly what each
+still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
+priority. What counts as ready is the team's (Team settings → Ready for a sprint).
+
 1. Present the tickets proposed for the next sprint.
 2. For each: why we're doing it, its link to the goal and roadmap, acceptance criteria (its
-   definition of done), actions needed (as comments), an estimate from whoever will do it.
+   definition of done), actions needed (**Add a note** comments on the ticket), an estimate
+   from whoever will do it.
 3. Ask for other tickets to discuss or add.
-4. Set priorities; move ready tickets to Ready.
+4. Set priorities; **Mark ready** the ones that are (it adds the team's Ready label).
 
 **4. Sprint Planning (~30 min).** See [How to run sprint planning](planning.md): recap the product
 goal, close the last sprint (rollovers and accomplishments), set the sprint goal, check
