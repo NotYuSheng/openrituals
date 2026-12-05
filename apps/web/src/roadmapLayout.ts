@@ -98,8 +98,26 @@ const needsDates = (i: SprintItem) => i.state === "open" && (!i.startDate || !i.
 export const isOverdue = (i: SprintItem, today: string) =>
   i.state === "open" && Boolean(i.dueDate && i.dueDate < today);
 
+/**
+ * A ticket's person: its first assignee who isn't an account the team says isn't a person
+ * (#132), or null. The Roadmap's lanes, the tray and the Mermaid copy all use it.
+ */
+export function personOf(
+  item: SprintItem,
+  hidden: ReadonlySet<string> = new Set(),
+): SprintItem["assignees"][number] | null {
+  return item.assignees.find((a) => !hidden.has(a.username.toLowerCase())) ?? null;
+}
+
+/** Usernames that aren't people, as personOf takes them. */
+export const hiddenSet = (notPeople: readonly string[] = []) =>
+  new Set(notPeople.map((u) => u.toLowerCase()));
+
 /** Open tickets missing a start date, due date or assignee. Closed work isn't a planning gap. */
-export function trayItems(items: SprintItem[]): TrayItem[] {
+export function trayItems(
+  items: SprintItem[],
+  hidden: ReadonlySet<string> = new Set(),
+): TrayItem[] {
   return items
     .filter((item) => item.state === "open")
     .map((item) => ({
@@ -107,7 +125,7 @@ export function trayItems(items: SprintItem[]): TrayItem[] {
       missing: [
         ...(item.startDate ? [] : (["start date"] as const)),
         ...(item.dueDate ? [] : (["due date"] as const)),
-        ...(item.assignees.length ? [] : (["assignee"] as const)),
+        ...(personOf(item, hidden) ? [] : (["assignee"] as const)),
       ],
     }))
     .filter((t) => t.missing.length > 0);
@@ -147,8 +165,15 @@ const maxDate = (ds: string[], fallback = "0000-01-01") =>
 export function buildRoadmap(
   sprint: Sprint,
   today: string,
-  options: { groupBy?: GroupBy; filter?: Filter; statusLabels?: StatusLabels } = {},
+  options: {
+    groupBy?: GroupBy;
+    filter?: Filter;
+    statusLabels?: StatusLabels;
+    /** Usernames the team says aren't people (#132): never a person's lane. */
+    notPeople?: readonly string[];
+  } = {},
 ): Roadmap {
+  const hidden = hiddenSet(options.notPeople);
   const map = options.statusLabels ?? DEFAULT_STATUS_LABELS;
   const groupBy = options.groupBy ?? "person";
   const filter = options.filter ?? "all";
@@ -162,7 +187,7 @@ export function buildRoadmap(
     no_status: allPlaced.filter((i) => hasNoStatus(i, map)).length,
     not_started: allPlaced.filter((i) => isNotStarted(i, today, map)).length,
   };
-  const tray = trayItems(sprint.items);
+  const tray = trayItems(sprint.items, hidden);
   const placed = allPlaced.filter((i) => matches(filter, i, today, map));
   const unplacedCount = sprint.items.filter((i) => !i.dueDate && i.state === "open").length;
 
@@ -248,7 +273,7 @@ export function buildRoadmap(
           : null,
       overdueDays,
     };
-    const lane = laneFor(item, groupBy, status, lanes);
+    const lane = laneFor(item, groupBy, status, lanes, hidden);
     lane.bars.push(bar);
   }
 
@@ -272,6 +297,7 @@ function laneFor(
   groupBy: GroupBy,
   status: Status,
   lanes: Map<string, Lane>,
+  hidden: ReadonlySet<string> = new Set(),
 ): Lane {
   let key: string;
   let lane: Omit<Lane, "bars">;
@@ -282,7 +308,9 @@ function laneFor(
     key = status;
     lane = { key, title: STATUS_LABEL[status] };
   } else {
-    const person = item.assignees[0] ?? null;
+    // The first assignee who's a person; a ticket held only by an integration account is
+    // Unassigned as far as people go.
+    const person = personOf(item, hidden);
     key = person ? `@${person.username}` : "";
     lane = { key, title: person?.name ?? "Unassigned", person };
   }

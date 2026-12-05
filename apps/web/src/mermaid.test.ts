@@ -106,3 +106,15 @@ describe("toMermaid", () => {
     expect(one).not.toContain("core#1 ");
   });
 });
+
+describe("toMermaid and accounts that aren't people (#132)", () => {
+  it("groups as the Roadmap does: never a section for them", () => {
+    const bot = { username: "renovate", name: "Renovate Bot", avatarUrl: null };
+    const s = sprint([
+      item(1, { assignees: [bot, { username: "alex", name: "Alex", avatarUrl: null }] }),
+    ]);
+    const out = toMermaid(s, "2026-11-15", s.items, undefined, ["Renovate"]);
+    expect(out).toContain("section Alex");
+    expect(out).not.toContain("Renovate");
+  });
+});

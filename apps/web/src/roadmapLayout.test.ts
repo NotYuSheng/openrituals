@@ -262,3 +262,20 @@ describe("filters, grouping and the tray", () => {
     expect(isNotStarted(item(23, { startDate: today, dueDate: "2026-12-04" }), today)).toBe(true);
   });
 });
+
+describe("accounts that aren't people (#132)", () => {
+  it("never makes a lane for them: the next assignee, else Unassigned", () => {
+    const bot = person("Renovate", "Renovate Bot");
+    const r = buildRoadmap(
+      sprint([item(1, { assignees: [bot, alex] }), item(2, { assignees: [bot] })]),
+      "2026-11-15",
+      { notPeople: ["renovate"] },
+    );
+    expect(r.lanes.map((l) => `${l.title}: ${l.bars.map((b) => b.item.iid).join(",")}`)).toEqual([
+      "Alex: 1",
+      "Unassigned: 2",
+    ]);
+    // A bot-only ticket is a planning gap: nobody (who's a person) has it.
+    expect(r.tray.map((t) => `${t.item.iid} ${t.missing.join(",")}`)).toEqual(["2 assignee"]);
+  });
+});
