@@ -1,4 +1,4 @@
-import type { Person, Sprint } from "@openrituals/shared";
+import type { Person, Sprint, TimeOffType } from "@openrituals/shared";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   shortDate,
   type TrayItem,
 } from "./roadmapLayout.js";
+import { labelStyle, TypeSwatch } from "./timeOffLook.js";
 
 /**
  * Sprint → Roadmap (#11, rebuilt on the kit in #78): swimlanes of tickets on a day grid,
@@ -63,6 +64,8 @@ export interface LaneOff {
   label: string;
   /** For screen readers: "2026-12-02" or "2026-12-02 to 2026-12-04". */
   dates: string;
+  /** Its type, drawn in the type's look as on Availability (#150). */
+  type?: TimeOffType;
 }
 
 /** A lane's capacity line ("10 d available · ~15 d estimated · 2 d logged"). */
@@ -332,11 +335,17 @@ export function Roadmap({
                       key={o.id}
                       title={`${o.label}: ${o.dates}`}
                       className={cn(
-                        "mx-0.5 my-px flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap",
-                        HATCH,
+                        "mx-0.5 my-px flex h-6 items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-semibold whitespace-nowrap",
+                        !o.type && HATCH,
                       )}
-                      style={{ gridColumn: `${o.startCol} / ${o.endCol}`, gridRow: o.row }}
+                      style={{
+                        gridColumn: `${o.startCol} / ${o.endCol}`,
+                        gridRow: o.row,
+                        // The type's fill behind the words; its pattern and mark in the swatch.
+                        ...(o.type && labelStyle(o.type)),
+                      }}
                     >
+                      {o.type && <TypeSwatch type={o.type} />}
                       {o.label}
                       <span className="sr-only">, {o.dates}</span>
                     </div>
@@ -434,12 +443,20 @@ export function Roadmap({
             <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
             Past due date → today
           </span>
-          {offByLane && (
-            <span className="flex items-center gap-1.5">
-              <i className={cn("inline-block h-3 w-6 rounded-sm", HATCH)} />
-              Time off
-            </span>
-          )}
+          {/* Time off in each type's look (#150): the types on the chart. */}
+          {offByLane &&
+            [
+              ...new Map(
+                [...offByLane.values()]
+                  .flat()
+                  .flatMap((x) => (x.type ? [[x.type.id, x.type] as const] : [])),
+              ).values(),
+            ].map((t) => (
+              <span key={t.id} className="flex items-center gap-1.5">
+                <TypeSwatch type={t} />
+                Time off: {t.name}
+              </span>
+            ))}
           <span className="flex items-center gap-1.5">
             <i
               className={cn("inline-block h-3 w-6 rounded-sm", BAR.review)}
