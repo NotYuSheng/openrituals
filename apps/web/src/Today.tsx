@@ -358,7 +358,13 @@ export function TodayPage({
     if (shown && !wasShown.current && group) loadFeed();
     wasShown.current = shown;
   }, [shown, group, loadFeed]);
-  const [editingStandup, setEditingStandup] = useState(false);
+  const [editingStandup, setEditingStandupState] = useState(false);
+  // Each ask to edit opens the form once (#201).
+  const [openSignal, setOpenSignal] = useState(0);
+  const setEditingStandup = (v: boolean) => {
+    setEditingStandupState(v);
+    if (v) setOpenSignal((n) => n + 1);
+  };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
     : false;
@@ -448,7 +454,8 @@ export function TodayPage({
         <div className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
-            className="flex w-full max-w-[920px] min-w-0 flex-col gap-4"
+            // The form is full width; the list's cards keep a readable width (#201).
+            className="flex w-full min-w-0 flex-col gap-4 [&>:not(form)]:max-w-[920px]"
           >
             {todo && (
               <>
@@ -526,6 +533,8 @@ export function TodayPage({
               }}
               myDays={feed.me.standupDays}
               refTeam={refTeam}
+              openSignal={openSignal}
+              onFold={() => setEditingStandup(false)}
             />
             {!todo && day !== today && (
               <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
@@ -755,7 +764,13 @@ function StandupForm({
   onPosted,
   myDays,
   refTeam,
+  openSignal = 0,
+  onFold,
 }: {
+  /** Opens the form each time it changes (someone asked to edit or post). */
+  openSignal?: number;
+  /** Folded by its own Hide (Today then stops editing). */
+  onFold?: () => void;
   /** For previews' links (#179) and @ suggestions (#186). */
   refTeam: Parameters<typeof refContext>[0] & {
     peopleChoices: readonly PersonChoice[];
@@ -774,6 +789,29 @@ function StandupForm({
 }) {
   const id = useId();
   const off = context.availability ? offReason(context.availability, myId, today) : null;
+  // Open when you're due to post; folded when you're away, it isn't your standup day, or
+  // it's posted (#201). Folded, the header says why.
+  const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
+  // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (!off && !notToday && !existing);
+  const setOpen = (v: boolean) => {
+    setChosen(v);
+    if (!v) onFold?.();
+  };
+  // Asked to edit (Today's "Edit", "Post one anyway"): each ask opens it once.
+  useEffect(() => {
+    if (openSignal) setChosen(true);
+  }, [openSignal]);
+  const folded = existing
+    ? existing.notWorking
+      ? "Marked not working today"
+      : `Posted at ${new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+    : off
+      ? "You're away today: no need to post"
+      : notToday
+        ? "Not one of your standup days"
+        : "Not posted yet";
   const suggested = context.suggestion?.level ?? null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   const [done, setDone] = useState(existing?.done ?? "");
@@ -896,357 +934,403 @@ function StandupForm({
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
           {name ? `Your update, ${name}` : "Your update"}
         </h3>
+        {!open && <span className="text-sm text-muted-foreground">{folded}</span>}
+        {/* Folded when there's nothing you need to do here (#201). */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="ml-auto min-h-11"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide" : existing ? "Show" : "Write"}
+          <span className="sr-only"> your update</span>
+        </Button>
       </div>
-      {existing && (
-        <p className="text-sm text-muted-foreground">
-          Posted at{" "}
-          {new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-          ; you can change it until the end of the day.
-          {existing.notWorking &&
-            " You marked today as not working; posting an update replaces that."}
-        </p>
-      )}
-      {off && (
-        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2 [&_a]:text-primary [&_a]:underline">
-          <strong className="font-semibold">You're away today:</strong> {off}, as set in{" "}
-          <a
-            href={pageHref("availability", group)}
-            onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              openPage("availability", group);
-            }}
-          >
-            Availability
-          </a>
-          . There's no need to post, and it won't count as missed. Working anyway? Post as usual.
-        </p>
-      )}
-      {!off && myDays && !myDays[weekdayIndex(today)] && (
-        <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2">
-          <strong className="font-semibold">No standup today:</strong>{" "}
-          {myDays.some(Boolean)
-            ? `your standup days are ${describeDays(myDays)}.`
-            : "you don't post standups in this team."}{" "}
-          It won't count as missed. You can still post.
-        </p>
-      )}
-      {(context.standup.time || context.standup.mode === "meeting") && (
-        <p className="-mt-2 text-sm text-muted-foreground">
-          {context.standup.mode === "meeting" ? "Standup meeting" : "Usual standup time"}
-          {context.standup.time ? ` at ${context.standup.time}` : ""}
-          {context.standup.timeZone ? ` (${context.standup.timeZone})` : ""}.
-        </p>
-      )}
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 font-semibold">
-          Tickets you touched{" "}
-          <span className="font-normal text-muted-foreground">
-            (from GitLab: tap to include, or open one in GitLab)
-          </span>
-        </legend>
-        {/* Only worth a filter once there's more than a screenful to pick from. */}
-        {(total > TICKET_CHOICES_SHOWN || query) && (
-          <div className="flex max-w-sm flex-col gap-1">
-            <Label htmlFor={`${id}-filter`} className="text-sm">
-              Filter by number or title
-            </Label>
-            <Input
-              id={`${id}-filter`}
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setExpanded(false);
-              }}
-              placeholder="E.g. core#12 or parser"
-            />
-          </div>
-        )}
-        {choices.length === 0 && (
+      <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
+        {existing && (
           <p className="text-sm text-muted-foreground">
-            {query
-              ? "Nothing in this sprint matches that."
-              : !context.milestone
-                ? "No active sprint."
-                : myUsername
-                  ? "No open tickets of yours in this sprint."
-                  : "Your tickets couldn't be matched to you; show everyone's to pick from them."}
+            Posted at{" "}
+            {new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+            ; you can change it until the end of the day.
+            {existing.notWorking &&
+              " You marked today as not working; posting an update replaces that."}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          {choices.map((i) => {
-            const on = tickets.includes(i.ref);
-            // The ticket toggles; the icon next to it opens the issue in GitLab (a sibling
-            // link, so the two never nest).
-            return (
-              <div
-                key={i.ref}
-                // The same border width either way, and the picked outline drawn outside the
-                // box (see RAG): tapping never changes a chip's size, so nothing around it moves.
-                className={cn(
-                  "flex items-stretch overflow-hidden rounded-[10px] border",
-                  on ? "border-primary bg-accent outline outline-primary" : "border-input bg-card",
-                )}
-              >
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() =>
-                    setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
-                  }
-                  className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
+        {off && (
+          <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2 [&_a]:text-primary [&_a]:underline">
+            <strong className="font-semibold">You're away today:</strong> {off}, as set in{" "}
+            <a
+              href={pageHref("availability", group)}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                openPage("availability", group);
+              }}
+            >
+              Availability
+            </a>
+            . There's no need to post, and it won't count as missed. Working anyway? Post as usual.
+          </p>
+        )}
+        {!off && myDays && !myDays[weekdayIndex(today)] && (
+          <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2">
+            <strong className="font-semibold">No standup today:</strong>{" "}
+            {myDays.some(Boolean)
+              ? `your standup days are ${describeDays(myDays)}.`
+              : "you don't post standups in this team."}{" "}
+            It won't count as missed. You can still post.
+          </p>
+        )}
+        {(context.standup.time || context.standup.mode === "meeting") && (
+          <p className="-mt-2 text-sm text-muted-foreground">
+            {context.standup.mode === "meeting" ? "Standup meeting" : "Usual standup time"}
+            {context.standup.time ? ` at ${context.standup.time}` : ""}
+            {context.standup.timeZone ? ` (${context.standup.timeZone})` : ""}.
+          </p>
+        )}
+        {context.standup.postBy && (
+          // The team's deadline (#183, #201), where you post; leads can change it.
+          <p className="-mt-2 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
+            Post by {context.standup.postBy}
+            {context.standup.timeZone ? ` (${context.standup.timeZone})` : ""}, the team's deadline.
+            {context.integrations?.editable && (
+              <>
+                {" "}
+                <a
+                  href={pageHref("settings", group)}
+                  onClick={(e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    openPage("settings", group);
+                  }}
                 >
-                  <span
-                    className={cn(
-                      "font-mono text-xs",
-                      on ? "text-accent-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {i.ref}
+                  Change it in Team settings
+                </a>
+              </>
+            )}
+          </p>
+        )}
+
+        {/* Two columns on wide screens (#201): what you write, and what you decide and post. */}
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
+              Type <kbd className="font-mono">#</kbd> for an issue or{" "}
+              <kbd className="font-mono">!</kbd> for a merge request to mention it; it links to
+              GitLab. <kbd className="font-mono">@name</kbd> asks a teammate. {MARKDOWN_HINT}
+              {(needDoneNext || helpRequired) && (
+                <>
+                  {" "}
+                  {/* Each field announces "required" itself, so screen readers skip this (#167). */}
+                  <span aria-hidden="true">
+                    Fields marked <span className="text-destructive">*</span> are required.
                   </span>
-                  <span className="text-[13px]">{i.title}</span>
-                </button>
-                {i.webUrl && (
-                  <a
-                    href={i.webUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    aria-label={`Open ${i.ref} in GitLab`}
-                    title="Open in GitLab"
-                    className={cn(
-                      "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
-                      on ? "border-primary/30" : "border-input",
-                    )}
+                </>
+              )}
+            </p>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+              <Field
+                label="Done since last update"
+                required={needDoneNext}
+                value={done}
+                onChange={setDone}
+                placeholder={STANDUP_HINTS.done}
+                choices={mentionable}
+                group={group}
+                hintId={`${id}-refs`}
+                ctx={previewCtx}
+                people={refTeam.peopleChoices}
+              />
+              <Field
+                label="Doing next"
+                required={needDoneNext}
+                value={next}
+                onChange={setNext}
+                placeholder={STANDUP_HINTS.next}
+                choices={mentionable}
+                group={group}
+                hintId={`${id}-refs`}
+                ctx={previewCtx}
+                people={refTeam.peopleChoices}
+              />
+              <Field
+                label={helpLabel(rag)}
+                required={helpRequired}
+                value={blockers}
+                onChange={setBlockers}
+                placeholder={
+                  rag === "amber"
+                    ? context.standup.amberPrompt
+                    : rag === "red"
+                      ? context.standup.redPrompt
+                      : STANDUP_HINTS.blockers
+                }
+                choices={mentionable}
+                group={group}
+                hintId={`${id}-refs`}
+                ctx={previewCtx}
+                people={refTeam.peopleChoices}
+              />
+            </div>
+            {/* Anything beyond the three (#179): optional, full width. */}
+            <Field
+              label="Notes (optional)"
+              maxLength={5000}
+              value={notes}
+              onChange={setNotes}
+              placeholder="Anything else: a decision, links, a checklist for the team…"
+              choices={mentionable}
+              group={group}
+              hintId={`${id}-refs`}
+              ctx={previewCtx}
+              people={refTeam.peopleChoices}
+            />
+            {assist?.available && assist.standups && (
+              <TidyUp
+                group={group}
+                done={done}
+                next={next}
+                blockers={blockers}
+                rag={rag}
+                model={assist.model}
+                onUse={(v) => {
+                  setDone(v.done);
+                  setNext(v.next);
+                  setBlockers(v.blockers);
+                }}
+              />
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-[#eef0f3] xl:pl-6">
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-2 font-semibold">
+                Tickets you touched{" "}
+                <span className="font-normal text-muted-foreground">
+                  (from GitLab: tap to include, or open one in GitLab)
+                </span>
+              </legend>
+              {/* Only worth a filter once there's more than a screenful to pick from. */}
+              {(total > TICKET_CHOICES_SHOWN || query) && (
+                <div className="flex max-w-sm flex-col gap-1">
+                  <Label htmlFor={`${id}-filter`} className="text-sm">
+                    Filter by number or title
+                  </Label>
+                  <Input
+                    id={`${id}-filter`}
+                    type="search"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setExpanded(false);
+                    }}
+                    placeholder="E.g. core#12 or parser"
+                  />
+                </div>
+              )}
+              {choices.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {query
+                    ? "Nothing in this sprint matches that."
+                    : !context.milestone
+                      ? "No active sprint."
+                      : myUsername
+                        ? "No open tickets of yours in this sprint."
+                        : "Your tickets couldn't be matched to you; show everyone's to pick from them."}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {choices.map((i) => {
+                  const on = tickets.includes(i.ref);
+                  // The ticket toggles; the icon next to it opens the issue in GitLab (a sibling
+                  // link, so the two never nest).
+                  return (
+                    <div
+                      key={i.ref}
+                      // The same border width either way, and the picked outline drawn outside the
+                      // box (see RAG): tapping never changes a chip's size, so nothing around it moves.
+                      className={cn(
+                        "flex items-stretch overflow-hidden rounded-[10px] border",
+                        on
+                          ? "border-primary bg-accent outline outline-primary"
+                          : "border-input bg-card",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
+                        }
+                        className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
+                      >
+                        <span
+                          className={cn(
+                            "font-mono text-xs",
+                            on ? "text-accent-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {i.ref}
+                        </span>
+                        <span className="text-[13px]">{i.title}</span>
+                      </button>
+                      {i.webUrl && (
+                        <a
+                          href={i.webUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          aria-label={`Open ${i.ref} in GitLab`}
+                          title="Open in GitLab"
+                          className={cn(
+                            "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
+                            on ? "border-primary/30" : "border-input",
+                          )}
+                        >
+                          <ExternalLink className="size-4" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-x-4">
+                {(more > 0 || (expanded && total > TICKET_CHOICES_SHOWN)) && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="self-start px-0"
+                    onClick={() => setExpanded(!expanded)}
                   >
-                    <ExternalLink className="size-4" aria-hidden="true" />
-                  </a>
+                    {expanded ? "Show fewer" : `Show ${more} more`}
+                  </Button>
+                )}
+                {context.items.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="self-start px-0"
+                    onClick={() => {
+                      setShowAll(!showAll);
+                      setExpanded(false);
+                    }}
+                  >
+                    {showAll ? "Only my tickets" : "Show everyone's tickets"}
+                  </Button>
                 )}
               </div>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-x-4">
-          {(more > 0 || (expanded && total > TICKET_CHOICES_SHOWN)) && (
-            <Button
-              type="button"
-              variant="link"
-              className="self-start px-0"
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? "Show fewer" : `Show ${more} more`}
-            </Button>
-          )}
-          {context.items.length > 0 && (
-            <Button
-              type="button"
-              variant="link"
-              className="self-start px-0"
-              onClick={() => {
-                setShowAll(!showAll);
-                setExpanded(false);
-              }}
-            >
-              {showAll ? "Only my tickets" : "Show everyone's tickets"}
-            </Button>
-          )}
-        </div>
-      </fieldset>
-
-      <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
-        Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
-        for a merge request to mention it; it links to GitLab.{" "}
-        <kbd className="font-mono">@name</kbd> asks a teammate. {MARKDOWN_HINT}
-        {(needDoneNext || helpRequired) && (
-          <>
-            {" "}
-            {/* Each field announces "required" itself, so screen readers skip this (#167). */}
-            <span aria-hidden="true">
-              Fields marked <span className="text-destructive">*</span> are required.
-            </span>
-          </>
-        )}
-      </p>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
-        <Field
-          label="Done since last update"
-          required={needDoneNext}
-          value={done}
-          onChange={setDone}
-          placeholder={STANDUP_HINTS.done}
-          choices={mentionable}
-          group={group}
-          hintId={`${id}-refs`}
-          ctx={previewCtx}
-          people={refTeam.peopleChoices}
-        />
-        <Field
-          label="Doing next"
-          required={needDoneNext}
-          value={next}
-          onChange={setNext}
-          placeholder={STANDUP_HINTS.next}
-          choices={mentionable}
-          group={group}
-          hintId={`${id}-refs`}
-          ctx={previewCtx}
-          people={refTeam.peopleChoices}
-        />
-        <Field
-          label={helpLabel(rag)}
-          required={helpRequired}
-          value={blockers}
-          onChange={setBlockers}
-          placeholder={
-            rag === "amber"
-              ? context.standup.amberPrompt
-              : rag === "red"
-                ? context.standup.redPrompt
-                : STANDUP_HINTS.blockers
-          }
-          choices={mentionable}
-          group={group}
-          hintId={`${id}-refs`}
-          ctx={previewCtx}
-          people={refTeam.peopleChoices}
-        />
-      </div>
-      {/* Anything beyond the three (#179): optional, full width. */}
-      <Field
-        label="Notes (optional)"
-        maxLength={5000}
-        value={notes}
-        onChange={setNotes}
-        placeholder="Anything else: a decision, links, a checklist for the team…"
-        choices={mentionable}
-        group={group}
-        hintId={`${id}-refs`}
-        ctx={previewCtx}
-        people={refTeam.peopleChoices}
-      />
-      {assist?.available && assist.standups && (
-        <TidyUp
-          group={group}
-          done={done}
-          next={next}
-          blockers={blockers}
-          rag={rag}
-          model={assist.model}
-          onUse={(v) => {
-            setDone(v.done);
-            setNext(v.next);
-            setBlockers(v.blockers);
-          }}
-        />
-      )}
-      {asking && (
-        <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
-          <p id={`${id}-ask`}>
-            {RAG[asking].name} means you could use support. Say what would help, and @mention who
-            could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
-          </p>
-          {atRisk.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>At risk:</span>
-              {atRisk.map((ref) => (
-                <Button
-                  key={ref}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11 font-mono text-xs"
-                  aria-describedby={`${id}-ask`}
-                  onClick={() =>
-                    setBlockers(
-                      (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
-                    )
-                  }
-                >
-                  Add {shortRef(ref, group)}
-                </Button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <fieldset className="flex flex-col gap-2.5">
-        <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
-        <RadioGroup
-          value={rag ?? ""}
-          onValueChange={(v) => setRag(v as RagLevel)}
-          className="grid grid-cols-3 gap-2"
-        >
-          {(["green", "amber", "red"] as const).map((l) => (
-            <Label
-              key={l}
-              htmlFor={`${id}-${l}`}
-              className={cn(
-                "flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] px-3 py-2.5 font-normal",
-                rag === l ? RAG[l].on : "border border-input bg-card",
+            </fieldset>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
+              <RadioGroup
+                value={rag ?? ""}
+                onValueChange={(v) => setRag(v as RagLevel)}
+                className="grid grid-cols-1 gap-2"
+              >
+                {(["green", "amber", "red"] as const).map((l) => (
+                  <Label
+                    key={l}
+                    htmlFor={`${id}-${l}`}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] px-3 py-2.5 font-normal",
+                      rag === l ? RAG[l].on : "border border-input bg-card",
+                    )}
+                  >
+                    <RadioGroupItem id={`${id}-${l}`} value={l} className="mt-0.5" />
+                    <span>
+                      <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
+                      {l === suggested && <span className="sr-only"> (suggested)</span>}
+                      <span className="hidden text-xs text-muted-foreground sm:block">
+                        {RAG[l].hint}
+                      </span>
+                    </span>
+                  </Label>
+                ))}
+              </RadioGroup>
+              {context.suggestion && (
+                <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
+                    {context.suggestion.reasons.length
+                      ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
+                      : ""}
+                    .
+                    {context.suggestion.level !== "green" &&
+                      " Amber is welcome; it gives the team time to adjust."}
+                  </span>
+                </p>
               )}
-            >
-              <RadioGroupItem id={`${id}-${l}`} value={l} className="mt-0.5" />
-              <span>
-                <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
-                {l === suggested && <span className="sr-only"> (suggested)</span>}
-                <span className="hidden text-xs text-muted-foreground sm:block">{RAG[l].hint}</span>
-              </span>
-            </Label>
-          ))}
-        </RadioGroup>
-        {context.suggestion && (
-          <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
-            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
-              {context.suggestion.reasons.length
-                ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
-                : ""}
-              .
-              {context.suggestion.level !== "green" &&
-                " Amber is welcome; it gives the team time to adjust."}
-            </span>
-          </p>
-        )}
-      </fieldset>
-
-      {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
-      <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
-        <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
-          Also post to team chat
-          {!chatReady && (
-            <span className="hidden text-muted-foreground sm:inline">
-              {" "}
-              (a lead can add the chat's webhook)
-            </span>
-          )}
-        </CheckRow>
-        {context.standup.ticketComments && (
-          <CheckRow
-            checked={toTickets && commentsReady}
-            disabled={!commentsReady}
-            onChange={setToTickets}
-          >
-            Add as a comment on the tickets I picked
-            {!commentsReady && (
-              <span className="hidden text-muted-foreground sm:inline">
-                {" "}
-                (needs write access to GitLab)
-              </span>
+            </fieldset>
+            {asking && (
+              <div className="flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+                <p id={`${id}-ask`}>
+                  {RAG[asking].name} means you could use support. Say what would help, and @mention
+                  who could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
+                </p>
+                {atRisk.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>At risk:</span>
+                    {atRisk.map((ref) => (
+                      <Button
+                        key={ref}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 font-mono text-xs"
+                        aria-describedby={`${id}-ask`}
+                        onClick={() =>
+                          setBlockers(
+                            (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
+                          )
+                        }
+                      >
+                        Add {shortRef(ref, group)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
-          </CheckRow>
-        )}
-        <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
-          {existing ? "Update" : "Post update"}
-        </Button>
-        <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">
-          {status}
-        </span>
+            {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
+            <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
+              <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
+                Also post to team chat
+                {!chatReady && (
+                  <span className="hidden text-muted-foreground sm:inline">
+                    {" "}
+                    (a lead can add the chat's webhook)
+                  </span>
+                )}
+              </CheckRow>
+              {context.standup.ticketComments && (
+                <CheckRow
+                  checked={toTickets && commentsReady}
+                  disabled={!commentsReady}
+                  onChange={setToTickets}
+                >
+                  Add as a comment on the tickets I picked
+                  {!commentsReady && (
+                    <span className="hidden text-muted-foreground sm:inline">
+                      {" "}
+                      (needs write access to GitLab)
+                    </span>
+                  )}
+                </CheckRow>
+              )}
+              <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
+                {existing ? "Update" : "Post update"}
+              </Button>
+              <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">
+                {status}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
     </form>
   );
