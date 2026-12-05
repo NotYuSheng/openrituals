@@ -309,10 +309,12 @@ tickets stay) and their replies (`PATCH /api/v1/standups/responses/{id}`); an ed
 "edited" with when, and someone an edit newly @mentions is told once. Authors can also delete
 their update for a day, after confirming, from its page or Today's posted line (`DELETE
 /api/v1/standups/mine`, #203): its replies, help, reactions, read receipts and the
-notifications about it go with it, and the day shows as not posted again. If it was the newest
-update in its sprint, the reported status it set is cleared; deleting an older one leaves
-today's alone. Chat posts and ticket comments already sent stay. The audit log records it
-("standup <day> deleted").
+notifications about its conversation and mentions go with it (a "late" notice for the day
+stays), and the day shows as not posted again. If it was the newest update in its sprint to set
+the reported status, the status goes back to the update before it (or is cleared when there's
+none); deleting an older one, or a status changed in Health since, is left alone. Chat posts and
+ticket comments already sent stay; drafts of them made by an agent can no longer be approved.
+The audit log records it ("standup <day> deleted").
 
 Standups and replies are Markdown (#179): lists, bold, italics, links, inline code and code
 blocks, with #tickets, !merge requests and @people still linked (never inside code or a link).

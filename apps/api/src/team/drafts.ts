@@ -31,11 +31,21 @@ import { type AvailabilityDeps, errors, plainFail, stored } from "./routes.js";
 
 /** What a draft needs to be sent, by kind. */
 export type DraftPayload =
-  | { kind: "chat_post"; groupId: number; text: string }
-  | { kind: "ticket_comment"; ref: string; body: string }
+  | { kind: "chat_post"; groupId: number; text: string; standup?: StandupOrigin }
+  | { kind: "ticket_comment"; ref: string; body: string; standup?: StandupOrigin }
   /** A GitLab change (plan commit, session decisions or export, retro issue): the request
    * itself, replayed as the approving person from their browser. */
   | { kind: "replay"; method: string; path: string; body: unknown };
+
+/**
+ * The standup a chat post or ticket comment was drafted from (#203): when that update has been
+ * deleted (or deleted and posted again), the draft isn't sent.
+ */
+export interface StandupOrigin {
+  owner: number;
+  date: string;
+  postedAt: string | null;
+}
 
 export interface StoredDraft extends Omit<Draft, "changeIn"> {
   gitlabUserId: number;
@@ -561,6 +571,15 @@ export function registerDraftRoutes(
         result: "It changed since you saw it: check the text and approve again",
         preview: d.preview,
       };
+    }
+    if (p.standup) {
+      const { owner, date, postedAt } = p.standup;
+      const still = (await stored(availability.store.standups(team.group.id, date, date))).some(
+        (e) => e.gitlabUserId === owner && !e.notWorking && (e.postedAt ?? null) === postedAt,
+      );
+      if (!still) {
+        return { outcome: "failed", result: "The standup it was drafted from has been deleted" };
+      }
     }
     if (p.kind === "chat_post") {
       const url = await stored(availability.store.chatWebhook(d.groupId));

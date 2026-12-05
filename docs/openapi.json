@@ -13441,7 +13441,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Delete your update for a day, with its replies, help, reactions, read receipts and notifications (#203). Chat posts and ticket comments already sent stay",
+        "summary": "Delete your update for a day, with its replies, help, reactions, read receipts and the notifications about them and its mentions (late notices stay) (#203). The sprint's reported RAG goes back to your update before it. Chat posts and ticket comments already sent stay; drafts of them can't be approved",
         "parameters": [
           {
             "schema": {

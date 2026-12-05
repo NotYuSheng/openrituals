@@ -340,12 +340,16 @@ export function UpdateThread({
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const removeUpdate = async () => {
     setDeleteError(null);
+    setDeleting(true);
     try {
       if (await deleteStandup(window.confirm.bind(window), group, entry.date)) onChanged();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Couldn't delete your update");
+    } finally {
+      setDeleting(false);
     }
   };
   const name = (who: number) => data.people.find((p) => p.gitlabUserId === who)?.name ?? "Someone";
@@ -414,7 +418,7 @@ export function UpdateThread({
                     <HeaderButton onClick={() => setEditing("update")}>
                       Edit<span className="sr-only"> your update</span>
                     </HeaderButton>
-                    <HeaderButton onClick={() => void removeUpdate()}>
+                    <HeaderButton onClick={() => void removeUpdate()} disabled={deleting}>
                       Delete<span className="sr-only"> your update</span>
                     </HeaderButton>
                   </>

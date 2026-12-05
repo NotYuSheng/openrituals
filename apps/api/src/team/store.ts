@@ -33,9 +33,15 @@ export class TypesInUseError extends Error {
 /** Time off naming a type its scope doesn't have (it may have just been removed). */
 /** A reaction's reply was deleted before the reaction was saved (#172). */
 export class MissingReplyError extends Error {
-  constructor() {
-    super("No such reply on that update");
+  constructor(message = "No such reply on that update") {
+    super(message);
   }
+}
+
+/** What deleting an update does to the sprint's reported RAG (#203). */
+export interface ReportChange {
+  milestoneId: string;
+  to: { level: RagLevel; note: string } | null;
 }
 
 /** A notification as added (#173): what was new, to push. */
@@ -174,9 +180,16 @@ export interface AvailabilityStore {
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
   /**
    * Removes someone's update for a day with its conversation (replies, help, seen, reactions),
-   * the notifications about it and who has opened it (#203). False when there's none.
+   * the notifications about it (late notices stay) and who has opened it (#203). With `report`,
+   * the sprint's reported RAG changes in the same transaction: to `to`, or cleared when null.
+   * False when there's none.
    */
-  deleteStandup(groupId: number, gitlabUserId: number, date: string): Promise<boolean>;
+  deleteStandup(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    report?: ReportChange,
+  ): Promise<boolean>;
   /** Keeps a team's people as last seen, for work done on a timer (#183). */
   saveRoster(roster: Roster): Promise<void>;
   /** Every team's people as last seen. */
@@ -249,8 +262,6 @@ export interface AvailabilityStore {
     userId: number,
     r: { level: RagLevel; note: string },
   ): Promise<RagReported>;
-  /** Clears someone's reported RAG for a sprint (#203). */
-  deleteReport(groupId: number, milestoneId: string, userId: number): Promise<void>;
   /** A group's saved settings as stored (JSON), or null when it has none. */
   getSettings(groupId: number): Promise<unknown | null>;
   setSettings(groupId: number, settings: unknown, by: number): Promise<void>;
@@ -953,12 +964,24 @@ export class PgAvailabilityStore implements AvailabilityStore {
   ) {
     let row: { id: string; created_at: Date } | undefined;
     try {
+      // Only while the update is there: it may be deleted between the route's check and here
+      // (#203), and a response left behind would turn up on the next one posted that day.
       [row] = await this.sql<{ id: string; created_at: Date }[]>`
         insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
-        values (${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
-          ${r.on}::uuid)
+        select ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
+          ${r.on}::uuid
+        where exists (
+          select 1 from standups
+          where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date
+          for key share)
         on conflict do nothing
         returning id, created_at`;
+      if (!row) {
+        const [there] = await this.sql`
+          select 1 from standups
+          where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date`;
+        if (!there) throw new MissingReplyError("That update has been deleted");
+      }
     } catch (err) {
       // The reply went between the route's check and the insert.
       if ((err as { code?: string }).code === "23503") throw new MissingReplyError();
@@ -1122,7 +1145,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.length > 0;
   }
 
-  async deleteStandup(groupId: number, gitlabUserId: number, date: string) {
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string, report?: ReportChange) {
     return this.sql.begin(async (tx) => {
       const gone = await tx`
         delete from standups
@@ -1139,6 +1162,18 @@ export class PgAvailabilityStore implements AvailabilityStore {
       await tx`
         delete from standup_views
         where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date`;
+      if (report?.to) {
+        await tx`
+          update rag_reports set level = ${report.to.level}, note = ${report.to.note},
+            updated_at = now()
+          where group_id = ${groupId} and milestone_id = ${report.milestoneId}
+            and gitlab_user_id = ${gitlabUserId}`;
+      } else if (report) {
+        await tx`
+          delete from rag_reports
+          where group_id = ${groupId} and milestone_id = ${report.milestoneId}
+            and gitlab_user_id = ${gitlabUserId}`;
+      }
       return true;
     });
   }
@@ -1231,12 +1266,6 @@ export class PgAvailabilityStore implements AvailabilityStore {
       set level = excluded.level, note = excluded.note, updated_at = now()
       returning updated_at`;
     return { ...r, updatedAt: (row as { updated_at: Date }).updated_at.toISOString() };
-  }
-
-  async deleteReport(groupId: number, milestoneId: string, userId: number) {
-    await this.sql`
-      delete from rag_reports
-      where group_id = ${groupId} and milestone_id = ${milestoneId} and gitlab_user_id = ${userId}`;
   }
 
   async getSettings(groupId: number) {
@@ -1751,6 +1780,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         (r.kind !== "reaction" || (x.text === r.text && x.on === r.on)),
     );
     if (dupe) return null;
+    if (!this.#standups.has(`${groupId}:${r.owner}:${r.date}`)) {
+      throw new MissingReplyError("That update has been deleted");
+    }
     if (r.on && !this.#responses.some((x) => x.id === r.on && x.groupId === groupId)) {
       throw new MissingReplyError();
     }
@@ -1937,8 +1969,15 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
 
   readonly #standups = new Map<string, Standup & { groupId: number }>();
-  async deleteStandup(groupId: number, gitlabUserId: number, date: string) {
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string, report?: ReportChange) {
     if (!this.#standups.delete(`${groupId}:${gitlabUserId}:${date}`)) return false;
+    if (report) {
+      const key = `${groupId}\n${report.milestoneId}\n${gitlabUserId}`;
+      if (!report.to) this.#reports.delete(key);
+      else if (this.#reports.has(key)) {
+        this.#reports.set(key, { ...report.to, updatedAt: new Date().toISOString() });
+      }
+    }
     const on = (x: { groupId: number; owner: number; date: string }) =>
       x.groupId === groupId && x.owner === gitlabUserId && x.date === date;
     const dropped = new Set<string>();
@@ -2053,9 +2092,6 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const saved = { ...r, updatedAt: new Date().toISOString() };
     this.#reports.set(`${groupId}\n${milestoneId}\n${userId}`, saved);
     return { ...saved };
-  }
-  async deleteReport(groupId: number, milestoneId: string, userId: number) {
-    this.#reports.delete(`${groupId}\n${milestoneId}\n${userId}`);
   }
 
   readonly #settings = new Map<number, unknown>();

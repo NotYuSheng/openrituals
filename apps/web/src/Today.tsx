@@ -365,6 +365,7 @@ export function TodayPage({
   }, [shown, group, loadFeed]);
   const [editingStandup, setEditingStandupState] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // Each ask to edit opens the form once (#201).
   const [openSignal, setOpenSignal] = useState(0);
   const setEditingStandup = (v: boolean) => {
@@ -501,15 +502,18 @@ export function TodayPage({
                   </Button>
                   <Button
                     variant="link"
+                    disabled={deleting}
                     onClick={() => {
                       setDeleteError(null);
+                      setDeleting(true);
                       deleteStandup(window.confirm.bind(window), group, today)
                         .then((gone) => gone && loadFeed())
                         .catch((err: unknown) =>
                           setDeleteError(
                             err instanceof Error ? err.message : "Couldn't delete your standup",
                           ),
-                        );
+                        )
+                        .finally(() => setDeleting(false));
                     }}
                   >
                     Delete<span className="sr-only"> your standup</span>

@@ -1590,6 +1590,24 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await as("sam").send("POST", `/api/v1/drafts/${chatDraft}/approve`)).status).toBe(404);
   });
 
+  it("doesn't send drafts made from an update deleted since (#203)", async () => {
+    const { as, gl, chat, token, standup } = await agentSetup();
+    const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    expect(
+      (await as("jordan").send("DELETE", "/api/v1/standups/mine?group=my-team&date=2026-11-23"))
+        .status,
+    ).toBe(204);
+    for (const id of [shared.chat.draftId, shared.comments[0].draftId]) {
+      const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+      expect(res).toMatchObject({
+        status: "failed",
+        result: "The standup it was drafted from has been deleted",
+      });
+    }
+    expect(chat).toHaveLength(0);
+    expect(gl.state.notes).toHaveLength(0);
+  });
+
   it("lets the person edit, approve (sent as them, once) or reject a draft", async () => {
     const { as, gl, chat, token, standup } = await agentSetup();
     const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
@@ -2256,10 +2274,33 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         .filter((e) => e.method === "DELETE" && e.path === "/api/v1/standups/mine" && e.detail)
         .map((e) => e.detail),
     ).toEqual([`standup ${day} deleted`, "standup 2026-11-20 deleted"]);
-    // And it can be posted again.
+    // Posted again: deleting it goes back to the update before it in the sprint.
     expect(
-      (await as("sam").send("PUT", D(day), { done: "Again", next: "Tests", rag: "green" })).status,
+      (
+        await as("sam").send("PUT", D(day), {
+          milestone: M,
+          done: "Again",
+          next: "Tests",
+          rag: "green",
+        })
+      ).status,
     ).toBe(200);
+    expect(await health()).toMatchObject({ level: "green" });
+    await store.saveStandup(groupId, {
+      gitlabUserId: sam,
+      date: "2026-11-19",
+      milestone: M,
+      tickets: [],
+      done: "Old",
+      next: "Old next",
+      blockers: "Older blocker",
+      rag: "amber",
+      notWorking: false,
+    });
+    expect((await as("sam").send("DELETE", D(day))).status).toBe(204);
+    expect(await health()).toMatchObject({ level: "amber", note: "Older blocker" });
+    // A reply to an update that's gone is refused.
+    expect((await respond({ kind: "reply", text: "Late" })).status).toBe(404);
   });
 
   it("lets people edit their update on any day and their replies (#178)", async () => {

@@ -629,14 +629,15 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores standup replies, help and seen (#146)", async () => {
     const store = new PgAvailabilityStore(sql);
-    const r = { owner: 3, date: "2026-11-23", author: 4, text: "", on: null };
+    await posted(store, 5, 3, "2026-11-13");
+    const r = { owner: 3, date: "2026-11-13", author: 4, text: "", on: null };
     const help = await store.addStandupResponse(5, { ...r, kind: "help" });
-    expect(help).toMatchObject({ kind: "help", owner: 3, date: "2026-11-23" });
+    expect(help).toMatchObject({ kind: "help", owner: 3, date: "2026-11-13" });
     expect(await store.addStandupResponse(5, { ...r, kind: "help" })).toBeNull(); // once
     await store.addStandupResponse(5, { ...r, kind: "reply", text: "On it" });
     await store.addStandupResponse(5, { ...r, kind: "reply", text: "Done" }); // replies repeat
     expect(
-      (await store.standupResponses(5, "2026-11-23", "2026-11-23")).map((x) => x.kind),
+      (await store.standupResponses(5, "2026-11-13", "2026-11-13")).map((x) => x.kind),
     ).toEqual(["help", "reply", "reply"]);
     expect(await store.deleteStandupResponse(5, help?.id as string, 9)).toBe(false); // not theirs
     expect(await store.deleteStandupResponse(5, help?.id as string, 4)).toBe(true);
@@ -645,6 +646,7 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores reactions once per emoji per target, and drops them with their reply (#172)", async () => {
     const store = new PgAvailabilityStore(sql);
+    await posted(store, 7, 3, "2026-11-24");
     const base = { owner: 3, date: "2026-11-24", author: 4, on: null };
     const reply = await store.addStandupResponse(7, { ...base, kind: "reply", text: "Nice" });
     const thumbs = { ...base, kind: "reaction" as const, text: "👍" };
@@ -721,9 +723,18 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.notifications(41, 10)).toEqual([]);
     expect((await store.notifications(31, 10)).map((x) => x.kind)).toEqual(["late"]);
 
+    // The sprint's report changes with it, in the same transaction: back to another, or cleared.
     await store.setReport(G, "m1", 31, { level: "amber", note: "x" });
-    await store.deleteReport(G, "m1", 31);
+    const back = { milestoneId: "m1", to: { level: "red" as const, note: "y" } };
+    expect(await store.deleteStandup(G, 31, "2026-11-24", back)).toBe(true);
+    expect((await store.reports(G, "m1")).get(31)).toMatchObject({ level: "red", note: "y" });
+    await store.saveStandup(G, update);
+    expect(await store.deleteStandup(G, 31, day, { milestoneId: "m1", to: null })).toBe(true);
     expect((await store.reports(G, "m1")).size).toBe(0);
+    // A response to an update that's gone is refused, not left behind.
+    await expect(
+      store.addStandupResponse(G, { ...r, kind: "reply", text: "Late" }),
+    ).rejects.toBeInstanceOf(MissingReplyError);
   });
 
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
@@ -898,6 +909,7 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("stores notifications once each, drops them with their response, and reads them (#173)", async () => {
     const store = new PgAvailabilityStore(sql);
+    await posted(store, 8, 3, "2026-11-25");
     const reply = await store.addStandupResponse(8, {
       owner: 3,
       date: "2026-11-25",
@@ -1229,3 +1241,19 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.allPush()).toEqual([]);
   });
 });
+
+/** An update to respond to: responses need one (#203). */
+async function posted(store: PgAvailabilityStore, groupId: number, owner: number, date: string) {
+  await store.saveStandup(groupId, {
+    gitlabUserId: owner,
+    date,
+    milestone: null,
+    tickets: [],
+    done: "Work",
+    next: "More",
+    blockers: "",
+    notes: "",
+    rag: "green",
+    notWorking: false,
+  });
+}
