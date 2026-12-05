@@ -1,6 +1,7 @@
 import type { CalendarEvent } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
+import { holidaySummary } from "./HolidayCalendars.js";
 
 const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
   id: "x",
@@ -83,5 +84,17 @@ describe("calendar entries as drafted", () => {
     expect(
       entryView({ kind: "holiday", label: "Founders' Day", ref: null }, "2026-12-02", "2026-11-29"),
     ).toEqual({ style: "holiday", text: "Holiday: Founders' Day" });
+  });
+});
+
+describe("holiday summary on Availability (#141)", () => {
+  it("names each calendar with its days, singular when one", () => {
+    expect(holidaySummary([])).toBe("none yet");
+    expect(
+      holidaySummary([
+        { name: "Singapore", holidays: 22 },
+        { name: "Company day", holidays: 1 },
+      ]),
+    ).toBe("Singapore (22 days), Company day (1 day)");
   });
 });

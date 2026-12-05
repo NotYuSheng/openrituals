@@ -104,7 +104,9 @@ the parent. Holidays come from an `.ics` file or an https address. The API fetch
 itself, so it refuses private network addresses (checked as it connects, after DNS), limits
 size, time and redirects, and doesn't expand repeating events (`RRULE`): holiday feeds list
 each year's dates, and a partial expansion would give wrong days. Self-hosters with an
-internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`.
+internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`. Holiday calendars are managed on
+the Calendar page (#141), where people look for dates; Availability shows a one-line summary
+with a link, since holidays count as days off in capacity.
 
 ## Capacity
 

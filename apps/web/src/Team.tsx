@@ -38,7 +38,7 @@ import {
   type Row,
   startOfWeek,
 } from "./availabilityLayout.js";
-import { HolidayCalendars } from "./HolidayCalendars.js";
+import { HolidaySummary } from "./HolidayCalendars.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
 import { TypeSwatch, typeStyle } from "./timeOffLook.js";
@@ -145,10 +145,6 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       .catch(() => setUpcoming(null));
   }, [group, today]);
   useEffect(loadUpcoming, [loadUpcoming]);
-  // Children finishing a save after the weeks changed must reload the weeks shown now.
-  const latestLoad = useRef(load);
-  latestLoad.current = load;
-  const reloadCurrent = useCallback(() => latestLoad.current(), []);
 
   const d = data.kind === "ok" ? data.value : null;
   const me = d?.people.find((p) => p.gitlabUserId === d.me.gitlabUserId);
@@ -267,7 +263,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
           </aside>
         </div>
       )}
-      {d && <HolidayCalendars group={group} lead={d.me.lead} onChange={reloadCurrent} />}
+      {d && <HolidaySummary group={group} />}
 
       {editing?.kind === "time-off" && d && (
         <TimeOffDialog
