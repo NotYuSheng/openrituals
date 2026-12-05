@@ -619,6 +619,16 @@ export function registerStandupRoutes(
           404,
         );
       }
+      // Someone else's days: a lead, from a browser (a token never changes others' rhythm).
+      if (who.gitlabUserId !== me.gitlabUserId && session.via) {
+        return c.json(
+          {
+            error: "browser_only",
+            message: "Set someone else's standup days from a signed-in browser",
+          },
+          403,
+        );
+      }
       if (who.gitlabUserId !== me.gitlabUserId && !me.lead) {
         return c.json(
           {

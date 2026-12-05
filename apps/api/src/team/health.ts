@@ -82,6 +82,8 @@ const patchSettingsRoute = createRoute({
   path: "/api/v1/team-settings",
   tags: ["team"],
   summary: "Change some of the team's settings; others keep their values (Maintainers and Owners)",
+  description:
+    "`agents`, `members`, `standup` and `cadence` change only from a signed-in browser: an API token gets 403 `browser_only` for them.",
   request: {
     query: groupQuery,
     body: {
@@ -204,10 +206,16 @@ export function registerHealthRoutes(
           403,
         );
       }
-      // How far agents may go is for a person in a browser, never a token (#31, #128).
-      if (change.agents && session.via) {
+      // How far agents may go, who counts as a person, and the team's ritual rhythm are for a
+      // person in a browser, never a token (#31, #128, #132, #133).
+      if ((change.agents || change.members || change.standup || change.cadence) && session.via) {
         return c.json(
-          { error: "browser_only", message: "Change agent settings from a signed-in browser" },
+          {
+            error: "browser_only",
+            message: change.agents
+              ? "Change agent settings from a signed-in browser"
+              : "Change the team's members, standup and ritual settings from a signed-in browser",
+          },
           403,
         );
       }

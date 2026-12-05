@@ -379,3 +379,6 @@ the sprint's last day or a weekday of its last week. Counting goes on from the l
 had one (a retro opened, a session run), so a skipped sprint doesn't shift the rhythm.
 `GET /api/v1/rituals/next` says when each is next due; the Retro and Sprint session pages show
 it.
+
+Standup settings, retro and session cadence, who counts as a person, and other people's standup
+days change only from a signed-in browser by a lead; an API token gets 403 `browser_only`.
