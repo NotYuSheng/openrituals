@@ -45,7 +45,21 @@ function useWanted(): { person: string; date: string } {
  * that you've seen what it showed (#173, #182). For the update's page and Team today's reading
  * pane (#199). `active` false: nothing is loaded or recorded.
  */
-export function useUpdateEntry(group: string, person: string, date: string, active = true) {
+export function useUpdateEntry(
+  group: string,
+  person: string,
+  date: string,
+  active = true,
+  options: {
+    /** Whether loading it counts as opening it (false: shown, not recorded as seen). */
+    record?: boolean;
+    /** Called once a view is recorded (e.g. to reload a list that marks what's new). */
+    onRead?: () => void;
+  } = {},
+) {
+  const record = options.record ?? true;
+  const onRead = useRef(options.onRead);
+  onRead.current = options.onRead;
   const [data, setData] = useState<StandupEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
@@ -77,10 +91,11 @@ export function useUpdateEntry(group: string, person: string, date: string, acti
     ? `${data.group.path}\n${data.person.gitlabUserId}\n${data.entry.date}\n${data.loadedAt ?? ""}`
     : null;
   useEffect(() => {
-    if (!readKey) return;
+    if (!readKey || !record) return;
     const [g = "", id = "", d = "", at = ""] = readKey.split("\n");
     readUpdate(g, Number(id), d, at || undefined);
-  }, [readKey]);
+    onRead.current?.();
+  }, [readKey, record]);
   return { data, error, load, valid };
 }
 

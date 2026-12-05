@@ -9,7 +9,6 @@ import {
   type HealthPerson,
   HealthResponseSchema,
   helpLabel,
-  type Lateness,
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
@@ -24,7 +23,6 @@ import {
   type Standup,
   type StandupFeed,
   StandupFeedSchema,
-  type StandupMark,
   type StandupPosted,
   StandupPostedSchema,
   StandupReferencesSchema,
@@ -603,6 +601,7 @@ export function TodayPage({
             )}
           </section>
           <TeamToday
+            active={shown}
             feed={feed}
             day={day}
             group={group}
@@ -1343,6 +1342,7 @@ export function postedMessage(p: StandupPosted): string {
 }
 
 function TeamToday({
+  active,
   feed,
   day,
   group,
@@ -1351,6 +1351,8 @@ function TeamToday({
   availability,
   refTeam,
 }: {
+  /** Whether the page is shown (the reading pane only loads then, #199). */
+  active: boolean;
   feed: StandupFeed;
   day: string;
   group: string;
@@ -1377,6 +1379,7 @@ function TeamToday({
   // A roster of the team and a reading pane for the person picked (#199).
   return (
     <TeamRoster
+      active={active}
       feed={feed}
       day={day}
       group={group}

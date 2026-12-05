@@ -288,15 +288,18 @@ export interface RosterRow {
   late: Lateness;
   /** One line: what would help, what got done, when they last posted, or why they're off. */
   summary: string;
-  /** Something here is new to you: the update, or a reply, since you last opened it. */
-  fresh: boolean;
+  /** New to you (the update or a reply since you last opened it), or the update edited since. */
+  fresh: Newness;
 }
 
 /** The first line of some text, without Markdown's marks, for a one-line summary. */
 export const firstLine = (text: string) =>
   (text.split("\n").find((l) => l.trim()) ?? "")
     .replace(/^\s*(?:[-*+]|\d+\.|#{1,6})\s+/, "")
-    .replace(/[*_`~]/g, "")
+    // Paired emphasis and code marks only: an underscore inside a name (@alex_b) stays.
+    .replace(/(\*\*|~~|\*|`)(\S(?:.*?\S)?)\1/g, "$2")
+    // Underscores mark emphasis only at word edges, as in Markdown.
+    .replace(/(?<!\w)(__|_)(\S(?:.*?\S)?)\1(?!\w)/g, "$2")
     .trim();
 
 /**
@@ -323,20 +326,25 @@ export function rosterGroups(
     const late = col >= 0 ? (p.late[col] ?? null) : null;
     const viewedAt = viewedAtOf(feed, p.gitlabUserId, day);
     const mine = p.gitlabUserId === me;
-    const fresh =
+    const updateNews =
+      entry && !entry.notWorking
+        ? newnessOf(
+            { createdAt: entry.postedAt ?? entry.updatedAt, editedAt: entry.editedAt },
+            viewedAt,
+            mine,
+          )
+        : null;
+    const replyNew =
       Boolean(entry && !entry.notWorking) &&
-      (newnessOf(
-        { createdAt: entry?.postedAt ?? entry?.updatedAt ?? "", editedAt: entry?.editedAt ?? null },
-        viewedAt,
-        mine,
-      ) !== null ||
-        feed.responses.some(
-          (r) =>
-            r.owner === p.gitlabUserId &&
-            r.date === day &&
-            r.kind === "reply" &&
-            newnessOf(r, viewedAt, r.author === me) !== null,
-        ));
+      feed.responses.some(
+        (r) =>
+          r.owner === p.gitlabUserId &&
+          r.date === day &&
+          r.kind === "reply" &&
+          newnessOf(r, viewedAt, r.author === me) === "new",
+      );
+    // A new update or reply is New; only an edit since is Edited.
+    const fresh: Newness = updateNews === "new" || replyNew ? "new" : updateNews;
     const base = {
       gitlabUserId: p.gitlabUserId,
       username: p.username,

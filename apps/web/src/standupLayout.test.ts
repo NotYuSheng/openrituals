@@ -545,14 +545,13 @@ describe("Team today's roster (#199)", () => {
         person(1, "Alex", "due", "late"),
         person(2, "Jordan", "posted"),
         person(3, "Sam", "posted"),
-        person(4, "Riley", "off"),
       ],
       entries: [entry(2, "green"), entry(3, "amber")],
       responses: [],
       conversation: { readReceipts: "auto" as const, reactions: [], deadline: "09:30" },
       views: [],
     } as unknown as Parameters<typeof rosterGroups>[0];
-    const g = rosterGroups(feed, "2026-12-07", (id) => (id === 4 ? "Exam (morning)" : null));
+    const g = rosterGroups(feed, "2026-12-07", () => null);
     expect(g.help.map((r) => `${r.name}: ${r.summary}`)).toEqual([
       "Sam: Review of core#6 from @jordan",
     ]);
@@ -562,9 +561,30 @@ describe("Team today's roster (#199)", () => {
     expect(g.notPosted.map((r) => `${r.name} ${r.late}: ${r.summary}`)).toEqual([
       "Alex late: No recent update",
     ]);
-    expect(g.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Riley: Exam (morning)"]);
+    expect(g.off).toEqual([]);
+    // Someone off is listed with why.
+    const offFeed = {
+      ...feed,
+      people: [person(1, "Alex", "off")],
+      entries: [],
+    } as unknown as Parameters<typeof rosterGroups>[0];
+    expect(
+      rosterGroups(offFeed, "2026-12-07", () => "Exam (morning)").off.map(
+        (r) => `${r.name}: ${r.summary}`,
+      ),
+    ).toEqual(["Alex: Exam (morning)"]);
     // New to you: Sam's (never opened); never your own.
-    expect(g.help[0]?.fresh).toBe(true);
-    expect(g.posted[0]?.fresh).toBe(false);
+    expect(g.help[0]?.fresh).toBe("new");
+    expect(g.posted[0]?.fresh).toBeNull();
+  });
+});
+
+describe("one-line summaries (#199)", () => {
+  it("drops Markdown's marks but keeps underscores in names", async () => {
+    const { firstLine } = await import("./standupLayout.js");
+    expect(firstLine("- **Review** of `core#6` from @alex_b in parse_config")).toBe(
+      "Review of core#6 from @alex_b in parse_config",
+    );
+    expect(firstLine("\n\n## Plan\nmore")).toBe("Plan");
   });
 });

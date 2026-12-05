@@ -2,6 +2,7 @@ import type { StandupFeed, StandupMark } from "@openrituals/shared";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
+import { pageOf } from "./nav.js";
 import { UpdateThread } from "./StandupThread.js";
 import { entryContext, UpdateLink, useUpdateEntry } from "./StandupUpdate.js";
 import { dayLabel, MARK, type RosterRow, rosterGroups, weekdayShort } from "./standupLayout.js";
@@ -28,7 +29,11 @@ function usePicked(): [string | null, (username: string) => void] {
   const read = () => new URLSearchParams(window.location.search).get("who");
   const [who, setWho] = useState<string | null>(read);
   useEffect(() => {
-    const on = () => setWho(read());
+    // Only on Today or Standup: elsewhere (an update's page, say) there's no ?who= to follow.
+    const on = () => {
+      const page = pageOf(window.location.pathname, window.location.search);
+      if (page === "today" || page === "standup") setWho(read());
+    };
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
@@ -77,6 +82,13 @@ function Tag({ row }: { row: RosterRow }) {
       </span>
     );
   }
+  if (row.entry && row.late === "posted_late") {
+    return (
+      <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-ink-2">
+        Posted late
+      </span>
+    );
+  }
   return null;
 }
 
@@ -92,7 +104,10 @@ export function TeamRoster({
   onChanged,
   offReasonFor,
   header,
+  active,
 }: {
+  /** Whether the page is shown: hidden, the pane loads nothing (and records nothing). */
+  active: boolean;
   feed: StandupFeed;
   day: string;
   group: string;
@@ -110,11 +125,15 @@ export function TeamRoster({
   // To start: the first person asking for help, else the first who posted.
   const picked =
     all.find((r) => r.username === who) ?? groups.help[0] ?? groups.posted[0] ?? all[0] ?? null;
+  // Shown only while the page is; counted as opened only when someone was picked (a click or
+  // a shared ?who=), not for the one shown to start. Once recorded, the roster reloads.
+  const explicit = Boolean(who && picked?.username === who);
   const reading = useUpdateEntry(
     group,
     picked?.username ?? "",
     day,
-    wide && Boolean(picked?.entry && !picked.entry.notWorking),
+    active && wide && Boolean(picked?.entry && !picked.entry.notWorking),
+    { record: explicit, onRead: onChanged },
   );
   const col = feed.days.indexOf(day);
   const person = feed.people.find((p) => p.gitlabUserId === picked?.gitlabUserId);
@@ -143,7 +162,8 @@ export function TeamRoster({
                   <Tag row={r} />
                   {r.fresh && (
                     <span className="text-xs font-semibold text-primary">
-                      New<span className="sr-only"> to you</span>
+                      {r.fresh === "edited" ? "Edited" : "New"}
+                      <span className="sr-only"> to you</span>
                     </span>
                   )}
                 </span>
@@ -155,7 +175,10 @@ export function TeamRoster({
             );
             return (
               <li key={r.gitlabUserId}>
-                {wide || !r.entry ? (
+                {!wide && !r.entry ? (
+                  // On a phone, nothing to open for someone who hasn't posted.
+                  <div className={cls}>{body}</div>
+                ) : wide ? (
                   <a
                     href={`?${new URLSearchParams({ group, who: r.username })}`}
                     aria-current={current ? "true" : undefined}
@@ -220,7 +243,11 @@ export function TeamRoster({
           )}
         </nav>
         {wide && (
-          <div aria-live="polite" className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
+          <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
+            {/* A short announcement, not the whole thread, when the pick changes. */}
+            <p aria-live="polite" className="sr-only">
+              {picked ? `Showing ${picked.name}` : ""}
+            </p>
             {!picked && <p className="text-muted-foreground">Nobody to show for this day.</p>}
             {picked && person && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -260,6 +287,30 @@ export function TeamRoster({
                   </UpdateLink>
                 )}
               </div>
+            )}
+            {picked && person && (
+              // What the squares mean, and Late against the deadline (#182, #183).
+              <p className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <span className={cn("size-3 rounded-sm", DOT.posted)} />
+                  Posted
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className={cn("size-3 rounded-sm", DOT.missed)} />
+                  Missed
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className={cn("size-3 rounded-sm", DOT.off)} />
+                  No update expected
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className={cn("size-3 rounded-sm", DOT.due)} />
+                  Not posted yet
+                </span>
+                {feed.conversation.deadline && (
+                  <span>Late: not posted by {feed.conversation.deadline}, the team's deadline</span>
+                )}
+              </p>
             )}
             {picked && !picked.entry && (
               <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
