@@ -72,15 +72,51 @@ export function LinkedText({ text, ctx }: { text: string; ctx: RefContext }) {
   );
 }
 
-/** The `#query` or `!query` being typed just before the caret, if any. */
-function typedRef(text: string, caret: number) {
-  const m = /(^|[\s(])([#!])([\w-]*)$/.exec(text.slice(0, caret));
+/** Someone a standup can @mention (#186). */
+export interface PersonChoice {
+  username: string;
+  name: string;
+}
+
+/** The `#query`, `!query` or `@query` being typed just before the caret, if any. */
+export function typedRef(text: string, caret: number) {
+  const m = /(^|[\s(])([#!@])([\w.-]*)$/.exec(text.slice(0, caret));
   if (!m) return null;
   return {
-    kind: m[2] === "!" ? "mr" : "issue",
+    kind: m[2] === "!" ? "mr" : m[2] === "@" ? "person" : "issue",
     query: m[3] ?? "",
     start: caret - (m[3] ?? "").length - 1,
   } as const;
+}
+
+/** One suggestion in the list, whatever its kind. */
+interface Suggestion {
+  key: string;
+  /** What picking it writes. */
+  insert: string;
+  label: string;
+  detail: string;
+  /** What, typed in full, picks it with Tab: the number, or the username. */
+  exact: string;
+  /** A ticket's reference is code-like; a person's name isn't. */
+  mono: boolean;
+}
+
+/**
+ * People matching what's typed after @ (#186): username or name starting with it first, then
+ * containing it; alphabetical within each.
+ */
+export function peopleMatching(people: readonly PersonChoice[], query: string): PersonChoice[] {
+  const q = query.toLowerCase();
+  const rank = (p: PersonChoice) =>
+    !q || p.username.toLowerCase().startsWith(q) || p.name.toLowerCase().startsWith(q)
+      ? 0
+      : p.username.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
+        ? 1
+        : 2;
+  return people
+    .filter((p) => rank(p) < 2)
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 const MAX_SHOWN = 8;
@@ -100,7 +136,13 @@ export function RefTextarea({
   describedBy,
   required = false,
   maxLength = 2000,
+  people = [],
+  compact = false,
 }: {
+  /** Who @ suggests (#186); the team's people. */
+  people?: readonly PersonChoice[];
+  /** A shorter box, for a comment or reply. */
+  compact?: boolean;
   /** The API's limit for this field (#179: notes take more). */
   maxLength?: number;
   id: string;
@@ -133,19 +175,40 @@ export function RefTextarea({
   // Best first: the exact number typed, then numbers starting with it, then title matches;
   // yours before others; lower numbers first. A fixed order, so Enter is predictable.
   const rank = (c: RefChoice) => (iid(c) === q ? 0 : q && iid(c).startsWith(q) ? 1 : 2);
-  const matches = typed
-    ? choices
-        .filter((c) => c.kind === typed.kind)
-        .filter((c) => !q || iid(c).startsWith(q) || c.title.toLowerCase().includes(q))
-        .sort(
-          (a, b) =>
-            rank(a) - rank(b) || Number(b.mine) - Number(a.mine) || Number(iid(a)) - Number(iid(b)),
-        )
-        .slice(0, MAX_SHOWN)
-    : [];
+  const matches: Suggestion[] = !typed
+    ? []
+    : typed.kind === "person"
+      ? peopleMatching(people, q)
+          .slice(0, MAX_SHOWN)
+          .map((p) => ({
+            key: p.username,
+            insert: `@${p.username} `,
+            label: p.name,
+            detail: `@${p.username}`,
+            exact: p.username.toLowerCase(),
+            mono: false,
+          }))
+      : choices
+          .filter((c) => c.kind === typed.kind)
+          .filter((c) => !q || iid(c).startsWith(q) || c.title.toLowerCase().includes(q))
+          .sort(
+            (a, b) =>
+              rank(a) - rank(b) ||
+              Number(b.mine) - Number(a.mine) ||
+              Number(iid(a)) - Number(iid(b)),
+          )
+          .slice(0, MAX_SHOWN)
+          .map((c) => ({
+            key: c.ref,
+            insert: `${shortRef(c.ref, groupPath)} `,
+            label: shortRef(c.ref, groupPath),
+            detail: c.title,
+            exact: iid(c),
+            mono: true,
+          }));
   // Enter picks only what the person chose with the arrows (else it's a new line); Tab also
-  // takes the one suggestion with exactly the number typed, if there's just one.
-  const exact = q ? matches.filter((c) => iid(c) === q) : [];
+  // takes the one suggestion with exactly what was typed, if there's just one.
+  const exact = q ? matches.filter((c) => c.exact === q) : [];
   const pickFor = (key: string) =>
     chosen ? matches[active] : key === "Tab" && exact.length === 1 ? exact[0] : undefined;
   const open = matches.length > 0;
@@ -159,10 +222,10 @@ export function RefTextarea({
     }
     setTyped(next);
   };
-  const pick = (c: RefChoice) => {
+  const pick = (c: Suggestion) => {
     const el = box.current;
     if (!el || !typed) return;
-    const insert = `${shortRef(c.ref, groupPath)} `;
+    const insert = c.insert;
     const caret = el.selectionStart;
     // The caret left the reference being typed: don't splice text that isn't there any more.
     if (caret <= typed.start) {
@@ -212,7 +275,7 @@ export function RefTextarea({
         aria-required={required || undefined}
         value={value}
         maxLength={maxLength}
-        rows={4}
+        rows={compact ? 2 : 4}
         placeholder={placeholder}
         onChange={(e) => {
           onChange(e.target.value);
@@ -224,12 +287,14 @@ export function RefTextarea({
         onSelect={(e) => look(e.currentTarget)}
         onBlur={() => setTyped(null)}
         // The kit textarea grows with its text; start it tall enough to write a few lines.
-        className="min-h-36 bg-card text-sm"
+        className={cn("bg-card text-sm", compact ? "min-h-16" : "min-h-36")}
       />
       <ul
         id={listId}
         role="listbox"
-        aria-label={typed?.kind === "mr" ? "Merge requests" : "Issues"}
+        aria-label={
+          typed?.kind === "mr" ? "Merge requests" : typed?.kind === "person" ? "People" : "Issues"
+        }
         hidden={!open}
         className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
       >
@@ -237,7 +302,7 @@ export function RefTextarea({
           // A listbox option is chosen by pointer as well as by keys; focus stays in the field.
           // biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled on the combobox
           <li
-            key={c.ref}
+            key={c.key}
             id={`${listId}-${i}`}
             role="option"
             aria-selected={chosen && i === active}
@@ -248,8 +313,10 @@ export function RefTextarea({
               chosen && i === active && "bg-accent text-accent-foreground",
             )}
           >
-            <span className="font-mono text-xs">{shortRef(c.ref, groupPath)}</span>
-            <span className="truncate text-[13px]">{c.title}</span>
+            <span className={c.mono ? "font-mono text-xs" : "text-sm font-semibold"}>
+              {c.label}
+            </span>
+            <span className="truncate text-[13px]">{c.detail}</span>
           </li>
         ))}
       </ul>

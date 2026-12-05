@@ -46,7 +46,7 @@ import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
-import { type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
+import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
   NewBadge,
   ResponsesForYou,
@@ -271,6 +271,10 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
     projects: context?.projects ?? [],
     groupPath: group,
     people,
+    // Who @ suggests (#186): the team's people, not you.
+    peopleChoices: (feed?.people ?? [])
+      .filter((p) => p.gitlabUserId !== myId)
+      .map((p) => ({ username: p.username, name: p.name })),
   };
   const asks = feed && me ? asksFor(feed, me.username, today) : [];
 
@@ -463,8 +467,8 @@ function StandupForm({
   myDays,
   refTeam,
 }: {
-  /** For previews' links (#179). */
-  refTeam: Parameters<typeof refContext>[0];
+  /** For previews' links (#179) and @ suggestions (#186). */
+  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
   /** My standup days (#133), from the feed; null if not known. */
   myDays: readonly boolean[] | null;
   hidden: boolean;
@@ -786,6 +790,7 @@ function StandupForm({
           group={group}
           hintId={`${id}-refs`}
           ctx={previewCtx}
+          people={refTeam.peopleChoices}
         />
         <Field
           label="Doing next"
@@ -797,6 +802,7 @@ function StandupForm({
           group={group}
           hintId={`${id}-refs`}
           ctx={previewCtx}
+          people={refTeam.peopleChoices}
         />
         <Field
           label={helpLabel(rag)}
@@ -814,6 +820,7 @@ function StandupForm({
           group={group}
           hintId={`${id}-refs`}
           ctx={previewCtx}
+          people={refTeam.peopleChoices}
         />
       </div>
       {/* Anything beyond the three (#179): optional, full width. */}
@@ -827,6 +834,7 @@ function StandupForm({
         group={group}
         hintId={`${id}-refs`}
         ctx={previewCtx}
+        people={refTeam.peopleChoices}
       />
       {assist?.available && assist.standups && (
         <TidyUp
@@ -971,7 +979,10 @@ function Field({
   required = false,
   ctx,
   maxLength,
+  people,
 }: {
+  /** Who @ suggests (#186). */
+  people: readonly PersonChoice[];
   maxLength?: number;
   label: string;
   value: string;
@@ -1009,6 +1020,7 @@ function Field({
           groupPath={group}
           describedBy={hintId}
           required={required}
+          people={people}
           {...(maxLength && { maxLength })}
         />
       </WritePreview>
@@ -1099,7 +1111,7 @@ function TeamToday({
   onChanged: () => void;
   availability: AvailabilityResponse | null;
   /** What #12 and !34 in their text resolve against (the same for every viewer). */
-  refTeam: Parameters<typeof refContext>[0];
+  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
 }) {
   const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
@@ -1270,6 +1282,8 @@ function TeamToday({
                 onChanged={onChanged}
                 ownerUsername={p.username}
                 viewedAt={viewedAt}
+                choices={refTeam.choices}
+                people={refTeam.peopleChoices}
               />
             )}
             {/* Their standup record (not time off): each working day's square, its weekday under it. */}
@@ -1311,7 +1325,7 @@ function AsksForYou({
 }: {
   feed: StandupFeed;
   asks: Standup[];
-  refTeam: Parameters<typeof refContext>[0];
+  refTeam: Parameters<typeof refContext>[0] & { peopleChoices: readonly PersonChoice[] };
 }) {
   const id = useId();
   return (

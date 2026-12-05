@@ -8,14 +8,20 @@ import { Eye, HandHelping } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { reactionGroups } from "./StandupReactions.js";
-import { LinkedText, RefTextarea, type refContext } from "./StandupRefs.js";
+import {
+  LinkedText,
+  type PersonChoice,
+  type RefChoice,
+  RefTextarea,
+  type refContext,
+} from "./StandupRefs.js";
 import { deleteReply, useConversation } from "./StandupResponses.js";
+import { useTicketChoices } from "./useTicketChoices.js";
 
 type Entry = NonNullable<StandupEntry["entry"]>;
 type Ctx = ReturnType<typeof refContext>;
@@ -148,12 +154,16 @@ function UpdateEditor({
   entry,
   group,
   ctx,
+  choices,
+  people,
   onDone,
   onSaved,
 }: {
   entry: Entry;
   group: string;
   ctx: Ctx;
+  choices: readonly RefChoice[];
+  people: readonly PersonChoice[];
   onDone: () => void;
   onSaved: () => void;
 }) {
@@ -194,7 +204,8 @@ function UpdateEditor({
               id={`${id}-${i}`}
               value={value}
               onChange={set}
-              choices={[]}
+              choices={choices}
+              people={people}
               groupPath={group}
               // Notes take more than the three fields (#179).
               maxLength={i === 3 ? 5000 : 2000}
@@ -224,12 +235,16 @@ function ReplyEditor({
   reply,
   group,
   ctx,
+  choices,
+  people,
   onDone,
   onSaved,
 }: {
   reply: StandupResponse;
   group: string;
   ctx: Ctx;
+  choices: readonly RefChoice[];
+  people: readonly PersonChoice[];
   onDone: () => void;
   onSaved: () => void;
 }) {
@@ -255,12 +270,15 @@ function ReplyEditor({
         Your reply
       </Label>
       <WritePreview value={text} ctx={ctx} label="Your reply">
-        <Textarea
+        <RefTextarea
           id={id}
           value={text}
           maxLength={1000}
-          rows={3}
-          onChange={(e) => setText(e.target.value)}
+          compact
+          onChange={setText}
+          choices={choices}
+          people={people}
+          groupPath={group}
         />
       </WritePreview>
       {error && (
@@ -306,6 +324,14 @@ export function UpdateThread({
   const name = (who: number) => data.people.find((p) => p.gitlabUserId === who)?.name ?? "Someone";
   const person = (who: number) => ({ gitlabUserId: who, name: name(who) });
   const me = person(c.me);
+  // What #, ! and @ suggest in every box here (#186).
+  const choices = useTicketChoices(
+    group,
+    data.people.find((p) => p.gitlabUserId === c.me)?.username ?? null,
+  );
+  const people = data.people
+    .filter((p) => p.gitlabUserId !== c.me)
+    .map((p) => ({ username: p.username, name: p.name }));
   // With reactions, they get a row under the card; without, the add button sits in its header.
   const reacted = (on: string | null) => reactionGroups(c.all, on, c.me).length > 0;
   const fields = (
@@ -360,6 +386,8 @@ export function UpdateThread({
                 entry={entry}
                 group={group}
                 ctx={ctx}
+                choices={choices}
+                people={people}
                 onDone={() => setEditing(null)}
                 onSaved={onChanged}
               />
@@ -445,6 +473,8 @@ export function UpdateThread({
                     reply={r}
                     group={group}
                     ctx={ctx}
+                    choices={choices}
+                    people={people}
                     onDone={() => setEditing(null)}
                     onSaved={onChanged}
                   />
@@ -483,13 +513,16 @@ export function UpdateThread({
             ctx={ctx}
             label={c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
           >
-            <Textarea
+            <RefTextarea
               id={`${id}-text`}
               value={text}
               maxLength={1000}
-              rows={3}
-              placeholder="#12 and !34 link to GitLab; @name asks someone. Markdown works."
-              onChange={(e) => setText(e.target.value)}
+              compact
+              placeholder="Type # for an issue, ! for a merge request, @ for someone. Markdown works."
+              onChange={setText}
+              choices={choices}
+              people={people}
+              groupPath={group}
             />
           </WritePreview>
           {c.error && (
