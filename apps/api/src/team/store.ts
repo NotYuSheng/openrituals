@@ -208,6 +208,16 @@ export interface AvailabilityStore {
   rosters(): Promise<Roster[]>;
   /** Claims a team's deadline run for a day; false if it's been done (#183). */
   claimDeadline(groupId: number, date: string): Promise<boolean>;
+  /** The prep items someone has ticked for a sprint (#204). */
+  prepTicks(groupId: number, milestoneId: string, gitlabUserId: number): Promise<string[]>;
+  /** Ticks or unticks one prep item. */
+  setPrepTick(
+    groupId: number,
+    milestoneId: string,
+    gitlabUserId: number,
+    itemId: string,
+    done: boolean,
+  ): Promise<void>;
   /** Someone's update written ahead for a team (#214), or null. */
   aheadOf(groupId: number, gitlabUserId: number): Promise<StoredAhead | null>;
   /** Keeps an update written ahead, replacing theirs for that team. */
@@ -1165,6 +1175,34 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count;
   }
 
+  async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
+    const rows = await this.sql<{ item_id: string }[]>`
+      select item_id from prep_ticks
+      where group_id = ${groupId} and milestone_id = ${milestoneId}
+        and gitlab_user_id = ${gitlabUserId}`;
+    return rows.map((r) => r.item_id);
+  }
+
+  async setPrepTick(
+    groupId: number,
+    milestoneId: string,
+    gitlabUserId: number,
+    itemId: string,
+    done: boolean,
+  ) {
+    if (done) {
+      await this.sql`
+        insert into prep_ticks (group_id, milestone_id, gitlab_user_id, item_id)
+        values (${groupId}, ${milestoneId}, ${gitlabUserId}, ${itemId})
+        on conflict do nothing`;
+    } else {
+      await this.sql`
+        delete from prep_ticks
+        where group_id = ${groupId} and milestone_id = ${milestoneId}
+          and gitlab_user_id = ${gitlabUserId} and item_id = ${itemId}`;
+    }
+  }
+
   async aheadOf(groupId: number, gitlabUserId: number) {
     const [row] = await this.sql<AheadRow[]>`
       select ${this.sql.unsafe(AHEAD_COLUMNS)} from standups_ahead
@@ -2029,6 +2067,23 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
     return true;
+  }
+
+  readonly #prep = new Set<string>();
+  async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
+    const prefix = `${groupId}\n${milestoneId}\n${gitlabUserId}\n`;
+    return [...this.#prep].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+  }
+  async setPrepTick(
+    groupId: number,
+    milestoneId: string,
+    gitlabUserId: number,
+    itemId: string,
+    done: boolean,
+  ) {
+    const key = `${groupId}\n${milestoneId}\n${gitlabUserId}\n${itemId}`;
+    if (done) this.#prep.add(key);
+    else this.#prep.delete(key);
   }
 
   readonly #ahead = new Map<string, StoredAhead>();

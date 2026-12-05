@@ -1852,6 +1852,81 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await back.json()).toEqual({ standupDays: MWF, ownDays: false });
   });
 
+  it("gives each person a checklist to get ready for the next ritual (#204)", async () => {
+    const { as } = await setup();
+    const prep = async (who: "sam" | "jordan", today: string) =>
+      (await as(who).get(`/api/v1/prep?group=my-team&today=${today}`)).json();
+    const early = await prep("sam", "2026-11-23");
+    // The retro on the sprint's last day (Fri 27 Nov); two working days before, from Wed.
+    expect(early.ritual).toMatchObject({ kind: "retro", name: "Retro", date: "2026-11-27" });
+    expect(early.from).toBe("2026-11-25");
+    expect(early.shown).toBe(false);
+    // Leads have their own items too.
+    expect(early.items.every((i: { who: string }) => i.who === "everyone")).toBe(true);
+    expect((await prep("jordan", "2026-11-23")).items.length).toBeGreaterThan(early.items.length);
+    expect((await prep("sam", "2026-11-25")).shown).toBe(true);
+
+    const milestone = early.ritual.milestone.id;
+    const tick = (who: "sam" | "jordan", item: string, done = true, m = milestone) =>
+      as(who).send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-25", {
+        milestone: m,
+        item,
+        done,
+      });
+    const res = await tick("sam", "retro-notes");
+    expect(res.status).toBe(200);
+    const after = await res.json();
+    expect(after.items.find((i: { id: string }) => i.id === "retro-notes").done).toBe(true);
+    // Per person: Jordan's is untouched; unticking works.
+    const jordan = await prep("jordan", "2026-11-25");
+    expect(jordan.items.find((i: { id: string }) => i.id === "retro-notes").done).toBe(false);
+    await tick("sam", "retro-notes", false);
+    expect(
+      (await prep("sam", "2026-11-25")).items.find((i: { id: string }) => i.id === "retro-notes")
+        .done,
+    ).toBe(false);
+    // Only the checklist in hand: another sprint, an unknown item, or a lead's item for Sam.
+    expect((await tick("sam", "retro-notes", true, "gid://gitlab/Milestone/2")).status).toBe(404);
+    expect((await tick("sam", "no-such-item")).status).toBe(404);
+    expect((await tick("sam", "goal-draft")).status).toBe(404);
+    expect((await tick("jordan", "goal-draft")).status).toBe(200);
+    // Not before its days: the checklist for that sprint hasn't opened yet.
+    expect(
+      (
+        await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-23", {
+          milestone,
+          item: "time-off",
+          done: true,
+        })
+      ).status,
+    ).toBe(404);
+
+    // Leads change the checklist: its items and how many working days before.
+    const set = (prep: unknown) =>
+      as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", { prep });
+    expect(
+      (
+        await set({
+          daysBefore: 0,
+          items: [{ id: "notes", text: "Write retro notes", who: "everyone", link: "retro" }],
+        })
+      ).status,
+    ).toBe(200);
+    const custom = await prep("sam", "2026-11-26");
+    expect(custom.shown).toBe(false); // only on the day itself now
+    expect(custom.items.map((i: { id: string }) => i.id)).toEqual(["notes"]);
+    expect((await prep("sam", "2026-11-27")).shown).toBe(true);
+    const twice = { id: "a", text: "x", who: "everyone", link: null };
+    expect((await set({ items: [twice, twice] })).status).toBe(400);
+    expect(
+      (
+        await as("sam").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          prep: { daysBefore: 3 },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("says when the next retro and session are due, by the team's cadence (#133)", async () => {
     const { as, app } = await setup();
     const next = async () =>

@@ -9,6 +9,7 @@ import {
 } from "./capacity.js";
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
+import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
@@ -365,6 +366,7 @@ export const TeamSettingsSchema = z
     standup: StandupSettingsSchema.default(DEFAULT_STANDUP),
     cadence: CadenceSettingsSchema.default(DEFAULT_CADENCE),
     assist: AssistSettingsSchema.default(DEFAULT_ASSIST),
+    prep: PrepSettingsSchema.default(DEFAULT_PREP),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -388,6 +390,7 @@ export const TeamSettingsChangeSchema = z
     standup: z.strictObject(standupField).partial().optional(),
     cadence: z.strictObject(cadenceField).partial().optional(),
     assist: z.strictObject(assistField).partial().optional(),
+    prep: PrepSettingsChangeSchema.optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -509,8 +512,9 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "assist",
     dropped,
   );
+  const prep = lenient(PrepSettingsSchema, DEFAULT_PREP, section("prep"), "prep", dropped);
   return {
-    settings: { rag, statusLabels, planning, agents, members, standup, cadence, assist },
+    settings: { rag, statusLabels, planning, agents, members, standup, cadence, assist, prep },
     dropped,
   };
 }

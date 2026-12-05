@@ -774,6 +774,20 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.takeAhead(22, 32, "2026-11-25")).toBeNull(); // once
   });
 
+  it("keeps each person's prep ticks per sprint (#204)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    await store.setPrepTick(23, "m1", 33, "retro-notes", true);
+    await store.setPrepTick(23, "m1", 33, "retro-notes", true); // once
+    await store.setPrepTick(23, "m1", 33, "time-off", true);
+    await store.setPrepTick(23, "m2", 33, "time-off", true); // another sprint
+    await store.setPrepTick(23, "m1", 34, "retro-notes", true); // someone else
+    expect((await store.prepTicks(23, "m1", 33)).sort()).toEqual(["retro-notes", "time-off"]);
+    await store.setPrepTick(23, "m1", 33, "time-off", false);
+    expect(await store.prepTicks(23, "m1", 33)).toEqual(["retro-notes"]);
+    expect(await store.prepTicks(23, "m2", 33)).toEqual(["time-off"]);
+    expect(await store.prepTicks(23, "m1", 34)).toEqual(["retro-notes"]);
+  });
+
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

@@ -41,6 +41,12 @@ export const MCP_TOOLS: ToolDef[] = [
   { name: "my_merge_requests", method: "get", path: "/api/v1/standups/references" },
   { name: "team_calendar", method: "get", path: "/api/v1/calendar" },
   { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },
+  {
+    name: "my_prep_checklist",
+    method: "get",
+    path: "/api/v1/prep",
+    hint: "What your person should do before the next retro or sprint session, and what they've ticked.",
+  },
   { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
   { name: "my_drafts", method: "get", path: "/api/v1/drafts" },
   {

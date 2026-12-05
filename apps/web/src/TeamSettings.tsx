@@ -2,9 +2,13 @@ import {
   AGENT_WRITE_MODES,
   type AgentWriteMode,
   DEFAULT_AMBER_PROMPT,
+  DEFAULT_PREP_ITEMS,
   DEFAULT_RED_PROMPT,
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
+  PREP_LINKS,
+  type PrepItem,
+  type PrepLink,
   STATUS_NAMES,
   type StatusLabels,
   type TeamSettings,
@@ -73,6 +77,11 @@ export function TeamSettingsDialog({
   const [standup, setStandup] = useState(settings.standup);
   const [cadence, setCadence] = useState(settings.cadence);
   const [assist, setAssist] = useState(settings.assist);
+  // Getting ready for the next ritual (#204): the checklist, and how many working days before.
+  const [prepItems, setPrepItems] = useState<PrepItem[]>(settings.prep.items);
+  const [prepDays, setPrepDays] = useState(String(settings.prep.daysBefore));
+  const setPrepItem = (i: number, change: Partial<PrepItem>) =>
+    setPrepItems(prepItems.map((x, j) => (j === i ? { ...x, ...change } : x)));
   // As typed, so a field can be cleared and retyped; read when saving.
   const [every, setEvery] = useState({
     retro: String(settings.cadence.retroEvery),
@@ -110,6 +119,15 @@ export function TeamSettingsDialog({
         },
         agents,
         assist,
+        // Blank items are left out; an empty list turns the checklist off.
+        prep: {
+          // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
+          daysBefore:
+            prepDays.trim() === "" || Number.isNaN(Number(prepDays))
+              ? settings.prep.daysBefore
+              : Math.min(10, Math.max(0, Math.round(Number(prepDays)))),
+          items: prepItems.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text),
+        },
         cadence: {
           ...cadence,
           retroEvery: everyOf(every.retro),
@@ -305,6 +323,115 @@ export function TeamSettingsDialog({
                 ))}
               </div>
             ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Getting ready for the next retro or session</legend>
+            <p className="text-sm text-muted-foreground">
+              A checklist on Today in the days before the next retro or sprint session, each person
+              ticking off their own. Prep done beforehand keeps the session itself short. Remove
+              every item to turn it off.
+            </p>
+            {field("Shows this many working days before", (fid) => (
+              <Input
+                id={fid}
+                type="number"
+                min={0}
+                max={10}
+                className="max-w-28"
+                value={prepDays}
+                onChange={(e) => setPrepDays(e.target.value)}
+              />
+            ))}
+            <ol className="flex flex-col gap-3">
+              {prepItems.map((item, i) => (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-lg border border-border p-3"
+                >
+                  {field(`Item ${i + 1}`, (fid) => (
+                    <Input
+                      id={fid}
+                      value={item.text}
+                      maxLength={200}
+                      onChange={(e) => setPrepItem(i, { text: e.target.value })}
+                    />
+                  ))}
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                    {field(`Item ${i + 1}: for`, (fid) => (
+                      <select
+                        id={fid}
+                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                        value={item.who}
+                        onChange={(e) =>
+                          setPrepItem(i, { who: e.target.value === "leads" ? "leads" : "everyone" })
+                        }
+                      >
+                        <option value="everyone">Everyone</option>
+                        <option value="leads">Leads only</option>
+                      </select>
+                    ))}
+                    {field(`Item ${i + 1}: done in`, (fid) => (
+                      <select
+                        id={fid}
+                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                        value={item.link ?? ""}
+                        onChange={(e) =>
+                          setPrepItem(i, {
+                            link: (PREP_LINKS as readonly string[]).includes(e.target.value)
+                              ? (e.target.value as PrepLink)
+                              : null,
+                          })
+                        }
+                      >
+                        <option value="">Elsewhere</option>
+                        <option value="tickets">Your tickets</option>
+                        <option value="retro">The retro</option>
+                        <option value="availability">Availability</option>
+                        <option value="planning">Planning</option>
+                        <option value="session">The sprint session</option>
+                      </select>
+                    ))}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => setPrepItems(prepItems.filter((_, j) => j !== i))}
+                    >
+                      Remove<span className="sr-only"> item {i + 1}</span>
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={prepItems.length >= 20}
+                onClick={() =>
+                  setPrepItems([
+                    ...prepItems,
+                    {
+                      id: `item-${Date.now().toString(36)}`,
+                      text: "",
+                      who: "everyone",
+                      link: null,
+                    },
+                  ])
+                }
+              >
+                Add an item
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => setPrepItems(DEFAULT_PREP_ITEMS)}
+              >
+                Back to the suggested list
+              </Button>
+            </div>
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Standups</legend>

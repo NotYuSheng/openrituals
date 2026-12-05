@@ -1,0 +1,147 @@
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { type Prep, PrepSchema, PrepTickSchema, workingDaysBefore } from "@openrituals/shared";
+import type { AuthVariables } from "../auth/routes.js";
+import type { Session } from "../auth/sessions.js";
+import { json, unauthenticated } from "../http.js";
+import type { SprintService } from "../sprints/service.js";
+import { nextRituals } from "./cadence.js";
+import type { Member, Team } from "./directory.js";
+import { settingsOf } from "./health.js";
+import type { RetroStore } from "./retro-store.js";
+import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+
+const today = z.iso.date().optional().meta({ description: "Today in your time zone" });
+
+const prepRoute = createRoute({
+  method: "get",
+  path: "/api/v1/prep",
+  tags: ["rituals"],
+  summary:
+    "Your checklist for getting ready for the next retro or sprint session (#204), with what you've ticked",
+  request: { query: z.object({ group: groupParam, today }) },
+  responses: { 200: json(PrepSchema, "The checklist"), ...errors },
+});
+
+const tickRoute = createRoute({
+  method: "put",
+  path: "/api/v1/prep/ticks",
+  tags: ["rituals"],
+  summary: "Tick or untick one item of your prep checklist for the next ritual's sprint (#204)",
+  request: {
+    query: z.object({ group: groupParam, today }),
+    body: { required: true, content: { "application/json": { schema: PrepTickSchema } } },
+  },
+  responses: { 200: json(PrepSchema, "The checklist as it is now"), ...errors },
+});
+
+export function registerPrepRoutes(
+  app: OpenAPIHono<{ Variables: AuthVariables }>,
+  deps: {
+    availability: AvailabilityDeps | null;
+    sprints: SprintService | null;
+    retros: RetroStore | null;
+  },
+  clock: () => Date = () => new Date(),
+) {
+  /** The next ritual's checklist for someone: their items, ticked or not, and whether it shows. */
+  async function prepFor(
+    availability: AvailabilityDeps,
+    sprints: SprintService,
+    session: Session,
+    team: Team,
+    me: Member,
+    day: string,
+  ): Promise<Prep> {
+    const [{ prep }, next] = await Promise.all([
+      settingsOf(availability, team),
+      nextRituals({ availability, sprints, retros: deps.retros }, session, team, day),
+    ]);
+    // The first of the two still to come; the retro first when they fall on the same day.
+    const coming = [
+      next.retro && { kind: "retro" as const, name: "Retro", ...next.retro },
+      next.session && { kind: "session" as const, name: "Sprint session", ...next.session },
+    ]
+      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .filter((r) => r.date >= day)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const items = prep.items.filter((i) => i.who === "everyone" || me.lead);
+    if (!coming) return { ritual: null, from: null, shown: false, items: [] };
+    const ticked = new Set(
+      await stored(
+        availability.store.prepTicks(team.group.id, coming.milestone.id, me.gitlabUserId),
+      ),
+    );
+    const from = workingDaysBefore(coming.date, prep.daysBefore);
+    return {
+      ritual: {
+        kind: coming.kind,
+        name: coming.name,
+        date: coming.date,
+        milestone: coming.milestone,
+      },
+      from,
+      shown: items.length > 0 && day >= from && day <= coming.date,
+      items: items.map((i) => ({ ...i, done: ticked.has(i.id) })),
+    };
+  }
+
+  app.openapi(prepRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group);
+      const day = q.today ?? clock().toISOString().slice(0, 10);
+      return c.json(await prepFor(availability, sprints, session, team, me, day), 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(tickRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group);
+      const day = q.today ?? clock().toISOString().slice(0, 10);
+      const now = await prepFor(availability, sprints, session, team, me, day);
+      // Only the checklist in hand, in its days: the next ritual's sprint, and an item that's
+      // yours.
+      if (!now.ritual || !now.shown || now.ritual.milestone.id !== body.milestone) {
+        return c.json(
+          { error: "not_found", message: "That sprint has no checklist to tick just now" },
+          404,
+        );
+      }
+      if (!now.items.some((i) => i.id === body.item)) {
+        return c.json({ error: "not_found", message: "No such item on your checklist" }, 404);
+      }
+      await stored(
+        availability.store.setPrepTick(
+          team.group.id,
+          body.milestone,
+          me.gitlabUserId,
+          body.item,
+          body.done,
+        ),
+      );
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `prep ${body.item} ${body.done ? "ticked" : "unticked"}`);
+      return c.json(
+        {
+          ...now,
+          items: now.items.map((i) => (i.id === body.item ? { ...i, done: body.done } : i)),
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+}
