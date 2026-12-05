@@ -21,6 +21,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
 import { settingsOf } from "../team/health.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail } from "../team/routes.js";
+import { type LlmConnectionDeps, llmFor } from "./connection.js";
 import { jsonIn, type Llm } from "./llm.js";
 
 /**
@@ -313,7 +314,7 @@ export function goalQuestions(
 
 export function registerAssistRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: { availability: AvailabilityDeps | null; llm: Llm | null },
+  deps: LlmConnectionDeps,
 ) {
   /** The team's assist settings, and the model; refuses when either is missing. */
   async function ready(
@@ -327,7 +328,11 @@ export function registerAssistRoutes(
     }
     const { team } = await deps.availability.directory.team(session, group);
     const { assist, planning } = await settingsOf(deps.availability, team);
-    if (!deps.llm) {
+    // The team's own connection when it has one (#202), else the instance's.
+    const llm = await llmFor(deps, team).catch((err: Error) => {
+      throw new AssistFailure(502, "model_failed", err.message);
+    });
+    if (!llm) {
       throw new AssistFailure(503, "assist_unavailable", "No model is configured on this instance");
     }
     if (!assist[ritual]) {
@@ -338,7 +343,7 @@ export function registerAssistRoutes(
       );
     }
     return {
-      llm: deps.llm,
+      llm,
       includeNames: assist.includeNames,
       people: team.members,
       productGoal: planning.productGoal,
@@ -507,10 +512,8 @@ export function registerAssistRoutes(
     try {
       const { team } = await deps.availability.directory.team(session, c.req.valid("query").group);
       const { assist } = await settingsOf(deps.availability, team);
-      return c.json(
-        { available: deps.llm !== null, model: deps.llm?.model ?? null, ...assist },
-        200,
-      );
+      const llm = await llmFor(deps, team).catch(() => null);
+      return c.json({ available: llm !== null, model: llm?.model ?? null, ...assist }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

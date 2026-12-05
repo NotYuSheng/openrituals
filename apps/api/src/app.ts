@@ -9,6 +9,7 @@ import {
   MeSchema,
   MetaSchema,
 } from "@openrituals/shared";
+import { registerLlmConnectionRoutes } from "./assist/connection.js";
 import type { Llm } from "./assist/llm.js";
 import { registerAssistRoutes } from "./assist/routes.js";
 import { type AuditStore, auditWrites, MemoryAuditStore, registerAuditRoutes } from "./audit.js";
@@ -67,6 +68,8 @@ export interface AppDeps {
   defaultGroup?: string | null;
   /** People's pictures from outside GitLab (#212); false shows initials instead. */
   outsideAvatars?: boolean;
+  /** Teams' own LLM endpoints may be on private networks (#202). */
+  llmAllowPrivate?: boolean;
   /** Where the documentation is (#197). */
   docsUrl?: string;
   fetch?: typeof fetch;
@@ -333,7 +336,14 @@ export function createApp(deps: AppDeps) {
   );
 
   registerAuditRoutes(app, { store: audit, availability: deps.availability ?? null });
-  registerAssistRoutes(app, { availability: deps.availability ?? null, llm: deps.llm ?? null });
+  const llmDeps = {
+    availability: deps.availability ?? null,
+    llm: deps.llm ?? null,
+    sealer: deps.auth?.sealer ?? null,
+    allowPrivate: deps.llmAllowPrivate ?? false,
+  };
+  registerAssistRoutes(app, llmDeps);
+  registerLlmConnectionRoutes(app, llmDeps);
 
   if (auth) app.route("/", authRoutes(auth));
 

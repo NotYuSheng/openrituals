@@ -45,6 +45,7 @@ const app = createApp({
   }),
   defaultGroup: config.defaultGroup,
   outsideAvatars: config.outsideAvatars,
+  llmAllowPrivate: config.llmAllowPrivate,
   docsUrl: config.docsUrl,
 });
 
