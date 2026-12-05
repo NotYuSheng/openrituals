@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
+import { openPage, pageHref } from "./nav.js";
 import { Field } from "./ui.js";
 
 const shortDate = (iso: string) =>
@@ -361,5 +362,45 @@ function ImportDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Availability's line about public holidays (#141): they count as days off in capacity, and
+ * they're managed on the Calendar.
+ */
+export function HolidaySummary({ group }: { group: string }) {
+  const [calendars, setCalendars] = useState<HolidayCalendar[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchParsed(`/api/v1/availability/holiday-calendars?group=${encodeURIComponent(group)}`, (v) =>
+      HolidayCalendarsResponseSchema.parse(v),
+    )
+      .then((v) => live && setCalendars(v.calendars))
+      .catch(() => undefined); // a summary; the Calendar has the details
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  return (
+    <p className="mt-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-ink-2 [&_a]:text-primary [&_a]:underline">
+      <strong className="font-semibold">Public holidays:</strong>{" "}
+      {calendars === null
+        ? "…"
+        : calendars.length
+          ? calendars.map((c) => `${c.name} (${c.holidays} days)`).join(", ")
+          : "none yet"}
+      . They count as days off for everyone.{" "}
+      <a
+        href={pageHref("calendar", group)}
+        onClick={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openPage("calendar", group);
+        }}
+      >
+        Manage them on the Calendar
+      </a>
+    </p>
   );
 }

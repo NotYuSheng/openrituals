@@ -31,6 +31,7 @@ import {
   shiftMonth,
   withKind,
 } from "./calendarLayout.js";
+import { HolidayCalendars } from "./HolidayCalendars.js";
 import { localToday } from "./Roadmap.js";
 import { TeamEventDialog } from "./TeamEvents.js";
 import { TypeSwatch, typeStyle } from "./timeOffLook.js";
@@ -83,6 +84,9 @@ export function entryView(
 /** The Calendar page: the team for the people chips, then the month. */
 export function CalendarPage({ group }: { group: string }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
+  const [lead, setLead] = useState(false);
+  /** Bumped when holiday calendars change, so the month shows them. */
+  const [holidaysChanged, setHolidaysChanged] = useState(0);
   useEffect(() => {
     let live = true;
     const today = localToday();
@@ -90,16 +94,39 @@ export function CalendarPage({ group }: { group: string }) {
       `/api/v1/availability?${new URLSearchParams({ group, from: today, to: today })}`,
       (v) => AvailabilityResponseSchema.parse(v),
     )
-      .then((v) => live && setPeople(v.people))
+      .then((v) => {
+        if (!live) return;
+        setPeople(v.people);
+        setLead(v.me.lead);
+      })
       .catch(() => undefined); // the filter is a help; the calendar works without it
     return () => {
       live = false;
     };
   }, [group]);
-  return <CalendarView group={group} people={people} />;
+  return (
+    <>
+      <CalendarView group={group} people={people} refresh={holidaysChanged} />
+      {/* Holidays are dates, so they're managed here (#141); they also count in capacity. */}
+      <HolidayCalendars
+        group={group}
+        lead={lead}
+        onChange={() => setHolidaysChanged((n) => n + 1)}
+      />
+    </>
+  );
 }
 
-export function CalendarView({ group, people }: { group: string; people: TeamMember[] }) {
+export function CalendarView({
+  group,
+  people,
+  refresh = 0,
+}: {
+  group: string;
+  people: TeamMember[];
+  /** Changes when something shown (holidays) changed elsewhere on the page. */
+  refresh?: number;
+}) {
   const today = localToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [person, setPerson] = useState("");
@@ -146,7 +173,7 @@ export function CalendarView({ group, people }: { group: string; people: TeamMem
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
-  }, [group, from, to, person, reload]);
+  }, [group, from, to, person, reload, refresh]);
 
   const colour = (username: string | undefined) => {
     const i = people.findIndex((p) => p.username === username);
