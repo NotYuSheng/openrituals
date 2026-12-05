@@ -23,8 +23,8 @@ installable web app (PWA), and simple self-hosting.
 | Packaging       | One Docker image per container; Docker Compose for local and small installs, Helm for Kubernetes                |
 | Repo layout     | pnpm workspaces: `apps/api`, `apps/web`, `packages/shared`; the MCP server is served by the API at `/mcp` (#33) |
 
-The container view is in [`docs/c4-container.puml`](../c4-container.puml)
-([PNG](../c4-container.png)).
+The container view is in [`docs/c4-container.puml`](https://github.com/NotYuSheng/openrituals/blob/main/docs/c4-container.puml)
+([SVG](../c4-container.svg)).
 
 ## Consequences
 

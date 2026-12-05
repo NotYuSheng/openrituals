@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://notyusheng.github.io/openrituals/"><img src="https://img.shields.io/badge/docs-notyusheng.github.io%2Fopenrituals-2557D6?style=flat&logo=readthedocs&logoColor=white" alt="Docs"/></a>
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript"/>
   <img src="https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black" alt="React"/>
   <img src="https://img.shields.io/badge/Hono-E36002?style=flat&logo=hono&logoColor=white" alt="Hono"/>
@@ -162,7 +163,7 @@ Then sign in to GitLab as `root`, create your team's group and invite people. Se
 
 - **Install it on a phone:** it's a PWA; over HTTPS, add it to the home screen. Standup reminders
   also need Web Push keys (`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`); see
-  [Self-hosting](docs/self-hosting.md#configuration-api).
+  [Configuration](docs/configuration.md).
 
 <details>
 <summary>Developing without Docker</summary>
@@ -228,7 +229,7 @@ report that doesn't match the tickets, availability, the calendar, and a standup
 `docker compose` runs the web app (nginx serving React), the API (Node.js with Hono) and
 PostgreSQL. The API calls GitLab's REST and GraphQL APIs as the signed-in person.
 
-![OpenRituals containers](docs/c4-container.png)
+![OpenRituals containers](docs/c4-container.svg)
 
 - **GitLab is the source of truth for tickets.** OpenRituals reads milestones, issues and labels and
   keeps a short-lived cache per person. It stores only what GitLab has no place for: standups,
@@ -262,9 +263,16 @@ More in [Architecture](docs/architecture.md) and the [decisions](docs/decisions/
 
 ## Documentation
 
-- **Getting started:** [self-hosting](docs/self-hosting.md), [GitLab sign-in setup](docs/setup-gitlab-oauth.md)
-- **How it works:** [architecture](docs/architecture.md), [what GitLab Free offers](docs/gitlab-free-api.md), [decisions](docs/decisions/), [screens](docs/design/README.md)
-- **Plans:** [roadmap](docs/roadmap.md)
+The full documentation is at **[notyusheng.github.io/openrituals](https://notyusheng.github.io/openrituals/)**:
+
+- **Getting started:** [quick start](https://notyusheng.github.io/openrituals/quick-start.html), [self-hosting](https://notyusheng.github.io/openrituals/self-hosting.html)
+- **Rituals:** [the rituals and how each works](https://notyusheng.github.io/openrituals/rituals/index.html)
+- **Configuration:** [environment variables](https://notyusheng.github.io/openrituals/configuration.html), [GitLab sign-in](https://notyusheng.github.io/openrituals/setup-gitlab-oauth.html), [LLM assistance](https://notyusheng.github.io/openrituals/llm.html), [push](https://notyusheng.github.io/openrituals/push.html), [team settings](https://notyusheng.github.io/openrituals/team-settings.html)
+- **Agents:** [agents and MCP](https://notyusheng.github.io/openrituals/agents.html), [the API](https://notyusheng.github.io/openrituals/api.html)
+- **Operations:** [the worker, backups, upgrades](https://notyusheng.github.io/openrituals/operations.html)
+- **How it works:** [architecture](https://notyusheng.github.io/openrituals/architecture.html), [roadmap](https://notyusheng.github.io/openrituals/roadmap.html)
+
+The pages are Markdown in [`docs/`](docs/), so they read on GitHub too (start at [`docs/README.md`](docs/README.md)).
 
 The REST API is described at `/docs` on a running instance, and in [`docs/openapi.json`](docs/openapi.json).
 
