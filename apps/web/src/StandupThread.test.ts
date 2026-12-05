@@ -43,3 +43,13 @@ describe("seen, and when (#193)", () => {
     expect(seenWhen(iso, "2026-01-01")).toMatch(new RegExp(`^on .+ at ${at(iso)}$`));
   });
 });
+
+describe("seen, in the team's time zone (#193)", () => {
+  it("judges the day where the team is, so every viewer reads the same", async () => {
+    const { seenWhen } = await import("./StandupThread.js");
+    // 23:30 UTC on the 7th is the 8th in Singapore.
+    const at = "2026-12-07T23:30:00Z";
+    expect(seenWhen(at, "2026-12-07", "UTC")).toMatch(/^at /);
+    expect(seenWhen(at, "2026-12-07", "Asia/Singapore")).toMatch(/^on /);
+  });
+});

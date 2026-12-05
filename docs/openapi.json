@@ -5058,6 +5058,14 @@
             ],
             "default": null,
             "description": "The team's standup deadline, HH:MM in its time zone (#183)"
+          },
+          "timeZone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "The team's time zone, for which day a time falls on (#193)"
           }
         },
         "required": [

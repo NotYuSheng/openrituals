@@ -1284,6 +1284,7 @@ function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): Stand
     readReceipts: settings.standup.readReceipts,
     reactions: settings.standup.reactions,
     deadline: settings.standup.postBy,
+    timeZone: settings.standup.timeZone,
   };
 }
 

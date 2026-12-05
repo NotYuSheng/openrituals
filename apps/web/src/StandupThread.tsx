@@ -3,6 +3,7 @@ import {
   type StandupEntry,
   type StandupResponse,
   StandupSchema,
+  zonedNow,
 } from "@openrituals/shared";
 import { Eye, EyeOff, HandHelping } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -45,10 +46,14 @@ export function stamp(iso: string, day: string): string {
  * Who has seen an update and when (#193): "Jordan at 14:40", or "Alex on Tue 8 Dec at 09:05"
  * when it wasn't the update's own day.
  */
-export function seenWhen(at: string, day: string): string {
-  const s = stamp(at, day);
-  const comma = s.lastIndexOf(", ");
-  return comma < 0 ? `at ${s}` : `on ${s.slice(0, comma)} at ${s.slice(comma + 2)}`;
+export function seenWhen(at: string, day: string, timeZone?: string | null): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  // Which day it was, in the team's time zone when it has one, so every viewer reads the same.
+  const sameDay = timeZone ? zonedNow(timeZone, d).date === day : stamp(at, day) === time;
+  if (sameDay) return `at ${time}`;
+  const date = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return `on ${date} at ${time}`;
 }
 
 /** The whole time, for a title (hover) and screen readers. */
@@ -521,9 +526,15 @@ export function UpdateThread({
             <span>
               Seen by{" "}
               {c.seen.map((r, i) => (
-                <span key={r.id} title={full(r.createdAt)}>
+                <span key={r.id}>
                   {i > 0 && ", "}
-                  {name(r.author)} {seenWhen(r.createdAt, entry.date)}
+                  {name(r.author)}{" "}
+                  <time dateTime={r.createdAt} title={full(r.createdAt)}>
+                    <span aria-hidden="true">
+                      {seenWhen(r.createdAt, entry.date, data.conversation.timeZone)}
+                    </span>
+                    <span className="sr-only">{full(r.createdAt)}</span>
+                  </time>
                 </span>
               ))}
             </span>

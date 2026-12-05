@@ -28,7 +28,7 @@ describe("shouldRecordSeen (#171)", () => {
       { gitlabUserId: 1, name: "Alex" },
       { gitlabUserId: 3, name: "Sam" },
     ],
-    conversation: { readReceipts, reactions: [], deadline: null },
+    conversation: { readReceipts, reactions: [], deadline: null, timeZone: null },
     responses: responses.map((r, i) => ({
       id: `r${i}`,
       owner: 1,
@@ -54,5 +54,20 @@ describe("shouldRecordSeen (#171)", () => {
     expect(shouldRecordSeen(feed("off"), entry)).toBe(false);
     // An account the team lists as not a person isn't in people.
     expect(shouldRecordSeen({ ...feed("auto"), me: { gitlabUserId: 9 } }, entry)).toBe(false);
+  });
+});
+
+describe("the Mark as seen / unseen button (#193)", () => {
+  it("shows in manual mode, and in automatic mode to take yours back or mark it again", async () => {
+    const { seenToggleShown } = await import("./StandupResponses.js");
+    const base = { seen: false, undone: false, onPage: true, canWatch: true };
+    expect(seenToggleShown({ ...base, receipts: "manual" })).toBe(true);
+    expect(seenToggleShown({ ...base, receipts: "off", seen: true })).toBe(false);
+    expect(seenToggleShown({ ...base, receipts: "auto" })).toBe(false);
+    expect(seenToggleShown({ ...base, receipts: "auto", seen: true })).toBe(true);
+    expect(seenToggleShown({ ...base, receipts: "auto", undone: true })).toBe(true);
+    expect(seenToggleShown({ ...base, receipts: "auto", onPage: false, canWatch: false })).toBe(
+      true,
+    );
   });
 });
