@@ -23,9 +23,14 @@ time off and holidays is a wish.
 
 1. **Open Planning** for the next sprint (its GitLab milestone). It shows the dates and the
    working days after public holidays.
-2. **Write the sprint goal**: what this sprint is for, in a sentence. If your team turned on
-   assistance, the **goal coach** suggests some, and the **goal check** says whether yours is one
-   focus, an outcome, verifiable and achievable.
+2. **Write the sprint goal**: what this sprint is for, in a sentence. A good one is **one
+   objective**, an **outcome** (not a list of tickets), **attainable** with the days there are,
+   leaves **scope flexible** (tickets can be traded and it still holds), and says how you'll
+   know it's met: "Our focus is reliable imports; we'll know when a 10k-row import survives a
+   network drop." It should serve the **product goal** (Team settings → Planning). If your team
+   turned on assistance, the **goal coach** asks what it needs to know (the product goal, what
+   matters most, anything fixed in time) and then suggests goals with the tickets that serve
+   them; the **goal check** rates the one you wrote.
 3. **Pick tickets** from the backlog and assign them. Each person's load (planned days against
    available days) shows as you go; the team's **load limit** keeps a margin for the unexpected.
 4. **Set a drop order**: if the sprint runs short, what goes first.

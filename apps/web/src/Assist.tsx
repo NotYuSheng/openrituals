@@ -2,6 +2,7 @@ import {
   type AssistStatus,
   AssistStatusSchema,
   GOAL_CRITERION_NAME,
+  type GoalAnswer,
   type GoalCheck,
   GoalCheckSchema,
   type GoalOptions,
@@ -72,12 +73,15 @@ export function GoalCoach({
 }) {
   const id = useId();
   const [options, setOptions] = useState<GoalOptions | null>(null);
+  // Answers to the coach's questions (#225), kept for the page so it doesn't ask again.
+  const [answers, setAnswers] = useState<GoalAnswer[]>([]);
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<GoalCheck | null>(null);
   const [busy, setBusy] = useState<"suggest" | "check" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const q = new URLSearchParams({ group, milestone, today }).toString();
 
-  const run = async (what: "suggest" | "check") => {
+  const run = async (what: "suggest" | "check", given: GoalAnswer[] = answers) => {
     setBusy(what);
     setError(null);
     try {
@@ -85,14 +89,18 @@ export function GoalCoach({
         setCheck(null);
         setOptions(
           GoalOptionsSchema.parse(
-            await send("POST", `/api/v1/assist/goal/suggest?${q}`, { goal, items }),
+            await send("POST", `/api/v1/assist/goal/suggest?${q}`, {
+              goal,
+              items,
+              answers: given,
+            }),
           ),
         );
       } else {
         setOptions(null);
         setCheck(
           GoalCheckSchema.parse(
-            await send("POST", `/api/v1/assist/goal/check?${q}`, { goal, items }),
+            await send("POST", `/api/v1/assist/goal/check?${q}`, { goal, items, answers }),
           ),
         );
       }
@@ -126,20 +134,95 @@ export function GoalCoach({
         </Button>
       </div>
       <p aria-live="polite" className="sr-only">
-        {busy ? "Asking the model…" : options ? "Suggestions ready." : check ? "Check ready." : ""}
+        {busy
+          ? "Asking the model…"
+          : options?.questions.length
+            ? "A few questions first."
+            : options
+              ? "Suggestions ready."
+              : check
+                ? "Check ready."
+                : ""}
       </p>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
           {error}
         </p>
       )}
-      {options && (
+      {options && options.questions.length > 0 && (
+        // A few things first, so the suggestions aren't guesses (#225).
+        <form
+          className="flex flex-col gap-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const more = options.questions
+              .filter((x) => (draft[x.id] ?? "").trim())
+              .map((x) => ({ id: x.id, question: x.question, answer: (draft[x.id] ?? "").trim() }));
+            const all = [...answers.filter((a) => !more.some((m) => m.id === a.id)), ...more];
+            setAnswers(all);
+            void run("suggest", all);
+          }}
+        >
+          <p className="text-ink-2">A few things first, so the suggestions fit:</p>
+          {options.questions.map((x) => (
+            <fieldset key={x.id} className="flex flex-col gap-1.5">
+              <legend className="mb-1 font-semibold">{x.question}</legend>
+              {x.choices.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {x.choices.map((choice) => (
+                    <Button
+                      key={choice}
+                      type="button"
+                      size="sm"
+                      variant={draft[x.id] === choice ? "default" : "outline"}
+                      aria-pressed={draft[x.id] === choice}
+                      className="min-h-11"
+                      onClick={() => setDraft({ ...draft, [x.id]: choice })}
+                    >
+                      {choice}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <label className="sr-only" htmlFor={`${id}-${x.id}`}>
+                {x.question}
+              </label>
+              <input
+                id={`${id}-${x.id}`}
+                className="h-11 rounded-md border border-input bg-card px-3"
+                placeholder={x.choices.length ? "Or say it in your words" : "In a sentence"}
+                maxLength={500}
+                value={draft[x.id] ?? ""}
+                onChange={(e) => setDraft({ ...draft, [x.id]: e.target.value })}
+              />
+            </fieldset>
+          ))}
+          <Button
+            type="submit"
+            className="min-h-11 self-start"
+            disabled={busy !== null || options.questions.some((x) => !(draft[x.id] ?? "").trim())}
+          >
+            {busy === "suggest" ? "Thinking…" : "Suggest goals"}
+          </Button>
+        </form>
+      )}
+      {options && options.options.length > 0 && (
         <>
           <ul className="flex flex-col gap-2">
             {options.options.map((o) => (
               <li key={o.goal} className="flex flex-col gap-1 rounded-md bg-muted p-2.5 text-sm">
                 <strong>{o.goal}</strong>
                 <span className="text-ink-2">{o.why}</span>
+                {o.measure && (
+                  <span className="text-ink-2">
+                    <strong className="font-semibold">Met when:</strong> {o.measure}
+                  </span>
+                )}
+                {o.serves.length > 0 && (
+                  <span className="text-ink-2">
+                    <strong className="font-semibold">Served by:</strong> {o.serves.join(", ")}
+                  </span>
+                )}
                 {canEdit && (
                   <Button
                     size="sm"

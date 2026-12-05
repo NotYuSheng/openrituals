@@ -2,12 +2,17 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   AssistStatusSchema,
   GOAL_CRITERIA,
+  GoalAnswerSchema,
   GoalCheckInputSchema,
   GoalCheckSchema,
+  type GoalOption,
   GoalOptionsSchema,
+  type GoalQuestion,
   keptTokens,
+  MilestonesResponseSchema,
   type PlanningResponse,
   PlanningResponseSchema,
+  SessionStateSchema,
   TidyInputSchema,
   TidySchema,
 } from "@openrituals/shared";
@@ -33,6 +38,8 @@ const failures = {
 /** What the page shows, saved or not: the goal and the tickets with their assignees. */
 const ShownPlanSchema = z.object({
   goal: z.string().max(1000).optional(),
+  /** Answers to the coach's questions (#225). */
+  answers: z.array(GoalAnswerSchema).max(6).optional(),
   items: z
     .array(z.object({ ref: z.string().min(1).max(300), assignees: z.array(z.string()).max(10) }))
     .max(300)
@@ -60,7 +67,7 @@ const suggestRoute = createRoute({
   tags: ["rituals"],
   summary: "Suggest two or three sprint goals from the sprint's tickets and capacity (LLM)",
   description:
-    'Optional JSON body `{"goal", "items": [{"ref", "assignees"}]}`: the plan as shown, saved or not; without it, the saved plan.',
+    'Optional JSON body `{"goal", "items": [{"ref", "assignees"}], "answers": [{"id", "question", "answer"}]}`: the plan as shown, saved or not (without it, the saved plan), and answers to questions it asked (#225). When something it needs is missing, it answers with `questions` (and no options) first.',
   request: { query: planQuery },
   responses: { 200: json(GoalOptionsSchema, "Goals to choose from"), ...failures },
 });
@@ -100,9 +107,18 @@ class AssistFailure extends Error {
 }
 
 const COACH = `You help a software team plan a sprint. You are concise, concrete and kind.
-A good sprint goal is ONE objective the team can deliver this sprint: an outcome for users or
-the business (not a list of tickets), with a clear way to tell it's met, achievable with the
-people and days there are, and served by the tickets chosen. Answer with JSON only.`;
+A good sprint goal (Scrum Guide) is:
+- ONE objective for the sprint: why the team works together, not on separate tickets;
+- an OUTCOME (value delivered, or something learned), never a list of tickets or activities;
+- ATTAINABLE with the people and days there are; too big and it stops focusing anyone;
+- FLEXIBLE on scope: tickets can be traded and the goal still met;
+- CLEAR when it's met, and in service of the product's direction.
+Bad: "Finish core#5, core#6 and the parser". Good: "Our focus is reliable imports; it matters
+because customers lose data on retries; we'll know when a 10k-row import survives a network drop."
+Answer with JSON only.`;
+
+/** What makes a label say how much a ticket matters (priority::P1, P1, priority-high, …). */
+const PRIORITY = /^(priority|prio)([:/_ -]|$)|(^|[:/_ -])p[0-4]([:/_ -]|$)/i;
 
 const hours = (seconds: number) => Math.round((seconds / 3600) * 10) / 10;
 
@@ -112,6 +128,8 @@ export function describeSprint(
   includeNames: boolean,
   /** What's on screen, saved or not: the plan's tickets and their assignees (usernames). */
   shown?: { goal?: string | undefined; items?: { ref: string; assignees: string[] }[] | undefined },
+  /** What the coach knows beyond the plan (#225): the product's direction, last sprint, answers. */
+  context: { productGoal?: string; lastSprint?: string | null; answers?: string[] } = {},
 ): string {
   const alias = new Map<string, string>();
   const names = new Map<string, string>([
@@ -136,6 +154,7 @@ export function describeSprint(
       planned.has(c.ref) ? "planned" : "candidate",
       c.carryOver ? "carried over" : null,
       c.remaining ? `${hours(c.remaining)} h left` : "no estimate",
+      c.labels.length ? `labels: ${c.labels.slice(0, 6).join(", ")}` : null,
     ].filter(Boolean);
     const usernames = planned.get(c.ref) ?? c.assignees.map((a) => a.username);
     const people = usernames.map(who).join(", ");
@@ -147,6 +166,11 @@ export function describeSprint(
       `- ${who(x.username)}: ${x.availableDays ?? "?"} days available, ${x.plannedDays} days planned (as last saved)`,
   );
   return [
+    context.productGoal
+      ? `Product goal (what the product is working towards): ${context.productGoal}`
+      : "Product goal: not set.",
+    ...(context.lastSprint ? [context.lastSprint] : []),
+    ...(context.answers?.length ? ["The lead said:", ...context.answers.map((a) => `- ${a}`)] : []),
     `Sprint: ${p.milestone.title} (${p.milestone.startDate ?? "?"} to ${p.milestone.dueDate ?? "?"}), ${p.workingDays ?? "?"} working days.`,
     goal ? `Current goal: ${goal}` : "No goal yet.",
     "Tickets:",
@@ -235,6 +259,58 @@ export function criterionIn(answer: unknown, id: string): { ok: boolean; note: s
   };
 }
 
+/**
+ * What the goal coach asks before suggesting (#225), when it would otherwise guess: the
+ * product's direction (no product goal set), what matters most (no ticket says its priority),
+ * and anything fixed in time. Each once: an answer, by its id, settles it.
+ */
+export function goalQuestions(
+  p: PlanningResponse,
+  productGoal: string,
+  answers: readonly { id: string }[],
+  items?: readonly { ref: string }[],
+): GoalQuestion[] {
+  const answered = new Set(answers.map((a) => a.id));
+  const out: GoalQuestion[] = [];
+  if (!productGoal.trim() && !answered.has("product")) {
+    out.push({
+      id: "product",
+      question: "What is the product working towards right now?",
+      choices: [],
+    });
+  }
+  const planned = new Set((items ?? p.items).map((i) => i.ref));
+  const pool = p.candidates.filter((t) => planned.has(t.ref) || t.inSprint || t.carryOver);
+  const tickets = pool.length ? pool : p.candidates;
+  const prioritised = tickets.some((t) => t.labels.some((l) => PRIORITY.test(l)));
+  if (!prioritised && !answered.has("focus")) {
+    // Choices from what the tickets have in common: their labels, most used first; else the
+    // carried-over and planned tickets themselves.
+    const counts = new Map<string, number>();
+    for (const t of tickets) for (const l of t.labels) counts.set(l, (counts.get(l) ?? 0) + 1);
+    const labels = [...counts].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+    const choices = (
+      labels.length
+        ? labels
+        : tickets.filter((t) => t.carryOver || planned.has(t.ref)).map((t) => `${t.ref} ${t.title}`)
+    ).slice(0, 4);
+    out.push({
+      id: "focus",
+      question: "None of the tickets says how much it matters. What matters most this sprint?",
+      choices,
+    });
+  }
+  if (!answered.has("fixed")) {
+    out.push({
+      id: "fixed",
+      question: "Is anything fixed in time this sprint: a release, a demo, a deadline?",
+      choices: ["Nothing fixed"],
+    });
+  }
+  // Only worth asking when something important is unknown; a fixed date alone isn't a reason.
+  return out.some((q) => q.id !== "fixed") ? out : [];
+}
+
 export function registerAssistRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: { availability: AvailabilityDeps | null; llm: Llm | null },
@@ -250,7 +326,7 @@ export function registerAssistRoutes(
       throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
     }
     const { team } = await deps.availability.directory.team(session, group);
-    const { assist } = await settingsOf(deps.availability, team);
+    const { assist, planning } = await settingsOf(deps.availability, team);
     if (!deps.llm) {
       throw new AssistFailure(503, "assist_unavailable", "No model is configured on this instance");
     }
@@ -261,7 +337,12 @@ export function registerAssistRoutes(
         `The team hasn't turned on assistance for ${ritual} (Team settings → Assistance)`,
       );
     }
-    return { llm: deps.llm, includeNames: assist.includeNames, people: team.members };
+    return {
+      llm: deps.llm,
+      includeNames: assist.includeNames,
+      people: team.members,
+      productGoal: planning.productGoal,
+    };
   }
 
   /** The plan, through the public API as the caller. */
@@ -297,9 +378,87 @@ export function registerAssistRoutes(
 
   /** The plan as it is on screen (sent by the page), saved or not; none: as saved. */
   async function shownPlan(c: Context<{ Variables: AuthVariables }>) {
-    const raw = await c.req.json().catch(() => null);
-    const parsed = ShownPlanSchema.safeParse(raw ?? {});
-    return parsed.success ? parsed.data : {};
+    const raw = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    // The plan as shown and the answers are read apart, so a bad answer never drops the plan:
+    // each answer that doesn't fit is left out on its own.
+    const { answers: rawAnswers, ...rest } = raw;
+    const parsed = ShownPlanSchema.omit({ answers: true }).safeParse(rest);
+    const answers = (Array.isArray(rawAnswers) ? rawAnswers : [])
+      .flatMap((a) => {
+        const ok = GoalAnswerSchema.safeParse(a);
+        return ok.success ? [ok.data] : [];
+      })
+      .slice(0, 6);
+    return { ...(parsed.success ? parsed.data : {}), answers };
+  }
+
+  /** Another route's answer, as the caller; null when it can't be had (it's only context). */
+  async function internal(c: Context<{ Variables: AuthVariables }>, path: string) {
+    const headers: Record<string, string> = {};
+    for (const h of ["cookie", "authorization"]) {
+      const v = c.req.header(h);
+      if (v) headers[h] = v;
+    }
+    const res = await Promise.resolve(app.request(path, { headers })).catch(() => null);
+    return res?.ok ? ((await res.json().catch(() => null)) as unknown) : null;
+  }
+
+  /**
+   * The sprint before this one, in a line (#225): its goal, and planned vs delivered from its
+   * session's numbers. Null when there's none or it can't be read.
+   */
+  // The last-sprint line, per person, group and sprint, for a few minutes: it changes slowly and
+  // takes three requests to work out.
+  const lastSprintCache = new Map<string, { at: number; line: string | null }>();
+  async function lastSprint(
+    c: Context<{ Variables: AuthVariables }>,
+    group: string,
+    p: PlanningResponse,
+    milestones: Promise<unknown>,
+  ): Promise<string | null> {
+    const key = `${c.get("session")?.gitlabUserId}|${group}|${p.milestone.id}`;
+    const hit = lastSprintCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.line;
+    const list = MilestonesResponseSchema.safeParse(await milestones);
+    if (!list.success) return null;
+    // Sprints have both dates (a release milestone usually doesn't); the one that ended last
+    // before this one started, counting one that ends the day this starts.
+    const start = p.milestone.startDate ?? p.milestone.dueDate;
+    const prev = list.data.milestones
+      .filter(
+        (m) =>
+          m.id !== p.milestone.id &&
+          m.startDate &&
+          m.dueDate &&
+          start &&
+          m.dueDate <= start &&
+          m.startDate < start,
+      )
+      .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""))[0];
+    if (!prev) {
+      lastSprintCache.set(key, { at: Date.now(), line: null });
+      return null;
+    }
+    const q = new URLSearchParams({ group, milestone: prev.id });
+    const [session, plan] = await Promise.all([
+      internal(c, `/api/v1/sessions?${q}`).then((v) => SessionStateSchema.safeParse(v)),
+      internal(c, `/api/v1/plans?${q}`).then((v) => PlanningResponseSchema.safeParse(v)),
+    ]);
+    const d = session.success ? session.data.delivery : null;
+    const parts = [
+      plan.success && plan.data.goal ? `goal "${plan.data.goal}"` : "no goal recorded",
+      d
+        ? `delivered ${d.delivered} of ${d.planned} planned tickets` +
+          (d.added ? `, ${d.added} added during it (${d.addedDelivered} delivered)` : "") +
+          (d.dropped ? `, ${d.dropped} dropped` : "") +
+          (d.pastDue ? `, ${d.pastDue} went past due` : "")
+        : null,
+    ].filter(Boolean);
+    const carried = p.candidates.filter((t) => t.carryOver).length;
+    const line = `Last sprint (${prev.title}): ${parts.join("; ")}.${carried ? ` ${carried} ticket(s) carried over into this one.` : ""}`;
+    if (lastSprintCache.size > 1000) lastSprintCache.clear();
+    lastSprintCache.set(key, { at: Date.now(), line });
+    return line;
   }
 
   async function ask(
@@ -361,22 +520,64 @@ export function registerAssistRoutes(
   app.openapi(suggestRoute, async (c) => {
     const q = c.req.valid("query");
     try {
-      const { llm, includeNames } = await ready(c, q.group, "planning");
+      const { llm, includeNames, productGoal, people } = await ready(c, q.group, "planning");
       const shown = await shownPlan(c);
-      const sent = describeSprint(await plan(c, q), includeNames, shown);
+      // The milestone list alongside the plan, for the last-sprint line.
+      const milestones = internal(
+        c,
+        `/api/v1/milestones?${new URLSearchParams({ group: q.group })}`,
+      );
+      const p = await plan(c, q);
+      const answers = shown.answers ?? [];
+      // What it needs and doesn't know: asked first, all at once, before anything is sent.
+      const questions = goalQuestions(p, productGoal, answers, shown.items);
+      if (questions.length) return c.json({ options: [], questions, sent: "" }, 200);
+      // Free text (answers, goals) can name people: aliased too, unless the team sends names.
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      const last = await lastSprint(c, q.group, p, milestones);
+      const sent = describeSprint(p, includeNames, shown, {
+        productGoal: hide(productGoal),
+        lastSprint: last && hide(last),
+        answers: answers.map((a) => hide(`${a.question} ${a.answer}`)),
+      });
       const answer = (await ask(
         llm,
         COACH,
-        `${sent}\n\nSuggest 2 or 3 sprint goals for this sprint. Reply as JSON: {"options":[{"goal":"one sentence","why":"one sentence on why, from the tickets and capacity"}]}`,
+        `${sent}\n\nSuggest 2 or 3 sprint goals for this sprint, each serving the product goal and fitting the capacity. Reply as JSON: {"options":[{"goal":"Our focus is …, one sentence, an outcome","why":"why it matters now, one sentence","measure":"we'll know it's met when …, one sentence","serves":["the ticket references that serve it, copied exactly as listed"]}]}`,
         "options",
-      )) as { options?: { goal?: unknown; why?: unknown }[] };
-      const options = (Array.isArray(answer.options) ? answer.options : [])
+      )) as { options?: Record<string, unknown>[] };
+      // Only tickets that are really there; a short reference (core#1) for the full one.
+      const refs = p.candidates.map((t) => t.ref);
+      const full = (r: string) =>
+        refs.includes(r)
+          ? r
+          : refs.find((x) => x.endsWith(`/${r}`) || x.split("/").slice(-1)[0] === r);
+      const options: GoalOption[] = (Array.isArray(answer.options) ? answer.options : [])
         .filter((o) => o && typeof o === "object" && typeof o.goal === "string" && o.goal.trim())
         .slice(0, 3)
-        .map((o) => ({ goal: String(o.goal).trim(), why: String(o.why ?? "").trim() }));
+        .map((o) => ({
+          goal: String(o.goal).trim(),
+          why: String(o.why ?? "").trim(),
+          // Shown after "Met when:", so the model's own lead-in goes.
+          measure: String(o.measure ?? "")
+            .trim()
+            .replace(
+              /^(we('|’)ll|we will) know (it('|’)s met |it is met |it('|’)s done )?when\s*/i,
+              "",
+            )
+            .replace(/^\w/, (ch) => ch.toUpperCase()),
+          // Only tickets that are really there.
+          serves: [
+            ...new Set(
+              (Array.isArray(o.serves) ? o.serves : [])
+                .map((r) => full(String(r).trim()))
+                .filter((r): r is string => Boolean(r)),
+            ),
+          ].slice(0, 30),
+        }));
       if (!options.length)
         throw new AssistFailure(502, "model_failed", "The model suggested no goals");
-      return c.json({ options, sent }, 200);
+      return c.json({ options, questions: [], sent }, 200);
     } catch (err) {
       return fail(c, err);
     }
@@ -384,14 +585,24 @@ export function registerAssistRoutes(
 
   app.openapi(checkRoute, async (c) => {
     const q = c.req.valid("query");
-    const { goal, items } = c.req.valid("json");
+    const { goal, items, answers } = c.req.valid("json");
     try {
-      const { llm, includeNames } = await ready(c, q.group, "planning");
-      const sent = `${describeSprint(await plan(c, q), includeNames, { goal, items })}\n\nGoal to check: ${goal}`;
+      const { llm, includeNames, productGoal, people } = await ready(c, q.group, "planning");
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      // The coach's answers (#225), so "aligned" is judged with the direction the lead gave.
+      const sent = `${describeSprint(
+        await plan(c, q),
+        includeNames,
+        { goal, items },
+        {
+          productGoal: hide(productGoal),
+          answers: (answers ?? []).map((a) => hide(`${a.question} ${a.answer}`)),
+        },
+      )}\n\nGoal to check: ${hide(goal)}`;
       const answer = (await ask(
         llm,
         COACH,
-        `${sent}\n\nCheck this goal on each of: single_focus (one objective), outcome (an outcome, not a ticket list), verifiable (clear when it's met), achievable (with these people and days), aligned (the planned tickets serve it). Reply as JSON: {"criteria":[{"id":"single_focus","ok":true,"note":"one sentence"}, …all five…],"summary":"one or two sentences","rewrite":"a clearer goal, or null if it's already good"}`,
+        `${sent}\n\nCheck this goal on each of: single_focus (one objective), outcome (an outcome, not a ticket list), verifiable (clear when it's met), achievable (with these people and days), flexible (tickets could be traded and it still be met), aligned (the planned tickets serve it, and it serves the product goal if there is one). Reply as JSON: {"criteria":[{"id":"single_focus","ok":true,"note":"one sentence"}, …all six…],"summary":"one or two sentences","rewrite":"a clearer goal, or null if it's already good"}`,
         "criteria",
       )) as {
         criteria?: { id?: unknown; ok?: unknown; note?: unknown }[];

@@ -21,11 +21,52 @@ export type AssistStatus = z.infer<typeof AssistStatusSchema>;
 
 const Sent = z.string().meta({ description: "Exactly what was sent to the model, for the record" });
 
+/**
+ * A question the goal coach asks before suggesting (#225), when something it needs isn't known:
+ * the product's direction, what matters most this sprint, anything fixed in time.
+ */
+export const GoalQuestionSchema = z
+  .object({
+    id: z.string().max(40),
+    question: z.string(),
+    choices: z
+      .array(z.string())
+      .max(6)
+      .meta({ description: "Answers to pick from; any other answer can be typed" }),
+  })
+  .meta({ id: "GoalQuestion" });
+export type GoalQuestion = z.infer<typeof GoalQuestionSchema>;
+
+export const GoalAnswerSchema = z
+  .object({
+    id: z.string().max(40),
+    question: z.string().max(300),
+    answer: z.string().trim().min(1).max(500),
+  })
+  .meta({ id: "GoalAnswer" });
+export type GoalAnswer = z.infer<typeof GoalAnswerSchema>;
+
+export const GoalOptionSchema = z
+  .object({
+    goal: z.string().meta({ description: "One objective, as an outcome" }),
+    why: z.string().meta({ description: "Why it matters now" }),
+    measure: z.string().default("").meta({ description: "How the team will know it's met" }),
+    serves: z
+      .array(z.string())
+      .default([])
+      .meta({ description: "The tickets that serve it; the rest are knowingly extra" }),
+  })
+  .meta({ id: "GoalOption" });
+export type GoalOption = z.infer<typeof GoalOptionSchema>;
+
 export const GoalOptionsSchema = z
   .object({
     options: z
-      .array(z.object({ goal: z.string(), why: z.string() }))
-      .meta({ description: "Two or three sprint goals to choose from, with reasons" }),
+      .array(GoalOptionSchema)
+      .meta({ description: "Two or three sprint goals to choose from; empty while asking" }),
+    questions: z.array(GoalQuestionSchema).default([]).meta({
+      description: "Asked first when something's missing; answer them and ask again",
+    }),
     sent: Sent,
   })
   .meta({ id: "GoalOptions" });
@@ -37,6 +78,7 @@ export const GOAL_CRITERIA = [
   "outcome",
   "verifiable",
   "achievable",
+  "flexible",
   "aligned",
 ] as const;
 export type GoalCriterion = (typeof GOAL_CRITERIA)[number];
@@ -45,6 +87,7 @@ export const GOAL_CRITERION_NAME: Record<GoalCriterion, string> = {
   outcome: "An outcome, not a ticket list",
   verifiable: "Clear when it's met",
   achievable: "Doable in the time and people there are",
+  flexible: "Leaves room to trade tickets and still meet it",
   aligned: "The chosen tickets serve it",
 };
 
@@ -56,6 +99,11 @@ export const GoalCheckInputSchema = z
       .max(300)
       .optional()
       .meta({ description: "The plan's tickets as shown, saved or not; without, the saved plan" }),
+    answers: z
+      .array(z.lazy(() => GoalAnswerSchema))
+      .max(6)
+      .optional()
+      .meta({ description: "Answers given to the goal coach (#225), for context" }),
   })
   .meta({ id: "GoalCheckInput" });
 

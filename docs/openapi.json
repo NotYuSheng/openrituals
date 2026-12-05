@@ -1869,11 +1869,18 @@
             "maximum": 30,
             "default": null,
             "description": "Longest a spike may be estimated at, in days; null for no cap"
+          },
+          "productGoal": {
+            "type": "string",
+            "maxLength": 500,
+            "default": "",
+            "description": "What the product is working towards now (#225): sprint goals should serve it; empty when not set"
           }
         },
         "default": {
           "loadLimit": 0.8,
-          "spikeCapDays": null
+          "spikeCapDays": null,
+          "productGoal": ""
         }
       },
       "AgentSettings": {
@@ -2780,6 +2787,11 @@
                 "minimum": 0.5,
                 "maximum": 30,
                 "description": "Longest a spike may be estimated at, in days; null for no cap"
+              },
+              "productGoal": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "What the product is working towards now (#225): sprint goals should serve it; empty when not set"
               }
             },
             "additionalProperties": false
@@ -6819,21 +6831,17 @@
           "options": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "goal": {
-                  "type": "string"
-                },
-                "why": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "goal",
-                "why"
-              ]
+              "$ref": "#/components/schemas/GoalOption"
             },
-            "description": "Two or three sprint goals to choose from, with reasons"
+            "description": "Two or three sprint goals to choose from; empty while asking"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalQuestion"
+            },
+            "default": [],
+            "description": "Asked first when something's missing; answer them and ask again"
           },
           "sent": {
             "type": "string",
@@ -6843,6 +6851,61 @@
         "required": [
           "options",
           "sent"
+        ]
+      },
+      "GoalOption": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "One objective, as an outcome"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it matters now"
+          },
+          "measure": {
+            "type": "string",
+            "default": "",
+            "description": "How the team will know it's met"
+          },
+          "serves": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The tickets that serve it; the rest are knowingly extra"
+          }
+        },
+        "required": [
+          "goal",
+          "why"
+        ]
+      },
+      "GoalQuestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "question": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "description": "Answers to pick from; any other answer can be typed"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "choices"
         ]
       },
       "GoalCheck": {
@@ -6860,6 +6923,7 @@
                     "outcome",
                     "verifiable",
                     "achievable",
+                    "flexible",
                     "aligned"
                   ]
                 },
@@ -6933,10 +6997,41 @@
             },
             "maxItems": 300,
             "description": "The plan's tickets as shown, saved or not; without, the saved plan"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalAnswer"
+            },
+            "maxItems": 6,
+            "description": "Answers given to the goal coach (#225), for context"
           }
         },
         "required": [
           "goal"
+        ]
+      },
+      "GoalAnswer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "answer"
         ]
       },
       "Tidy": {
@@ -16599,7 +16694,7 @@
           "rituals"
         ],
         "summary": "Suggest two or three sprint goals from the sprint's tickets and capacity (LLM)",
-        "description": "Optional JSON body `{\"goal\", \"items\": [{\"ref\", \"assignees\"}]}`: the plan as shown, saved or not; without it, the saved plan.",
+        "description": "Optional JSON body `{\"goal\", \"items\": [{\"ref\", \"assignees\"}], \"answers\": [{\"id\", \"question\", \"answer\"}]}`: the plan as shown, saved or not (without it, the saved plan), and answers to questions it asked (#225). When something it needs is missing, it answers with `questions` (and no options) first.",
         "parameters": [
           {
             "schema": {

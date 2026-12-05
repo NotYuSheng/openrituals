@@ -21,9 +21,15 @@ whether people's names are sent; by default they're replaced (Person A, Person B
 
 ## What it does
 
-- **Planning:** a sprint goal coach (two or three goals from the plan's tickets, carry-over and
-  capacity) and a goal check (one focus, an outcome, verifiable, achievable, aligned with the
-  tickets; with a clearer wording).
+- **Planning:** a sprint goal coach and a goal check (#225). The coach knows what makes a good
+  sprint goal (one objective, an outcome not a ticket list, attainable, scope left flexible, clear
+  when it's met) and is given the team's product goal (Team settings → Planning), the tickets
+  with their labels, carry-over, capacity, and last sprint's goal with planned vs delivered.
+  When something it needs is missing (no product goal, no ticket says its priority) it asks one
+  to three short questions first, with choices where it can, and suggests only once they're
+  answered. Each suggestion says the goal as an outcome, why it matters, how you'll know it's met,
+  and which tickets serve it. The check rates a goal on one focus, an outcome, clear when met,
+  achievable, flexible and aligned, with a clearer wording if it helps.
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and
   for amber or red what the ask doesn't say yet. A suggestion that changes any reference
   (`#12`, `!34`) or mention (`@name`) is dropped.
