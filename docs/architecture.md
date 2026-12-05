@@ -281,7 +281,7 @@ about drafts to approve come with the drafts flow (#31).
 
 Every write that reaches people or changes GitLab is a **draft** unless the token has
 `write:direct` and the team allows it for that kind. Drafts carry a preview, the author (person and
-agent), and an approve / edit / reject action. Every write is in the audit log (#32, to come).
+agent), and an approve / edit / reject action. Every write is in the audit log (below).
 
 Built so far (#31): an API token's chat posts and ticket comments become drafts for its person
 (`/api/v1/drafts`), unless it has `write:direct` and the team lets agents do that kind at once.
@@ -313,6 +313,21 @@ Inbox links there ("Change in Planning"). The Inbox lists drafts with `?current=
 shows a waiting change as it would be sent now (shown only, never saved), and approving sends
 back the preview the person saw: if what would be sent differs, nothing is sent and the draft
 comes back with the newer preview to approve again.
+
+## Audit log
+
+Every write through the API (anything but GET, HEAD and OPTIONS under `/api/v1`) by a signed-in
+person or one of their tokens is recorded once it's answered (#32): when, who, how (browser,
+OpenRituals token or GitLab token, and the token's name), the team, the method and path, the
+action in words (the route's summary in the OpenAPI spec), the status, and the outcome
+(done, drafted, refused or failed). Request bodies are never kept; a few writes add a detail
+such as the draft approved. Writes refused before a route runs (a read-only token) are
+recorded too; anonymous requests aren't, as there's nobody to trace them to.
+
+Team → Audit log (`GET /api/v1/audit`) shows a team's leads everyone's entries for the team,
+and everyone else their own, filtered by person, agents or people, outcome and dates; it
+exports as CSV (cells that a spreadsheet would read as a formula are escaped). Entries are
+kept for `AUDIT_RETENTION_DAYS` (365 by default).
 
 ## GitLab editions
 

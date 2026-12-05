@@ -663,6 +663,8 @@ export function registerDraftRoutes(
     try {
       const d = await stored(drafts.get(session.gitlabUserId, id));
       if (!d) return c.json({ error: "not_found", message: "No such draft" }, 404);
+      c.set("auditGroup", d.group);
+      c.set("auditDetail", d.title);
       const payload: DraftPayload =
         d.payload.kind === "chat_post"
           ? { ...d.payload, text }
@@ -705,6 +707,8 @@ export function registerDraftRoutes(
             )
           : c.json({ error: "not_found", message: "No such draft" }, 404);
       }
+      c.set("auditGroup", d.group);
+      c.set("auditDetail", d.title);
       let sent: Awaited<ReturnType<typeof send>>;
       try {
         sent = await send(session, d, c.req.header("cookie"), seen);
@@ -713,6 +717,8 @@ export function registerDraftRoutes(
         sent = { outcome: "retry", result: "Something went wrong sending it; try again" };
       }
       if (sent.outcome === "changed") {
+        c.set("auditOutcome", "refused");
+        c.set("auditDetail", `${d.title}: not sent, it changed since it was seen`);
         await stored(drafts.repreview(d.id, sent.preview ?? d.preview, sent.result));
         return c.json(
           present({
@@ -725,11 +731,18 @@ export function registerDraftRoutes(
         );
       }
       if (sent.outcome === "retry") {
+        c.set("auditOutcome", "failed");
+        c.set("auditDetail", `${d.title}: not sent yet (still waiting), ${sent.result}`);
         // Not sent: it stays waiting, with why, for another try.
         await stored(drafts.release(d.id, sent.result));
         return c.json(present({ ...d, status: "pending", result: sent.result }), 200);
       }
       const status = sent.outcome === "sent" ? "approved" : "failed";
+      if (status === "failed") c.set("auditOutcome", "failed");
+      c.set(
+        "auditDetail",
+        `${d.title}: ${status === "approved" ? "sent" : "failed"}, ${sent.result}`,
+      );
       try {
         await stored(drafts.decide(d.id, status, sent.result, clock()));
       } catch (err) {
@@ -760,6 +773,8 @@ export function registerDraftRoutes(
             )
           : c.json({ error: "not_found", message: "No such draft" }, 404);
       }
+      c.set("auditGroup", d.group);
+      c.set("auditDetail", d.title);
       try {
         await stored(drafts.decide(d.id, "rejected", null, clock()));
       } catch (err) {
@@ -956,6 +971,7 @@ export function draftGitLabWrites(deps: {
           deps.now(),
         ),
       );
+      c.set("auditDetail", what.title);
       return c.json(present(draft), 202);
     } catch (err) {
       const f = plainFail(err);

@@ -39,6 +39,7 @@ const PAGES = {
   availability: "/team",
   settings: "/team/settings",
   inbox: "/inbox",
+  audit: "/team/audit",
 };
 const WIDTHS = [
   { width: 1440, height: 1000 },

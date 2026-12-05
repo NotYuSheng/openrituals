@@ -15,6 +15,7 @@ export type Page =
   | "session"
   | "availability"
   | "settings"
+  | "audit"
   | "inbox";
 
 export type Section = "sprint" | "rituals" | "team";
@@ -30,6 +31,7 @@ export const PAGE_PATH: Record<Page, string> = {
   session: "/rituals",
   availability: "/team",
   settings: "/team/settings",
+  audit: "/team/audit",
   inbox: "/inbox",
 };
 
@@ -44,13 +46,14 @@ export const PAGE_NAME: Record<Page, string> = {
   session: "Sprint session",
   availability: "Availability",
   settings: "Settings",
+  audit: "Audit log",
   inbox: "Inbox",
 };
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
   { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar"] },
   { id: "rituals", name: "Rituals", pages: ["standup", "planning", "retro", "session"] },
-  { id: "team", name: "Team", pages: ["availability", "settings"] },
+  { id: "team", name: "Team", pages: ["availability", "settings", "audit"] },
 ];
 
 /** The section a page belongs to; Today belongs to none. */

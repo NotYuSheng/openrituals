@@ -25,7 +25,14 @@ export interface AuthDeps {
   tokens?: TokenStore;
 }
 
-export type AuthVariables = { session: Session | null };
+export type AuthVariables = {
+  session: Session | null;
+  /** For the audit log (#32): more on what a write was, and its team when not in ?group=. */
+  auditDetail?: string;
+  auditGroup?: string;
+  /** How it really ended, when the status alone would say otherwise (a 200 that sent nothing). */
+  auditOutcome?: "done" | "drafted" | "refused" | "failed";
+};
 
 interface OAuthState {
   state: string;
@@ -80,6 +87,8 @@ export function sessionMiddleware(
           401,
         );
       }
+      // Set before refusing, so the audit log can say whose token was turned away (#32).
+      c.set("session", session);
       if (!READS.has(c.req.method) && !session.via?.scopes.includes("write:drafts")) {
         return c.json(
           {
@@ -89,7 +98,6 @@ export function sessionMiddleware(
           403,
         );
       }
-      c.set("session", session);
       await next();
       return;
     }

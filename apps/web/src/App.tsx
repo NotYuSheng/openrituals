@@ -9,6 +9,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sidebar, TabBar } from "./AppShell.js";
+import { AuditPage } from "./Audit.js";
 import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
@@ -220,6 +221,8 @@ export function App() {
         );
       case "inbox":
         return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
+      case "audit":
+        return <AuditPage key={`${reload}:${group}`} group={group} />;
       case "settings":
         return meta.kind === "ok" ? (
           <SettingsPage key={`${reload}:${group}`} group={group} meta={meta.value} />

@@ -1,6 +1,7 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PgAuditStore } from "../audit.js";
 import { Sealer } from "../auth/crypto.js";
 import { PgSessionStore } from "../auth/sessions.js";
 import { PgTokenStore } from "../auth/tokens.js";
@@ -540,6 +541,57 @@ describe.skipIf(!url)("Postgres", () => {
     ]);
     expect((await drafts.list(3, later(2), "pending")).map((d) => d.title)).toEqual(["retry me"]);
     expect(await drafts.get(4, a.id)).toBeNull();
+  });
+
+  it("keeps the audit log: filters, newest first, and pruning (#32)", async () => {
+    const audit = new PgAuditStore(sql);
+    const entry = (at: string, over: Record<string, unknown> = {}) => ({
+      at,
+      gitlabUserId: 3,
+      username: "sam",
+      via: "browser" as const,
+      agent: null,
+      tokenId: null,
+      group: "My-Team",
+      method: "PUT",
+      path: "/api/v1/standups/mine",
+      action: "Save your standup",
+      status: 200,
+      outcome: "done" as const,
+      detail: null,
+      ...over,
+    });
+    await audit.add(entry("2026-11-01T09:00:00.000Z"));
+    await audit.add(
+      entry("2026-11-20T09:00:00.000Z", {
+        via: "token",
+        agent: "claude-code",
+        tokenId: "t1",
+        status: 202,
+        outcome: "drafted",
+      }),
+    );
+    await audit.add(entry("2026-11-21T09:00:00.000Z", { gitlabUserId: 4, username: "jordan" }));
+    const all = await audit.list({ group: "my-team", limit: 10 });
+    expect(all.map((e) => `${e.username} ${e.outcome}`)).toEqual([
+      "jordan done",
+      "sam drafted",
+      "sam done",
+    ]);
+    expect(all[1]).toMatchObject({ agent: "claude-code", via: "token", group: "My-Team" });
+    expect(await audit.list({ gitlabUserId: 3, made: "agents", limit: 10 })).toHaveLength(1);
+    expect(await audit.list({ username: "JORDAN", limit: 10 })).toHaveLength(1);
+    expect(
+      await audit.list({
+        from: new Date("2026-11-20T00:00:00Z"),
+        to: new Date("2026-11-21T00:00:00Z"),
+        limit: 10,
+      }),
+    ).toHaveLength(1);
+    expect(await audit.list({ outcome: "drafted", limit: 10 })).toHaveLength(1);
+    expect(await audit.list({ limit: 1 })).toHaveLength(1);
+    expect(await audit.prune(new Date("2026-11-15T00:00:00Z"))).toBe(1);
+    expect(await audit.list({ limit: 10 })).toHaveLength(2);
   });
 
   it("stores team settings per group", async () => {

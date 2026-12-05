@@ -359,6 +359,7 @@ export function registerTokenRoutes(
         deny?.status ?? 401,
       );
     const input = c.req.valid("json");
+    c.set("auditDetail", `${input.name} (${effectiveScopes(input.scopes).join(", ")})`);
     const now = clock();
     const secret = `${TOKEN_PREFIX}${randomToken(32)}`;
     const created = await tokens.create(

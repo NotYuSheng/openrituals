@@ -23,6 +23,8 @@ const ConfigSchema = z
     /** Minutes between background refreshes of recently viewed sprints (0 = off). */
     SYNC_INTERVAL_MINUTES: z.coerce.number().min(0).default(10),
     COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+    /** Days audit log entries are kept (#32). */
+    AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
     /** Let leads import holiday calendars from private network addresses (internal servers). */
     HOLIDAY_FETCH_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
     /** Let teams post standups to chat webhooks on private network addresses (self-hosted chat). */
@@ -57,6 +59,7 @@ const ConfigSchema = z
       oauthReady,
       sessionSecret: env.SESSION_SECRET ?? null,
       sessionTtlDays: env.SESSION_TTL_DAYS,
+      auditRetentionDays: env.AUDIT_RETENTION_DAYS,
       defaultGroup: env.DEFAULT_GROUP ?? null,
       sync: {
         freshForMs: env.SYNC_FRESH_MINUTES * 60_000,

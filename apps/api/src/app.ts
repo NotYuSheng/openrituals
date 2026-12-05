@@ -9,6 +9,7 @@ import {
   MeSchema,
   MetaSchema,
 } from "@openrituals/shared";
+import { type AuditStore, auditWrites, MemoryAuditStore, registerAuditRoutes } from "./audit.js";
 import {
   type AuthDeps,
   type AuthVariables,
@@ -63,6 +64,8 @@ export interface AppDeps {
   retros?: { store: RetroStore; bus: RetroBus };
   /** Where agents' outward writes wait for approval (#31); in memory when not given. */
   drafts?: DraftStore;
+  /** Where every write is recorded (#32); in memory when not given. */
+  audit?: AuditStore;
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -137,6 +140,17 @@ export function createApp(deps: AppDeps) {
     ? (deps.gitlab ?? new GitLabClient(auth.oauth, auth.sessions, deps.fetch))
     : null;
 
+  // Before sign-in, so writes the sign-in middleware refuses are recorded too (#32).
+  const audit = deps.audit ?? new MemoryAuditStore();
+  const availabilityForAudit = deps.availability;
+  app.use(
+    "*",
+    auditWrites(app, audit, deps.now, async (session, group) =>
+      availabilityForAudit
+        ? (await availabilityForAudit.directory.team(session, group)).team.group.path
+        : null,
+    ),
+  );
   app.use(
     "*",
     sessionMiddleware(
@@ -288,6 +302,8 @@ export function createApp(deps: AppDeps) {
     },
     deps.now,
   );
+
+  registerAuditRoutes(app, { store: audit, availability: deps.availability ?? null });
 
   if (auth) app.route("/", authRoutes(auth));
 

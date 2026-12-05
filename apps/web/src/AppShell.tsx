@@ -12,6 +12,7 @@ import {
   Menu,
   MessagesSquare,
   Presentation,
+  ScrollText,
   Settings,
   StickyNote,
   Sun,
@@ -124,6 +125,7 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   session: Presentation,
   availability: Users,
   settings: Settings,
+  audit: ScrollText,
   inbox: Inbox,
 };
 
