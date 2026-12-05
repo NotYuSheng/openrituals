@@ -65,6 +65,16 @@ function fakeGitLab() {
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
+    // A ticket's description (#236): its task list is the acceptance criteria.
+    if (
+      (!init?.method || init.method === "GET") &&
+      /^\/api\/v4\/projects\/my-team%2Fcore\/issues\/\d+$/.test(url.pathname)
+    ) {
+      return Response.json({
+        description:
+          "Why: retries lose rows.\n\n- [x] Retries keep every row\n- [ ] Times out after 30 s",
+      });
+    }
     // Referenced tickets' titles (#221): my-team/core has issues 1 and 2 and merge request 7.
     const listed = /^\/api\/v4\/projects\/([^/]+)\/(issues|merge_requests)$/.exec(url.pathname);
     if ((!init?.method || init.method === "GET") && listed && url.searchParams.has("iids[]")) {
@@ -4685,6 +4695,93 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { step: { id: "review-goal", done: true } })).status).toBe(
       400,
     );
+  });
+
+  it("runs the Sprint Review: criteria, deviations, flags, feedback and follow-ups (#236)", async () => {
+    const { as, app, gl } = await setup();
+    const core1 = "my-team/core#1";
+    // A standup that picked the ticket and said what would help: its blocker.
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Parser",
+      next: "Retries",
+      blockers: "Review from Jordan",
+      rag: "amber",
+      tickets: [core1],
+    });
+    const s = await (await as("jordan").get(S)).json();
+    expect(s.tickets.find((t: { ref: string }) => t.ref === core1)).toMatchObject({
+      blocker: "Review from Jordan",
+      blocked: false,
+    });
+    expect(s.people.map((p: { username: string }) => p.username)).toContain("sam");
+    // Acceptance criteria from the ticket's task list.
+    const crit = await (
+      await as("sam").get(
+        `${S.replace("/sessions?", "/sessions/criteria?")}&ref=${encodeURIComponent(core1)}`,
+      )
+    ).json();
+    expect(crit).toMatchObject({
+      description: true,
+      criteria: [
+        { text: "Retries keep every row", done: true },
+        { text: "Times out after 30 s", done: false },
+      ],
+    });
+    // A deviation, a flag, and follow-ups: leads only, tickets and people of the session.
+    await patch(as, "jordan", { deviation: { ref: core1, note: "Timeout is 45 s, not 30" } });
+    await patch(as, "jordan", { flag: { ref: "my-team/core#2", on: true } });
+    const f = { id: "f1", text: "Agree the timeout with ops", owner: "sam", due: "2026-12-04" };
+    const withF = await (await patch(as, "jordan", { followup: f })).json();
+    expect(withF.review).toMatchObject({
+      deviations: { [core1]: "Timeout is 45 s, not 30" },
+      flags: ["my-team/core#2"],
+      followups: [{ id: "f1", owner: "sam", done: false }],
+    });
+    expect((await patch(as, "jordan", { flag: { ref: "my-team/nope#1", on: true } })).status).toBe(
+      400,
+    );
+    expect(
+      (await patch(as, "jordan", { followup: { ...f, id: "f2", owner: "stranger" } })).status,
+    ).toBe(400);
+    expect((await patch(as, "sam", { followup: { ...f, id: "f3" } })).status).toBe(403);
+    const removed = await (
+      await patch(as, "jordan", { followup: { id: "f1", remove: true } })
+    ).json();
+    expect(removed.review.followups).toEqual([]);
+    // Feedback: a comment on the ticket, and a new ticket, written to GitLab as the lead.
+    const FB = S.replace("/sessions?", "/sessions/feedback?");
+    const comment = await as("jordan").send("POST", FB, {
+      kind: "comment",
+      ref: core1,
+      text: "Stakeholders want the retry count shown",
+    });
+    expect(comment.status).toBe(200);
+    expect(gl.state.notes.at(-1)?.body).toContain("Stakeholders want the retry count shown");
+    const made = await (
+      await as("jordan").send("POST", FB, {
+        kind: "ticket",
+        ref: core1,
+        title: "Show the retry count",
+        text: "From the demo",
+      })
+    ).json();
+    expect(made.review.feedback.map((x: { kind: string }) => x.kind)).toEqual([
+      "comment",
+      "ticket",
+    ]);
+    expect(made.review.feedback[1].ref).toMatch(/^my-team\/core#\d+$/);
+    // Not from a token: GitLab writes from a browser only here.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const viaToken = await app.request(FB, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "comment", ref: core1, text: "x" }),
+    });
+    expect(viaToken.status).toBe(403);
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

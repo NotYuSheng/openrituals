@@ -1,12 +1,17 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   ApplyResultSchema,
+  addDays,
+  CriteriaSchema,
   DEFAULT_AGENDA,
   type Decision,
   DraftSchema,
   delivery,
+  EMPTY_REVIEW,
+  FeedbackInputSchema,
   HOURS_PER_DAY,
   type Milestone,
+  parseFullRef,
   readTeamSettings,
   SessionChangeSchema,
   SessionSettingsSchema,
@@ -16,12 +21,14 @@ import {
   type SprintItem,
   type StatusLabels,
   sessionSummary,
+  taskList,
   ticketOutcome,
   wentPastDue,
   withSummary,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
+import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
@@ -109,6 +116,32 @@ const exportRoute = createRoute({
   },
 });
 
+const criteriaRoute = createRoute({
+  method: "get",
+  path: "/api/v1/sessions/criteria",
+  tags: ["rituals"],
+  summary:
+    "A ticket's acceptance criteria for the review's demo (#236): its description's task list, read as you",
+  request: { query: query.extend({ ref: z.string().min(1).max(300) }) },
+  responses: { 200: json(CriteriaSchema, "The criteria"), ...errors },
+});
+
+const feedbackRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/feedback",
+  tags: ["rituals"],
+  summary:
+    "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, from a browser, with the api scope",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: FeedbackInputSchema } } },
+  },
+  responses: {
+    200: json(SessionStateSchema, "The session, with the feedback recorded"),
+    ...errors,
+  },
+});
+
 class Refusal extends Error {
   constructor(
     readonly status: 400 | 403 | 404,
@@ -126,6 +159,7 @@ const toTicket = (
   labels: StatusLabels,
   today: string,
   dayOf: (iso: string) => string,
+  blocker: string | null = null,
 ): SessionTicket => ({
   ref: i.ref,
   title: i.title,
@@ -138,11 +172,18 @@ const toTicket = (
   spent: i.timeSpent,
   outcome: ticketOutcome(i, labels),
   pastDue: wentPastDue(i, today, dayOf),
+  blocked: i.labels.some((l) => labels.blocked.some((b) => b.toLowerCase() === l.toLowerCase())),
+  blocker,
 });
 
 export function registerSessionRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: { availability: AvailabilityDeps | null; sprints: SprintService | null },
+  deps: {
+    availability: AvailabilityDeps | null;
+    sprints: SprintService | null;
+    /** For a ticket's acceptance criteria and feedback written to GitLab (#236). */
+    gitlab?: GitLabClient | null;
+  },
   clock: () => Date = () => new Date(),
 ) {
   type Ready = { availability: AvailabilityDeps; sprints: SprintService };
@@ -193,8 +234,24 @@ export function registerSessionRoutes(
     // Dates in the team's time zone, so "past due" doesn't flip around UTC midnight.
     const dayOf = (iso: string) => localNow(timeZone, new Date(iso)).date;
     const today = localNow(timeZone, clock()).date;
+    // What would help, per ticket: the latest standup in the sprint that picked it and said (#236).
+    const since = m.startDate ?? addDays(today, -31);
+    const updates = await stored(d.availability.store.standups(team.group.id, since, today));
+    const blockers = new Map<string, string>();
+    for (const u of [...updates].sort((a, b) => a.date.localeCompare(b.date))) {
+      if (!u.blockers.trim()) continue;
+      for (const ref of u.tickets) blockers.set(ref, u.blockers.trim().slice(0, 500));
+    }
     const ticket = (i: SprintItem, planned: boolean, inMilestone: boolean) =>
-      toTicket(i, planned, inMilestone, settings.statusLabels, today, dayOf);
+      toTicket(
+        i,
+        planned,
+        inMilestone,
+        settings.statusLabels,
+        today,
+        dayOf,
+        blockers.get(i.ref) ?? null,
+      );
     const tickets: SessionTicket[] = sprint.items.map((i) =>
       ticket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),
     );
@@ -223,6 +280,8 @@ export function registerSessionRoutes(
       unfinished,
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
+      review: saved?.review ?? EMPTY_REVIEW,
+      people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
       scheduledAt: saved?.scheduledAt ?? null,
       // Only a committed plan's goal is the sprint goal; a draft's isn't.
@@ -263,6 +322,139 @@ export function registerSessionRoutes(
     const m = await findMilestone(d, session, group, milestone);
     return { d, team, me, m };
   }
+
+  /** A ticket's GitLab address in the API: its project and kind (#236). */
+  const ticketPath = (ref: string) => {
+    const p = parseFullRef(ref);
+    if (!p) throw new Refusal(400, "invalid_request", `${ref} isn't a ticket reference`);
+    return {
+      project: encodeURIComponent(p.projectPath),
+      projectPath: p.projectPath,
+      kind: p.kind === "mr" ? "merge_requests" : "issues",
+      iid: p.iid,
+    };
+  };
+
+  app.openapi(criteriaRoute, async (c) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group, milestone, ref } = c.req.valid("query");
+    try {
+      await d.availability.directory.team(session, group);
+      await findMilestone(d, session, group, milestone);
+      const t = ticketPath(ref);
+      const res = await deps.gitlab.fetch(
+        session,
+        `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`,
+      );
+      if (res.status === 404 || res.status === 403) {
+        return c.json({ error: "not_found", message: `${ref} can't be read` }, 404);
+      }
+      if (!res.ok) throw new Error(`GitLab answered ${res.status}`);
+      const body = (await res.json()) as { description?: string | null };
+      const description = body.description ?? "";
+      return c.json(
+        { ref, criteria: taskList(description), description: Boolean(description.trim()) },
+        200,
+      );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(feedbackRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready() || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      // Writes to GitLab as the person: from their own browser (an agent's would be a draft).
+      if (session.via) {
+        throw new Refusal(403, "browser_only", "Take review feedback from a signed-in browser");
+      }
+      const ctx = await asLead(session, group, milestone, true);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      const from = body.ref ?? now.tickets[0]?.ref;
+      if (!from)
+        throw new Refusal(400, "invalid_request", "Say which ticket (or project) it's about");
+      if (body.kind === "comment" && !now.tickets.some((t) => t.ref === from)) {
+        throw new Refusal(400, "invalid_request", `${from} isn't in ${m.title}`);
+      }
+      const t = ticketPath(from);
+      const footer = `\n\n_From the sprint review of ${m.title}, via OpenRituals._`;
+      let ref: string;
+      let url: string | null;
+      if (body.kind === "comment") {
+        const res = await deps.gitlab.fetch(
+          session,
+          `/api/v4/projects/${t.project}/${t.kind}/${t.iid}/notes`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ body: `${body.text}${footer}` }),
+          },
+        );
+        if (!res.ok)
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `GitLab didn't take the comment (${res.status})`,
+          );
+        ref = from;
+        url = now.tickets.find((x) => x.ref === from)?.webUrl ?? null;
+      } else {
+        if (!body.title) throw new Refusal(400, "invalid_request", "A new ticket needs a title");
+        const res = await deps.gitlab.fetch(session, `/api/v4/projects/${t.project}/issues`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: body.title, description: `${body.text}${footer}` }),
+        });
+        if (!res.ok)
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `GitLab didn't create the ticket (${res.status})`,
+          );
+        const made = (await res.json()) as { iid: number; web_url?: string };
+        ref = `${t.projectPath}#${made.iid}`;
+        url = made.web_url ?? null;
+      }
+      await stored(
+        d.availability.store.saveSession(
+          team.group.id,
+          m.id,
+          {
+            reviewChange: {
+              feedback: {
+                id: crypto.randomUUID(),
+                kind: body.kind,
+                ref,
+                text: body.kind === "ticket" ? `${body.title}: ${body.text}` : body.text,
+                url,
+                at: clock().toISOString(),
+              },
+            },
+          },
+          me.gitlabUserId,
+        ),
+      );
+      c.set("auditGroup", team.group.path);
+      c.set(
+        "auditDetail",
+        body.kind === "comment"
+          ? `review feedback on ${ref}`
+          : `review feedback: new ticket ${ref}`,
+      );
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
 
   app.openapi(getRoute, async (c) => {
     const session = c.get("session");
@@ -333,6 +525,21 @@ export function registerSessionRoutes(
           ),
         );
       }
+      // The review's record (#236): about tickets in this session; owners from the team.
+      const inSession = (ref: string) => now.tickets.some((t) => t.ref === ref);
+      for (const ref of [body.deviation?.ref, body.flag?.ref].filter(Boolean) as string[]) {
+        if (!inSession(ref))
+          throw new Refusal(400, "invalid_request", `${ref} isn't in ${m.title}`);
+      }
+      const f = body.followup;
+      if (f && !("remove" in f) && f.owner && !now.people.some((p) => p.username === f.owner)) {
+        throw new Refusal(400, "invalid_request", `${f.owner} isn't one of the team's people`);
+      }
+      const reviewChange = {
+        ...(body.deviation && { deviation: body.deviation }),
+        ...(body.flag && { flag: body.flag }),
+        ...(f && { followup: f }),
+      };
       // The first change to a session keeps the agenda it started from (the team's, then).
       const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
       if (body.nextMilestone) {
@@ -365,6 +572,7 @@ export function registerSessionRoutes(
             // Only what changed: decisions as changes, merged with the saved ones under a lock.
             ...(body.agenda ? { agenda: body.agenda } : !saved && { agenda: now.agenda }),
             ...(body.step && { stepChanges: { [body.step.id]: body.step.done } }),
+            ...(Object.keys(reviewChange).length && { reviewChange }),
             ...(body.decisions && { decisionChanges: body.decisions, sendBackChanges }),
             ...(body.notes !== undefined && { notes: body.notes }),
             ...(body.nextMilestone !== undefined && { nextMilestone: body.nextMilestone }),

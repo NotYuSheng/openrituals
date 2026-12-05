@@ -43,14 +43,17 @@ session is held; if it has to move (a day off), schedule it for another day and 
 1. Restate the sprint goal, and what was committed to (the delivery numbers and the goal are
    on the page).
 2. Demo the Done tickets against their acceptance criteria; note any deviation from the
-   requirements.
-3. Present incomplete work and its blockers, and decide each: close it, move it to the next
+   requirements. The Sprint Review panel shows them one at a time, with the criteria from
+   each ticket's task list and a box for the deviation.
+3. Present incomplete work and its blockers (the panel shows what each owner last said would
+   help in standup), and decide each: close it, move it to the next
    sprint, or send it back to the backlog. Closed means dropped, never "done".
-4. Take feedback as comments or new tickets.
+4. Take feedback as comments or new tickets, straight from the panel.
 5. Review the impact on the roadmap and priorities.
-6. Flag items for refinement or the next planning.
-7. Confirm owners and timelines for follow-ups. No stakeholders this time? Send them the written
-   summary (the export writes it into the milestone's description).
+6. Flag items for refinement or the next planning (the flag on each ticket).
+7. Confirm owners and timelines for follow-ups (add them in the panel). No stakeholders this
+   time? Send them the written summary: copy it from the panel, or export it into the
+   milestone's description.
 
 **2. Retro (~30 min).** The team only. See [How to run a retro](retro.md): check last retro's
 actions, read the notes written beforehand, group and vote, discuss the top few, agree actions

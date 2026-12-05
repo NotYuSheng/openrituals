@@ -435,6 +435,16 @@ shared screen, and an export that writes the summary (goal and outcome included)
 milestone's description between OpenRituals' markers, so the rest of the description is
 kept and a later export replaces the earlier one.
 
+The Sprint Review panel (#236) walks the done tickets one at a time: each shows its owners and
+the acceptance criteria read from the ticket's task list (`GET /api/v1/sessions/criteria`,
+ticked or not). Leads note a deviation from the requirements and flag tickets for refinement;
+unfinished tickets show the blocker last said in a standup since the sprint started, and a
+"blocked" status label. Feedback is taken as a comment on the shown ticket or as a new ticket
+in its project (`POST /api/v1/sessions/feedback`, from the browser, by a lead, with the api
+scope; audited). Follow-ups get an owner from the team and a date, and are ticked off. All of
+it is kept with the session (`review`, changed under the session's lock) and goes in the
+summary, which the panel also copies for stakeholders who weren't there.
+
 ## Phones: install, offline, reminders
 
 The web app is installable (web manifest, icons, iOS home-screen tags; it opens on Today).

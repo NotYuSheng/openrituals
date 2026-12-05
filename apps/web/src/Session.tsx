@@ -29,6 +29,7 @@ import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
+import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
 
 /** Seconds left in the running agenda item; negative once it overruns. */
@@ -308,6 +309,14 @@ export function SessionSection({ group }: { group: string }) {
               present={present}
               onChange={change}
               onApply={apply}
+            />
+            <ReviewPanel
+              s={s}
+              q={q}
+              busy={busy}
+              present={present}
+              onChange={change}
+              onState={setS}
             />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>

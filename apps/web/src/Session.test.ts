@@ -32,6 +32,8 @@ describe("session summary helpers", () => {
     spent: 0,
     outcome: state === "closed" ? ("done" as const) : ("not_started" as const),
     pastDue: false,
+    blocked: false,
+    blocker: null,
   });
 
   it("says when the session is and how long it runs", async () => {
