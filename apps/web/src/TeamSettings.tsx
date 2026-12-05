@@ -364,6 +364,11 @@ export function TeamSettingsDialog({
               />
             ))}
             {check(
+              "Every update says what got done and what's next (blockers optional)",
+              standup.requireDoneNext,
+              (v) => setStandup({ ...standup, requireDoneNext: v }),
+            )}
+            {check(
               "Red must say what would help before it's posted",
               standup.requireHelpOnRed,
               (v) => setStandup({ ...standup, requireHelpOnRed: v }),

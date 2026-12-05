@@ -513,6 +513,11 @@ function StandupForm({
     .slice(0, 5);
 
   const post = async () => {
+    // Done and Doing next are the update (#157); blockers only when there are some.
+    if (context.standup.requireDoneNext && (!done.trim() || !next.trim())) {
+      setStatus("Say what got done and what's next before posting (blockers are optional).");
+      return;
+    }
     if (helpRequired && !blockers.trim()) {
       setStatus(`Red needs "What would help": ${context.standup.redPrompt}`);
       return;
@@ -739,7 +744,7 @@ function StandupForm({
       </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
-          label="Done since last update"
+          label={`Done since last update${context.standup.requireDoneNext ? " (required)" : ""}`}
           value={done}
           onChange={setDone}
           placeholder={STANDUP_HINTS.done}
@@ -748,7 +753,7 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
         <Field
-          label="Doing next"
+          label={`Doing next${context.standup.requireDoneNext ? " (required)" : ""}`}
           value={next}
           onChange={setNext}
           placeholder={STANDUP_HINTS.next}

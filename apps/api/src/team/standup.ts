@@ -804,6 +804,20 @@ export function registerStandupRoutes(
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       const { standup } = await settingsOf(availability, team);
+      // Done and Doing next are the update; blockers only when there are some (#157).
+      if (
+        standup.requireDoneNext &&
+        !input.notWorking &&
+        (!input.done.trim() || !input.next.trim())
+      ) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: "Say what got done and what's next (blockers are optional)",
+          },
+          400,
+        );
+      }
       // A team can ask that red says what would help (#134).
       if (input.rag === "red" && !input.notWorking && !input.blockers.trim()) {
         if (standup.requireHelpOnRed) {
