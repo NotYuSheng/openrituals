@@ -4948,7 +4948,8 @@ describe("sprint session API", () => {
 
   it("suggests the review's time from presenters and stakeholders, against the slot (#240)", async () => {
     const { as, planning } = await setup();
-    planning.closed = [1, 2]; // core#1 (sam) and core#2 (sam, jordan) done
+    // core#1 (sam), core#2 (sam, jordan) and core#3 (a contractor outside the team) done.
+    planning.closed = [1, 2, 3];
     const before = await (await as("jordan").get(S)).json();
     expect(before).toMatchObject({
       presenters: 2,

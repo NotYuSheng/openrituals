@@ -551,9 +551,18 @@ function Agenda({
                 <span className="text-xs text-muted-foreground tabular-nums">{a.minutes} min</span>
               </>
             );
-            // The Review's suggested time (#240), from who's showing work and stakeholders.
+            // The Review's suggested time (#240), from who's showing work and stakeholders: for
+            // the lead, before the session starts (changing the agenda then would stop it), and
+            // only once someone has finished work to show.
             const suggest =
-              a.id === "review" && a.minutes !== s.suggestedReview ? s.suggestedReview : null;
+              a.id === "review" &&
+              s.lead &&
+              !present &&
+              s.current < 0 &&
+              s.presenters > 0 &&
+              a.minutes !== s.suggestedReview
+                ? s.suggestedReview
+                : null;
             return (
               <li key={a.id} aria-current={state === "now" ? "step" : undefined}>
                 {canRun && state !== "now" ? (
@@ -574,7 +583,7 @@ function Agenda({
                     Suggested {suggest} min: {s.presenters}{" "}
                     {s.presenters === 1 ? "person" : "people"} with work to show
                     {s.stakeholders ? ", stakeholders coming" : ""}.
-                    {s.lead && !present && (
+                    {
                       <Button
                         variant="ghost"
                         size="sm"
@@ -590,7 +599,7 @@ function Agenda({
                       >
                         Use {suggest} min
                       </Button>
-                    )}
+                    }
                   </p>
                 )}
               </li>
@@ -790,8 +799,11 @@ function Header({
   const [when, setWhen] = useState(toLocalInput(s.scheduledAt));
   useEffect(() => setWhen(toLocalInput(s.scheduledAt)), [s.scheduledAt]);
   // The slot booked, as typed (#240); blank: not said.
-  const [slot, setSlot] = useState(s.slotMinutes === null ? "" : String(s.slotMinutes));
-  useEffect(() => setSlot(s.slotMinutes === null ? "" : String(s.slotMinutes)), [s.slotMinutes]);
+  const saved = s.slotMinutes === null ? "" : String(s.slotMinutes);
+  const [slot, setSlot] = useState(saved);
+  const [slotBad, setSlotBad] = useState(false);
+  const [slotHint, setSlotHint] = useState("");
+  useEffect(() => setSlot(saved), [saved]);
   const message = [
     status || (s.exportedAt ? `Notes last exported ${exportedText(s.exportedAt)}.` : ""),
     s.lead && !s.canWrite ? "Exporting needs OpenRituals to have write access to GitLab." : "",
@@ -833,20 +845,41 @@ function Header({
             className="w-24"
             value={slot}
             disabled={busy}
-            onChange={(e) => setSlot(e.target.value)}
+            onChange={(e) => {
+              setSlot(e.target.value);
+              // Text that isn't a number reads as "": never take it for a cleared slot.
+              setSlotBad(e.target.validity.badInput);
+            }}
             onBlur={() => {
               const n = slot.trim() === "" ? null : Math.round(Number(slot));
-              if (n !== null && (Number.isNaN(n) || n < 5 || n > 480)) return;
-              if (n !== s.slotMinutes) void onChange({ slotMinutes: n });
+              if (slotBad || (n !== null && (Number.isNaN(n) || n < 5 || n > 480))) {
+                setSlot(saved);
+                setSlotBad(false);
+                setSlotHint("A slot is 5 to 480 minutes; kept as it was.");
+                return;
+              }
+              setSlotHint("");
+              if (n !== s.slotMinutes) {
+                void onChange({ slotMinutes: n }).then((ok) => {
+                  if (!ok) setSlot(saved);
+                });
+              }
             }}
+            aria-describedby={slotHint ? `${id}-slot-hint` : undefined}
           />
+          {slotHint && (
+            <span id={`${id}-slot-hint`} className="text-xs text-warn-ink">
+              {slotHint}
+            </span>
+          )}
         </div>
       )}
       {s.lead && !present && (
-        <label className="flex min-h-11 items-center gap-2 text-sm">
+        // The whole label is the target: 44 px tall and wider than that.
+        <label className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 px-1 text-sm">
           <input
             type="checkbox"
-            className="size-4"
+            className="size-5"
             checked={s.stakeholders}
             disabled={busy}
             onChange={(e) => void onChange({ stakeholders: e.target.checked })}

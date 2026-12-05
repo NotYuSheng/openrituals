@@ -355,11 +355,14 @@ export function registerSessionRoutes(
     const unfinished = tickets.filter((t) => t.inMilestone && t.state === "open").map((t) => t.ref);
     // Every decision is kept, including ones already carried out, for the summary.
     const decisions: Record<string, Decision> = { ...(saved?.decisions ?? {}) };
-    // Who has finished work to show in the review (#240): people on its closed tickets.
+    // Who has finished work to show in the review (#240): the team's people on its closed
+    // tickets (someone outside the team doesn't demo).
+    const team_ = new Set(team.members.map((p) => p.username));
     const presenters = new Set(
       tickets
         .filter((t) => t.inMilestone && t.state === "closed")
-        .flatMap((t) => t.assignees.map((a) => a.username)),
+        .flatMap((t) => t.assignees.map((a) => a.username))
+        .filter((u) => team_.has(u)),
     ).size;
     const state: SessionState = {
       group: team.group.path,
