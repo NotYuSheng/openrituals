@@ -1,6 +1,8 @@
 # Self-hosting OpenRituals
 
-OpenRituals runs as two containers (API and web) plus PostgreSQL. Images are published to
+OpenRituals runs as three containers (API, worker and web) plus PostgreSQL. The worker runs the
+background jobs (reminders, deadline notices, sync refresh, updates written ahead); with
+`BACKGROUND_JOBS=worker` on the API, as the Compose file sets, it must be running. Images are published to
 GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
 - `ghcr.io/notyusheng/openrituals-api:<version>`
@@ -49,6 +51,11 @@ export COMPOSE_FILE=compose.yaml:with-gitlab.yaml
 ./gitlab-setup.sh       # starts GitLab (first boot takes a few minutes), registers sign-in, writes .env
 docker compose up -d
 ```
+
+GitLab is pinned to a version (`GITLAB_IMAGE`); upgrade it along
+[GitLab's upgrade path](https://docs.gitlab.com/update/upgrade_paths/), one stop at a time. Git
+over SSH uses `GITLAB_SSH_PORT` (default 2222; open it on the host's firewall); HTTPS clone
+works through the reverse proxy.
 
 `gitlab-setup.sh` uses a GitLab token that lasts at most a day, for this setup only, and revokes
 it when done. It writes the generated secrets to `.env` and never prints them. Then sign in to

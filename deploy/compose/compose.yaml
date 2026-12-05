@@ -1,7 +1,8 @@
 # OpenRituals with published images. Copy this folder, fill in .env (see .env.example),
 # then: docker compose up -d
 # Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of `web` for HTTPS.
-# With a new GitLab alongside: docker compose -f with-gitlab.yaml up -d (see gitlab-setup.sh).
+# With a new GitLab alongside: export COMPOSE_FILE=compose.yaml:with-gitlab.yaml, then
+# ./gitlab-setup.sh, then docker compose up -d (see with-gitlab.yaml).
 name: openrituals
 
 x-api-env: &api-env
