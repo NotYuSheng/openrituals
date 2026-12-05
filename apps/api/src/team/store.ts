@@ -1,8 +1,10 @@
 import {
   type AgendaItem,
+  applyReview,
   DEFAULT_AGENDA,
   DEFAULT_TIME_OFF_TYPES,
   type Decision,
+  EMPTY_REVIEW,
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
@@ -12,6 +14,8 @@ import {
   planTypeMerge,
   type RagLevel,
   type RagReported,
+  type Review,
+  type ReviewChange,
   type Standup,
   type StandupAhead,
   type StandupResponse,
@@ -499,6 +503,8 @@ export type SessionChange = Partial<StoredSession> & {
   sendBackChanges?: Record<string, boolean>;
   /** Steps ticked (true) or unticked (false), by ID (#235). */
   stepChanges?: Record<string, boolean>;
+  /** One change to the review's record (#236), applied under the lock. */
+  reviewChange?: ReviewChange;
 };
 
 export interface StoredSession {
@@ -517,6 +523,8 @@ export interface StoredSession {
   sendBack: string[];
   /** Agenda steps ticked so far (#235). */
   stepsDone: string[];
+  /** What the Sprint Review recorded (#236). */
+  review: Review;
 }
 
 /** Saved send-backs with changes applied (true adds, false removes). */
@@ -556,6 +564,7 @@ const NEW_SESSION: StoredSession = {
   goalNote: "",
   sendBack: [],
   stepsDone: [],
+  review: EMPTY_REVIEW,
 };
 
 interface SessionRow {
@@ -572,6 +581,7 @@ interface SessionRow {
   goal_note: string;
   send_back: string[];
   steps_done: string[];
+  review: Review | null;
 }
 
 /** An agenda as stored: ones saved before #235 have no steps. */
@@ -592,10 +602,11 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   goalNote: r.goal_note,
   sendBack: r.send_back,
   stepsDone: r.steps_done ?? [],
+  review: r.review ?? EMPTY_REVIEW,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
-  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done`;
+  exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done, review`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -866,7 +877,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const { decisionChanges, sendBackChanges, stepChanges, ...rest } = change;
+      const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ...rest } = change;
       const base = row ? fromSessionRow(row) : NEW_SESSION;
       const next = {
         ...base,
@@ -874,17 +885,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
         decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
         sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
         stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
+        review: reviewChange ? applyReview(base.review, reviewChange) : base.review,
       };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
           notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
-          goal_outcome, goal_note, send_back, steps_done, updated_by)
+          goal_outcome, goal_note, send_back, steps_done, review, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
           ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
           ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote},
-          ${q.json(next.sendBack as never)}, ${q.json(next.stepsDone as never)}, ${by})
+          ${q.json(next.sendBack as never)}, ${q.json(next.stepsDone as never)},
+          ${q.json(next.review as never)}, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
@@ -892,6 +905,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
           planned_refs = excluded.planned_refs, scheduled_at = excluded.scheduled_at,
           goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
           send_back = excluded.send_back, steps_done = excluded.steps_done,
+          review = excluded.review,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);
@@ -1850,7 +1864,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
-    const { decisionChanges, sendBackChanges, stepChanges, ...rest } = structuredClone(change);
+    const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ...rest } =
+      structuredClone(change);
     const base = this.#sessions.get(key) ?? NEW_SESSION;
     const next = {
       ...base,
@@ -1858,6 +1873,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       decisions: mergeDecisions(rest.decisions ?? base.decisions, decisionChanges),
       sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
       stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
+      review: reviewChange ? applyReview(base.review, reviewChange) : (base.review ?? EMPTY_REVIEW),
     };
     this.#sessions.set(key, next);
     return structuredClone(next);

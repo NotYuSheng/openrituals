@@ -290,7 +290,7 @@ export function createApp(deps: AppDeps) {
   registerCapacityRoutes(app, teamDeps);
   registerHealthRoutes(app, teamDeps, deps.now);
   registerPlanningRoutes(app, teamDeps, deps.now);
-  registerSessionRoutes(app, teamDeps, deps.now);
+  registerSessionRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPrepRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerRefRoutes(

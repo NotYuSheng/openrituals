@@ -4079,154 +4079,39 @@
           }
         }
       },
-      "SessionState": {
+      "Criteria": {
         "type": "object",
         "properties": {
-          "group": {
+          "ref": {
             "type": "string"
           },
-          "milestone": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "webUrl": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "title",
-              "webUrl"
-            ]
-          },
-          "agenda": {
+          "criteria": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AgendaItem"
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text",
+                "done"
+              ]
             }
           },
-          "current": {
-            "type": "integer",
-            "description": "Index of the agenda item running; -1 before"
-          },
-          "itemStartedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "notes": {
-            "type": "string"
-          },
-          "nextMilestone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Where 'move' sends tickets"
-          },
-          "decisions": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TicketDecision"
-            },
-            "description": "By ticket reference"
-          },
-          "stepsDone": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "default": [],
-            "description": "The agenda steps ticked so far (#235), by step ID"
-          },
-          "delivery": {
-            "$ref": "#/components/schemas/Delivery"
-          },
-          "tickets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SessionTicket"
-            }
-          },
-          "unfinished": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
-          },
-          "sendBack": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Done tickets decided on while closed: carrying out reopens them"
-          },
-          "exportedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "scheduledAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "When the session is held; its length is the agenda's total"
-          },
-          "goal": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The committed plan's sprint goal"
-          },
-          "goalOutcome": {
-            "$ref": "#/components/schemas/GoalOutcome"
-          },
-          "goalNote": {
-            "type": "string"
-          },
-          "lead": {
-            "type": "boolean"
-          },
-          "canWrite": {
-            "type": "boolean"
+          "description": {
+            "type": "boolean",
+            "description": "Whether the ticket has a description at all"
           }
         },
         "required": [
-          "group",
-          "milestone",
-          "agenda",
-          "current",
-          "itemStartedAt",
-          "notes",
-          "nextMilestone",
-          "decisions",
-          "delivery",
-          "tickets",
-          "unfinished",
-          "sendBack",
-          "exportedAt",
-          "scheduledAt",
-          "goal",
-          "goalOutcome",
-          "goalNote",
-          "lead",
-          "canWrite"
+          "ref",
+          "criteria",
+          "description"
         ]
       },
       "TicketDecision": {
@@ -4237,6 +4122,126 @@
           "backlog"
         ],
         "description": "close it; move it to the next milestone; or send it back to the backlog"
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "deviations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Deviations from the requirements, by ticket reference"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tickets flagged for refinement or planning"
+          },
+          "feedback": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFeedback"
+            }
+          },
+          "followups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Followup"
+            }
+          }
+        },
+        "required": [
+          "deviations",
+          "flags",
+          "feedback",
+          "followups"
+        ]
+      },
+      "ReviewFeedback": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "comment",
+              "ticket"
+            ]
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ticket commented on, or the new ticket"
+          },
+          "text": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "ref",
+          "text",
+          "url",
+          "at"
+        ]
+      },
+      "Followup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "default": null,
+            "description": "Username"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null
+          },
+          "done": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
       },
       "Delivery": {
         "type": "object",
@@ -4343,6 +4348,19 @@
           "pastDue": {
             "type": "boolean",
             "description": "Closed after its due date, or open past it"
+          },
+          "blocked": {
+            "type": "boolean",
+            "default": false,
+            "description": "Has the team's blocked label (#236)"
+          },
+          "blocker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "What would help, from the latest standup in the sprint that picked it (#236)"
           }
         },
         "required": [
@@ -4378,6 +4396,219 @@
           "partly",
           "not_met",
           null
+        ]
+      },
+      "FeedbackInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "comment",
+              "ticket"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "For a comment, the ticket; for a new ticket, one in its project"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A new ticket's title"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "text"
+        ]
+      },
+      "SessionState": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "milestone": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "webUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "webUrl"
+            ]
+          },
+          "agenda": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgendaItem"
+            }
+          },
+          "current": {
+            "type": "integer",
+            "description": "Index of the agenda item running; -1 before"
+          },
+          "itemStartedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "nextMilestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where 'move' sends tickets"
+          },
+          "decisions": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TicketDecision"
+            },
+            "description": "By ticket reference"
+          },
+          "stepsDone": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The agenda steps ticked so far (#235), by step ID"
+          },
+          "review": {
+            "$ref": "#/components/schemas/Review",
+            "default": {
+              "deviations": {},
+              "flags": [],
+              "feedback": [],
+              "followups": []
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "name"
+              ]
+            },
+            "default": [],
+            "description": "The team's people, for follow-up owners"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/Delivery"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionTicket"
+            }
+          },
+          "unfinished": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
+          },
+          "sendBack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Done tickets decided on while closed: carrying out reopens them"
+          },
+          "exportedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "scheduledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the session is held; its length is the agenda's total"
+          },
+          "goal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The committed plan's sprint goal"
+          },
+          "goalOutcome": {
+            "$ref": "#/components/schemas/GoalOutcome"
+          },
+          "goalNote": {
+            "type": "string"
+          },
+          "lead": {
+            "type": "boolean"
+          },
+          "canWrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "group",
+          "milestone",
+          "agenda",
+          "current",
+          "itemStartedAt",
+          "notes",
+          "nextMilestone",
+          "decisions",
+          "delivery",
+          "tickets",
+          "unfinished",
+          "sendBack",
+          "exportedAt",
+          "scheduledAt",
+          "goal",
+          "goalOutcome",
+          "goalNote",
+          "lead",
+          "canWrite"
         ]
       },
       "SessionChange": {
@@ -4448,6 +4679,69 @@
               "done"
             ],
             "description": "Tick or untick one of the agenda's steps (#235)"
+          },
+          "deviation": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "ref",
+              "note"
+            ],
+            "description": "A done ticket's deviation from its requirements (#236); empty clears"
+          },
+          "flag": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ref",
+              "on"
+            ],
+            "description": "Flag a ticket for refinement or the next planning (#236)"
+          },
+          "followup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Followup"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "remove"
+                ]
+              }
+            ],
+            "description": "Add or change a follow-up (by id), or remove one (#236)"
           },
           "saveAsTeamDefault": {
             "type": "boolean",
@@ -10652,6 +10946,476 @@
                     "error",
                     "message"
                   ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/criteria": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "A ticket's acceptance criteria for the review's demo (#236): its description's task list, read as you",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "required": true,
+            "name": "ref",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The criteria",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Criteria"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/feedback": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Take the review's feedback (#236): a comment on a ticket, or a new ticket, written to GitLab as you; Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, with the feedback recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "group": {
+                      "type": "string"
+                    },
+                    "milestone": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "webUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "webUrl"
+                      ]
+                    },
+                    "agenda": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AgendaItem"
+                      }
+                    },
+                    "current": {
+                      "type": "integer",
+                      "description": "Index of the agenda item running; -1 before"
+                    },
+                    "itemStartedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "nextMilestone": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Where 'move' sends tickets"
+                    },
+                    "decisions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/TicketDecision"
+                      },
+                      "description": "By ticket reference"
+                    },
+                    "stepsDone": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "default": [],
+                      "description": "The agenda steps ticked so far (#235), by step ID"
+                    },
+                    "review": {
+                      "$ref": "#/components/schemas/Review",
+                      "default": {
+                        "deviations": {},
+                        "flags": [],
+                        "feedback": [],
+                        "followups": []
+                      }
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "username",
+                          "name"
+                        ]
+                      },
+                      "default": [],
+                      "description": "The team's people, for follow-up owners"
+                    },
+                    "delivery": {
+                      "$ref": "#/components/schemas/Delivery"
+                    },
+                    "tickets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionTicket"
+                      }
+                    },
+                    "unfinished": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
+                    },
+                    "sendBack": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Done tickets decided on while closed: carrying out reopens them"
+                    },
+                    "exportedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "scheduledAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the session is held; its length is the agenda's total"
+                    },
+                    "goal": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The committed plan's sprint goal"
+                    },
+                    "goalOutcome": {
+                      "$ref": "#/components/schemas/GoalOutcome"
+                    },
+                    "goalNote": {
+                      "type": "string"
+                    },
+                    "lead": {
+                      "type": "boolean"
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "notice": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Set when GitLab took it but the session couldn't record it"
+                    }
+                  },
+                  "required": [
+                    "group",
+                    "milestone",
+                    "agenda",
+                    "current",
+                    "itemStartedAt",
+                    "notes",
+                    "nextMilestone",
+                    "decisions",
+                    "delivery",
+                    "tickets",
+                    "unfinished",
+                    "sendBack",
+                    "exportedAt",
+                    "scheduledAt",
+                    "goal",
+                    "goalOutcome",
+                    "goalNote",
+                    "lead",
+                    "canWrite",
+                    "notice"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

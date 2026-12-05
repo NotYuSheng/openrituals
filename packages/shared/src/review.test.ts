@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { applyReview, EMPTY_REVIEW, sessionSummary, taskList } from "./session.js";
+
+describe("the Sprint Review's record (#236)", () => {
+  it("reads acceptance criteria from a task list", () => {
+    expect(taskList("Why.\n\n- [x] Keeps rows\n* [ ] Times out\n- not a task")).toEqual([
+      { text: "Keeps rows", done: true },
+      { text: "Times out", done: false },
+    ]);
+  });
+
+  it("applies changes: deviations, flags, follow-ups and feedback", () => {
+    let r = applyReview(EMPTY_REVIEW, { deviation: { ref: "a#1", note: "45 s" } });
+    r = applyReview(r, { flag: { ref: "a#2", on: true } });
+    r = applyReview(r, { flag: { ref: "a#2", on: true } }); // once
+    r = applyReview(r, {
+      followup: { id: "f", text: "Agree it", owner: "sam", due: null, done: false },
+    });
+    expect(r).toMatchObject({ deviations: { "a#1": "45 s" }, flags: ["a#2"] });
+    r = applyReview(r, { deviation: { ref: "a#1", note: " " } });
+    r = applyReview(r, { followup: { id: "f", remove: true } });
+    expect(r).toEqual({ ...EMPTY_REVIEW, flags: ["a#2"] });
+  });
+
+  it("puts it in the summary for stakeholders who weren't there", () => {
+    const text = sessionSummary({
+      milestone: { title: "Sprint 2" },
+      delivery: {
+        basis: "plan",
+        planned: 2,
+        delivered: 1,
+        added: 0,
+        addedDelivered: 0,
+        dropped: 0,
+        plannedEstimate: 0,
+        deliveredEstimate: 0,
+        plannedSpent: 0,
+        pastDue: 0,
+      },
+      decisions: {},
+      tickets: [],
+      notes: "",
+      hoursPerDay: 8,
+      people: [{ username: "sam", name: "Sam" }],
+      review: {
+        deviations: { "my-team/core#1": "Timeout is 45 s" },
+        flags: ["my-team/core#2"],
+        feedback: [
+          {
+            id: "1",
+            kind: "comment",
+            ref: "my-team/core#1",
+            text: "Show the count",
+            url: null,
+            at: "2026-12-08T06:00:00Z",
+          },
+        ],
+        followups: [
+          { id: "f", text: "Agree the timeout", owner: "sam", due: "2026-12-11", done: false },
+        ],
+      },
+    });
+    expect(text).toContain("### Deviations from the requirements");
+    expect(text).toContain("my-team/core#1: Timeout is 45 s");
+    expect(text).toContain("### For refinement or the next planning");
+    expect(text).toContain("- [ ] Agree the timeout: Sam, by 2026-12-11");
+    expect(text).toContain("On my-team/core#1: Show the count");
+  });
+});

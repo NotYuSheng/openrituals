@@ -192,6 +192,13 @@ export const SessionTicketSchema = z
     spent: z.number().int().meta({ description: "Seconds logged" }),
     outcome: OutcomeSchema,
     pastDue: z.boolean().meta({ description: "Closed after its due date, or open past it" }),
+    blocked: z
+      .boolean()
+      .default(false)
+      .meta({ description: "Has the team's blocked label (#236)" }),
+    blocker: z.string().nullable().default(null).meta({
+      description: "What would help, from the latest standup in the sprint that picked it (#236)",
+    }),
   })
   .meta({ id: "SessionTicket" });
 export type SessionTicket = z.infer<typeof SessionTicketSchema>;
@@ -214,6 +221,81 @@ export const DeliverySchema = z
   .meta({ id: "Delivery" });
 export type Delivery = z.infer<typeof DeliverySchema>;
 
+/** A follow-up from the review (#236): what, who and by when. */
+export const FollowupSchema = z
+  .object({
+    id: z.string().min(1).max(40),
+    text: z.string().trim().min(1).max(300),
+    owner: z.string().max(100).nullable().default(null).meta({ description: "Username" }),
+    due: z.iso.date().nullable().default(null),
+    done: z.boolean().default(false),
+  })
+  .meta({ id: "Followup" });
+export type Followup = z.infer<typeof FollowupSchema>;
+
+/** Feedback taken in the review (#236): a comment on a ticket, or a new ticket. */
+export const ReviewFeedbackSchema = z
+  .object({
+    id: z.string(),
+    kind: z.enum(["comment", "ticket"]),
+    ref: z.string().nullable().meta({ description: "The ticket commented on, or the new ticket" }),
+    text: z.string(),
+    url: z.string().nullable(),
+    at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "ReviewFeedback" });
+export type ReviewFeedback = z.infer<typeof ReviewFeedbackSchema>;
+
+/** What the Sprint Review records (#236), kept with the session. */
+export const ReviewSchema = z
+  .object({
+    deviations: z
+      .record(z.string(), z.string())
+      .meta({ description: "Deviations from the requirements, by ticket reference" }),
+    flags: z.array(z.string()).meta({ description: "Tickets flagged for refinement or planning" }),
+    feedback: z.array(ReviewFeedbackSchema),
+    followups: z.array(FollowupSchema),
+  })
+  .meta({ id: "Review" });
+export type Review = z.infer<typeof ReviewSchema>;
+
+/** A ticket's acceptance criteria (#236): its description's task list. */
+export const CriteriaSchema = z
+  .object({
+    ref: z.string(),
+    criteria: z.array(z.object({ text: z.string(), done: z.boolean() })),
+    description: z.boolean().meta({ description: "Whether the ticket has a description at all" }),
+  })
+  .meta({ id: "Criteria" });
+export type Criteria = z.infer<typeof CriteriaSchema>;
+
+/** A task list in Markdown (- [ ] item, * [x] item), as acceptance criteria (#236). */
+export function taskList(markdown: string): { text: string; done: boolean }[] {
+  return [...markdown.matchAll(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/gm)].map((m) => ({
+    done: (m[1] ?? " ").toLowerCase() === "x",
+    text: (m[2] ?? "").trim(),
+  }));
+}
+
+export const FeedbackInputSchema = z
+  .object({
+    kind: z.enum(["comment", "ticket"]),
+    ref: z
+      .string()
+      .min(1)
+      .max(300)
+      .meta({ description: "For a comment, the ticket; for a new ticket, one in its project" }),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .optional()
+      .meta({ description: "A new ticket's title" }),
+    text: z.string().trim().min(1).max(5000),
+  })
+  .meta({ id: "FeedbackInput" });
+
 export const SessionStateSchema = z
   .object({
     group: z.string(),
@@ -228,6 +310,13 @@ export const SessionStateSchema = z
       .array(z.string())
       .default([])
       .meta({ description: "The agenda steps ticked so far (#235), by step ID" }),
+    review: z
+      .lazy(() => ReviewSchema)
+      .default({ deviations: {}, flags: [], feedback: [], followups: [] }),
+    people: z
+      .array(z.object({ username: z.string(), name: z.string() }))
+      .default([])
+      .meta({ description: "The team's people, for follow-up owners" }),
     delivery: DeliverySchema,
     tickets: z.array(SessionTicketSchema),
     unfinished: z.array(z.string()).meta({
@@ -275,6 +364,20 @@ export const SessionChangeSchema = z
       .object({ id: z.string().min(1).max(40), done: z.boolean() })
       .optional()
       .meta({ description: "Tick or untick one of the agenda's steps (#235)" }),
+    deviation: z
+      .object({ ref: z.string().min(1).max(300), note: z.string().trim().max(1000) })
+      .optional()
+      .meta({
+        description: "A done ticket's deviation from its requirements (#236); empty clears",
+      }),
+    flag: z
+      .object({ ref: z.string().min(1).max(300), on: z.boolean() })
+      .optional()
+      .meta({ description: "Flag a ticket for refinement or the next planning (#236)" }),
+    followup: z
+      .union([FollowupSchema, z.object({ id: z.string(), remove: z.literal(true) })])
+      .optional()
+      .meta({ description: "Add or change a follow-up (by id), or remove one (#236)" }),
     saveAsTeamDefault: z.boolean().optional().meta({
       description: "Also make this agenda the team's default for sessions not yet changed (#235)",
     }),
@@ -337,6 +440,9 @@ export function sessionSummary(s: {
   tickets: readonly SessionTicket[];
   notes: string;
   hoursPerDay: number;
+  /** What the review recorded (#236), for stakeholders who weren't there. */
+  review?: Review;
+  people?: readonly { username: string; name: string }[];
 }): string {
   const d = s.delivery;
   const days = (sec: number) => Math.round((sec / (s.hoursPerDay * 3600)) * 10) / 10;
@@ -361,8 +467,79 @@ export function sessionSummary(s: {
       lines.push(`- ${ref}${t ? ` ${t.title}` : ""}: ${DECISION_NAMES[decision].toLowerCase()}`);
     }
   }
+  const r = s.review;
+  const title = (ref: string) => s.tickets.find((x) => x.ref === ref)?.title;
+  if (r && Object.keys(r.deviations).length) {
+    lines.push("", "### Deviations from the requirements", "");
+    for (const [ref, note] of Object.entries(r.deviations)) {
+      lines.push(`- ${ref}${title(ref) ? ` ${title(ref)}` : ""}: ${safe(note)}`);
+    }
+  }
+  if (r?.feedback.length) {
+    lines.push("", "### Feedback", "");
+    for (const f of r.feedback) {
+      lines.push(
+        `- ${f.kind === "ticket" ? "New ticket" : "On"} ${f.ref ?? ""}: ${safe(f.text)}`.replace(
+          "  ",
+          " ",
+        ),
+      );
+    }
+  }
+  if (r?.flags.length) {
+    lines.push("", "### For refinement or the next planning", "");
+    for (const ref of r.flags) lines.push(`- ${ref}${title(ref) ? ` ${title(ref)}` : ""}`);
+  }
+  if (r?.followups.length) {
+    lines.push("", "### Follow-ups", "");
+    const name = (u: string | null) =>
+      u ? (s.people?.find((p) => p.username === u)?.name ?? u) : "no owner yet";
+    for (const f of r.followups) {
+      lines.push(
+        `- [${f.done ? "x" : " "}] ${safe(f.text)}: ${name(f.owner)}${f.due ? `, by ${f.due}` : ""}`,
+      );
+    }
+  }
   // Notes can't carry comment markers, so they can never end the block early.
   if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim().replace(/<!--|-->/g, "–"));
   lines.push("", "_Written by OpenRituals_");
   return lines.join("\n");
+}
+
+/** One change to the review's record (#236). */
+export interface ReviewChange {
+  deviation?: { ref: string; note: string };
+  flag?: { ref: string; on: boolean };
+  followup?: Followup | { id: string; remove: true };
+  feedback?: ReviewFeedback;
+}
+
+export const EMPTY_REVIEW: Review = { deviations: {}, flags: [], feedback: [], followups: [] };
+
+/** The review's record with one change made; pure, so a store can apply it under its lock. */
+export function applyReview(r: Review | undefined, c: ReviewChange): Review {
+  const out: Review = {
+    deviations: { ...(r?.deviations ?? {}) },
+    flags: [...(r?.flags ?? [])],
+    feedback: [...(r?.feedback ?? [])],
+    followups: [...(r?.followups ?? [])],
+  };
+  if (c.deviation) {
+    if (c.deviation.note.trim()) out.deviations[c.deviation.ref] = c.deviation.note.trim();
+    else delete out.deviations[c.deviation.ref];
+  }
+  if (c.flag) {
+    out.flags = out.flags.filter((x) => x !== c.flag?.ref);
+    if (c.flag.on) out.flags.push(c.flag.ref);
+  }
+  if (c.followup) {
+    const f = c.followup;
+    const i = out.followups.findIndex((x) => x.id === f.id);
+    if ("remove" in f) {
+      if (i >= 0) out.followups.splice(i, 1);
+    } else if (i >= 0) out.followups[i] = f;
+    else out.followups.push(f);
+  }
+  if (c.feedback) out.feedback.push(c.feedback);
+  return out;
 }

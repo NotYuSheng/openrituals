@@ -29,6 +29,7 @@ import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
+import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
 
 /** Seconds left in the running agenda item; negative once it overruns. */
@@ -195,6 +196,20 @@ export function SessionSection({ group }: { group: string }) {
     }
   };
 
+  /** A POST that answers with the session (#236): busy while it runs, behind the poll's guard. */
+  const post = async (path: string, body: unknown) => {
+    setBusy(true);
+    try {
+      const n = ++seq.current;
+      const raw = await send("POST", path, body);
+      const v = SessionStateSchema.parse(raw);
+      if (n === seq.current) setS(v);
+      return raw as { notice?: string | null };
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const apply = async () => {
     setBusy(true);
     setStatus("");
@@ -308,6 +323,14 @@ export function SessionSection({ group }: { group: string }) {
               present={present}
               onChange={change}
               onApply={apply}
+            />
+            <ReviewPanel
+              s={s}
+              q={q}
+              busy={busy}
+              present={present}
+              onChange={change}
+              onPost={post}
             />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>
@@ -874,6 +897,13 @@ function Delivery({
                     {!t.planned && <Tag>added</Tag>}
                     {!t.inMilestone && <Tag>taken out</Tag>}
                     {t.pastDue && <Tag late>past due</Tag>}
+                    {t.state === "open" && t.blocked && <Tag late>blocked</Tag>}
+                    {/* What's in the way, beside the decision (#236): from standups. */}
+                    {t.state === "open" && t.blocker && (
+                      <p className="mt-0.5 text-xs text-ink-2">
+                        <span className="font-semibold">Blocker:</span> {t.blocker}
+                      </p>
+                    )}
                   </td>
                   <td className="p-2 text-ink-2">
                     {t.assignees.map((a) => a.name).join(", ") || "—"}

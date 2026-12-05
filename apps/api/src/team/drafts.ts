@@ -397,7 +397,7 @@ export function sourceOf(p: DraftPayload): DraftSource | null {
   const url = new URL(p.path, "http://openrituals.invalid");
   const milestone = url.searchParams.get("milestone");
   if (url.pathname.endsWith("/plans/commit")) return { page: "planning", milestone, retro: null };
-  if (/\/sessions\/(apply|export)$/.test(url.pathname)) {
+  if (/\/sessions\/(apply|export|feedback)$/.test(url.pathname)) {
     return { page: "session", milestone, retro: null };
   }
   const retro = url.pathname.match(/^\/api\/v1\/retros\/([^/]+)\//)?.[1];
@@ -532,7 +532,7 @@ export function registerDraftRoutes(
       return { outcome: "failed", result: `${AGENTS_OFF[d.kind]} any more` };
     }
     // Or stopped adding standups to tickets (#133).
-    if (d.kind === "ticket_comment" && !settings.standup.ticketComments) {
+    if (d.payload.kind === "ticket_comment" && !settings.standup.ticketComments) {
       return {
         outcome: "failed",
         result: "This team doesn't add standups to its tickets any more",
@@ -860,9 +860,20 @@ export function registerDraftRoutes(
   });
 }
 
-/** The GitLab-changing routes an agent's request is drafted from. */
-const GITLAB_WRITES: { match: RegExp; kind: "gitlab_issue" | "gitlab_change" }[] = [
+type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment";
+
+/** The GitLab-changing routes an agent's request is drafted from, and what kind each is. */
+const GITLAB_WRITES: {
+  match: RegExp;
+  kind: GitLabWriteKind | ((body: Record<string, unknown>) => GitLabWriteKind);
+}[] = [
   { match: /^\/api\/v1\/plans\/commit$/, kind: "gitlab_change" },
+  // The review's feedback (#236): a new ticket is an issue; a comment is a ticket comment, so
+  // the team's setting for agents' comments applies.
+  {
+    match: /^\/api\/v1\/sessions\/feedback$/,
+    kind: (body) => (body.kind === "ticket" ? "gitlab_issue" : "ticket_comment"),
+  },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
@@ -873,8 +884,18 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/plans/commit",
   "/api/v1/sessions/apply",
   "/api/v1/sessions/export",
+  "/api/v1/sessions/feedback",
   "/api/v1/retros/:id/actions/:actionId/approve",
 ];
+
+/** The start of a text, on one line, for a draft's title. */
+const excerpt = (text: string, n = 60) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > n ? `${line.slice(0, n - 1)}…` : line;
+};
+
+const kindOf = (w: (typeof GITLAB_WRITES)[number], body: Record<string, unknown>) =>
+  typeof w.kind === "function" ? w.kind(body) : w.kind;
 
 /**
  * Why a request must not write itself, or null when it may (#31, #128): it comes from a token
@@ -886,7 +907,7 @@ export async function agentRefusal(
   availability: AvailabilityDeps,
   session: Session,
   team: Team,
-  kind: "gitlab_issue" | "gitlab_change",
+  kind: GitLabWriteKind,
 ): Promise<{ error: "drafts_required" | "agents_off"; message: string } | null> {
   if (!session.via) return null;
   const mode = agentWrite(session, await settingsOf(availability, team), kind);
@@ -913,9 +934,10 @@ export async function describeWrite(
   path: string,
   query: URLSearchParams,
   body: Record<string, unknown>,
-): Promise<{ kind: "gitlab_issue" | "gitlab_change"; title: string; preview: string } | null> {
+): Promise<{ kind: GitLabWriteKind; title: string; preview: string } | null> {
   const write = GITLAB_WRITES.find((w) => w.match.test(path));
   if (!write) return null;
+  const kind = kindOf(write, body);
   const { store } = deps.availability;
   const milestone = query.get("milestone") ?? "";
   const lines: string[] = [];
@@ -930,10 +952,27 @@ export async function describeWrite(
     }
     if (typeof body.overrideReason === "string") lines.push(`Override: ${body.overrideReason}`);
     return {
-      kind: write.kind,
+      kind,
       title: `Commit the sprint plan to GitLab (${milestoneLabel(milestone)})`,
       preview: lines.join("\n"),
     };
+  }
+  if (path.endsWith("/sessions/feedback")) {
+    // Checked again by the route when it's approved: the ticket must be in the session.
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const ref = typeof body.ref === "string" ? body.ref : "";
+    if (!milestone || !text || !ref) return null;
+    if (body.kind === "ticket") {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title) return null;
+      return {
+        kind,
+        title: `Create an issue from the review: ${excerpt(title)} (${excerpt(text, 30)})`,
+        preview: `In the project of ${ref}\n\n${text}`,
+      };
+    }
+    // The text in the title: drafts with the same title replace each other.
+    return { kind, title: `Comment on ${ref} from the review: ${excerpt(text)}`, preview: text };
   }
   if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {
     if (!milestone) return null;
@@ -945,7 +984,7 @@ export async function describeWrite(
       for (const [ref, decision] of decisions)
         lines.push(`${ref}: ${decision.replaceAll("_", " ")}`);
       return {
-        kind: write.kind,
+        kind,
         title: `Carry out session decisions in GitLab (${milestoneLabel(milestone)})`,
         preview: lines.join("\n"),
       };
@@ -953,7 +992,7 @@ export async function describeWrite(
     lines.push("Into the milestone's description, between OpenRituals' markers:");
     if (state.notes) lines.push(state.notes);
     return {
-      kind: write.kind,
+      kind,
       title: `Write the session summary to the milestone (${milestoneLabel(milestone)})`,
       preview: lines.join("\n"),
     };
@@ -979,7 +1018,7 @@ export async function describeWrite(
       (action.dueDate ? ` · due: ${action.dueDate}` : ""),
   );
   return {
-    kind: write.kind,
+    kind,
     title: `Create an issue: ${action.text.length > 60 ? `${action.text.slice(0, 59)}…` : action.text}`,
     preview: lines.join("\n"),
   };
@@ -1010,13 +1049,15 @@ export function draftGitLabWrites(deps: {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       const settings = await settingsOf(availability, team);
       const write = GITLAB_WRITES.find((w) => w.match.test(path));
-      const mode = write ? agentWrite(session, settings, write.kind) : "write";
-      if (mode === "off" && write) {
-        return c.json({ error: "agents_off", message: AGENTS_OFF[write.kind] }, 403);
+      // Read once here (Hono keeps it for the route): some routes' kind depends on it.
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const kind = write ? kindOf(write, body) : null;
+      const mode = kind ? agentWrite(session, settings, kind) : "write";
+      if (mode === "off" && kind) {
+        return c.json({ error: "agents_off", message: AGENTS_OFF[kind] }, 403);
       }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
       if (mode === "write" || !me.lead || !scopesCanWrite(session.scopes)) return next();
-      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const what = await describeWrite(
         { availability, retros: deps.retros },
         team,
