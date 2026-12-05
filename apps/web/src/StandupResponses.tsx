@@ -216,26 +216,26 @@ const nameOf = (feed: ResponsesSource, id: number) =>
   feed.people.find((p) => p.gitlabUserId === id)?.name ?? "Someone";
 
 /**
- * Under a teammate's update in Team today: who's helping, replies, and (for others' updates)
- * Reply, I'll help (amber/red) and Seen. Your own update shows its replies and helpers.
+ * One update's conversation, for Team today's card and the update's own page (#178): its
+ * responses sorted by kind, read receipts, and the actions (respond, take back, react).
  */
-export function StandupResponses({
+export function useConversation({
   feed,
   group,
   entry,
-  ctx,
   onChanged,
-  startReplying = false,
+  onPage,
+  root,
 }: {
   feed: ResponsesSource;
-  /** On an update's own page, the reply box is open from the start (#162). */
-  startReplying?: boolean;
   group: string;
   entry: Standup;
-  ctx: ReturnType<typeof refContext>;
   onChanged: () => void;
+  /** On the update's own page: opening it is seeing it. */
+  onPage: boolean;
+  /** What's watched for being on screen (its nearest article). */
+  root: React.RefObject<HTMLElement | null>;
 }) {
-  const id = useId();
   const me = feed.me.gitlabUserId;
   const mine = entry.gitlabUserId === me;
   const all = responsesOn(feed, entry.gitlabUserId, entry.date);
@@ -250,16 +250,13 @@ export function StandupResponses({
   const myHelp = helping.find((r) => r.author === me);
   const mySeen = seen.find((r) => r.author === me);
   const asking = entry.rag === "amber" || entry.rag === "red";
-  const [replying, setReplying] = useState(startReplying);
-  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const q = `group=${encodeURIComponent(group)}`;
   const receipts = feed.conversation.readReceipts;
-  const root = useRef<HTMLDivElement>(null);
   // On its own page, opening it is seeing it; in Team today, being on screen a moment (#171).
   const autoSeen = shouldRecordSeen(feed, entry) && !ownSeen && !undone;
-  useReadReceipt(root, autoSeen, startReplying, async () => {
+  useReadReceipt(root, autoSeen, onPage, async () => {
     try {
       setOwnSeen(
         (await send("POST", `/api/v1/standups/responses?${q}`, {
@@ -279,7 +276,7 @@ export function StandupResponses({
   // this browser can't tell what's on screen.
   const seenToggle =
     receipts === "manual" ||
-    (receipts === "auto" && (Boolean(mySeen) || (!startReplying && !canWatchViews())));
+    (receipts === "auto" && (Boolean(mySeen) || (!onPage && !canWatchViews())));
 
   /** Whether it worked: a failed send keeps what was typed. */
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {
@@ -326,6 +323,80 @@ export function StandupResponses({
     `${r.author === me ? "your" : `${nameOf(feed, r.author)}'s`} reply`;
   const remove = (r: StandupResponse) =>
     act(() => send("DELETE", `/api/v1/standups/responses/${r.id}?${q}`));
+
+  const toggleSeen = () => {
+    if (!mySeen) return void add("seen");
+    setUndone(true);
+    setOwnSeen(null);
+    void remove(mySeen);
+  };
+  return {
+    me,
+    mine,
+    all,
+    helping,
+    seen,
+    replies,
+    myHelp,
+    mySeen,
+    asking,
+    busy,
+    error,
+    act,
+    add,
+    remove,
+    receipts,
+    seenToggle,
+    toggleSeen,
+    reactionsOn,
+    owner,
+    what,
+    q,
+  };
+}
+
+/**
+ * Under a teammate's update in Team today: who's helping, replies, and (for others' updates)
+ * Reply, I'll help (amber/red) and Seen. Your own update shows its replies and helpers.
+ */
+export function StandupResponses({
+  feed,
+  group,
+  entry,
+  ctx,
+  onChanged,
+}: {
+  feed: ResponsesSource;
+  group: string;
+  entry: Standup;
+  ctx: ReturnType<typeof refContext>;
+  onChanged: () => void;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const {
+    me,
+    mine,
+    all,
+    helping,
+    seen,
+    replies,
+    myHelp,
+    mySeen,
+    asking,
+    busy,
+    error,
+    add,
+    remove,
+    receipts,
+    seenToggle,
+    toggleSeen,
+    reactionsOn,
+    owner,
+    what,
+  } = useConversation({ feed, group, entry, onChanged, onPage: false, root });
+  const [replying, setReplying] = useState(false);
+  const [text, setText] = useState("");
 
   return (
     <div ref={root} className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
@@ -377,8 +448,7 @@ export function StandupResponses({
             void add("reply", text).then((ok) => {
               if (!ok) return;
               setText("");
-              // On the update's own page the box stays open for the back and forth.
-              if (!startReplying) setReplying(false);
+              setReplying(false);
             });
           }}
         >
@@ -434,12 +504,7 @@ export function StandupResponses({
               className="min-h-11"
               aria-pressed={Boolean(mySeen)}
               disabled={busy}
-              onClick={() => {
-                if (!mySeen) return void add("seen");
-                setUndone(true);
-                setOwnSeen(null);
-                void remove(mySeen);
-              }}
+              onClick={toggleSeen}
             >
               {mySeen ? (receipts === "auto" ? "Seen ✓ (undo)" : "Seen ✓") : "Seen"}
             </Button>

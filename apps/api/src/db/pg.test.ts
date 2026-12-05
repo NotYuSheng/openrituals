@@ -665,6 +665,46 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("edits an update's text and a reply, marking when (#178)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = {
+      gitlabUserId: 3,
+      date: "2026-11-26",
+      milestone: null,
+      tickets: [],
+      done: "a",
+      next: "b",
+      blockers: "",
+      rag: "amber" as const,
+      notWorking: false,
+    };
+    await store.saveStandup(9, base);
+    const edited = await store.editStandupText(9, 3, "2026-11-26", {
+      done: "a, more",
+      next: "b",
+      blockers: "c",
+    });
+    expect(edited).toMatchObject({ done: "a, more", blockers: "c", rag: "amber" });
+    expect(edited?.editedAt).not.toBeNull();
+    expect(await store.editStandupText(9, 4, "2026-11-26", base)).toBeNull();
+    // A real post after a "not working" mark is the first post, not an edit.
+    await store.saveStandup(9, { ...base, date: "2026-11-27", rag: null, notWorking: true });
+    const real = await store.saveStandup(9, { ...base, date: "2026-11-27" });
+    expect(real.editedAt).toBeNull();
+    const reply = await store.addStandupResponse(9, {
+      owner: 3,
+      date: "2026-11-26",
+      author: 4,
+      kind: "reply",
+      text: "x",
+      on: null,
+    });
+    expect(await store.editStandupReply(9, reply?.id as string, 5, "not yours")).toBeNull();
+    const changed = await store.editStandupReply(9, reply?.id as string, 4, "y");
+    expect(changed).toMatchObject({ text: "y", kind: "reply" });
+    expect(changed?.editedAt).not.toBeNull();
+  });
+
   it("stores notifications once each, drops them with their response, and reads them (#173)", async () => {
     const store = new PgAvailabilityStore(sql);
     const reply = await store.addStandupResponse(8, {
@@ -765,8 +805,12 @@ describe.skipIf(!url)("Postgres", () => {
       rag: "green" as const,
       notWorking: false,
     };
-    await store.saveStandup(5, base);
+    const first = await store.saveStandup(5, base);
+    expect(first.editedAt).toBeNull();
     const second = await store.saveStandup(5, { ...base, done: "b", rag: null, notWorking: true });
+    // Posted once; the change is an edit (#178).
+    expect(second.postedAt).toBe(first.postedAt);
+    expect(second.editedAt).not.toBeNull();
     expect(second).toMatchObject({
       done: "b",
       notWorking: true,

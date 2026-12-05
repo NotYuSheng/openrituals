@@ -1,16 +1,10 @@
-import {
-  helpLabel,
-  type StandupEntry,
-  StandupEntrySchema,
-  sharedProject,
-} from "@openrituals/shared";
+import { type StandupEntry, StandupEntrySchema, sharedProject } from "@openrituals/shared";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
 import { readUpdate } from "./Notifications.js";
 import { openPage, pageHref } from "./nav.js";
-import { LinkedText } from "./StandupRefs.js";
-import { StandupResponses } from "./StandupResponses.js";
+import { UpdateThread } from "./StandupThread.js";
 
 /** A link to one update's page (#162). */
 export const updateHref = (group: string, username: string, date: string) =>
@@ -22,8 +16,6 @@ export function openUpdate(group: string, username: string, date: string) {
   window.dispatchEvent(new PopStateEvent("popstate"));
   window.scrollTo(0, 0);
 }
-
-const RAG_NAME = { green: "Green", amber: "Amber", red: "Red" } as const;
 
 const longDay = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -141,15 +133,6 @@ export function StandupUpdatePage({ group }: { group: string }) {
     defaultProject: sharedProject(entry?.tickets ?? []),
     people: data.people.map((p) => p.username),
   };
-  const lines = entry
-    ? (
-        [
-          ["Done", entry.done],
-          ["Next", entry.next],
-          [helpLabel(entry.rag), entry.blockers],
-        ] as const
-      ).filter(([, t]) => t)
-    : [];
   return (
     <section aria-labelledby="update-h" className="flex max-w-[760px] flex-col gap-4 py-6">
       {back}
@@ -158,15 +141,7 @@ export function StandupUpdatePage({ group }: { group: string }) {
           {data.person.gitlabUserId === data.me.gitlabUserId ? "Your" : `${data.person.name}'s`}{" "}
           update
         </h2>
-        <p className="text-muted-foreground">
-          {longDay(date)}
-          {entry?.rag && ` · due dates ${RAG_NAME[entry.rag]}`}
-          {entry &&
-            ` · posted ${new Date(entry.updatedAt).toLocaleTimeString("en-GB", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}`}
-        </p>
+        <p className="text-muted-foreground">{longDay(date)}</p>
       </div>
       {error && (
         <p role="alert" className="text-warn-ink">
@@ -176,31 +151,7 @@ export function StandupUpdatePage({ group }: { group: string }) {
       {!entry && <p>Nothing was posted that day.</p>}
       {entry?.notWorking && <p>Not working that day.</p>}
       {entry && !entry.notWorking && (
-        <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-          {entry.tickets.length > 0 && (
-            <p className="font-mono text-sm text-accent-foreground">
-              <LinkedText text={entry.tickets.join(", ")} ctx={ctx} />
-            </p>
-          )}
-          <dl className="flex flex-col gap-2">
-            {lines.map(([label, t]) => (
-              <div key={label}>
-                <dt className="font-semibold">{label}</dt>
-                <dd className="whitespace-pre-line text-ink-2">
-                  <LinkedText text={t} ctx={ctx} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <StandupResponses
-            feed={data}
-            group={group}
-            entry={entry}
-            ctx={ctx}
-            onChanged={load}
-            startReplying
-          />
-        </article>
+        <UpdateThread data={data} entry={entry} group={group} ctx={ctx} onChanged={load} />
       )}
     </section>
   );

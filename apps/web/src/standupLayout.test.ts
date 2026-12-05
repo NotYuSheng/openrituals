@@ -119,6 +119,7 @@ describe("postedMessage", () => {
       rag: "green" as const,
       notWorking: false,
       updatedAt: "2026-11-23T09:00:00Z",
+      editedAt: null,
     };
     expect(postedMessage({ ...base, shared: { chat: null, comments: [] } })).toBe("Posted.");
     expect(
@@ -173,6 +174,7 @@ describe("standup page texts", () => {
       rag: "amber" as const,
       notWorking: false,
       updatedAt: "2026-12-01T08:10:00",
+      editedAt: null,
     };
     expect(dayTag(entry, "posted", null)).toEqual({ text: "Amber · 08:10", tone: "amber" });
     expect(dayTag({ ...entry, rag: null, notWorking: true }, "posted", null).text).toBe(
@@ -272,6 +274,7 @@ describe("asks for help (#134)", () => {
     rag,
     notWorking: false,
     updatedAt: `${date}T09:00:00Z`,
+    editedAt: null,
   });
   const feed = (today: string, days: string[], entries: ReturnType<typeof entry>[]) => ({
     group: { id: 5, path: "my-team", name: "My Team" },
@@ -352,6 +355,7 @@ describe("responses to standups (#146)", () => {
     rag,
     notWorking: false,
     updatedAt: "2026-11-24T09:00:00Z",
+    editedAt: null,
   });
   const r = (
     owner: number,
@@ -366,6 +370,7 @@ describe("responses to standups (#146)", () => {
     kind,
     text: kind === "reply" ? "ok" : "",
     on: null,
+    editedAt: null,
     createdAt: `${date}T10:00:00Z`,
   });
   it("finds asks nobody helps with, and what others left on your update", () => {

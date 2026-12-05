@@ -1,0 +1,519 @@
+import {
+  helpLabel,
+  type StandupEntry,
+  type StandupResponse,
+  StandupSchema,
+} from "@openrituals/shared";
+import { Eye, HandHelping } from "lucide-react";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { Avatar } from "./Avatar.js";
+import { send } from "./api.js";
+import { reactionGroups } from "./StandupReactions.js";
+import { LinkedText, RefTextarea, type refContext } from "./StandupRefs.js";
+import { deleteReply, useConversation } from "./StandupResponses.js";
+
+type Entry = NonNullable<StandupEntry["entry"]>;
+type Ctx = ReturnType<typeof refContext>;
+
+const RAG = {
+  green: { name: "Green", tone: "bg-ok-soft text-ok-ink" },
+  amber: { name: "Amber", tone: "bg-[#fff8e6] text-amber-ink" },
+  red: { name: "Red", tone: "bg-[#fdecea] text-destructive" },
+} as const;
+
+/** "10:56", or "Mon 7 Dec, 10:56" when it isn't on the update's own day. */
+export function stamp(iso: string, day: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (local === day) return time;
+  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+}
+
+/** The whole time, for a title (hover) and screen readers. */
+const full = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
+
+/** Things that happen in a thread, in order: replies as cards, offers of help as events. */
+export function threadItems(responses: readonly StandupResponse[]): StandupResponse[] {
+  return responses
+    .filter((r) => r.kind === "reply" || r.kind === "help")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** A post in the thread: the author's avatar beside a card with a header bar, like an issue. */
+function ThreadCard({
+  person,
+  label,
+  meta,
+  badge,
+  actions,
+  footer,
+  children,
+}: {
+  person: { gitlabUserId: number; name: string };
+  /** What the card is, for screen readers ("Sam's update", "Jordan's reply"). */
+  label: string;
+  meta: ReactNode;
+  badge?: ReactNode;
+  actions?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <article aria-label={label} className="flex gap-3">
+      <span className="hidden pt-1 sm:block">
+        <Avatar id={person.gitlabUserId} name={person.name} size={36} />
+      </span>
+      <div className="min-w-0 flex-1 rounded-lg border border-border bg-card">
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-border bg-muted/60 px-3 py-1.5 text-sm">
+          <span className="sm:hidden">
+            <Avatar id={person.gitlabUserId} name={person.name} size={22} />
+          </span>
+          <strong className="font-semibold">{person.name}</strong>
+          <span className="text-muted-foreground">{meta}</span>
+          {badge}
+          {actions && <span className="ml-auto flex flex-wrap items-center">{actions}</span>}
+        </header>
+        <div className="px-3 py-3">{children}</div>
+        {footer && <div className="border-t border-muted px-3 py-1.5">{footer}</div>}
+      </div>
+    </article>
+  );
+}
+
+/** "· edited", with when on hover and for screen readers. */
+function Edited({ at }: { at: string | null }) {
+  if (!at) return null;
+  return (
+    <span title={`Edited ${full(at)}`}>
+      {" · edited"}
+      <span className="sr-only"> {full(at)}</span>
+    </span>
+  );
+}
+
+/** A small text button in a card's header (Edit, Delete). */
+function HeaderButton({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-auto min-h-11 px-2 text-sm text-primary"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Saves an edit; says what the API said when it's refused. */
+function useSave(onSaved: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      onSaved();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, save, setError };
+}
+
+/** The update's own fields, editable by its author (#178). */
+function UpdateEditor({
+  entry,
+  group,
+  onDone,
+  onSaved,
+}: {
+  entry: Entry;
+  group: string;
+  onDone: () => void;
+  onSaved: () => void;
+}) {
+  const id = useId();
+  const [done, setDone] = useState(entry.done);
+  const [next, setNext] = useState(entry.next);
+  const [blockers, setBlockers] = useState(entry.blockers);
+  const { busy, error, save } = useSave(onSaved);
+  const fields: [string, string, (v: string) => void][] = [
+    ["Done since last update", done, setDone],
+    ["Doing next", next, setNext],
+    [helpLabel(entry.rag), blockers, setBlockers],
+  ];
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(() =>
+          send(
+            "PATCH",
+            `/api/v1/standups/mine/text?${new URLSearchParams({ group, date: entry.date })}`,
+            { done, next, blockers },
+          ).then((v) => StandupSchema.parse(v)),
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      {fields.map(([label, value, set], i) => (
+        <div key={label} className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-${i}`} className="font-semibold">
+            {label}
+          </Label>
+          <RefTextarea
+            id={`${id}-${i}`}
+            value={value}
+            onChange={set}
+            choices={[]}
+            groupPath={group}
+          />
+        </div>
+      ))}
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" className="min-h-11" disabled={busy}>
+          Save changes
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** A reply's text, or a box to change it (#178). */
+function ReplyEditor({
+  reply,
+  group,
+  onDone,
+  onSaved,
+}: {
+  reply: StandupResponse;
+  group: string;
+  onDone: () => void;
+  onSaved: () => void;
+}) {
+  const id = useId();
+  const [text, setText] = useState(reply.text);
+  const { busy, error, save } = useSave(onSaved);
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!text.trim()) return;
+        void save(() =>
+          send(
+            "PATCH",
+            `/api/v1/standups/responses/${reply.id}?group=${encodeURIComponent(group)}`,
+            { text },
+          ),
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      <Label htmlFor={id} className="sr-only">
+        Your reply
+      </Label>
+      <Textarea
+        id={id}
+        value={text}
+        maxLength={1000}
+        rows={3}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" className="min-h-11" disabled={busy || !text.trim()}>
+          Save changes
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * One update as a thread (#178): the update as its own card, each reply as a card below it,
+ * offers of help as small events between them, who has seen it, and a comment box at the end.
+ * Authors edit their update and replies in place.
+ */
+export function UpdateThread({
+  data,
+  entry,
+  group,
+  ctx,
+  onChanged,
+}: {
+  data: StandupEntry;
+  entry: Entry;
+  group: string;
+  ctx: Ctx;
+  onChanged: () => void;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const c = useConversation({ feed: data, group, entry, onChanged, onPage: true, root });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const name = (who: number) => data.people.find((p) => p.gitlabUserId === who)?.name ?? "Someone";
+  const person = (who: number) => ({ gitlabUserId: who, name: name(who) });
+  const me = person(c.me);
+  // With reactions, they get a row under the card; without, the add button sits in its header.
+  const reacted = (on: string | null) => reactionGroups(c.all, on, c.me).length > 0;
+  const fields = (
+    [
+      ["Done", entry.done],
+      ["Next", entry.next],
+      [helpLabel(entry.rag), entry.blockers],
+    ] as const
+  ).filter(([, t]) => t);
+
+  return (
+    <div ref={root} className="flex flex-col gap-4">
+      <ol aria-label="Conversation" className="flex flex-col gap-4">
+        <li>
+          <ThreadCard
+            person={data.person}
+            label={`${c.mine ? "Your" : `${data.person.name}'s`} update`}
+            meta={
+              <>
+                posted {stamp(entry.postedAt ?? entry.updatedAt, entry.date)}
+                <Edited at={entry.editedAt} />
+              </>
+            }
+            badge={
+              entry.rag && (
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-xs font-semibold",
+                    RAG[entry.rag].tone,
+                  )}
+                >
+                  {RAG[entry.rag].name}
+                  <span className="sr-only"> (due dates)</span>
+                </span>
+              )
+            }
+            actions={
+              <>
+                {!reacted(null) && c.reactionsOn(null, `${c.owner} update`, true)}
+                {c.mine && editing !== "update" && (
+                  <HeaderButton onClick={() => setEditing("update")}>
+                    Edit<span className="sr-only"> your update</span>
+                  </HeaderButton>
+                )}
+              </>
+            }
+            footer={reacted(null) && c.reactionsOn(null, `${c.owner} update`)}
+          >
+            {editing === "update" ? (
+              <UpdateEditor
+                entry={entry}
+                group={group}
+                onDone={() => setEditing(null)}
+                onSaved={onChanged}
+              />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {entry.tickets.length > 0 && (
+                  <p className="font-mono text-sm text-accent-foreground">
+                    <LinkedText text={entry.tickets.join(", ")} ctx={ctx} />
+                  </p>
+                )}
+                <dl className="flex flex-col gap-2">
+                  {fields.map(([label, t]) => (
+                    <div key={label}>
+                      <dt className="font-semibold">{label}</dt>
+                      <dd className="whitespace-pre-line text-ink-2">
+                        <LinkedText text={t} ctx={ctx} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+          </ThreadCard>
+        </li>
+        {c.asking && c.helping.length === 0 && (
+          <li className="flex items-center gap-2 pl-1 text-sm text-amber-ink sm:pl-12">
+            <HandHelping className="size-4" aria-hidden="true" />
+            Nobody has offered to help yet.
+          </li>
+        )}
+        {threadItems(c.all).map((r) =>
+          r.kind === "help" ? (
+            <li
+              key={r.id}
+              className="flex flex-wrap items-center gap-2 pl-1 text-sm text-muted-foreground sm:pl-12"
+            >
+              <HandHelping className="size-4 text-ok-ink" aria-hidden="true" />
+              <span>
+                <strong className="text-foreground">{name(r.author)}</strong> offered to help ·{" "}
+                <span title={full(r.createdAt)}>{stamp(r.createdAt, entry.date)}</span>
+              </span>
+              {r.author === c.me && (
+                <HeaderButton disabled={c.busy} onClick={() => void c.remove(r)}>
+                  Undo<span className="sr-only"> your offer to help</span>
+                </HeaderButton>
+              )}
+            </li>
+          ) : (
+            <li key={r.id}>
+              <ThreadCard
+                person={person(r.author)}
+                label={`${r.author === c.me ? "Your" : `${name(r.author)}'s`} reply`}
+                meta={
+                  <>
+                    <span title={full(r.createdAt)}>{stamp(r.createdAt, entry.date)}</span>
+                    <Edited at={r.editedAt} />
+                  </>
+                }
+                actions={
+                  <>
+                    {!reacted(r.id) && c.reactionsOn(r.id, c.what(r), true)}
+                    {r.author === c.me && editing !== r.id && (
+                      <>
+                        <HeaderButton onClick={() => setEditing(r.id)}>
+                          Edit<span className="sr-only"> your reply</span>
+                        </HeaderButton>
+                        <HeaderButton
+                          disabled={c.busy}
+                          onClick={() =>
+                            void deleteReply(window.confirm.bind(window), () => c.remove(r))
+                          }
+                        >
+                          Delete<span className="sr-only"> your reply</span>
+                        </HeaderButton>
+                      </>
+                    )}
+                  </>
+                }
+                footer={reacted(r.id) && c.reactionsOn(r.id, c.what(r))}
+              >
+                {editing === r.id ? (
+                  <ReplyEditor
+                    reply={r}
+                    group={group}
+                    onDone={() => setEditing(null)}
+                    onSaved={onChanged}
+                  />
+                ) : (
+                  <p className="whitespace-pre-line text-ink-2">
+                    <LinkedText text={r.text} ctx={ctx} />
+                  </p>
+                )}
+              </ThreadCard>
+            </li>
+          ),
+        )}
+        {c.receipts !== "off" && c.seen.length > 0 && (
+          <li className="flex items-center gap-2 pl-1 text-sm text-muted-foreground sm:pl-12">
+            <Eye className="size-4" aria-hidden="true" />
+            Seen by {c.seen.map((r) => name(r.author)).join(", ")}
+          </li>
+        )}
+      </ol>
+
+      <section aria-labelledby={`${id}-comment`} className="flex gap-3">
+        <span className="hidden pt-1 sm:block">
+          <Avatar id={me.gitlabUserId} name={me.name} size={36} />
+        </span>
+        <form
+          className="flex min-w-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!text.trim()) return;
+            void c.add("reply", text).then((ok) => ok && setText(""));
+          }}
+        >
+          <Label id={`${id}-comment`} htmlFor={`${id}-text`} className="font-semibold">
+            {c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
+          </Label>
+          <Textarea
+            id={`${id}-text`}
+            value={text}
+            maxLength={1000}
+            rows={3}
+            placeholder="#12 and !34 link to GitLab; @name asks someone"
+            onChange={(e) => setText(e.target.value)}
+          />
+          {c.error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {c.error}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!c.mine && (c.asking || c.myHelp) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11"
+                aria-pressed={Boolean(c.myHelp)}
+                disabled={c.busy}
+                onClick={() => void (c.myHelp ? c.remove(c.myHelp) : c.add("help"))}
+              >
+                {c.myHelp ? "Helping (undo)" : "I'll help"}
+              </Button>
+            )}
+            {!c.mine && c.seenToggle && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11"
+                aria-pressed={Boolean(c.mySeen)}
+                disabled={c.busy}
+                onClick={c.toggleSeen}
+              >
+                {c.mySeen ? (c.receipts === "auto" ? "Seen ✓ (undo)" : "Seen ✓") : "Seen"}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              size="sm"
+              className="ml-auto min-h-11"
+              disabled={c.busy || !text.trim()}
+            >
+              Comment
+            </Button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

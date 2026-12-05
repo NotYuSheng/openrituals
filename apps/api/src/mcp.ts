@@ -61,6 +61,8 @@ export const MCP_TOOLS: ToolDef[] = [
     path: "/api/v1/standups/responses",
     hint: "Also help, seen and emoji reactions (on the update or, with `on`, a reply).",
   },
+  { name: "edit_my_standup", method: "patch", path: "/api/v1/standups/mine/text" },
+  { name: "edit_standup_reply", method: "patch", path: "/api/v1/standups/responses/{id}" },
   { name: "save_sprint_plan", method: "put", path: "/api/v1/plans" },
   {
     name: "commit_sprint_plan",

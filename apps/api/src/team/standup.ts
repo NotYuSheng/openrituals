@@ -4,6 +4,7 @@ import {
   clip,
   DEFAULT_PATTERN,
   type MergeRequestChoice,
+  mentionsIn,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
@@ -15,10 +16,12 @@ import {
   StandupInputSchema,
   StandupPostedSchema,
   StandupReferencesSchema,
+  StandupReplyEditSchema,
   type StandupResponse,
   StandupResponseInputSchema,
   StandupResponseSchema,
   StandupSchema,
+  StandupTextEditSchema,
   scopesCanWrite,
   sharedProject,
   standupComment,
@@ -128,6 +131,31 @@ const unrespondRoute = createRoute({
     query: z.object({ group: groupParam }),
   },
   responses: { 204: { description: "Removed" }, ...errors },
+});
+
+const editReplyRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/standups/responses/{id}",
+  tags: ["rituals"],
+  summary: "Change the text of your reply (#178)",
+  request: {
+    params: z.object({ id: z.string().min(1) }),
+    query: z.object({ group: groupParam }),
+    body: { required: true, content: { "application/json": { schema: StandupReplyEditSchema } } },
+  },
+  responses: { 200: json(StandupResponseSchema, "The reply as it is now"), ...errors },
+});
+
+const editTextRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/standups/mine/text",
+  tags: ["rituals"],
+  summary: "Change what your update for a day says, on any day (#178); due dates and tickets stay",
+  request: {
+    query: z.object({ group: groupParam, date: z.iso.date() }),
+    body: { required: true, content: { "application/json": { schema: StandupTextEditSchema } } },
+  },
+  responses: { 200: json(StandupSchema, "The update as it is now"), ...errors },
 });
 
 const daysRoute = createRoute({
@@ -823,6 +851,109 @@ export function registerStandupRoutes(
     }
   });
 
+  app.openapi(editReplyRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const { id } = c.req.valid("param");
+    const { text } = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const edited = await stored(
+        availability.store.editStandupReply(team.group.id, id, me.gitlabUserId, text),
+      );
+      if (!edited) {
+        return c.json({ error: "not_found", message: "No such reply of yours" }, 404);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `reply on ${edited.date} edited`);
+      // Someone newly @mentioned hears about it (once: one notification per reply each); someone
+      // the edit took out has theirs withdrawn.
+      const still = mentionsIn(
+        edited.text,
+        team.members.map((m) => m.username),
+      ).flatMap((u) => team.members.filter((m) => m.username === u).map((m) => m.gitlabUserId));
+      await stored(availability.store.dropReplyMentions(edited.id, still));
+      await notifyResponse(availability, team, me, edited, true);
+      return c.json(edited, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(editTextRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      // From that day on: the update itself, and whether a newer one has replaced it.
+      const mine = (
+        await stored(availability.store.standups(team.group.id, date, "9999-12-31"))
+      ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+      const before = mine.find((e) => e.date === date);
+      if (!before || before.notWorking) {
+        return c.json({ error: "not_found", message: "You have no update that day to edit" }, 404);
+      }
+      // A field left out keeps what it says.
+      const input = {
+        done: body.done ?? before.done,
+        next: body.next ?? before.next,
+        blockers: body.blockers ?? before.blockers,
+      };
+      // The same rules as posting (#157, #134).
+      const { standup } = await settingsOf(availability, team);
+      if (standup.requireDoneNext && (!input.done.trim() || !input.next.trim())) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: "Say what got done and what's next (blockers are optional)",
+          },
+          400,
+        );
+      }
+      if (before.rag === "red" && standup.requireHelpOnRed && !input.blockers.trim()) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: `Red needs "What would help" filled in: ${standup.redPrompt}`,
+          },
+          400,
+        );
+      }
+      const saved = await stored(
+        availability.store.editStandupText(team.group.id, me.gitlabUserId, date, input),
+      );
+      if (!saved) {
+        return c.json({ error: "not_found", message: "You have no update that day to edit" }, 404);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `standup ${date} edited`);
+      // Its blockers are the sprint's reported note, as when posting, unless a newer update in
+      // the sprint has said something since (editing an old day mustn't undo today's).
+      const newer = mine.some(
+        (e) => e.date > date && !e.notWorking && e.milestone === saved.milestone,
+      );
+      if (saved.milestone && saved.rag && saved.blockers && !newer) {
+        await stored(
+          availability.store.setReport(team.group.id, saved.milestone, me.gitlabUserId, {
+            level: saved.rag,
+            note: saved.blockers.slice(0, 280),
+          }),
+        );
+      }
+      await notifyMentions(availability, team, me, saved);
+      return c.json(saved, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(unrespondRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -1078,6 +1209,8 @@ async function notifyResponse(
   team: Team,
   actor: Person,
   saved: StandupResponse,
+  /** An edited reply: only people it newly @mentions. */
+  mentionsOnly = false,
 ): Promise<void> {
   try {
     if (saved.kind === "seen") return;
@@ -1089,7 +1222,7 @@ async function notifyResponse(
     // Among everyone: a hidden account's update still has a conversation (#132).
     const owner = team.everyone.find((m) => m.gitlabUserId === saved.owner);
     if (!owner) return;
-    const who = notificationRecipients({
+    const all = notificationRecipients({
       kind: saved.kind,
       author: actor.gitlabUserId,
       owner: saved.owner,
@@ -1098,6 +1231,7 @@ async function notifyResponse(
       earlierRepliers: [...new Set(onThis.filter((x) => x.kind === "reply").map((x) => x.author))],
       people: team.members,
     });
+    const who = mentionsOnly ? new Map([...all].filter(([, k]) => k === "mention")) : all;
     await stored(
       availability.store.addNotifications(
         [...who].map(([recipient, kind]) => ({

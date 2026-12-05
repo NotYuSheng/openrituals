@@ -11,6 +11,7 @@ const reaction = (id: string, author: number, text: string, on: string | null = 
     kind: "reaction",
     text,
     on,
+    editedAt: null,
     createdAt: "2026-11-24T10:00:00Z",
   }) satisfies StandupResponse;
 
