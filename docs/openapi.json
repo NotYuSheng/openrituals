@@ -1927,19 +1927,30 @@
                   "off"
                 ],
                 "description": "For agents' other GitLab changes (plan commits, session decisions and summaries)"
+              },
+              "gitlab_milestone": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "draft",
+                  "off"
+                ],
+                "description": "For agents' new sprints (GitLab milestones, #175)"
               }
             },
             "default": {
               "chat_post": "draft",
               "ticket_comment": "draft",
               "gitlab_issue": "draft",
-              "gitlab_change": "draft"
+              "gitlab_change": "draft",
+              "gitlab_milestone": "draft"
             },
             "required": [
               "chat_post",
               "ticket_comment",
               "gitlab_issue",
-              "gitlab_change"
+              "gitlab_change",
+              "gitlab_milestone"
             ],
             "description": "Per kind of outward write: direct (tokens with write:direct act at once), draft (always waits for approval) or off (agents can't)"
           },
@@ -1956,7 +1967,8 @@
             "chat_post": "draft",
             "ticket_comment": "draft",
             "gitlab_issue": "draft",
-            "gitlab_change": "draft"
+            "gitlab_change": "draft",
+            "gitlab_milestone": "draft"
           },
           "draftExpiryDays": 7
         }
@@ -3377,6 +3389,15 @@
                       "off"
                     ],
                     "description": "For agents' other GitLab changes (plan commits, session decisions and summaries)"
+                  },
+                  "gitlab_milestone": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "draft",
+                      "off"
+                    ],
+                    "description": "For agents' new sprints (GitLab milestones, #175)"
                   }
                 },
                 "additionalProperties": false
@@ -4428,7 +4449,8 @@
           "chat_post",
           "ticket_comment",
           "gitlab_issue",
-          "gitlab_change"
+          "gitlab_change",
+          "gitlab_milestone"
         ]
       },
       "DraftStatus": {
@@ -5384,6 +5406,35 @@
         },
         "required": [
           "results"
+        ]
+      },
+      "NewSprint": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "example": "Sprint 14"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 10000,
+            "default": ""
+          }
+        },
+        "required": [
+          "title",
+          "startDate",
+          "dueDate"
         ]
       },
       "NextRituals": {
@@ -9129,6 +9180,136 @@
           },
           "502": {
             "description": "GitLab could not be reached or returned an error, and nothing cached yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sprints"
+        ],
+        "summary": "Create a sprint: a milestone in the team's GitLab group, as you (#175); from an API token it's drafted for approval unless the team lets agents create sprints at once",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSprint"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created in GitLab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "milestone": {
+                      "$ref": "#/components/schemas/Milestone"
+                    }
+                  },
+                  "required": [
+                    "milestone"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
             "content": {
               "application/json": {
                 "schema": {

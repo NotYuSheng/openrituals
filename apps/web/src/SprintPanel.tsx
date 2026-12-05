@@ -4,6 +4,7 @@ import {
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
   MAX_RANGE_DAYS,
+  type Milestone,
   type MilestonesResponse,
   MilestonesResponseSchema,
   type SprintResponse,
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
 import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
+import { NewSprintButton } from "./NewSprint.js";
 import { useUrlRequest } from "./nav.js";
 import { PlanView } from "./Plan.js";
 import {
@@ -256,6 +258,21 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
           onRefresh={() => loadSprint(true)}
           statusLabels={statusLabels}
           notPeople={notPeople}
+          onSprintCreated={(m) => {
+            // Shown at once (#175): GitLab's list was read again when it was made.
+            setMilestones((l) =>
+              l.kind === "ok"
+                ? {
+                    kind: "ok",
+                    value: {
+                      ...l.value,
+                      milestones: [m, ...l.value.milestones.filter((x) => x.id !== m.id)],
+                    },
+                  }
+                : l,
+            );
+            setMilestone(m.id);
+          }}
         />
       )}
     </section>
@@ -460,6 +477,7 @@ function RoadmapPage({
   onRefresh,
   statusLabels,
   notPeople,
+  onSprintCreated,
 }: {
   group: string;
   milestones: Load<MilestonesResponse>;
@@ -470,6 +488,7 @@ function RoadmapPage({
   onRefresh: () => void;
   statusLabels: StatusLabels;
   notPeople: readonly string[];
+  onSprintCreated: (m: Milestone) => void;
 }) {
   const id = useId();
   const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
@@ -510,6 +529,13 @@ function RoadmapPage({
                 ))}
               </select>
             </div>
+          )}
+          {milestones.kind === "ok" && (
+            <NewSprintButton
+              group={group}
+              milestones={milestones.value.milestones}
+              onCreated={onSprintCreated}
+            />
           )}
           {s?.milestone.webUrl && (
             <Button asChild>

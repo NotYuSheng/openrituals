@@ -380,6 +380,16 @@ the caller, and are POSTs, so each use is in the audit log.
 
 ## Planning
 
+**New sprint** (Roadmap and Planning, #175) creates the next sprint as a milestone in the
+team's GitLab group (`POST /api/v1/milestones`), with the person's own access, so GitLab's
+permissions decide (Reporter or higher) and its refusals are shown in words. The form starts
+from `suggestNextSprint`: the working day after the latest sprint (with both dates) ends, the
+same length, and the next number in its title ("Sprint 14" after "Sprint 13"); everything is
+editable, and dates overlapping another sprint are warned about first (GitLab allows it). The
+milestone list is read again from GitLab, so the sprint shows at once. From an API token it's a
+draft of its own kind, `gitlab_milestone` ("New sprints" in Team settings → Agents), unless the
+team lets agents create sprints at once. Works on GitLab Free (group milestones).
+
 Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open
 tickets and the group's backlog), assignees and dates, and drop order (the last are dropped
 first). Each person's planned work is measured against their available days and the team's

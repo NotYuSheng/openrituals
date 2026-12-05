@@ -39,6 +39,7 @@ import {
   registerDraftRoutes,
 } from "./team/drafts.js";
 import { registerHealthRoutes } from "./team/health.js";
+import { registerNewSprintRoute } from "./team/newsprint.js";
 import { registerNotificationRoutes } from "./team/notifications.js";
 import { registerPlanningRoutes } from "./team/planning.js";
 import { registerPrepRoutes } from "./team/prep.js";
@@ -291,6 +292,7 @@ export function createApp(deps: AppDeps) {
   registerHealthRoutes(app, teamDeps, deps.now);
   registerPlanningRoutes(app, teamDeps, deps.now);
   registerSessionRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
+  registerNewSprintRoute(app, { ...teamDeps, gitlab: deps.gitlab ?? null });
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPrepRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerRefRoutes(

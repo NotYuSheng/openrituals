@@ -359,6 +359,7 @@ export const AGENTS_OFF: Record<DraftKind, string> = {
   ticket_comment: "This team doesn't let agents comment on tickets",
   gitlab_issue: "This team doesn't let agents create GitLab issues",
   gitlab_change: "This team doesn't let agents change GitLab",
+  gitlab_milestone: "This team doesn't let agents create sprints",
 };
 
 /** Saves a draft for the token's person, due to expire after the team's set time. */
@@ -862,7 +863,7 @@ export function registerDraftRoutes(
   });
 }
 
-type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment";
+type GitLabWriteKind = "gitlab_issue" | "gitlab_change" | "ticket_comment" | "gitlab_milestone";
 
 /** The GitLab-changing routes an agent's request is drafted from, and what kind each is. */
 const GITLAB_WRITES: {
@@ -870,6 +871,8 @@ const GITLAB_WRITES: {
   kind: GitLabWriteKind | ((body: Record<string, unknown>) => GitLabWriteKind);
 }[] = [
   { match: /^\/api\/v1\/plans\/commit$/, kind: "gitlab_change" },
+  // A new sprint (#175): a group milestone.
+  { match: /^\/api\/v1\/milestones$/, kind: "gitlab_milestone" },
   // The review's feedback (#236): a new ticket is an issue; a comment is a ticket comment, so
   // the team's setting for agents' comments applies.
   {
@@ -887,6 +890,7 @@ const GITLAB_WRITES: {
 /** Paths the drafting middleware covers, for app.use. */
 export const GITLAB_WRITE_PATHS = [
   "/api/v1/plans/commit",
+  "/api/v1/milestones",
   "/api/v1/sessions/apply",
   "/api/v1/sessions/export",
   "/api/v1/sessions/feedback",
@@ -962,6 +966,18 @@ export async function describeWrite(
       kind,
       title: `Commit the sprint plan to GitLab (${milestoneLabel(milestone)})`,
       preview: lines.join("\n"),
+    };
+  }
+  if (path === "/api/v1/milestones") {
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const start = typeof body.startDate === "string" ? body.startDate : "";
+    const due = typeof body.dueDate === "string" ? body.dueDate : "";
+    if (!title || !start || !due) return null;
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    return {
+      kind,
+      title: `Create sprint ${excerpt(title)} in ${team.group.path}`,
+      preview: [`${start} – ${due}`, description].filter(Boolean).join("\n\n"),
     };
   }
   if (path.endsWith("/sessions/refinement/ready") || path.endsWith("/sessions/refinement/note")) {

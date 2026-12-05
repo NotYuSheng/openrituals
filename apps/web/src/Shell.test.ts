@@ -28,6 +28,7 @@ describe("team rules on Settings", () => {
       { name: "Agents: ticket comments", value: "wait for approval" },
       { name: "Agents: GitLab issues", value: "wait for approval" },
       { name: "Agents: GitLab changes", value: "wait for approval" },
+      { name: "Agents: new sprints", value: "wait for approval" },
       { name: "Drafts expire after", value: "7 days" },
     ]);
   });

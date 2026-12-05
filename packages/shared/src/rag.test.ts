@@ -236,11 +236,13 @@ describe("sprintHealth", () => {
       redLoad: 3,
     });
     // One allowDirect switch before #128 becomes a choice per kind of write.
+    // Kinds added since (#175) start as drafts: the old switch never covered them.
     const all = (mode: string) => ({
       chat_post: mode,
       ticket_comment: mode,
       gitlab_issue: mode,
       gitlab_change: mode,
+      gitlab_milestone: "draft",
     });
     expect(readTeamSettings({ agents: { allowDirect: true } }).settings.agents.writes).toEqual(
       all("direct"),
