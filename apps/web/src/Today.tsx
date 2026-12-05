@@ -28,7 +28,7 @@ import {
   weekdayIndex,
 } from "@openrituals/shared";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -44,7 +44,7 @@ import { openPage, pageHref, pageOf } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { StandupDaysSetting } from "./StandupDays.js";
-import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
+import { type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
   ResponsesForYou,
   responsesForMe,
@@ -809,6 +809,7 @@ function StandupForm({
       {/* Anything beyond the three (#179): optional, full width. */}
       <Field
         label="Notes (optional)"
+        maxLength={5000}
         value={notes}
         onChange={setNotes}
         placeholder="Anything else: a decision, links, a checklist for the team…"
@@ -959,7 +960,9 @@ function Field({
   hintId,
   required = false,
   ctx,
+  maxLength,
 }: {
+  maxLength?: number;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -996,6 +999,7 @@ function Field({
           groupPath={group}
           describedBy={hintId}
           required={required}
+          {...(maxLength && { maxLength })}
         />
       </WritePreview>
     </div>

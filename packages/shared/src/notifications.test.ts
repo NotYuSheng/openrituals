@@ -77,3 +77,13 @@ describe("clip (#173)", () => {
     expect(clip("short")).toBe("short");
   });
 });
+
+describe("mentions Markdown leaves alone (#179)", () => {
+  it("skips a link's label and ~~~ and indented code, as the page does", () => {
+    const people = [{ gitlabUserId: 1, username: "alex" }];
+    expect(updateMentions(["See [@alex's doc](https://example.com)"], 9, people)).toEqual([]);
+    expect(updateMentions(["~~~\n@alex\n~~~"], 9, people)).toEqual([]);
+    expect(updateMentions(["Before\n\n    @alex in code"], 9, people)).toEqual([]);
+    expect(updateMentions(["Ask @alex"], 9, people)).toHaveLength(1);
+  });
+});

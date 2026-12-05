@@ -196,6 +196,8 @@ function UpdateEditor({
               onChange={set}
               choices={[]}
               groupPath={group}
+              // Notes take more than the three fields (#179).
+              maxLength={i === 3 ? 5000 : 2000}
             />
           </WritePreview>
         </div>

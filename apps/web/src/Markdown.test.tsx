@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Markdown } from "./Markdown.js";
+import { Markdown, WritePreview } from "./Markdown.js";
 
 const ctx = {
   gitlabUrl: "https://gitlab.example.com",
@@ -45,5 +45,28 @@ describe("Markdown in standups (#179)", () => {
       '<a href="https://example.com/c.png"',
     );
     expect(html("one\ntwo")).toContain("<br/>");
+  });
+
+  it("leaves ~ alone, shows checklists in words, keeps footnotes on the page", () => {
+    expect(html("~2h review, ~1h tests")).not.toContain("<del>");
+    expect(html("~~gone~~")).toContain("<del>");
+    const list = html("- [ ] book room\n- [x] send agenda");
+    expect(list).not.toContain("<input");
+    expect(list).toContain("To do: ");
+    expect(list).toContain("Done: ");
+    const fn = html("Ship Friday[^1]\n\n[^1]: after QA");
+    expect(fn).toMatch(/<a href="#[^"]*fn-1"[^>]*>/);
+    expect(fn).not.toMatch(/<a href="#[^"]*"[^>]*target="_blank"/);
+  });
+
+  it("has both tab panels, so each tab names one that exists", () => {
+    const out = renderToStaticMarkup(
+      <WritePreview value="x" ctx={ctx} label="Notes">
+        <textarea />
+      </WritePreview>,
+    );
+    for (const m of out.matchAll(/aria-controls="([^"]+)"/g)) {
+      expect(out).toContain(`id="${m[1]}"`);
+    }
   });
 });

@@ -41,8 +41,11 @@ const MENTION = /(?<![\w.@/])@([A-Za-z0-9_][\w.-]*[\w-]|[A-Za-z0-9_])/g;
 // A reference: an optional project path, then # or !, then digits; not inside a word, an
 // HTML entity (&#12;) or a path like a/b#c.
 const REF = /(?<![\w/&.-])((?:[\w.-]+\/)*[\w.-]+)?([#!])(\d+)(?![\w-])/g;
-// Spans left as written: fenced ```code``` blocks, `code` and URLs.
-const PROTECTED = /```[\s\S]*?```|`[^`\n]*`|https?:\/\/\S+/g;
+// Spans left as written, as Markdown leaves them (#179): fenced ``` and ~~~ code blocks,
+// indented code (after a blank line), `code`, a Markdown link (its label is already a link) and
+// URLs.
+const PROTECTED =
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*\)|https?:\/\/\S+/g;
 
 /** The project a picked-ticket list shares, if exactly one. */
 export function sharedProject(refs: readonly string[]): string | null {

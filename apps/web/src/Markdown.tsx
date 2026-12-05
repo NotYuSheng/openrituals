@@ -51,11 +51,17 @@ export const MARKDOWN_HINT =
  * images are links (no images loaded from elsewhere).
  */
 const COMPONENTS: Components = {
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener" className={link}>
-      {children}
-    </a>
-  ),
+  // In-page links (footnotes) stay in the tab and keep their ids; others open a new tab.
+  a: ({ href, children, node: _, ...rest }) =>
+    href?.startsWith("#") ? (
+      <a href={href} {...rest} className={link}>
+        {children}
+      </a>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer noopener" className={link}>
+        {children}
+      </a>
+    ),
   img: ({ src, alt }) =>
     typeof src === "string" ? (
       <a href={src} target="_blank" rel="noreferrer noopener" className={link}>
@@ -63,7 +69,24 @@ const COMPONENTS: Components = {
       </a>
     ) : null,
   p: ({ children }) => <p>{children}</p>,
-  ul: ({ children }) => <ul className="list-disc pl-5">{children}</ul>,
+  // A checklist has its own marks, not bullets.
+  ul: ({ children, className }) => (
+    <ul
+      className={
+        className?.includes("contains-task-list") ? "flex flex-col gap-0.5" : "list-disc pl-5"
+      }
+    >
+      {children}
+    </ul>
+  ),
+  // A checklist item says whether it's done, in words for screen readers (not a dead checkbox).
+  input: ({ checked, type }) =>
+    type === "checkbox" ? (
+      <span className="mr-1.5 inline-block w-4 text-center" title={checked ? "Done" : "To do"}>
+        <span aria-hidden="true">{checked ? "☑" : "☐"}</span>
+        <span className="sr-only">{checked ? "Done: " : "To do: "}</span>
+      </span>
+    ) : null,
   ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
   blockquote: ({ children }) => (
     <blockquote className="border-l-4 border-border pl-3 text-muted-foreground">
@@ -88,7 +111,12 @@ const COMPONENTS: Components = {
     </div>
   ),
   h1: ({ children }) => <p className="font-semibold">{children}</p>,
-  h2: ({ children }) => <p className="font-semibold">{children}</p>,
+  // The footnotes' own heading is for screen readers only (it carries sr-only); keep it so.
+  h2: ({ children, className, id }) => (
+    <p id={id} className={cn("font-semibold", className)}>
+      {children}
+    </p>
+  ),
   h3: ({ children }) => <p className="font-semibold">{children}</p>,
   h4: ({ children }) => <p className="font-semibold">{children}</p>,
   h5: ({ children }) => <p className="font-semibold">{children}</p>,
@@ -106,14 +134,18 @@ export function Markdown({
   ctx: RefContext;
   className?: string;
 }): ReactNode {
+  // Footnote ids are this block's own, so two updates on a page never jump into each other.
+  const prefix = `${useId().replace(/:/g, "")}-`;
   return (
     <div className={cn("flex flex-col gap-1.5 break-words", className)}>
       <ReactMarkdown
         remarkPlugins={[
-          remarkGfm,
+          // Only ~~two~~ strikes through: people write "~2h" to mean about.
+          [remarkGfm, { singleTilde: false }],
           remarkBreaks,
           () => (tree) => linkRefsInTree(tree as MdNode, ctx),
         ]}
+        remarkRehypeOptions={{ clobberPrefix: prefix }}
         components={COMPONENTS}
       >
         {text}
@@ -194,21 +226,22 @@ export function WritePreview({
       >
         {children}
       </div>
-      {tab === "preview" && (
-        <div
-          role="tabpanel"
-          id={`${id}-preview`}
-          aria-labelledby={`${id}-preview-tab`}
-          tabIndex={0}
-          className="min-h-16 rounded-md border border-input px-3 py-2 text-sm"
-        >
-          {value.trim() ? (
+      {/* Always there (the tab names it); only drawn while it's chosen. */}
+      <div
+        role="tabpanel"
+        id={`${id}-preview`}
+        aria-labelledby={`${id}-preview-tab`}
+        hidden={tab !== "preview"}
+        tabIndex={0}
+        className="min-h-16 rounded-md border border-input px-3 py-2 text-sm"
+      >
+        {tab === "preview" &&
+          (value.trim() ? (
             <Markdown text={value} ctx={ctx} />
           ) : (
             <p className="text-muted-foreground">Nothing to preview.</p>
-          )}
-        </div>
-      )}
+          ))}
+      </div>
     </div>
   );
 }

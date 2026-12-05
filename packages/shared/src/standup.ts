@@ -263,6 +263,40 @@ export function commentSafe(text: string): string {
 export const helpLabel = (rag: Standup["rag"]) =>
   rag === "amber" || rag === "red" ? "What would help" : "Blockers";
 
+/**
+ * Markdown with each line that starts with `/` escaped, so GitLab can't read it as a quick action,
+ * except inside code blocks (where GitLab doesn't run them and `\/` would show).
+ */
+export function noQuickActions(markdown: string): string {
+  let fence: string | null = null;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const open = /^\s*(```|~~~)/.exec(line)?.[1];
+      if (open) {
+        fence = fence === open ? null : (fence ?? open);
+        return line;
+      }
+      return fence ? line : line.replace(/^(\s*)\//, "$1\\/");
+    })
+    .join("\n");
+}
+
+/**
+ * Basic Markdown in Slack's mrkdwn (#179): **bold** and __bold__ as *bold*, *italic* as _italic_,
+ * ~~struck~~ as ~struck~, [text](https://…) as <https://…|text>, and headings as bold lines.
+ * Run on text that's already chat-safe (& < > escaped).
+ */
+export function markdownToMrkdwn(text: string): string {
+  return text
+    .replace(/^#{1,6}\s+(.+)$/gm, "\u0000$1\u0000")
+    .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, a, b) => `\u0000${a ?? b}\u0000`)
+    .replace(/(?<![*\w])\*([^*\n]+)\*(?![*\w])/g, "_$1_")
+    .replace(/~~([^~\n]+)~~/g, "~$1~")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s|]+)\)/g, "<$2|$1>")
+    .replace(/\u0000/g, "*");
+}
+
 /** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking"> & {
@@ -281,10 +315,10 @@ export function standupDigest(
       ? linkRefs(t, refs)
           .map((p) => {
             const url = p.ref?.url ?? p.mention?.url;
-            return url ? `<${url}|${chatSafe(p.text)}>` : chatSafe(p.text);
+            return url ? `<${url}|${chatSafe(p.text)}>` : markdownToMrkdwn(chatSafe(p.text));
           })
           .join("")
-      : chatSafe(t);
+      : markdownToMrkdwn(chatSafe(t));
   const lines = [`*${name}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
   // Amber or red: what would help comes first, so whoever can help sees it (#134).
   const ask = s.blockers && (s.rag === "amber" || s.rag === "red");
@@ -308,7 +342,7 @@ export function standupComment(
   if (s.blockers) lines.push(`- **${helpLabel(s.rag)}:** ${commentSafe(s.blockers)}`);
   if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
   // Notes are Markdown already: kept as a block of their own (#179).
-  if (s.notes) lines.push("", "**Notes**", "", s.notes.replace(/^(\s*)\//gm, "$1\\/"));
+  if (s.notes) lines.push("", "**Notes**", "", noQuickActions(s.notes));
   lines.push("", "_Posted from OpenRituals_");
   return lines.join("\n");
 }
