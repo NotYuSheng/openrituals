@@ -5,7 +5,7 @@ import {
   StandupSchema,
   zonedNow,
 } from "@openrituals/shared";
-import { Eye, EyeOff, HandHelping } from "lucide-react";
+import { Eye, EyeOff, HandHelping, Pencil, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -142,6 +142,37 @@ function HeaderButton({
       onClick={onClick}
     >
       {children}
+    </Button>
+  );
+}
+
+/**
+ * Edit or Delete on a card (#223): an icon like React's, named for screen readers and shown
+ * as a tooltip.
+ */
+function IconAction({
+  icon: Icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: typeof Pencil;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      title={label}
+      className="h-auto min-h-11 min-w-11 rounded-full px-2.5 text-muted-foreground"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon aria-hidden="true" />
+      <span className="sr-only">{label}</span>
     </Button>
   );
 }
@@ -418,12 +449,17 @@ export function UpdateThread({
                 {!reacted(null) && c.reactionsOn(null, `${c.owner} update`, true)}
                 {c.mine && editing !== "update" && (
                   <>
-                    <HeaderButton onClick={() => setEditing("update")}>
-                      Edit<span className="sr-only"> your update</span>
-                    </HeaderButton>
-                    <HeaderButton onClick={() => void removeUpdate()} disabled={deleting}>
-                      Delete<span className="sr-only"> your update</span>
-                    </HeaderButton>
+                    <IconAction
+                      icon={Pencil}
+                      label="Edit your update"
+                      onClick={() => setEditing("update")}
+                    />
+                    <IconAction
+                      icon={Trash2}
+                      label="Delete your update"
+                      onClick={() => void removeUpdate()}
+                      disabled={deleting}
+                    />
                   </>
                 )}
               </>
@@ -512,17 +548,19 @@ export function UpdateThread({
                     {!reacted(r.id) && c.reactionsOn(r.id, c.what(r), true)}
                     {r.author === c.me && editing !== r.id && (
                       <>
-                        <HeaderButton onClick={() => setEditing(r.id)}>
-                          Edit<span className="sr-only"> your reply</span>
-                        </HeaderButton>
-                        <HeaderButton
+                        <IconAction
+                          icon={Pencil}
+                          label="Edit your reply"
+                          onClick={() => setEditing(r.id)}
+                        />
+                        <IconAction
+                          icon={Trash2}
+                          label="Delete your reply"
                           disabled={c.busy}
                           onClick={() =>
                             void deleteReply(window.confirm.bind(window), () => c.remove(r))
                           }
-                        >
-                          Delete<span className="sr-only"> your reply</span>
-                        </HeaderButton>
+                        />
                       </>
                     )}
                   </>
