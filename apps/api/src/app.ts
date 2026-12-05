@@ -142,6 +142,8 @@ export function createApp(deps: AppDeps) {
     ? (deps.gitlab ?? new GitLabClient(auth.oauth, auth.sessions, deps.fetch))
     : null;
 
+  // Public and first: an agent with a bad token can still read how to get a good one (#34).
+  registerLlmsRoute(app as never);
   // Before sign-in, so writes the sign-in middleware refuses are recorded too (#32).
   const audit = deps.audit ?? new MemoryAuditStore();
   const availabilityForAudit = deps.availability;
@@ -315,7 +317,6 @@ export function createApp(deps: AppDeps) {
     info: { title: "OpenRituals API", version: deps.version, license: { name: "AGPL-3.0-only" } },
   });
   app.get("/docs", swaggerUI({ url: "/openapi.json" }));
-  registerLlmsRoute(app as never);
 
   return app;
 }

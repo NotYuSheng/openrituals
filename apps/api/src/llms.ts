@@ -23,11 +23,15 @@ const INTRO = `# OpenRituals
   with GET /api/v1/groups. Sprints are GitLab milestones: GET /api/v1/milestones?group=...
 - Dates are YYYY-MM-DD. Pass \`today=\` (your local date) where offered, so "today" is yours.
 - Writes that reach people or GitLab (chat posts, ticket comments, issues, plan commits,
-  session decisions) usually become **drafts**: the API answers 202 with the draft, and your
-  person approves it in their Inbox. Whether a kind goes at once, waits for approval or isn't
-  allowed is the team's choice (Team settings -> Agents). Don't retry a 202: it's waiting.
-- Some settings change only from a signed-in browser (403 \`browser_only\`): agent permissions,
-  members, standup and ritual settings, approving drafts, tokens.
+  session decisions) usually become **drafts** that your person approves in their Inbox.
+  GitLab changes (plan commits, session apply/export, retro issues) answer 202 with the
+  draft; a standup's sharing answers 200 with a \`draftId\` in each share result. A draft is
+  waiting, not sent: don't retry it or report it as done. Whether a kind goes at once, waits
+  for approval or isn't allowed is the team's choice (Team settings -> Agents).
+- Anything that hands out access or changes how the team works is for a person in a browser:
+  a token gets 403 \`browser_only\` (making tokens, approving drafts, calendar feed links,
+  push reminders, sign-out, team settings for agents, members, standups and cadence, someone
+  else's standup days).
 - Errors are JSON: \`{"error": "...", "message": "..."}\`; the message is meant for people.
 - Every write is in the team's audit log (who, which token, what, outcome).
 `;

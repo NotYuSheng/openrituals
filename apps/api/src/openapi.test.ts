@@ -24,6 +24,11 @@ describe("/llms.txt (#34)", () => {
     expect(text).toContain("Authorization: Bearer");
     expect(text).toContain("### Mid-sprint check");
     expect(text).toContain("### Standup digest for a lead");
+    // Public, even with a bad token: that's when an agent needs it most.
+    const bad = await app.request("/llms.txt", {
+      headers: { authorization: "Bearer or_pat_nope" },
+    });
+    expect(bad.status).toBe(200);
     const spec = (await (await app.request("/openapi.json")).json()) as {
       paths: Record<string, Record<string, unknown>>;
     };
