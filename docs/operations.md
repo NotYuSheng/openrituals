@@ -13,8 +13,7 @@ time (a Postgres advisory lock), so several workers are safe.
 ## Backups
 
 Back up the Postgres database (`pg_dump`); it's the only data OpenRituals keeps. Tickets,
-milestones and people live in GitLab. The GitLab cache table can always be emptied: it's
-rebuilt from GitLab.
+milestones and people live in GitLab.
 
 ## Upgrades
 
@@ -41,4 +40,3 @@ the workflow by hand with `push` unticked.
   "unreachable"` while Postgres is down or migrations haven't finished.
 - `GET /api/v1/meta`: version, GitLab URL, and whether sign-in is configured.
 - Logs go to stdout.
-- Data to back up: the Postgres database only.

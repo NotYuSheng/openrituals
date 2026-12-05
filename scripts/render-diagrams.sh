@@ -16,7 +16,7 @@ DIR="$ROOT/docs"
 render() {
   local out="$1"
   docker run --rm --network none -u "$(id -u):$(id -g)" -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
-    -v "$out:/w" "$IMAGE" -tsvg /w/*.puml >/dev/null
+    -v "$out:/w" "$IMAGE" -tsvg '/w/*.puml' >/dev/null
 }
 
 if [[ "${1:-}" == "--check" ]]; then
@@ -30,6 +30,14 @@ if [[ "${1:-}" == "--check" ]]; then
     name="$(basename "$svg")"
     if ! cmp -s "$svg" "$DIR/$name"; then
       echo "stale: docs/$name doesn't match its .puml"
+      stale=1
+    fi
+  done
+  # A diagram whose source was renamed or removed mustn't linger.
+  for svg in "$DIR"/*.svg; do
+    [ -e "$svg" ] || continue
+    if [ ! -e "${svg%.svg}.puml" ]; then
+      echo "orphaned: docs/$(basename "$svg") has no .puml"
       stale=1
     fi
   done

@@ -266,13 +266,13 @@ More in [Architecture](docs/architecture.md) and the [decisions](docs/decisions/
 The full documentation is at **[notyusheng.github.io/openrituals](https://notyusheng.github.io/openrituals/)**:
 
 - **Getting started:** [quick start](https://notyusheng.github.io/openrituals/quick-start.html), [self-hosting](https://notyusheng.github.io/openrituals/self-hosting.html)
-- **Rituals:** [how to run each ritual](https://notyusheng.github.io/openrituals/rituals/index.html)
+- **Rituals:** [the rituals and how each works](https://notyusheng.github.io/openrituals/rituals/index.html)
 - **Configuration:** [environment variables](https://notyusheng.github.io/openrituals/configuration.html), [GitLab sign-in](https://notyusheng.github.io/openrituals/setup-gitlab-oauth.html), [LLM assistance](https://notyusheng.github.io/openrituals/llm.html), [push](https://notyusheng.github.io/openrituals/push.html), [team settings](https://notyusheng.github.io/openrituals/team-settings.html)
 - **Agents:** [agents and MCP](https://notyusheng.github.io/openrituals/agents.html), [the API](https://notyusheng.github.io/openrituals/api.html)
 - **Operations:** [the worker, backups, upgrades](https://notyusheng.github.io/openrituals/operations.html)
 - **How it works:** [architecture](https://notyusheng.github.io/openrituals/architecture.html), [roadmap](https://notyusheng.github.io/openrituals/roadmap.html)
 
-The pages are Markdown in [`docs/`](docs/), so they read on GitHub too.
+The pages are Markdown in [`docs/`](docs/), so they read on GitHub too (start at [`docs/README.md`](docs/README.md)).
 
 The REST API is described at `/docs` on a running instance, and in [`docs/openapi.json`](docs/openapi.json).
 

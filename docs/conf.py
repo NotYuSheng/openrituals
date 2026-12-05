@@ -9,10 +9,11 @@ source_suffix = {".md": "markdown"}
 root_doc = "index"
 
 # Not pages: images and data the pages use, and folders kept for the repository.
-exclude_patterns = ["_build", "readme", "screenshots", "Thumbs.db", ".DS_Store"]
+# README.md is the contents for browsing docs/ on GitHub; the site's own is index.md.
+exclude_patterns = ["_build", "README.md", "readme", "screenshots", "Thumbs.db", ".DS_Store"]
 
 myst_enable_extensions = ["colon_fence", "deflist"]
-# Headings get anchors, so links like self-hosting.md#upgrades work as on GitHub.
+# Headings get anchors, so links like operations.md#upgrades work as on GitHub.
 myst_heading_anchors = 4
 
 html_baseurl = "https://notyusheng.github.io/openrituals/"

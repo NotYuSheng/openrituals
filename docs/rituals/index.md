@@ -1,8 +1,9 @@
 # Rituals
 
-OpenRituals runs a sprint's rituals around the GitLab tickets you already have. Each ritual has
-a guide: what it's for, who comes, how long, how to run it step by step in OpenRituals, what
-good looks like, and the common pitfalls.
+OpenRituals runs a sprint's rituals around the GitLab tickets you already have. A guide for each
+ritual is on its way (what it's for, who comes, how long, how to run it step by step in
+OpenRituals, what good looks like, and the common pitfalls). Until then, each links to how it
+works in OpenRituals.
 
 - **Standup:** a short written update each working day. See [Standups](../architecture.md#standups).
 - **Sprint health:** where the sprint stands, person by person. See
