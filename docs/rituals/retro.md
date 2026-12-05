@@ -15,7 +15,10 @@ actions that come out of it, and checking next time that they happened.
 ## Before you start
 
 Write your cards beforehand (it's on the [prep checklist](../architecture.md#getting-ready-for-the-next-ritual)
-on Today), so the time together is spent on what matters, not on writing.
+on Today), so the time together is spent on what matters, not on writing. Not sure where to start? The write step
+has a few prompts for each column, and if your team turned on assistance for retros, **Help me
+write my notes** drafts cards from your own standups and tickets: only you see them, and you
+edit, add or discard each one.
 
 ## Running it in OpenRituals
 

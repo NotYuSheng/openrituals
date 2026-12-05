@@ -3401,6 +3401,7 @@ describe("ritual assistance (#145)", () => {
       problem: null,
       planning: false,
       standups: false,
+      retros: false,
       includeNames: false,
     });
     const { as } = await setup({ llm: fake("{}").llm });
@@ -3548,6 +3549,58 @@ describe("ritual assistance (#145)", () => {
     // A model that fails: a clear error, nothing else.
     reply = "not json at all";
     expect((await tidy({ done: "x" })).status).toBe(502);
+  });
+
+  it("drafts a person's own retro notes from their sprint, for them alone (#237)", async () => {
+    const reply =
+      '{"keep":["Shipped core#1 with Person 2\'s review"],"change":["Waited on review"],"try":[]}';
+    const model = fake(reply);
+    const { as } = await setup({ llm: model.llm });
+    const retro = (
+      await (
+        await as("jordan").send("POST", "/api/v1/retros?group=my-team", {
+          milestone: "gid://gitlab/Milestone/1",
+        })
+      ).json()
+    ).retro as { id: string };
+    const notes = () =>
+      as("sam").send("POST", `/api/v1/assist/retro/notes?group=my-team&retro=${retro.id}`, {});
+    // Off until the team turns it on for retros.
+    expect((await notes()).status).toBe(403);
+    await on(as, { retros: true });
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Parser",
+      next: "Retries",
+      blockers: "Review from @jordan",
+      rag: "amber",
+      tickets: ["my-team/core#1"],
+    });
+    await as("alex").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Alex's secret work",
+      next: "",
+      blockers: "",
+      rag: "green",
+      tickets: [],
+    });
+    const res = await notes();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.keep).toHaveLength(1);
+    expect(body.change).toEqual(["Waited on review"]);
+    // Only Sam's own: their standup and tickets, never Alex's; names aliased by default.
+    expect(body.sent).toContain("my-team/core#1");
+    expect(body.sent).toContain("Parser");
+    expect(body.sent).not.toContain("Alex's secret work");
+    expect(body.sent).not.toContain("@jordan");
+    expect(model.sent.at(-1)).toContain(body.sent);
+    // A retro that isn't there says so (the retro route's own answer).
+    expect(
+      (await as("sam").send("POST", "/api/v1/assist/retro/notes?group=my-team&retro=nope", {}))
+        .status,
+    ).toBe(404);
+    // Nothing was posted for them.
+    const view = await (await as("sam").get(`/api/v1/retros/${retro.id}?group=my-team`)).json();
+    expect(view.cards).toEqual([]);
   });
 });
 

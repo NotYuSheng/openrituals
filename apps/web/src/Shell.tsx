@@ -80,7 +80,11 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     {
       name: "Assistance (LLM)",
       value:
-        [s.assist.planning && "planning", s.assist.standups && "standups"]
+        [
+          s.assist.planning && "planning",
+          s.assist.standups && "standups",
+          s.assist.retros && "retros",
+        ]
           .filter(Boolean)
           .join(", ") || "off",
     },

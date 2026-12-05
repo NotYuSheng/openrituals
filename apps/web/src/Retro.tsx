@@ -19,6 +19,7 @@ import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
+import { RetroHelp } from "./RetroHelp.js";
 
 /** Seconds left on a timer, or null when there's none. */
 export function secondsLeft(endsAt: string | null, now: number): number | null {
@@ -300,7 +301,7 @@ function Board({ group, id }: { group: string; id: string }) {
       )}
 
       {s.retro.phase === "last_actions" && <LastActions s={s} />}
-      {s.retro.phase === "write" && <Write s={s} act={act} />}
+      {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
       {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
         <Columns s={s} act={act} busy={busy} />
       )}
@@ -361,10 +362,17 @@ function LastActions({ s }: { s: RetroState }) {
   );
 }
 
-function Write({ s, act }: { s: RetroState; act: Act }) {
+function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
   const [factColumn, setFactColumn] = useState<RetroColumn>("change");
   return (
     <>
+      <RetroHelp
+        group={group}
+        retro={s.retro.id}
+        onAdd={(column, text) =>
+          act("POST", "/cards", { column, text, named: !s.retro.hideAuthors })
+        }
+      />
       <p className="text-sm text-muted-foreground">
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
         cards appear when voting starts; {s.writers}{" "}
