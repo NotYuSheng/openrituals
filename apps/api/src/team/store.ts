@@ -6,6 +6,8 @@ import {
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
+  type Notification,
+  type NotificationKind,
   type PlanItemInput,
   planTypeMerge,
   type RagLevel,
@@ -35,6 +37,26 @@ export class MissingReplyError extends Error {
     super("No such reply on that update");
   }
 }
+
+/** A notification to store (#173). */
+export interface NewNotification {
+  groupId: number;
+  groupPath: string;
+  recipient: number;
+  kind: NotificationKind;
+  actor: { gitlabUserId: number; name: string };
+  owner: { gitlabUserId: number; username: string; name: string };
+  date: string;
+  /** The response it's about; null for a mention in the update itself. */
+  responseId: string | null;
+  onReply: boolean;
+  text: string;
+}
+
+export type NotificationsWhich =
+  | { ids: readonly string[] }
+  | { all: true }
+  | { update: { groupId: number; owner: number; date: string } };
 
 export class UnknownTypeError extends Error {
   constructor(readonly kind: string) {
@@ -122,6 +144,24 @@ export interface AvailabilityStore {
   ): Promise<StandupResponse | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
+  /** Adds notifications (#173); one per person per response, an update's mention once a day. */
+  addNotifications(list: readonly NewNotification[]): Promise<void>;
+  /** Someone's notifications in every team, newest first. */
+  notifications(recipient: number, limit: number): Promise<Notification[]>;
+  /** How many of someone's notifications are unread. */
+  unreadNotifications(recipient: number): Promise<number>;
+  /**
+   * Withdraws an update's mention notifications from people it no longer mentions (an edit
+   * took them out, or the day became not working).
+   */
+  dropUpdateMentions(
+    groupId: number,
+    owner: number,
+    date: string,
+    keep: readonly number[],
+  ): Promise<void>;
+  /** Marks someone's notifications read: these, all, or all about one update. */
+  readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
   /** Saves (or replaces) someone's standup for a day. */
   saveStandup(groupId: number, s: Omit<Standup, "updatedAt">): Promise<Standup>;
   /** A person's calendar feeds in a group, newest first. */
@@ -276,6 +316,41 @@ const fromPushRow = (r: PushRow): StoredPush => ({
   standupTime: r.standup_time,
   timeZone: r.time_zone,
   lastRemindedOn: r.last_reminded_on,
+});
+
+interface NotificationRow {
+  id: string;
+  group_path: string;
+  kind: NotificationKind;
+  actor_id: string;
+  actor_name: string;
+  owner_id: string;
+  owner_username: string;
+  owner_name: string;
+  date: string;
+  response_id: string | null;
+  on_reply: boolean;
+  text: string;
+  created_at: Date;
+  read_at: Date | null;
+}
+
+const fromNotificationRow = (r: NotificationRow): Notification => ({
+  id: r.id,
+  kind: r.kind,
+  group: r.group_path,
+  actor: { gitlabUserId: Number(r.actor_id), name: r.actor_name },
+  update: {
+    gitlabUserId: Number(r.owner_id),
+    username: r.owner_username,
+    name: r.owner_name,
+    date: r.date,
+  },
+  onReply: r.on_reply,
+  inReply: r.response_id !== null,
+  text: r.text,
+  createdAt: r.created_at.toISOString(),
+  read: r.read_at !== null,
 });
 
 const PUSH_COLUMNS = `id, gitlab_user_id, group_id, group_path, scope, endpoint, p256dh, auth,
@@ -793,6 +868,63 @@ export class PgAvailabilityStore implements AvailabilityStore {
       throw err;
     }
     return row ? { ...r, id: row.id, createdAt: row.created_at.toISOString() } : null;
+  }
+
+  async addNotifications(list: readonly NewNotification[]) {
+    for (const n of list) {
+      // A response deleted meanwhile takes its notifications with it, so none to add.
+      await this.sql`
+        insert into notifications (group_id, group_path, recipient_id, kind, actor_id, actor_name,
+          owner_id, owner_username, owner_name, date, response_id, on_reply, text)
+        select ${n.groupId}, ${n.groupPath}, ${n.recipient}, ${n.kind}, ${n.actor.gitlabUserId},
+          ${n.actor.name}, ${n.owner.gitlabUserId}, ${n.owner.username}, ${n.owner.name},
+          ${n.date}::date, ${n.responseId}::uuid, ${n.onReply}, ${n.text}
+        where ${n.responseId}::uuid is null
+          or exists (select 1 from standup_responses where id = ${n.responseId}::uuid)
+        on conflict do nothing`;
+    }
+  }
+
+  async dropUpdateMentions(groupId: number, owner: number, date: string, keep: readonly number[]) {
+    await this.sql`
+      delete from notifications
+      where group_id = ${groupId} and owner_id = ${owner} and date = ${date}::date
+        and response_id is null and not (recipient_id = any(${keep as number[]}::bigint[]))`;
+  }
+
+  async notifications(recipient: number, limit: number) {
+    const rows = await this.sql<NotificationRow[]>`
+      select id, group_path, kind, actor_id, actor_name, owner_id, owner_username, owner_name,
+        date::text as date, response_id, on_reply, text, created_at, read_at
+      from notifications where recipient_id = ${recipient}
+      order by created_at desc, id limit ${limit}`;
+    return rows.map(fromNotificationRow);
+  }
+
+  async unreadNotifications(recipient: number) {
+    const [row] = await this.sql<{ n: string }[]>`
+      select count(*) as n from notifications
+      where recipient_id = ${recipient} and read_at is null`;
+    return Number(row?.n ?? 0);
+  }
+
+  async readNotifications(recipient: number, which: NotificationsWhich) {
+    const res =
+      "ids" in which
+        ? await this.sql`
+            update notifications set read_at = now()
+            where recipient_id = ${recipient} and read_at is null
+              and id = any(${which.ids.filter((id) => UUID.test(id))}::uuid[])`
+        : "all" in which
+          ? await this.sql`
+              update notifications set read_at = now()
+              where recipient_id = ${recipient} and read_at is null`
+          : await this.sql`
+              update notifications set read_at = now()
+              where recipient_id = ${recipient} and read_at is null
+                and group_id = ${which.update.groupId}
+                and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
+    return res.count;
   }
 
   async deleteStandupResponse(groupId: number, id: string, author: number) {
@@ -1393,15 +1525,108 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     this.#responses.push({ ...saved, groupId });
     return saved;
   }
+  readonly #notifications: (NewNotification & {
+    id: string;
+    createdAt: string;
+    read: boolean;
+  })[] = [];
+  async addNotifications(list: readonly NewNotification[]) {
+    for (const n of list) {
+      if (n.responseId && !this.#responses.some((r) => r.id === n.responseId)) continue;
+      const dupe = this.#notifications.some(
+        (x) =>
+          x.recipient === n.recipient &&
+          (n.responseId
+            ? x.responseId === n.responseId
+            : x.responseId === null &&
+              x.groupId === n.groupId &&
+              x.owner.gitlabUserId === n.owner.gitlabUserId &&
+              x.date === n.date),
+      );
+      if (dupe) continue;
+      // Strictly increasing, so newest-first is stable within one millisecond.
+      const last = this.#notifications.at(-1)?.createdAt;
+      const now = new Date().toISOString();
+      const createdAt = last && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
+      this.#notifications.push({ ...n, id: crypto.randomUUID(), createdAt, read: false });
+    }
+  }
+  async notifications(recipient: number, limit: number) {
+    return this.#notifications
+      .filter((n) => n.recipient === recipient)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit)
+      .map(
+        (n): Notification => ({
+          id: n.id,
+          kind: n.kind,
+          group: n.groupPath,
+          actor: { ...n.actor },
+          update: { ...n.owner, date: n.date },
+          onReply: n.onReply,
+          inReply: n.responseId !== null,
+          text: n.text,
+          createdAt: n.createdAt,
+          read: n.read,
+        }),
+      );
+  }
+  async dropUpdateMentions(groupId: number, owner: number, date: string, keep: readonly number[]) {
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      const n = this.#notifications[j];
+      if (
+        n &&
+        n.responseId === null &&
+        n.groupId === groupId &&
+        n.owner.gitlabUserId === owner &&
+        n.date === date &&
+        !keep.includes(n.recipient)
+      ) {
+        this.#notifications.splice(j, 1);
+      }
+    }
+  }
+  async unreadNotifications(recipient: number) {
+    return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
+  }
+  async readNotifications(recipient: number, which: NotificationsWhich) {
+    let count = 0;
+    for (const n of this.#notifications) {
+      if (n.recipient !== recipient || n.read) continue;
+      const hit =
+        "ids" in which
+          ? which.ids.includes(n.id)
+          : "all" in which
+            ? true
+            : n.groupId === which.update.groupId &&
+              n.owner.gitlabUserId === which.update.owner &&
+              n.date === which.update.date;
+      if (hit) {
+        n.read = true;
+        count++;
+      }
+    }
+    return count;
+  }
   async deleteStandupResponse(groupId: number, id: string, author: number) {
     const i = this.#responses.findIndex(
       (x) => x.id === id && x.groupId === groupId && x.author === author,
     );
     if (i < 0) return false;
     const [gone] = this.#responses.splice(i, 1);
-    // Its reactions go with it, as in Postgres (#172).
+    // Its reactions go with it, as in Postgres (#172), and their notifications (#173).
+    const dropped = new Set([gone?.id]);
     for (let j = this.#responses.length - 1; j >= 0; j--) {
-      if (this.#responses[j]?.on === gone?.id) this.#responses.splice(j, 1);
+      const x = this.#responses[j];
+      if (x && x.on === gone?.id) {
+        dropped.add(x.id);
+        this.#responses.splice(j, 1);
+      }
+    }
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      if (dropped.has(this.#notifications[j]?.responseId ?? undefined)) {
+        this.#notifications.splice(j, 1);
+      }
     }
     return true;
   }

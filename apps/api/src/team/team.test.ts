@@ -2052,6 +2052,117 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(200);
   });
 
+  it("notifies people about replies, help, reactions and mentions (#173)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    // Sam mentions Alex; editing it again doesn't tell Alex twice.
+    for (const blockers of ["Review from @alex", "Review from @alex by Mon"]) {
+      await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        next: "Tests",
+        blockers,
+        rag: "amber",
+      });
+    }
+    const list = async (who: Who) => await (await as(who).get("/api/v1/notifications")).json();
+    const said = async (who: Who) =>
+      (
+        (await list(who)).notifications as {
+          kind: string;
+          actor: { name: string };
+          text: string;
+          onReply: boolean;
+          inReply: boolean;
+        }[]
+      ).map(
+        (n) =>
+          `${n.kind} ${n.actor.name}${n.onReply ? " on reply" : ""}${n.inReply ? " in reply" : ""}: ${n.text}`,
+      );
+    expect(await said("alex")).toEqual(["mention Sam: Review from @alex"]);
+    const feed = await (
+      await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)
+    ).json();
+    const id = (u: string) =>
+      (feed.people as { username: string; gitlabUserId: number }[]).find((p) => p.username === u)
+        ?.gitlabUserId as number;
+    const R = "/api/v1/standups/responses?group=my-team";
+    const respond = (who: Who, body: Record<string, unknown>) =>
+      as(who).send("POST", R, { owner: id("sam"), date: day, ...body });
+
+    await respond("jordan", { kind: "help" });
+    const reply = await (await respond("jordan", { kind: "reply", text: "On it" })).json();
+    await respond("alex", { kind: "reply", text: "Me too, @jordan" });
+    await respond("sam", { kind: "reaction", text: "🙏", on: reply.id });
+    await respond("alex", { kind: "seen" });
+    expect(await said("sam")).toEqual([
+      "reply Alex in reply: Me too, @jordan",
+      "reply Jordan in reply: On it",
+      "help Jordan in reply: ",
+    ]);
+    expect(await said("jordan")).toEqual([
+      "reaction Sam on reply in reply: 🙏",
+      "mention Alex in reply: Me too, @jordan",
+    ]);
+    // Alex replied after Jordan, so a later reply from Jordan reaches Alex.
+    await respond("jordan", { kind: "reply", text: "Thanks" });
+    expect((await said("alex"))[0]).toBe("thread_reply Jordan in reply: Thanks");
+
+    // Taking help back removes its notification.
+    const helpId = (
+      (await (await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)).json())
+        .responses as { id: string; kind: string; author: number }[]
+    ).find((r) => r.kind === "help")?.id;
+    await as("jordan").send("DELETE", `/api/v1/standups/responses/${helpId}?group=my-team`);
+    expect((await said("sam")).some((n) => n.startsWith("help"))).toBe(false);
+
+    // Reading: by update, by id, all.
+    expect((await list("sam")).unread).toBe(3);
+    const read = await as("sam").send("POST", "/api/v1/notifications/read", {
+      update: { group: "MY-TEAM", gitlabUserId: id("sam"), date: day },
+    });
+    expect(await read.json()).toEqual({ unread: 0 });
+    expect(((await list("sam")).notifications as { read: boolean }[]).every((n) => n.read)).toBe(
+      true,
+    );
+    const alexFirst = (await list("alex")).notifications[0].id;
+    expect(
+      await (
+        await as("alex").send("POST", "/api/v1/notifications/read", { ids: [alexFirst] })
+      ).json(),
+    ).toEqual({ unread: 1 });
+    // Someone else's ids do nothing.
+    await as("jordan").send("POST", "/api/v1/notifications/read", { all: true });
+    expect((await list("alex")).unread).toBe(1);
+    expect(
+      (await as("alex").send("POST", "/api/v1/notifications/read", { all: true, ids: [] })).status,
+    ).toBe(400);
+    // Reading your notifications changes only your own view: no audit entries.
+    const audited = (await (await as("alex").get("/api/v1/audit")).json()).entries as {
+      path: string;
+    }[];
+    expect(audited.some((e) => e.path === "/api/v1/notifications/read")).toBe(false);
+
+    // An edit that takes a mention out withdraws it; so does a day that becomes not working.
+    const put = (blockers: string, notWorking = false) =>
+      as("jordan").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+        done: "Parser",
+        next: "Tests",
+        blockers,
+        rag: notWorking ? null : "green",
+        notWorking,
+      });
+    const fromJordan = async (who: Who) =>
+      ((await list(who)).notifications as { kind: string; update: { username: string } }[]).filter(
+        (n) => n.kind === "mention" && n.update.username === "jordan",
+      ).length;
+    expect((await put("@alex and @sam")).status).toBe(200);
+    expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([1, 1]);
+    await put("@sam only");
+    expect([await fromJordan("alex"), await fromJordan("sam")]).toEqual([0, 1]);
+    await put("", true);
+    expect(await fromJordan("sam")).toBe(0);
+  });
+
   it("refuses a reaction whose reply is gone by the time it's saved (#172)", async () => {
     const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
     const base = { owner: 3, date: "2026-11-24", author: 4, kind: "reaction" as const };

@@ -5,6 +5,7 @@ import {
   MeSchema,
   type Meta,
   MetaSchema,
+  NotificationsSchema,
 } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
+import { NOTIFICATIONS_CHANGED, NotificationsPage } from "./Notifications.js";
 import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
@@ -68,6 +70,34 @@ function usePendingDrafts(on: boolean): [number, () => void] {
     };
   }, [on, refresh]);
   return [on ? n : 0, refresh];
+}
+
+/**
+ * Unread notifications (#173), for the badge: checked on sign-in, every minute, when the tab
+ * comes back into view, and whenever something reads them (NOTIFICATIONS_CHANGED).
+ */
+function useUnreadNotifications(on: boolean): number {
+  const [n, setN] = useState(0);
+  const refresh = useCallback(() => {
+    if (!on) return;
+    fetchParsed("/api/v1/notifications?limit=1", (v) => NotificationsSchema.parse(v))
+      .then((v) => setN(v.unread))
+      .catch(() => undefined); // the badge is a help; the page shows the truth
+  }, [on]);
+  useEffect(() => {
+    refresh();
+    if (!on) return;
+    const t = setInterval(refresh, 60_000);
+    const seen = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener(NOTIFICATIONS_CHANGED, refresh);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener(NOTIFICATIONS_CHANGED, refresh);
+    };
+  }, [on, refresh]);
+  return on ? n : 0;
 }
 
 export function App() {
@@ -171,6 +201,7 @@ export function App() {
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
   const [pending, refreshPending] = usePendingDrafts(Boolean(signedIn));
+  const unread = useUnreadNotifications(Boolean(signedIn));
   // Signed out, or we can't tell: the sign-in card says which, with a next step.
   const signInState: SignInState | null =
     meta.kind === "error"
@@ -197,7 +228,13 @@ export function App() {
     </section>
   );
   const pageFor = (instance: string, myId: number) => {
-    if (!group && instance !== "today" && instance !== "settings" && instance !== "inbox") {
+    if (
+      !group &&
+      instance !== "today" &&
+      instance !== "settings" &&
+      instance !== "inbox" &&
+      instance !== "notifications"
+    ) {
       return needGroup;
     }
     switch (instance) {
@@ -224,6 +261,8 @@ export function App() {
         return <StandupUpdatePage key={`${reload}:${group}`} group={group} />;
       case "inbox":
         return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
+      case "notifications":
+        return <NotificationsPage active={page === "notifications"} me={myId} />;
       case "audit":
         return <AuditPage key={`${reload}:${group}`} group={group} />;
       case "settings":
@@ -257,6 +296,7 @@ export function App() {
           onGroup={chooseGroup}
           onSignOut={signOut}
           pending={pending}
+          unread={unread}
         />
       ) : null}
       <div className={signedIn ? "md:pl-60" : undefined}>

@@ -236,7 +236,21 @@ the API refuses new ones). Your own updates and days off are never marked seen. 
 clicked again to take back, each showing who reacted. The add button offers the team's quick
 set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any single emoji is accepted from the
 API); an empty set turns reactions off. Accounts the team lists as not people can't react.
-Deleting a reply removes its reactions. The author sees
+Deleting a reply removes its reactions.
+
+### Notifications
+
+People hear about conversations on standups (#173): a reply, an offer of help or a reaction
+on their update (or a reaction to their reply), a reply in a conversation they've replied in,
+and an @mention of them in an update or a reply. Each response notifies each person once, the
+most specific reason winning (a mention over a reply to your update over a reply in a
+conversation you're in); you're never told about your own, accounts the team lists as not
+people aren't told, and an update's mentions notify once a day however often it's edited.
+Taking a response back (deleting a reply, undoing help or a reaction) removes what it
+notified. **Notifications** (sidebar, with an unread count; the bell on phones) lists them
+across teams, newest first, each linking to the update; opening the page or the update reads
+them. `GET /api/v1/notifications`, `POST /api/v1/notifications/read` (some ids, all, or one
+update). The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page

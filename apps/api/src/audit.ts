@@ -177,6 +177,8 @@ export function outcomeOf(status: number): AuditOutcome {
 }
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Writes that only change the writer's own view, not team data: not worth an entry. */
+const NOT_AUDITED = new Set(["/api/v1/notifications/read"]);
 
 /** Longest a write's answer waits for its audit entry; past it the entry is still tried. */
 const RECORD_WAIT_MS = 2_000;
@@ -221,6 +223,7 @@ export function auditWrites(
     await next();
     const method = c.req.method.toUpperCase();
     if (READS.has(method) || !c.req.path.startsWith("/api/v1/")) return;
+    if (NOT_AUDITED.has(c.req.path)) return;
     const session = c.get("session");
     if (!session) return; // nobody to trace it to (not signed in)
     const status = c.res.status;

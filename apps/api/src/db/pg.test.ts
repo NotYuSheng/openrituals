@@ -665,6 +665,58 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("stores notifications once each, drops them with their response, and reads them (#173)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const reply = await store.addStandupResponse(8, {
+      owner: 3,
+      date: "2026-11-25",
+      author: 4,
+      kind: "reply",
+      text: "On it",
+      on: null,
+    });
+    const n = {
+      groupId: 8,
+      groupPath: "my-team",
+      recipient: 3,
+      kind: "reply" as const,
+      actor: { gitlabUserId: 4, name: "Jordan" },
+      owner: { gitlabUserId: 3, username: "sam", name: "Sam" },
+      date: "2026-11-25",
+      responseId: reply?.id as string,
+      onReply: false,
+      text: "On it",
+    };
+    const mention = { ...n, recipient: 5, kind: "mention" as const, responseId: null };
+    await store.addNotifications([n, n, mention, mention]); // once each
+    await store.addNotifications([{ ...mention, text: "edited" }]); // a mention once a day
+    expect((await store.notifications(3, 10)).map((x) => [x.kind, x.inReply, x.read])).toEqual([
+      ["reply", true, false],
+    ]);
+    expect((await store.notifications(5, 10)).map((x) => [x.kind, x.text])).toEqual([
+      ["mention", "On it"],
+    ]);
+    expect(await store.unreadNotifications(3)).toBe(1);
+    expect(
+      await store.readNotifications(3, {
+        update: { groupId: 8, owner: 3, date: "2026-11-25" },
+      }),
+    ).toBe(1);
+    expect(await store.unreadNotifications(3)).toBe(0);
+    expect(await store.readNotifications(5, { ids: ["not-a-uuid"] })).toBe(0);
+    expect(await store.readNotifications(5, { all: true })).toBe(1);
+    // A mention an edit took out is withdrawn; ones kept stay.
+    await store.addNotifications([{ ...mention, recipient: 6 }]);
+    await store.dropUpdateMentions(8, 3, "2026-11-25", [6]);
+    expect(await store.notifications(5, 10)).toEqual([]);
+    expect(await store.notifications(6, 10)).toHaveLength(1);
+    // The reply goes, and its notification with it; adding for a gone response adds nothing.
+    await store.deleteStandupResponse(8, reply?.id as string, 4);
+    expect(await store.notifications(3, 10)).toEqual([]);
+    await store.addNotifications([n]);
+    expect(await store.notifications(3, 10)).toEqual([]);
+  });
+
   it("stores team settings per group", async () => {
     const store = new PgAvailabilityStore(sql);
     expect(await store.getSettings(5)).toBeNull();
