@@ -148,13 +148,13 @@ const COMPONENTS: Components = {
   hr: () => <hr className="border-border" />,
 };
 
-/** Standup text as Markdown, with #tickets, !MRs and @people linked (#179). */
 /** The team whose GitLab a reference's title is read from (#221). */
 const RefGroup = createContext<string | null>(null);
 function TitleFor({ refText }: { refText: string }) {
   return <RefTitleText group={useContext(RefGroup)} refText={refText} />;
 }
 
+/** Standup text as Markdown, with #tickets, !MRs and @people linked (#179). */
 export function Markdown({
   text,
   ctx,

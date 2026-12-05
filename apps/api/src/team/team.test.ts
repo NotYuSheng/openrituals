@@ -58,8 +58,9 @@ function fakeGitLab() {
     issues: [] as { path: string; body: Record<string, unknown> }[],
     issueState: "opened",
     issueDue: undefined as string | null | undefined,
-    // Title lookups (#221): how many were asked, and a project nobody may see.
+    // Title lookups (#221): how many were asked; my-team/app answers with this status.
     titleCalls: 0,
+    appStatus: 404,
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -69,6 +70,7 @@ function fakeGitLab() {
     if ((!init?.method || init.method === "GET") && listed && url.searchParams.has("iids[]")) {
       state.titleCalls++;
       const project = decodeURIComponent(listed[1] ?? "");
+      if (project === "my-team/app") return new Response("{}", { status: state.appStatus });
       if (project !== "my-team/core") return new Response("{}", { status: 404 });
       const all =
         listed[2] === "issues"
@@ -1877,7 +1879,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         await as("sam").get(`/api/v1/refs/titles?group=my-team&refs=${encodeURIComponent(refs)}`)
       ).json();
     const first = await titles(
-      "my-team/core#1,my-team/core#2,my-team/core!7,my-team/core#99,my-team/secret#1,not a ref",
+      "my-team/core#1,my-team/core#2,my-team/core!7,my-team/core#99,my-team/app#1,not a ref",
     );
     expect(first.refs).toEqual(
       expect.arrayContaining([
@@ -1886,13 +1888,28 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         { ref: "my-team/core!7", title: "Parser retries", state: "merged" },
       ]),
     );
-    // Unknown, unseen or not a reference: left out.
+    // Unknown, unseen or not a reference: left out, and not to be asked again.
     expect(first.refs).toHaveLength(3);
-    // One request per project and kind: core issues, core merge requests, secret issues.
+    expect(first.unresolved).toEqual([]);
+    // One request per project and kind: core issues, core merge requests, app issues.
     expect(gl.state.titleCalls).toBe(3);
     // Asked again within the minute: from the cache, not GitLab.
     await titles("my-team/core#1,my-team/core!7");
     expect(gl.state.titleCalls).toBe(3);
+    // GitLab busy (a rate limit, an error): said so, not taken as "none", and not remembered.
+    gl.state.appStatus = 429;
+    expect((await titles("my-team/app#2")).unresolved).toEqual(["my-team/app#2"]);
+    gl.state.appStatus = 503;
+    expect((await titles("my-team/app#2")).unresolved).toEqual(["my-team/app#2"]);
+    // A sign-in GitLab no longer takes: the answer says so (sign in again), not "no titles".
+    gl.state.appStatus = 401;
+    expect(
+      (
+        await as("sam").get(
+          `/api/v1/refs/titles?group=my-team&refs=${encodeURIComponent("my-team/app#3")}`,
+        )
+      ).status,
+    ).toBe(401);
     // Too many at once is refused.
     const many = Array.from({ length: 51 }, (_, i) => `my-team/core#${i + 1}`).join(",");
     expect(

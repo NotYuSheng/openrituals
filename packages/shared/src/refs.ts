@@ -177,6 +177,10 @@ export const RefTitlesSchema = z
     refs: z
       .array(RefTitleSchema)
       .meta({ description: "Those GitLab knows and you can see; others are left out" }),
+    unresolved: z.array(z.string()).default([]).meta({
+      description:
+        "References GitLab couldn't answer for just now (an error, a rate limit): ask again later. Ones it doesn't know, or you can't see, are in neither list",
+    }),
   })
   .meta({ id: "RefTitles" });
 

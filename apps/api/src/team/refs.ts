@@ -11,6 +11,8 @@ const MAX_REFS = 50;
 /** How long a title is kept, per person: titles change rarely, and a page asks often. */
 const TTL_MS = 60_000;
 const MAX_CACHED = 5_000;
+/** GitLab requests in flight at once for one call, so a page full of projects isn't a burst. */
+const IN_FLIGHT = 4;
 
 const titlesRoute = createRoute({
   method: "get",
@@ -58,9 +60,11 @@ export function registerRefRoutes(
     const q = new URLSearchParams({ per_page: "100" });
     for (const iid of iids) q.append("iids[]", String(iid));
     const path = `/api/v4/projects/${encodeURIComponent(project)}/${kind === "mr" ? "merge_requests" : "issues"}?${q}`;
+    // An expired sign-in throws (SessionExpiredError): the whole answer is then a 401.
     const res = await gitlab.fetch(session, path);
     // Not there, or not yours to see: none of them, said plainly as none.
     if (res.status === 404 || res.status === 403) return new Map();
+    // A rate limit or a GitLab error: unknown for now, not "none".
     if (!res.ok) return null;
     const parsed = z.array(Item).safeParse(await res.json());
     return parsed.success ? new Map(parsed.data.map((i) => [i.iid, i])) : null;
@@ -103,8 +107,12 @@ export function registerRefRoutes(
         const k = `${p.kind}\n${p.projectPath}`;
         wanted.set(k, [...(wanted.get(k) ?? []), { ref, iid: p.iid }]);
       }
-      await Promise.all(
-        [...wanted].map(async ([k, refs]) => {
+      const unresolved: string[] = [];
+      const groups = [...wanted];
+      // A few at a time, not all at once.
+      const worker = async () => {
+        for (let next = groups.shift(); next; next = groups.shift()) {
+          const [k, refs] = next;
           const [kind, project] = k.split("\n") as ["issue" | "mr", string];
           const found = await fetchKind(
             gitlab,
@@ -112,21 +120,26 @@ export function registerRefRoutes(
             project,
             kind,
             refs.map((r) => r.iid),
-          ).catch(() => null);
-          if (!found) return; // GitLab unreachable: not remembered, asked again next time
+          );
+          if (!found) {
+            // Not remembered: the page asks again later.
+            unresolved.push(...refs.map((r) => r.ref));
+            continue;
+          }
           for (const { ref, iid } of refs) {
             const i = found.get(iid);
             const title = i ? { ref, title: i.title, state: i.state } : null;
             cache.set(key(ref), { at: now, title });
             if (title) out.push(title);
           }
-        }),
-      );
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, groups.length) }, worker));
       if (cache.size > MAX_CACHED) {
         for (const [k, v] of cache) if (now - v.at >= TTL_MS) cache.delete(k);
         if (cache.size > MAX_CACHED) cache.clear();
       }
-      return c.json({ refs: out }, 200);
+      return c.json({ refs: out, unresolved }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
