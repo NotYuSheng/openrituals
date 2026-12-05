@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { GoalCoach, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 
@@ -338,6 +339,7 @@ export function PlanView({ group }: { group: string }) {
       <h3 id="plan-h" className="text-2xl font-bold">
         {data ? `Plan ${data.milestone.title}` : "Plan a sprint"}
       </h3>
+      <GuideLink ritual="planning" />
       {planError && <p role="alert">{planError}</p>}
       {!data && !planError && <p>Loading the plan…</p>}
       {data && checks && (

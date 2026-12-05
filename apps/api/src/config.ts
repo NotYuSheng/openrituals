@@ -22,6 +22,8 @@ const ConfigSchema = z
      * People's pictures from outside GitLab (#212), e.g. Gravatar: `off` shows their initial
      * instead, so browsers don't ask another site for them.
      */
+    /** Where the documentation is (the ritual guides, #197); the project's site by default. */
+    DOCS_URL: z.url().default("https://notyusheng.github.io/openrituals/"),
     OUTSIDE_AVATARS: z
       .string()
       .default("on")
@@ -93,6 +95,7 @@ const ConfigSchema = z
           : null,
       defaultGroup: env.DEFAULT_GROUP ?? null,
       outsideAvatars: env.OUTSIDE_AVATARS === "on" || env.OUTSIDE_AVATARS === "true",
+      docsUrl: env.DOCS_URL,
       sync: {
         freshForMs: env.SYNC_FRESH_MINUTES * 60_000,
         intervalMs: env.SYNC_INTERVAL_MINUTES * 60_000,

@@ -14,6 +14,7 @@ describe("api", () => {
       signIn: { gitlab: false, scopes: [] },
       defaultGroup: null,
       outsideAvatars: true,
+      docsUrl: "https://notyusheng.github.io/openrituals/",
     });
     // An instance can keep to GitLab's own pictures (#212).
     const off = await createApp({ ...base, outsideAvatars: false }).request("/api/v1/meta");

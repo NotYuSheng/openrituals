@@ -42,22 +42,25 @@ Scrum runs its rituals like a seasoned one, and an experienced team keeps them s
 
 What guides you today:
 
-- **Standup:** three plain questions (what got done, what's next, what's blocking you), a
+- **[Standup](https://notyusheng.github.io/openrituals/rituals/standup.html):** three plain questions (what got done, what's next, what's blocking you), a
   green/amber/red call on your due dates checked against what your tickets say, and an amber or
   red update that prompts for what would help (required on red if the team chooses), so a
   teammate can offer it the same day.
-- **Health:** the colour each person reports next to the one their tickets suggest, with the
+- **[Health](https://notyusheng.github.io/openrituals/rituals/health.html):** the colour each person reports next to the one their tickets suggest, with the
   reasons, so a risk is talked about before it's late.
-- **Planning:** capacity from real working patterns, time off and holidays, load limits and
+- **[Planning](https://notyusheng.github.io/openrituals/rituals/planning.html):** capacity from real working patterns, time off and holidays, load limits and
   spike timeboxes, and a coach that suggests and checks the sprint goal (one focus, an outcome,
   achievable).
-- **Sprint session:** one agenda with a timer for the review, the delivery numbers and the
+- **[Sprint session](https://notyusheng.github.io/openrituals/rituals/session.html):** one agenda with a timer for the review, the delivery numbers and the
   sprint goal, and a decision for every unfinished ticket.
-- **Retro:** clear steps (review the last retro's actions, write, vote while a lead groups the
+- **[Retro](https://notyusheng.github.io/openrituals/rituals/retro.html):** clear steps (review the last retro's actions, write, vote while a lead groups the
   cards, agree actions), with actions that become GitLab issues once a lead approves them (with
   the `api` scope), so they're followed up.
 
 Most defaults are team settings: OpenRituals guides, the team decides.
+
+Each ritual links to a guide on how to run it well: what it's for, who comes, step by step,
+and the common pitfalls. [All the guides](https://notyusheng.github.io/openrituals/rituals/index.html).
 
 **OpenRituals** is for teams whose tickets live in GitLab but whose sprint routines live
 everywhere else: standups in a chat thread, retros on a whiteboard, time off in someone's head.
@@ -266,7 +269,7 @@ More in [Architecture](docs/architecture.md) and the [decisions](docs/decisions/
 The full documentation is at **[notyusheng.github.io/openrituals](https://notyusheng.github.io/openrituals/)**:
 
 - **Getting started:** [quick start](https://notyusheng.github.io/openrituals/quick-start.html), [self-hosting](https://notyusheng.github.io/openrituals/self-hosting.html)
-- **Rituals:** [the rituals and how each works](https://notyusheng.github.io/openrituals/rituals/index.html)
+- **Rituals:** [how to run each ritual](https://notyusheng.github.io/openrituals/rituals/index.html)
 - **Configuration:** [environment variables](https://notyusheng.github.io/openrituals/configuration.html), [GitLab sign-in](https://notyusheng.github.io/openrituals/setup-gitlab-oauth.html), [LLM assistance](https://notyusheng.github.io/openrituals/llm.html), [push](https://notyusheng.github.io/openrituals/push.html), [team settings](https://notyusheng.github.io/openrituals/team-settings.html)
 - **Agents:** [agents and MCP](https://notyusheng.github.io/openrituals/agents.html), [the API](https://notyusheng.github.io/openrituals/api.html)
 - **Operations:** [the worker, backups, upgrades](https://notyusheng.github.io/openrituals/operations.html)

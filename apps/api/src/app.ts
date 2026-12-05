@@ -67,6 +67,8 @@ export interface AppDeps {
   defaultGroup?: string | null;
   /** People's pictures from outside GitLab (#212); false shows initials instead. */
   outsideAvatars?: boolean;
+  /** Where the documentation is (#197). */
+  docsUrl?: string;
   fetch?: typeof fetch;
   /** Sends push reminders; absent when no VAPID keys are configured. */
   push?: PushSender;
@@ -206,6 +208,7 @@ export function createApp(deps: AppDeps) {
         },
         defaultGroup: deps.defaultGroup ?? null,
         outsideAvatars: deps.outsideAvatars ?? true,
+        docsUrl: deps.docsUrl ?? "https://notyusheng.github.io/openrituals/",
       },
       200,
     ),

@@ -1,0 +1,55 @@
+# How to run a retro
+
+## What it's for
+
+A retro is how a team gets better at working together: **what to keep, what to change, what to
+try**, then a few concrete actions that someone owns. The point isn't the conversation; it's the
+actions that come out of it, and checking next time that they happened.
+
+|              |                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------- |
+| **Who**      | The team only (no managers watching, unless they're part of the team)                  |
+| **When**     | Every sprint, or every few (the team's cadence sets it); usually in the sprint session |
+| **How long** | About 30 minutes                                                                       |
+
+## Before you start
+
+Write your cards beforehand (it's on the [prep checklist](../architecture.md#getting-ready-for-the-next-ritual)
+on Today), so the time together is spent on what matters, not on writing.
+
+## Running it in OpenRituals
+
+The lead moves the retro through its steps, and can start a shared timer:
+
+1. **Last retro's actions.** What was agreed last time, with whether each action's GitLab issue
+   is done now. Talk about the ones that aren't.
+2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards are anonymous by
+   default (a lead can show authors), and others' cards stay hidden until voting, so nobody is
+   swayed by what's already there. Facts from the sprint's health can be added as cards.
+3. **Vote.** Each person has three votes for the cards that matter most. Meanwhile the lead
+   groups cards that say the same thing.
+4. **Actions.** Turn the top cards into actions, each with an owner and a due date. A lead can
+   approve them as GitLab issues, so they're followed up like any other work (with the `api`
+   scope).
+5. **Done.** The retro closes; its actions come back at the start of the next one.
+
+```{image} ../screenshots/retro.png
+:alt: The retro board with Keep, Change and Try columns, votes, and actions with owners
+```
+
+## What good looks like
+
+- **Two or three actions**, not ten, each with an owner and a date.
+- Next retro **starts with them**, and most are done.
+- People say what's actually bothering them, which anonymous cards make easier.
+
+## Common pitfalls
+
+| Pitfall                                           | What helps in OpenRituals                                    |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| The same complaints every sprint, nothing changes | Actions become GitLab issues; the next retro opens with them |
+| A few voices dominate                             | Anonymous cards and everyone's own three votes               |
+| Too many actions, none done                       | Voting picks the few that matter; each action needs an owner |
+| Writing cards eats the meeting                    | Cards written beforehand, from the prep checklist            |
+
+See also: [Retro](../architecture.md#retro).

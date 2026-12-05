@@ -35,4 +35,4 @@ by the seed script; GitLab's root is `root` / `openrituals-dev-only`).
    and any accounts that aren't people (a CI user, say). See [Team settings](team-settings.md).
 3. Everyone sets their working pattern and time off in **Availability**, so planning sees real
    capacity.
-4. See [the rituals](rituals/index.md) and how each works in OpenRituals.
+4. Read the [ritual guides](rituals/index.md) for how to run each ritual well.
