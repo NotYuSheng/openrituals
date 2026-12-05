@@ -508,6 +508,8 @@ export function registerStandupRoutes(
     session: Session,
     group: { id: number; path: string },
     tickets: readonly string[],
+    /** Team members' usernames, so @mentions link to them (#134). */
+    people: readonly string[] = [],
   ): Promise<RefContext | undefined> {
     if (!deps.gitlabUrl) return undefined;
     const projects = new Set(tickets.map((t) => REF.exec(t)?.[1]).filter(Boolean) as string[]);
@@ -523,6 +525,7 @@ export function registerStandupRoutes(
       projects: [...projects],
       groupPath: group.path,
       defaultProject: sharedProject(tickets),
+      people,
     };
   }
 
@@ -592,6 +595,19 @@ export function registerStandupRoutes(
     }
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      // A team can ask that red says what would help (#134).
+      if (input.rag === "red" && !input.notWorking && !input.blockers.trim()) {
+        const { standup } = await settingsOf(availability, team);
+        if (standup.requireHelpOnRed) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: `Red needs "What would help" filled in: ${standup.redPrompt}`,
+            },
+            400,
+          );
+        }
+      }
       // Only a milestone the team has, so reports can't pile up under made-up IDs.
       let milestone = input.notWorking || !sprints ? null : input.milestone;
       if (milestone && sprints) {
@@ -632,7 +648,14 @@ export function registerStandupRoutes(
         { name: me.name, lead: me.lead },
         saved,
         input.share,
-        input.share.chat ? await refContext(session, team.group, saved.tickets) : undefined,
+        input.share.chat
+          ? await refContext(
+              session,
+              team.group,
+              saved.tickets,
+              team.members.map((m) => m.username),
+            )
+          : undefined,
         await drafting(session, team, input.share),
       );
       // For the audit log (#32): the standup is saved either way; say what became of sharing.

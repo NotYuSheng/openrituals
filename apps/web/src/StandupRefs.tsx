@@ -28,7 +28,13 @@ function gitlabBase(choices: readonly RefChoice[]): string | null {
  * list the server uses for chat posts) and the poster's own picked tickets, never the viewer's.
  */
 export function refContext(
-  team: { choices: readonly RefChoice[]; projects: readonly string[]; groupPath: string },
+  team: {
+    choices: readonly RefChoice[];
+    projects: readonly string[];
+    groupPath: string;
+    /** Team members' usernames, so @mentions link (#134). */
+    people?: readonly string[];
+  },
   tickets: readonly string[],
 ): RefContext {
   return {
@@ -36,20 +42,21 @@ export function refContext(
     projects: [...new Set([...team.projects, ...team.choices.map((c) => c.projectPath)])],
     groupPath: team.groupPath,
     defaultProject: sharedProject(tickets),
+    people: team.people ?? [],
   };
 }
 
-/** Standup text with #12, !34 and core#12 as links to GitLab. */
+/** Standup text with #12, !34, core#12 and @name as links to GitLab. */
 export function LinkedText({ text, ctx }: { text: string; ctx: RefContext }) {
   return (
     <>
       {linkRefs(text, ctx).map((p, i) =>
-        p.ref ? (
+        p.ref || p.mention ? (
           <a
             // Parts are positional and never reordered.
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={i}
-            href={p.ref.url}
+            href={p.ref?.url ?? p.mention?.url}
             target="_blank"
             rel="noreferrer noopener"
             className="text-primary underline underline-offset-2"

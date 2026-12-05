@@ -2,8 +2,10 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  DEFAULT_TEAM_SETTINGS,
   type HealthPerson,
   HealthResponseSchema,
+  helpLabel,
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
@@ -17,8 +19,11 @@ import {
   type StandupPosted,
   StandupPostedSchema,
   StandupReferencesSchema,
+  type StandupSettings,
+  shortRef,
   type TeamIntegrations,
   TeamIntegrationsSchema,
+  TeamSettingsSchema,
 } from "@openrituals/shared";
 import { ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -35,6 +40,7 @@ import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { LinkedText, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
+  asksFor,
   currentSprint,
   dayLabel,
   MARK,
@@ -58,6 +64,8 @@ interface Context {
   suggestion: HealthPerson | null;
   availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
+  /** The team's standup prompts (#134). */
+  standup: StandupSettings;
 }
 
 /** "Tue 1 Dec". */
@@ -175,7 +183,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         ).catch(() => null);
         const milestone = currentSprint(milestones?.milestones ?? [], today);
         const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
-        const [sprint, health, availability, integrations, mrs] = await Promise.all([
+        const [sprint, health, availability, integrations, mrs, settings] = await Promise.all([
           q
             ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
                 () => null,
@@ -196,6 +204,9 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           fetchParsed(`/api/v1/standups/references?group=${g}`, (v) =>
             StandupReferencesSchema.parse(v),
           ).catch(() => null),
+          fetchParsed(`/api/v1/team-settings?group=${g}`, (v) =>
+            TeamSettingsSchema.parse((v as { settings: unknown }).settings),
+          ).catch(() => null),
         ]);
         if (n !== seq.current) return;
         setContext({
@@ -206,6 +217,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
           suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
           availability,
           integrations,
+          standup: settings?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
         });
       } catch (err) {
         if (n === seq.current) {
@@ -218,6 +230,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             suggestion: null,
             availability: null,
             integrations: null,
+            standup: DEFAULT_TEAM_SETTINGS.standup,
           });
         }
       }
@@ -229,6 +242,14 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
+  const people = feed?.people.map((p) => p.username) ?? [];
+  const refTeam = {
+    choices: context ? refChoices(context, null) : [],
+    projects: context?.projects ?? [],
+    groupPath: group,
+    people,
+  };
+  const asks = feed && me ? asksFor(feed, me.username, today) : [];
 
   if (!group) {
     return (
@@ -284,6 +305,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
         </p>
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
+      {feed && asks.length > 0 && <AsksForYou feed={feed} asks={asks} refTeam={refTeam} />}
       <div className="flex flex-wrap items-start gap-4">
         {/* Kept mounted while looking back, so a draft survives a look at yesterday. */}
         {context && feed && (
@@ -309,11 +331,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             feed={feed}
             day={day}
             availability={context?.availability ?? null}
-            refTeam={{
-              choices: context ? refChoices(context, null) : [],
-              projects: context?.projects ?? [],
-              groupPath: group,
-            }}
+            refTeam={refTeam}
           />
         )}
       </div>
@@ -453,8 +471,19 @@ function StandupForm({
     missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
   });
   const mentionable = refChoices(context, myUsername);
+  // Amber or red: the third field asks what would help (#134).
+  const asking = rag === "amber" || rag === "red" ? rag : null;
+  const helpRequired = rag === "red" && context.standup.requireHelpOnRed;
+  // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
+  const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
+    .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
+    .slice(0, 5);
 
   const post = async () => {
+    if (helpRequired && !blockers.trim()) {
+      setStatus(`Red needs "What would help": ${context.standup.redPrompt}`);
+      return;
+    }
     setBusy(true);
     setStatus("");
     try {
@@ -656,7 +685,8 @@ function StandupForm({
 
       <p id={`${id}-refs`} className="-mb-1 text-sm text-muted-foreground">
         Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
-        for a merge request to mention it; it links to GitLab.
+        for a merge request to mention it; it links to GitLab.{" "}
+        <kbd className="font-mono">@name</kbd> asks a teammate.
       </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
@@ -678,15 +708,51 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
         <Field
-          label="Blockers"
+          label={helpLabel(rag)}
           value={blockers}
           onChange={setBlockers}
-          placeholder={STANDUP_HINTS.blockers}
+          placeholder={
+            rag === "amber"
+              ? context.standup.amberPrompt
+              : rag === "red"
+                ? context.standup.redPrompt
+                : STANDUP_HINTS.blockers
+          }
           choices={mentionable}
           group={group}
           hintId={`${id}-refs`}
         />
       </div>
+      {asking && (
+        <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
+          <p id={`${id}-ask`}>
+            {RAG[asking].name} means you could use support. Say what would help, and @mention who
+            could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
+          </p>
+          {atRisk.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>At risk:</span>
+              {atRisk.map((ref) => (
+                <Button
+                  key={ref}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 font-mono text-xs"
+                  aria-describedby={`${id}-ask`}
+                  onClick={() =>
+                    setBlockers(
+                      (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
+                    )
+                  }
+                >
+                  Add {shortRef(ref, group)}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <fieldset className="flex flex-col gap-2.5">
         <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
@@ -882,12 +948,20 @@ function TeamToday({
 }) {
   const col = feed.days.indexOf(day);
   const isToday = day === feed.today;
+  // Red, then amber, first: they're asking for support (#134). Otherwise as listed.
+  const urgency = (id: number) => {
+    const rag = feed.entries.find((e) => e.gitlabUserId === id && e.date === day)?.rag;
+    return rag === "red" ? 0 : rag === "amber" ? 1 : 2;
+  };
+  const ordered = [...feed.people].sort(
+    (a, b) => urgency(a.gitlabUserId) - urgency(b.gitlabUserId),
+  );
   return (
     <aside aria-labelledby="su-team-h" className="flex min-w-0 flex-[1_1_380px] flex-col gap-3">
       <h3 id="su-team-h" className="text-base font-bold">
         Team {isToday ? "today" : `on ${longDay(day)}`}
       </h3>
-      {feed.people.map((p) => {
+      {ordered.map((p) => {
         const entry = feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day);
         const mark = col >= 0 ? p.marks[col] : undefined;
         // offReason speaks to you; on someone else's card it's "not a working day".
@@ -904,7 +978,7 @@ function TeamToday({
               [
                 ["Done", entry.done],
                 ["Next", entry.next],
-                ["Blockers", entry.blockers],
+                [helpLabel(entry.rag), entry.blockers],
               ] as const
             ).filter(([, t]) => t)
           : [];
@@ -984,6 +1058,50 @@ function TeamToday({
         </span>
       </div>
     </aside>
+  );
+}
+
+/** Whether text already names a ticket: `core#1` as a whole reference, any case. */
+export function writesRef(text: string, ref: string): boolean {
+  const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w.-])${escaped}(?!\\d)`, "i").test(text);
+}
+
+function AsksForYou({
+  feed,
+  asks,
+  refTeam,
+}: {
+  feed: StandupFeed;
+  asks: Standup[];
+  refTeam: Parameters<typeof refContext>[0];
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-[#d08a00] bg-[#fff8e6] px-4 py-3.5"
+    >
+      <h3 id={`${id}-h`} className="font-bold text-amber-ink">
+        {asks.length === 1
+          ? "A teammate asked you for help"
+          : `${asks.length} teammates asked you for help`}
+      </h3>
+      <ul className="flex flex-col gap-2">
+        {asks.map((e) => {
+          const who = feed.people.find((p) => p.gitlabUserId === e.gitlabUserId)?.name ?? "Someone";
+          return (
+            <li key={`${e.gitlabUserId}:${e.date}`} className="text-ink-2">
+              <strong>{who}</strong>{" "}
+              <span className="text-sm">
+                ({RAG[e.rag ?? "amber"].name}, {e.date === feed.today ? "today" : longDay(e.date)})
+              </span>
+              : <LinkedText text={e.blockers} ctx={refContext(refTeam, e.tickets)} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

@@ -85,6 +85,13 @@ describe("standup messages", () => {
     const c = standupComment(s, "Mon 23 Nov");
     expect(c).toContain("- **Next:** Tests");
     expect(c).not.toContain("Blockers");
+    // Amber and red ask what would help (#134); green keeps blockers.
+    expect(standupComment({ ...s, blockers: "Staging access" }, "Mon 23 Nov")).toContain(
+      "- **What would help:** Staging access",
+    );
+    expect(
+      standupComment({ ...s, rag: "green", blockers: "Staging access" }, "Mon 23 Nov"),
+    ).toContain("- **Blockers:** Staging access");
   });
 
   it("defuses chat mentions and links people type", () => {

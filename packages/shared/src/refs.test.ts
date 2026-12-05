@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkRefs, type RefContext, sharedProject, shortRef } from "./refs.js";
+import { linkRefs, mentionsIn, type RefContext, sharedProject, shortRef } from "./refs.js";
 import { standupDigest } from "./standup.js";
 
 const ctx: RefContext = {
@@ -100,5 +100,43 @@ describe("standup references (#112)", () => {
     expect(text).toContain(
       "Done: Merged <https://gitlab.example.com/my-team/core/-/merge_requests/34|!34> &lt;b&gt;",
     );
+  });
+});
+
+describe("@mentions (#134)", () => {
+  const withPeople: RefContext = { ...ctx, people: ["sam", "Alex.K"] };
+  it("links team members only, any case; never emails, code or URLs", () => {
+    const parts = linkRefs(
+      "Need @sam and @alex.k (not @nobody, mail me@x.com, `@sam`) for #12",
+      withPeople,
+    ).filter((p) => p.mention || p.ref);
+    expect(parts.map((p) => `${p.text} → ${p.mention?.url ?? p.ref?.url}`)).toEqual([
+      "@sam → https://gitlab.example.com/sam",
+      "@alex.k → https://gitlab.example.com/Alex.K",
+      "#12 → https://gitlab.example.com/my-team/core/-/issues/12",
+    ]);
+    expect(mentionsIn("Need @sam, @SAM and `@alex.k`, a@sam.io", ["sam", "Alex.K"])).toEqual([
+      "sam",
+    ]);
+  });
+
+  it("puts what would help first in an amber or red chat post, as links", () => {
+    const d = standupDigest(
+      {
+        tickets: [],
+        done: "Parser",
+        next: "",
+        blockers: "Review from @sam by Tue",
+        rag: "red",
+        notWorking: false,
+      },
+      "Alex",
+      "Mon 23 Nov",
+      withPeople,
+    );
+    expect(d.split("\n")[1]).toBe(
+      "*What would help:* Review from <https://gitlab.example.com/sam|@sam> by Tue",
+    );
+    expect(d).not.toContain("Blockers");
   });
 });
