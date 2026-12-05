@@ -34,7 +34,7 @@ import {
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { localToday } from "./Roadmap.js";
 import { TeamEventDialog } from "./TeamEvents.js";
-import { TypeSwatch, typeStyle } from "./timeOffLook.js";
+import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
 
 /**
  * Sprint → Calendar (#22, rebuilt on the kit in #78): the month at a glance, with starts, due
@@ -218,11 +218,8 @@ export function CalendarView({
             style={{ background: colour(e.person.username) }}
           />
         )}
-        {e.timeOffType && (
-          <span aria-hidden="true" className="shrink-0 font-bold">
-            {e.timeOffType.mark}
-          </span>
-        )}
+        {/* The type's swatch (its pattern and mark); the label sits on its plain fill. */}
+        {e.timeOffType && <TypeSwatch type={e.timeOffType} className="mt-px" />}
         <span className="line-clamp-2">
           {/* Time off says so in words, not by its colour and pattern alone. */}
           {e.kind === "time_off" && <span className="font-semibold">Off · </span>}
@@ -238,7 +235,7 @@ export function CalendarView({
       !e.timeOffType && STYLE[v.style],
     );
     // Time off takes its type's colour, pattern and mark, as on Availability.
-    const look = e.timeOffType ? typeStyle(e.timeOffType) : undefined;
+    const look = e.timeOffType ? labelStyle(e.timeOffType) : undefined;
     return (
       <li key={e.id} title={withKind(e.kind, e.label)}>
         {e.kind === "event" ? (

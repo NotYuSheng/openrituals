@@ -41,7 +41,7 @@ import {
 import { HolidaySummary } from "./HolidayCalendars.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
-import { TypeSwatch, typeStyle } from "./timeOffLook.js";
+import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
 import { Field } from "./ui.js";
 
 /**
@@ -74,7 +74,11 @@ const cellLook = (c: Cell, types: readonly TimeOffType[]) =>
   c.holidays.length
     ? { className: CELL.holiday }
     : c.kind
-      ? { className: "", style: typeStyle(timeOffType(types, c.kind)) }
+      ? {
+          className: "",
+          style: typeStyle(timeOffType(types, c.kind)),
+          patch: markPatch(timeOffType(types, c.kind)),
+        }
       : { className: c.usual === 0 ? CELL.none : CELL.work };
 
 const longDate = (iso: string) =>
@@ -377,7 +381,7 @@ function AvailabilityGrid({
               </th>
               {cols.map(({ i }) => {
                 const cell = row.cells[i] as Cell;
-                const { className: tone, style } = cellLook(cell, data.types);
+                const { className: tone, style, patch } = cellLook(cell, data.types);
                 const look = cn(
                   "flex h-11 w-full min-w-11 items-center justify-center rounded-md text-[11px] font-bold",
                   tone,
@@ -400,7 +404,7 @@ function AvailabilityGrid({
                         className={cn(look, "cursor-pointer")}
                         style={style}
                       >
-                        {cell.code}
+                        <span style={patch}>{cell.code}</span>
                       </button>
                     ) : (
                       <span
@@ -410,7 +414,7 @@ function AvailabilityGrid({
                         className={look}
                         style={style}
                       >
-                        {cell.code}
+                        <span style={patch}>{cell.code}</span>
                       </span>
                     )}
                   </td>
