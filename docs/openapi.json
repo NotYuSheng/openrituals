@@ -1700,6 +1700,9 @@
           },
           "cadence": {
             "$ref": "#/components/schemas/CadenceSettings"
+          },
+          "assist": {
+            "$ref": "#/components/schemas/AssistSettings"
           }
         }
       },
@@ -2115,6 +2118,31 @@
         ],
         "default": "last",
         "description": "\"last\" (the sprint's last day) or a weekday, 0 = Monday, in the sprint's last week"
+      },
+      "AssistSettings": {
+        "type": "object",
+        "properties": {
+          "planning": {
+            "type": "boolean",
+            "default": false,
+            "description": "Sprint goal coach and check in Planning"
+          },
+          "standups": {
+            "type": "boolean",
+            "default": false,
+            "description": "Tidy up in the standup form"
+          },
+          "includeNames": {
+            "type": "boolean",
+            "default": false,
+            "description": "Send people's names to the model; otherwise they're replaced (Person A…)"
+          }
+        },
+        "default": {
+          "planning": false,
+          "standups": false,
+          "includeNames": false
+        }
       },
       "RagLevel": {
         "type": "string",
@@ -2647,6 +2675,24 @@
               },
               "sessionDay": {
                 "$ref": "#/components/schemas/RitualDay"
+              }
+            },
+            "additionalProperties": false
+          },
+          "assist": {
+            "type": "object",
+            "properties": {
+              "planning": {
+                "type": "boolean",
+                "description": "Sprint goal coach and check in Planning"
+              },
+              "standups": {
+                "type": "boolean",
+                "description": "Tidy up in the standup form"
+              },
+              "includeNames": {
+                "type": "boolean",
+                "description": "Send people's names to the model; otherwise they're replaced (Person A…)"
               }
             },
             "additionalProperties": false
@@ -5461,6 +5507,205 @@
           "outcome",
           "detail"
         ]
+      },
+      "AssistStatus": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "This instance has a model configured"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planning": {
+            "type": "boolean",
+            "description": "The team turned it on for planning"
+          },
+          "standups": {
+            "type": "boolean",
+            "description": "The team turned it on for standups"
+          },
+          "includeNames": {
+            "type": "boolean",
+            "description": "Whether people's names are sent; otherwise they're replaced"
+          }
+        },
+        "required": [
+          "available",
+          "model",
+          "planning",
+          "standups",
+          "includeNames"
+        ]
+      },
+      "GoalOptions": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "goal": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal",
+                "why"
+              ]
+            },
+            "description": "Two or three sprint goals to choose from, with reasons"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "options",
+          "sent"
+        ]
+      },
+      "GoalCheck": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "single_focus",
+                    "outcome",
+                    "verifiable",
+                    "achievable",
+                    "aligned"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Why, in a sentence"
+                }
+              },
+              "required": [
+                "id",
+                "ok",
+                "note"
+              ]
+            }
+          },
+          "summary": {
+            "type": "string"
+          },
+          "rewrite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A clearer goal, if it would help"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "criteria",
+          "summary",
+          "rewrite",
+          "sent"
+        ]
+      },
+      "GoalCheckInput": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      },
+      "Tidy": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For amber or red: what the ask doesn't say yet (what, from whom, by when)"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "done",
+          "next",
+          "blockers",
+          "missing",
+          "sent"
+        ]
+      },
+      "TidyInput": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          },
+          "blockers": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          },
+          "rag": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RagLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          }
+        }
       }
     },
     "parameters": {}
@@ -13677,6 +13922,550 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Whether ritual assistance (an LLM) is available here and on for the team",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/goal/suggest": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Suggest two or three sprint goals from the sprint's tickets and capacity (LLM)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Goals to choose from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/goal/check": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Check a sprint goal: one focus, an outcome, verifiable, achievable, aligned (LLM)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalCheckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The check, and a rewrite if it helps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/standup/tidy": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Suggest a clearer version of a standup, keeping every reference and mention (LLM)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tidied text, not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tidy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
                 }
               }
             }

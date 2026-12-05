@@ -23,6 +23,12 @@ const ConfigSchema = z
     /** Minutes between background refreshes of recently viewed sprints (0 = off). */
     SYNC_INTERVAL_MINUTES: z.coerce.number().min(0).default(10),
     COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+    /** LLM for ritual assistance (#145): an OpenAI-compatible or Anthropic endpoint; off unset. */
+    LLM_PROVIDER: z.enum(["openai", "anthropic"]).default("openai"),
+    LLM_API_BASE_URL: z.url().optional(),
+    LLM_API_KEY: z.string().min(1).optional(),
+    LLM_MODEL: z.string().min(1).optional(),
+    LLM_TIMEOUT: z.coerce.number().positive().default(120),
     /** Days audit log entries are kept (#32). */
     AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
     /** Let leads import holiday calendars from private network addresses (internal servers). */
@@ -60,6 +66,16 @@ const ConfigSchema = z
       sessionSecret: env.SESSION_SECRET ?? null,
       sessionTtlDays: env.SESSION_TTL_DAYS,
       auditRetentionDays: env.AUDIT_RETENTION_DAYS,
+      llm:
+        env.LLM_API_BASE_URL && env.LLM_MODEL
+          ? {
+              provider: env.LLM_PROVIDER,
+              baseUrl: env.LLM_API_BASE_URL,
+              apiKey: env.LLM_API_KEY ?? null,
+              model: env.LLM_MODEL,
+              timeoutMs: env.LLM_TIMEOUT * 1000,
+            }
+          : null,
       defaultGroup: env.DEFAULT_GROUP ?? null,
       sync: {
         freshForMs: env.SYNC_FRESH_MINUTES * 60_000,

@@ -1,0 +1,304 @@
+import {
+  type AssistStatus,
+  AssistStatusSchema,
+  GOAL_CRITERION_NAME,
+  type GoalCheck,
+  GoalCheckSchema,
+  type GoalOptions,
+  GoalOptionsSchema,
+  type Tidy,
+  TidySchema,
+} from "@openrituals/shared";
+import { Sparkles } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { fetchParsed, send } from "./api.js";
+
+/** Whether the team's assistance (#145) is available and on; null while loading or failed. */
+export function useAssist(group: string): AssistStatus | null {
+  const [status, setStatus] = useState<AssistStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    setStatus(null);
+    fetchParsed(`/api/v1/assist?group=${encodeURIComponent(group)}`, (v) =>
+      AssistStatusSchema.parse(v),
+    )
+      .then((v) => live && setStatus(v))
+      .catch(() => undefined); // assistance is optional
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  return status;
+}
+
+/** What went to the model, for the record. */
+export function SentToModel({ sent, model }: { sent: string; model: string | null }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="inline-flex min-h-11 cursor-pointer items-center">
+        What was sent to the model{model ? ` (${model})` : ""}
+      </summary>
+      <pre className="mt-1 max-h-60 overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap">
+        {sent}
+      </pre>
+    </details>
+  );
+}
+
+/**
+ * Planning (#145): suggest sprint goals, and check the one written. Advisory: choosing a
+ * suggestion or a rewrite only fills the goal field; saving is the lead's.
+ */
+export function GoalCoach({
+  group,
+  milestone,
+  today,
+  goal,
+  canEdit,
+  model,
+  onUse,
+}: {
+  group: string;
+  milestone: string;
+  today: string;
+  goal: string;
+  canEdit: boolean;
+  model: string | null;
+  onUse: (goal: string) => void;
+}) {
+  const id = useId();
+  const [options, setOptions] = useState<GoalOptions | null>(null);
+  const [check, setCheck] = useState<GoalCheck | null>(null);
+  const [busy, setBusy] = useState<"suggest" | "check" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const q = new URLSearchParams({ group, milestone, today }).toString();
+
+  const run = async (what: "suggest" | "check") => {
+    setBusy(what);
+    setError(null);
+    try {
+      if (what === "suggest") {
+        setCheck(null);
+        setOptions(GoalOptionsSchema.parse(await send("POST", `/api/v1/assist/goal/suggest?${q}`)));
+      } else {
+        setOptions(null);
+        setCheck(
+          GoalCheckSchema.parse(await send("POST", `/api/v1/assist/goal/check?${q}`, { goal })),
+        );
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex max-w-[720px] flex-col gap-2 rounded-lg border border-border bg-card p-3"
+    >
+      <h4 id={`${id}-h`} className="flex items-center gap-1.5 text-sm font-semibold">
+        <Sparkles className="size-4" aria-hidden="true" />
+        Sprint goal coach
+        <span className="font-normal text-muted-foreground">(suggestions; you decide)</span>
+      </h4>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busy !== null} onClick={() => void run("suggest")}>
+          {busy === "suggest" ? "Thinking…" : "Suggest goals"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy !== null || !goal.trim()}
+          onClick={() => void run("check")}
+        >
+          {busy === "check" ? "Checking…" : "Check this goal"}
+        </Button>
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {busy ? "Asking the model…" : options ? "Suggestions ready." : check ? "Check ready." : ""}
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {options && (
+        <>
+          <ul className="flex flex-col gap-2">
+            {options.options.map((o) => (
+              <li key={o.goal} className="flex flex-col gap-1 rounded-md bg-muted p-2.5 text-sm">
+                <strong>{o.goal}</strong>
+                <span className="text-ink-2">{o.why}</span>
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 self-start"
+                    onClick={() => onUse(o.goal)}
+                  >
+                    Use this goal
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <SentToModel sent={options.sent} model={model} />
+        </>
+      )}
+      {check && (
+        <>
+          <ul className="flex flex-col gap-1 text-sm">
+            {check.criteria.map((c) => (
+              <li key={c.id} className="flex gap-2">
+                <span aria-hidden="true" className={c.ok ? "text-ok-ink" : "text-warn-ink"}>
+                  {c.ok ? "✓" : "!"}
+                </span>
+                <span>
+                  <strong>{GOAL_CRITERION_NAME[c.id]}:</strong> {c.ok ? "yes" : "not yet"}. {c.note}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {check.summary && <p className="text-sm text-ink-2">{check.summary}</p>}
+          {check.rewrite && (
+            <div className="flex flex-col gap-1 rounded-md bg-muted p-2.5 text-sm">
+              <span>
+                <strong>Clearer:</strong> {check.rewrite}
+              </span>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 self-start"
+                  onClick={() => onUse(check.rewrite ?? goal)}
+                >
+                  Use this wording
+                </Button>
+              )}
+            </div>
+          )}
+          <SentToModel sent={check.sent} model={model} />
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Standups (#145): a clearer version of what was written, side by side, to use or discard.
+ * The API refuses a suggestion that changed a reference or mention.
+ */
+export function TidyUp({
+  group,
+  done,
+  next,
+  blockers,
+  rag,
+  model,
+  onUse,
+}: {
+  group: string;
+  done: string;
+  next: string;
+  blockers: string;
+  rag: "green" | "amber" | "red" | null;
+  model: string | null;
+  onUse: (v: { done: string; next: string; blockers: string }) => void;
+}) {
+  const id = useId();
+  const [tidy, setTidy] = useState<Tidy | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const empty = !done.trim() && !next.trim() && !blockers.trim();
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setTidy(
+        TidySchema.parse(
+          await send("POST", `/api/v1/assist/standup/tidy?group=${encodeURIComponent(group)}`, {
+            done,
+            next,
+            blockers,
+            rag,
+          }),
+        ),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const label = rag === "amber" || rag === "red" ? "What would help" : "Blockers";
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start"
+        disabled={busy || empty}
+        onClick={() => void run()}
+      >
+        <Sparkles aria-hidden="true" />
+        {busy ? "Tidying…" : "Tidy up"}
+      </Button>
+      <p aria-live="polite" className="sr-only">
+        {busy ? "Asking the model…" : tidy ? "A tidier version is ready below." : ""}
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {tidy && (
+        <section
+          aria-labelledby={`${id}-h`}
+          className="flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-3 text-sm"
+        >
+          <h4 id={`${id}-h`} className="font-semibold">
+            Suggested (nothing is posted until you post)
+          </h4>
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+            <dt className="font-semibold">Done</dt>
+            <dd className="whitespace-pre-line">{tidy.done || "—"}</dd>
+            <dt className="font-semibold">Next</dt>
+            <dd className="whitespace-pre-line">{tidy.next || "—"}</dd>
+            <dt className="font-semibold">{label}</dt>
+            <dd className="whitespace-pre-line">{tidy.blockers || "—"}</dd>
+          </dl>
+          {tidy.missing.length > 0 && (
+            <p className="text-amber-ink">
+              <strong>Your ask doesn't say yet:</strong> {tidy.missing.join("; ")}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              onClick={() => {
+                onUse({ done: tidy.done, next: tidy.next, blockers: tidy.blockers });
+                setTidy(null);
+              }}
+            >
+              Use this
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setTidy(null)}
+            >
+              Keep mine
+            </Button>
+          </div>
+          <SentToModel sent={tidy.sent} model={model} />
+        </section>
+      )}
+    </div>
+  );
+}

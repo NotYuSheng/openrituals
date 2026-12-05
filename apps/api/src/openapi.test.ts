@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
+import { criterionIn } from "./assist/routes.js";
 import { buildTools, MCP_TOOLS } from "./mcp.js";
 import { formatDocument, openApiDocument } from "./openapi.js";
 
@@ -48,5 +49,24 @@ describe("MCP tools (#33)", () => {
     const spec = (await (await app.request("/openapi.json")).json()) as Record<string, unknown>;
     const tools = buildTools(spec);
     expect(tools.map((t) => t.def.name)).toEqual(MCP_TOOLS.map((t) => t.name));
+  });
+});
+
+describe("goal check replies (#145)", () => {
+  it("reads a criterion however the model shaped it", () => {
+    expect(
+      criterionIn({ criteria: [{ id: "single_focus", ok: true, note: "One." }] }, "single_focus"),
+    ).toEqual({ ok: true, note: "One." });
+    expect(
+      criterionIn(
+        { criteria: [{ criterion: "Single focus", pass: "yes", reason: "R" }] },
+        "single_focus",
+      ),
+    ).toEqual({ ok: true, note: "R" });
+    expect(
+      criterionIn({ criteria: { outcome: { met: false, explanation: "E" } } }, "outcome"),
+    ).toEqual({ ok: false, note: "E" });
+    expect(criterionIn({ verifiable: true }, "verifiable")).toEqual({ ok: true, note: null });
+    expect(criterionIn({}, "aligned")).toEqual({ ok: false, note: null });
   });
 });

@@ -13,6 +13,7 @@ import {
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { GoalCoach, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
@@ -119,6 +120,7 @@ export function PlanView({ group }: { group: string }) {
   const [milestone, setMilestone] = useState("");
   const [data, setData] = useState<PlanningResponse | null>(null);
   const [goal, setGoal] = useState("");
+  const assist = useAssist(group);
   const [items, setItems] = useState<PlanItemInput[]>([]);
   const [lead, setLead] = useState(false);
   // A failure to list milestones replaces the view; a failure to load one plan doesn't.
@@ -397,6 +399,17 @@ export function PlanView({ group }: { group: string }) {
               onChange={(e) => setGoal(e.target.value)}
             />
           </div>
+          {assist?.available && assist.planning && (
+            <GoalCoach
+              group={group}
+              milestone={milestone}
+              today={today}
+              goal={goal}
+              canEdit={lead}
+              model={assist.model}
+              onUse={setGoal}
+            />
+          )}
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
             <section

@@ -71,6 +71,7 @@ export function TeamSettingsDialog({
   const [agents, setAgents] = useState(settings.agents);
   const [standup, setStandup] = useState(settings.standup);
   const [cadence, setCadence] = useState(settings.cadence);
+  const [assist, setAssist] = useState(settings.assist);
   // As typed, so a field can be cleared and retyped; read when saving.
   const [every, setEvery] = useState({
     retro: String(settings.cadence.retroEvery),
@@ -106,6 +107,7 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
+        assist,
         cadence: {
           ...cadence,
           retroEvery: everyOf(every.retro),
@@ -240,6 +242,24 @@ export function TeamSettingsDialog({
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
             ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Assistance (an LLM, if this instance has one)</legend>
+            <p className="text-sm text-muted-foreground">
+              Suggestions only: people decide, and nothing is written for them. Every request shows
+              what was sent to the model.
+            </p>
+            {check("Sprint goal coach and check in Planning", assist.planning, (v) =>
+              setAssist({ ...assist, planning: v }),
+            )}
+            {check("Tidy up in the standup form", assist.standups, (v) =>
+              setAssist({ ...assist, standups: v }),
+            )}
+            {check(
+              "Send people's names (otherwise they're replaced: Person A, Person B…)",
+              assist.includeNames,
+              (v) => setAssist({ ...assist, includeNames: v }),
+            )}
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Retros and sprint sessions</legend>
