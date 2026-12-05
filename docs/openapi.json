@@ -5126,6 +5126,29 @@
             "format": "date-time",
             "description": "When the session is held; its length is the agenda's total"
           },
+          "stakeholders": {
+            "type": "boolean",
+            "default": false,
+            "description": "Stakeholders are coming to the review (#240)"
+          },
+          "slotMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "The slot booked for the session, in minutes; null when not said (#240)"
+          },
+          "presenters": {
+            "type": "integer",
+            "default": 0,
+            "description": "People with finished work in the sprint to show in the review (#240)"
+          },
+          "suggestedReview": {
+            "type": "integer",
+            "default": 30,
+            "description": "Suggested minutes for the review, from presenters and stakeholders (#240)"
+          },
           "goal": {
             "type": [
               "string",
@@ -5218,6 +5241,23 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "stakeholders": {
+            "type": "boolean",
+            "description": "Stakeholders are coming (#240)"
+          },
+          "ifNotStarted": {
+            "type": "boolean",
+            "description": "Refuse the change if the session has started (#240): a suggestion taken from a screen that didn't know"
+          },
+          "slotMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 5,
+            "maximum": 480,
+            "description": "The slot booked for the session, in minutes; null clears (#240)"
           },
           "step": {
             "type": "object",
@@ -11914,6 +11954,29 @@
                       ],
                       "format": "date-time",
                       "description": "When the session is held; its length is the agenda's total"
+                    },
+                    "stakeholders": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Stakeholders are coming to the review (#240)"
+                    },
+                    "slotMinutes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "The slot booked for the session, in minutes; null when not said (#240)"
+                    },
+                    "presenters": {
+                      "type": "integer",
+                      "default": 0,
+                      "description": "People with finished work in the sprint to show in the review (#240)"
+                    },
+                    "suggestedReview": {
+                      "type": "integer",
+                      "default": 30,
+                      "description": "Suggested minutes for the review, from presenters and stakeholders (#240)"
                     },
                     "goal": {
                       "type": [

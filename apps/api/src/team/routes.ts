@@ -27,6 +27,7 @@ import {
   type AvailabilityStore,
   groupScope,
   MissingReplyError,
+  SessionStartedError,
   type StoredCalendar,
   TypesInUseError,
   UnknownTypeError,
@@ -363,7 +364,8 @@ export async function stored<T>(p: Promise<T>): Promise<T> {
     if (
       err instanceof TypesInUseError ||
       err instanceof UnknownTypeError ||
-      err instanceof MissingReplyError
+      err instanceof MissingReplyError ||
+      err instanceof SessionStartedError
     ) {
       throw err;
     }
