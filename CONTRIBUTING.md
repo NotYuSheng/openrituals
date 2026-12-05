@@ -60,6 +60,12 @@ Explain _why_, not _what_: the constraint, the GitLab quirk, the bug a line prev
 narrate the code or leave commented-out code. Every exported function and schema gets a
 one-line doc comment saying what it is for.
 
+## README images
+
+The README's tour and screenshots show the sample team the quick start creates (never real
+team data). Re-record them after a UI change with
+[`scripts/record-demo.sh`](scripts/record-demo.sh) (Playwright drives, ffmpeg encodes).
+
 ## Licence
 
 OpenRituals is [AGPL-3.0-only](LICENSE), and contributions are accepted under the same licence.
