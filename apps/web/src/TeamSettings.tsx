@@ -15,11 +15,13 @@ import {
   type ReadyCheck,
   STATUS_NAMES,
   type StatusLabels,
+  type TeamAccount,
+  TeamAccountSchema,
   type TeamSettings,
   TeamSettingsSchema,
   TICKET_STATUSES,
 } from "@openrituals/shared";
-import { Fragment, type ReactNode, useCallback, useId, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -31,7 +33,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { send } from "./api.js";
+import { fetchParsed, send } from "./api.js";
 import { parseReactionSet } from "./StandupReactions.js";
 
 /** Agent write modes (#128), in words for leads. */
@@ -100,6 +102,27 @@ export function TeamSettingsDialog({
   const [whyLength, setWhyLength] = useState(String(ready.whyLength));
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
+  // The group's accounts to choose from (#68); the text below stays the list, so a username
+  // can still be typed.
+  const [accounts, setAccounts] = useState<TeamAccount[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
+      TeamAccountSchema.array().parse((v as { accounts?: unknown }).accounts ?? []),
+    )
+      .then((a) => live && setAccounts(a))
+      .catch(() => undefined); // the text field still works
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  const listed = new Set(splitLabels(notPeople).map((u) => u.replace(/^@/, "").toLowerCase()));
+  const toggleAccount = (username: string, on: boolean) => {
+    const rest = splitLabels(notPeople).filter(
+      (u) => u.replace(/^@/, "").toLowerCase() !== username.toLowerCase(),
+    );
+    setNotPeople((on ? [...rest, username] : rest).join(", "));
+  };
   const [reactions, setReactions] = useState(settings.standup.reactions.join(" "));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -675,7 +698,25 @@ export function TeamSettingsDialog({
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Members</legend>
-            {field("Accounts that aren't people (usernames, comma-separated)", (fid) => (
+            {accounts.length > 0 && (
+              <div className="flex flex-col">
+                <span className="text-sm font-medium">
+                  Accounts that aren't people (tick to leave out of the team)
+                </span>
+                <ul className="flex max-h-60 flex-col overflow-y-auto">
+                  {accounts.map((a) => (
+                    <li key={a.username}>
+                      {check(
+                        `${a.name} (@${a.username})${a.looksLikeBot ? " · looks like a bot" : ""}`,
+                        listed.has(a.username.toLowerCase()),
+                        (on) => toggleAccount(a.username, on),
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {field("Usernames left out (comma-separated)", (fid) => (
               <Input
                 id={fid}
                 value={notPeople}
@@ -685,7 +726,7 @@ export function TeamSettingsDialog({
               />
             ))}
             <p
-              id={`${id}-${"Accounts that aren't people (usernames, comma-separated)".replace(/\W+/g, "-")}-note`}
+              id={`${id}-${"Usernames left out (comma-separated)".replace(/\W+/g, "-")}-note`}
               className="-mt-1 text-sm text-muted-foreground"
             >
               Integrations that sign in as ordinary GitLab users (SonarQube, Renovate, a CI user).

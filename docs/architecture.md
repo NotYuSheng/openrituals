@@ -82,7 +82,10 @@ cached for a minute per person for reads.
 Bots are left out by what GitLab says: its bot flag, and project, group and service-account
 token users (`project_12_bot_…`). Integrations that sign in as ordinary users (SonarQube,
 Renovate, a CI user) can't be told apart, so a lead lists them in Team settings → Members
-("accounts that aren't people", #132). They're then left out of the team everywhere
+("accounts that aren't people", #132): ticked from the group's accounts (#68, `accounts` on
+`GET /api/v1/team-settings`), each marked when its username or name looks like an
+integration (a "bot" at the end, or a well-known tool such as SonarQube, Renovate or
+Dependabot), or typed as usernames. They're then left out of the team everywhere
 OpenRituals lists people (Availability, capacity, Health, standups, reminders); nothing changes
 in GitLab. Such an account can still sign in and read its team, but isn't one of its people
 (no availability or standups of its own, no reminders); names on what it wrote before, and

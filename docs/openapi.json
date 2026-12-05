@@ -3234,11 +3234,51 @@
           "editable": {
             "type": "boolean",
             "description": "True for the group's Maintainers and Owners"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamAccount"
+            },
+            "default": [],
+            "description": "The group's accounts (#68), people and those listed as not people, for leads to choose from"
           }
         },
         "required": [
           "settings",
           "editable"
+        ]
+      },
+      "TeamAccount": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notPerson": {
+            "type": "boolean",
+            "description": "Listed as not a person (members.notPeople)"
+          },
+          "looksLikeBot": {
+            "type": "boolean",
+            "description": "Its username or name looks like an integration: a suggestion"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "avatarUrl",
+          "notPerson",
+          "looksLikeBot"
         ]
       },
       "TeamSettingsChange": {

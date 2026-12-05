@@ -2,10 +2,13 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   HealthResponseSchema,
   HOURS_PER_DAY,
+  looksLikeBot,
   RagReportedSchema,
   RagReportSchema,
   readTeamSettings,
   sprintHealth,
+  type TeamAccount,
+  TeamAccountSchema,
   type TeamSettings,
   TeamSettingsChangeSchema,
   TeamSettingsSchema,
@@ -62,10 +65,28 @@ const reportRoute = createRoute({
   responses: { 200: json(RagReportedSchema, "Saved"), ...errors },
 });
 
+/** The group's accounts for choosing who isn't a person (#68): everyone, hidden ones too. */
+function teamAccounts(team: Team, settings: TeamSettings): TeamAccount[] {
+  const hidden = new Set(settings.members.notPeople.map((u) => u.toLowerCase()));
+  return [...team.everyone]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((m) => ({
+      username: m.username,
+      name: m.name,
+      avatarUrl: m.avatarUrl ?? null,
+      notPerson: hidden.has(m.username.toLowerCase()),
+      looksLikeBot: looksLikeBot(m.username, m.name),
+    }));
+}
+
 const SettingsResponseSchema = z
   .object({
     settings: TeamSettingsSchema,
     editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
+    accounts: z.array(TeamAccountSchema).default([]).meta({
+      description:
+        "The group's accounts (#68), people and those listed as not people, for leads to choose from",
+    }),
   })
   .meta({ id: "TeamSettingsResponse" });
 
@@ -183,7 +204,8 @@ export function registerHealthRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group);
-      return c.json({ settings: await settingsOf(availability, team), editable: me.lead }, 200);
+      const settings = await settingsOf(availability, team);
+      return c.json({ settings, editable: me.lead, accounts: teamAccounts(team, settings) }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -268,7 +290,7 @@ export function registerHealthRoutes(
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       // Who counts as a person may have changed (#132).
       if (change.members) availability.directory.forget(team.group.id);
-      return c.json({ settings, editable: true }, 200);
+      return c.json({ settings, editable: true, accounts: teamAccounts(team, settings) }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

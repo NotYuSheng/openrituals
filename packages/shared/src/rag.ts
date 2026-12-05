@@ -165,6 +165,36 @@ const membersField = {
 export const MemberSettingsSchema = z
   .object({ notPeople: membersField.notPeople.default([]) })
   .meta({ id: "MemberSettings" });
+
+/**
+ * Whether an account looks like an integration rather than a person (#68), from its username
+ * and name: a "bot" at the end, or a well-known tool. Only a suggestion for a lead to confirm.
+ */
+export function looksLikeBot(username: string, name = ""): boolean {
+  const u = username.toLowerCase();
+  const n = name.toLowerCase();
+  return (
+    /(^|[-_.])?bot$|[-_.]bot[-_.]|^bot[-_.]/.test(u) ||
+    /\bbot\b/.test(n) ||
+    /^(sonar(qube|cloud)?|renovate|dependabot|snyk|jenkins|gitlab[-_]?ci|ci[-_]?user|deploy(er)?|release[-_]?bot|semantic[-_]?release|danger)([-_.]|$)/.test(
+      u,
+    )
+  );
+}
+
+/** A group account as Team settings lists it (#68), to choose who isn't a person. */
+export const TeamAccountSchema = z
+  .object({
+    username: z.string(),
+    name: z.string(),
+    avatarUrl: z.string().nullable(),
+    notPerson: z.boolean().meta({ description: "Listed as not a person (members.notPeople)" }),
+    looksLikeBot: z
+      .boolean()
+      .meta({ description: "Its username or name looks like an integration: a suggestion" }),
+  })
+  .meta({ id: "TeamAccount" });
+export type TeamAccount = z.infer<typeof TeamAccountSchema>;
 export type MemberSettings = z.infer<typeof MemberSettingsSchema>;
 const DEFAULT_MEMBERS: MemberSettings = MemberSettingsSchema.parse({});
 

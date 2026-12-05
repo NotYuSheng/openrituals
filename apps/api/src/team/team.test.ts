@@ -457,6 +457,11 @@ describe("availability API", () => {
     });
     expect(set.status).toBe(200);
     expect((await set.json()).settings.members.notPeople).toEqual(["Alex"]);
+    // Leads choose from the group's accounts (#68): the one left out is still listed, marked.
+    const listed = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())
+      .accounts as { username: string; notPerson: boolean }[];
+    expect(listed.find((a) => a.username === "alex")).toMatchObject({ notPerson: true });
+    expect(listed.find((a) => a.username === "sam")).toMatchObject({ notPerson: false });
     // At once, for everyone (cached teams are dropped), any case.
     expect(await people("jordan")).toEqual(["jordan", "sam"]);
     expect(await people("sam")).toEqual(["jordan", "sam"]);
