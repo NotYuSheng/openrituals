@@ -1,0 +1,47 @@
+# OpenRituals and a new GitLab CE together, for a team starting from nothing (#227). Used on
+# top of compose.yaml. Fill in .env (see .env.example, "GitLab alongside"), then:
+#   export COMPOSE_FILE=compose.yaml:with-gitlab.yaml
+#   ./gitlab-setup.sh        # starts GitLab (first boot takes minutes), registers sign-in, writes .env
+#   docker compose up -d
+# Put your reverse proxy in front of both: web (WEB_PORT) and gitlab (GITLAB_PORT).
+services:
+  gitlab:
+    image: ${GITLAB_IMAGE:-gitlab/gitlab-ce:latest}
+    restart: unless-stopped
+    hostname: gitlab
+    ports:
+      - "${GITLAB_BIND:-127.0.0.1}:${GITLAB_PORT:-8929}:80"
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?set GITLAB_ROOT_PASSWORD in .env}
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url '${GITLAB_PUBLIC_URL:?set GITLAB_PUBLIC_URL in .env}'
+        gitlab_rails['initial_root_password'] = ENV['GITLAB_ROOT_PASSWORD']
+        # TLS ends at your reverse proxy; GitLab listens on plain HTTP inside.
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        letsencrypt['enable'] = false
+        prometheus_monitoring['enable'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+    shm_size: 256m
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost/-/readiness"]
+      interval: 30s
+      timeout: 10s
+      retries: 40
+      start_period: 300s
+
+  api:
+    depends_on:
+      gitlab: { condition: service_healthy }
+  worker:
+    depends_on:
+      gitlab: { condition: service_healthy }
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:

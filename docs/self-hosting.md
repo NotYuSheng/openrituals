@@ -16,17 +16,58 @@ Before you start, register an OAuth application on your GitLab:
 
 ## Docker Compose
 
+### With the GitLab you already have
+
+For gitlab.com or a self-managed GitLab. Register OpenRituals as an OAuth application on it
+first ([setup-gitlab-oauth.md](setup-gitlab-oauth.md); redirect URI `<PUBLIC_URL>/auth/callback`).
+
 ```bash
 mkdir openrituals && cd openrituals
 curl -fsSLO https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/.env.example
-# fill in .env, then:
+# fill in .env (PUBLIC_URL, GITLAB_URL, GITLAB_CLIENT_ID, GITLAB_CLIENT_SECRET,
+# SESSION_SECRET, POSTGRES_PASSWORD), then:
 docker compose up -d
 ```
 
+### With a new GitLab alongside
+
+For a team starting from nothing: GitLab CE and OpenRituals from one folder, with sign-in set
+up by a script and no sample data. GitLab needs its own address (e.g. `gitlab.example.com`)
+behind the same reverse proxy, about 4 GB of memory, and `jq` on the host for the script.
+
+```bash
+mkdir openrituals && cd openrituals
+for f in compose.yaml with-gitlab.yaml gitlab-setup.sh; do
+  curl -fsSLO "https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/$f"
+done
+chmod +x gitlab-setup.sh
+curl -fsSL -o .env https://raw.githubusercontent.com/NotYuSheng/openrituals/main/deploy/compose/.env.example
+# fill in .env: OPENRITUALS_TAG, PUBLIC_URL, and under "GitLab alongside" GITLAB_PUBLIC_URL and
+# GITLAB_ROOT_PASSWORD; leave the rest empty
+export COMPOSE_FILE=compose.yaml:with-gitlab.yaml
+./gitlab-setup.sh       # starts GitLab (first boot takes a few minutes), registers sign-in, writes .env
+docker compose up -d
+```
+
+`gitlab-setup.sh` uses a GitLab token that lasts at most a day, for this setup only, and revokes
+it when done. It writes the generated secrets to `.env` and never prints them. Then sign in to
+GitLab as `root`, create your team's group and invite people, and open OpenRituals.
+
+### Either way
+
 The web container listens on `127.0.0.1:8080` by default. Put a reverse proxy that
 terminates TLS (Caddy, Traefik, nginx) in front of it and set `PUBLIC_URL` to the proxy's
-`https://` address. Session cookies are `Secure` when `PUBLIC_URL` is https.
+`https://` address. Session cookies are `Secure` when `PUBLIC_URL` is https. The `worker`
+service runs the background jobs (reminders, deadline notices, updates written ahead).
+
+Until images are published, build them from a clone of this repository and set
+`OPENRITUALS_TAG=local`:
+
+```bash
+docker build -t ghcr.io/notyusheng/openrituals-api:local -f apps/api/Dockerfile .
+docker build -t ghcr.io/notyusheng/openrituals-web:local -f apps/web/Dockerfile .
+```
 
 ## Kubernetes (Helm)
 
