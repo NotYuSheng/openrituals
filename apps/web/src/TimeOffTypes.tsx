@@ -38,6 +38,9 @@ const COLOUR_NAMES: Record<TimeOffColour, string> = {
 const PATTERN_NAMES: Record<TimeOffPattern, string> = {
   solid: "Solid",
   hatched: "Hatched",
+  reverse: "Hatched the other way",
+  dotted: "Dotted",
+  dashed: "Dashed outline",
   outline: "Outline",
 };
 const SELECT = "h-11 rounded-md border border-input bg-card px-2 text-sm";

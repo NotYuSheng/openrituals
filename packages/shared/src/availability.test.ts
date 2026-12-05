@@ -8,6 +8,7 @@ import {
   freeMark,
   HolidayImportSchema,
   LEGACY_TIME_OFF_TYPES,
+  patternSecond,
   planTypeMerge,
   TIME_OFF_COLOURS,
   TimeOffInputSchema,
@@ -199,6 +200,12 @@ describe("time-off types (#95)", () => {
         Math.max(ratio(c.ink, "#ffffff"), ratio(c.line, "#ffffff")),
         name,
       ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps the mark at 4.5:1 against a patterned cell's second colour too (#150)", () => {
+    for (const [name, c] of Object.entries(TIME_OFF_COLOURS)) {
+      expect(ratio(c.ink, patternSecond(c)), name).toBeGreaterThanOrEqual(4.5);
     }
   });
 
