@@ -31,8 +31,10 @@
 Stack: TypeScript on Node.js (Hono + zod for the API, React + Vite for the PWA), PostgreSQL,
 one Docker image per container. See [decisions/0002-stack.md](decisions/0002-stack.md).
 
-C4 container view: [c4-container.puml](c4-container.puml) ([PNG](c4-container.png)),
-rendered with `scripts/plantuml-gen.sh`.
+C4 container view ([source](https://github.com/NotYuSheng/openrituals/blob/main/docs/c4-container.puml),
+rendered to SVG with `scripts/render-diagrams.sh`; CI checks the two match):
+
+![OpenRituals containers: the web app, API, worker and PostgreSQL, with GitLab](c4-container.svg)
 
 ## Navigation
 

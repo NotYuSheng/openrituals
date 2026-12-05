@@ -1,5 +1,5 @@
 @startuml
-!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include <C4/C4_Container>
 
 title OpenRituals — C4 Container Diagram v1.2.0
 

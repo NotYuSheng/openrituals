@@ -35,7 +35,7 @@ TypeScript on Node.js, pnpm workspaces: `apps/api` (Hono + `@hono/zod-openapi`; 
 the MCP server at `/mcp`), `apps/web` (React + Vite PWA, shadcn/ui on Tailwind CSS; see
 `docs/decisions/0003-ui-kit.md`), `packages/shared` (zod schemas).
 PostgreSQL. One Docker image per app. See `docs/decisions/0002-stack.md` and
-`docs/c4-container.puml` (render with `scripts/plantuml-gen.sh`).
+`docs/c4-container.puml` (render with `scripts/render-diagrams.sh`; CI checks the SVG matches).
 
 Licence: AGPL-3.0. Only add dependencies with licences compatible with AGPL-3.0.
 

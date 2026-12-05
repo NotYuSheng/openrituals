@@ -33,7 +33,7 @@ both are captured, and both sit next to the Standup draft on desktop.
 
 ## Accessibility
 
-[`scripts/ui-audit.mjs`](../../scripts/ui-audit.mjs) makes these captures and checks, in
+[`scripts/ui-audit.mjs`](https://github.com/NotYuSheng/openrituals/blob/main/scripts/ui-audit.mjs) makes these captures and checks, in
 Chromium, every page at 1440 px and 390 px:
 
 - **axe-core 4.10:** `color-contrast` (4.5:1), `label`, `button-name`, `link-name`,

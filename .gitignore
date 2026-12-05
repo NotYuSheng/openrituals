@@ -22,3 +22,6 @@ ui-audit/
 
 # Stray screenshots at the repo root (#217)
 /*.png
+
+# The documentation site, built (#198)
+docs/_build/

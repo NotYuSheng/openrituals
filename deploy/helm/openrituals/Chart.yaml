@@ -3,7 +3,7 @@ name: openrituals
 description: Open-source sprint rituals for GitLab teams
 type: application
 version: 0.1.0
-# Bump with every release (see docs/self-hosting.md#releasing)
+# Bump with every release (see docs/operations.md#releasing)
 appVersion: "0.1.0"
 home: https://github.com/NotYuSheng/openrituals
 sources: [https://github.com/NotYuSheng/openrituals]
