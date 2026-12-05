@@ -1,0 +1,274 @@
+import {
+  READY_CHECK_NAMES,
+  type ReadyCheck,
+  type Refinement,
+  RefinementSchema,
+  type RefineTicket,
+} from "@openrituals/shared";
+import { Check, MessageSquarePlus, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import { fetchParsed, send } from "./api.js";
+
+const CARD = "rounded-xl border border-border bg-card";
+
+/** Each check, short, beside its tick or cross. */
+const CHECK_LABEL: Record<ReadyCheck, string> = {
+  why: "Says why",
+  criteria: "Acceptance criteria",
+  estimate: "Estimate",
+  priority: "Priority",
+};
+
+/**
+ * Backlog refinement (#238): the tickets proposed for the next sprint, in the lead's order,
+ * and those flagged in the review, each against what the team counts as ready. Leads mark
+ * them ready (the team's Ready label) and add notes as comments on the ticket.
+ */
+export function RefinePanel({ q, present }: { q: string; present: boolean }) {
+  const id = useId();
+  const [r, setR] = useState<Refinement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  const load = useCallback(() => {
+    setError(null);
+    fetchParsed(`/api/v1/sessions/refinement?${q}`, (v) => RefinementSchema.parse(v))
+      .then(setR)
+      .catch((err: Error) => setError(err.message));
+  }, [q]);
+  useEffect(load, [load]);
+
+  const mark = async (t: RefineTicket, ready: boolean) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      setR(
+        RefinementSchema.parse(
+          await send("POST", `/api/v1/sessions/refinement/ready?${q}`, { ref: t.ref, ready }),
+        ),
+      );
+      setStatus(`${t.ref} marked ${ready ? "ready" : "not ready"}.`);
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const note = async (t: RefineTicket, text: string) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await send("POST", `/api/v1/sessions/refinement/note?${q}`, { ref: t.ref, text });
+      setStatus(`Commented on ${t.ref}.`);
+      return true;
+    } catch (err) {
+      setStatus((err as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const readyCount = r?.tickets.filter((t) => t.ready).length ?? 0;
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className={cn(CARD, "flex flex-col gap-3 p-4", present && "text-lg")}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 id={`${id}-h`} className="text-lg font-bold">
+          Backlog refinement
+        </h4>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto min-h-11"
+          disabled={busy}
+          onClick={load}
+        >
+          <RefreshCw aria-hidden="true" />
+          Check again
+        </Button>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {!r && !error && <p className="text-sm text-muted-foreground">Checking the tickets…</p>}
+      {r && (
+        <>
+          <p className="text-sm text-ink-2">
+            {r.next
+              ? `Proposed for ${r.next.title}${r.order === "plan" ? ", in its plan's order" : ""}, then those flagged in the review. ${readyCount} of ${r.tickets.length} ready.`
+              : "No next sprint yet: create its milestone to see what's proposed. Flagged tickets show here meanwhile."}
+          </p>
+          {r.tickets.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nothing proposed or flagged yet.</p>
+          )}
+          <ul className="flex flex-col gap-2">
+            {r.tickets.map((t) => (
+              <RefineRow
+                key={t.ref}
+                t={t}
+                lead={r.lead && !present}
+                canWrite={r.canWrite}
+                busy={busy}
+                onMark={(ready) => void mark(t, ready)}
+                onNote={(text) => note(t, text)}
+              />
+            ))}
+          </ul>
+          {r.unread.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Couldn't read {r.unread.join(", ")}, so they aren't checked.
+            </p>
+          )}
+          {r.truncated && (
+            <p className="text-sm text-muted-foreground">
+              Only the first 50 are checked; refine the rest in GitLab.
+            </p>
+          )}
+          {r.lead && !present && !r.canWrite && (
+            <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
+          )}
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {status}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function RefineRow({
+  t,
+  lead,
+  canWrite,
+  busy,
+  onMark,
+  onNote,
+}: {
+  t: RefineTicket;
+  lead: boolean;
+  canWrite: boolean;
+  busy: boolean;
+  onMark: (ready: boolean) => void;
+  onNote: (text: string) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState("");
+  return (
+    <li className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-3">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <a
+          href={t.webUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="font-semibold text-primary underline"
+        >
+          {t.ref} {t.title}
+        </a>
+        {t.flagged && (
+          <span className="rounded bg-warn-soft px-1.5 text-xs font-semibold text-warn-ink">
+            flagged in review
+          </span>
+        )}
+        {!t.proposed && (
+          <span className="rounded bg-muted px-1.5 text-xs text-ink-2">not proposed</span>
+        )}
+        <span
+          className={cn(
+            "rounded px-1.5 text-xs font-semibold",
+            t.ready ? "bg-ok-soft text-ok-ink" : "bg-muted text-ink-2",
+          )}
+        >
+          {t.ready ? "Ready" : "Not ready"}
+        </span>
+      </div>
+      {t.checks.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm" aria-label={`${t.ref} checks`}>
+          {t.checks.map((c) => (
+            <li key={c.check} className="flex items-center gap-1">
+              {c.ok ? (
+                <Check aria-hidden="true" className="size-4 text-ok-ink" />
+              ) : (
+                <X aria-hidden="true" className="size-4 text-warn-ink" />
+              )}
+              <span className={c.ok ? undefined : "font-semibold text-warn-ink"}>
+                {CHECK_LABEL[c.check]}
+                <span className="sr-only">{c.ok ? ": yes" : ": missing"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {t.missing.length > 0 && (
+        <p className="text-sm text-ink-2">
+          Still needs {t.missing.map((m) => READY_CHECK_NAMES[m]).join(", ")}.
+        </p>
+      )}
+      {lead && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant={t.ready ? "outline" : "default"}
+            className="min-h-11"
+            disabled={busy || !canWrite}
+            onClick={() => onMark(!t.ready)}
+          >
+            {t.ready ? "Mark not ready" : "Mark ready"}
+            <span className="sr-only"> {t.ref}</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-11"
+            aria-expanded={writing}
+            disabled={!canWrite}
+            onClick={() => setWriting(!writing)}
+          >
+            <MessageSquarePlus aria-hidden="true" />
+            Add a note<span className="sr-only"> to {t.ref}</span>
+          </Button>
+        </div>
+      )}
+      {lead && writing && (
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onNote(text.trim()).then((ok) => {
+              if (ok) {
+                setText("");
+                setWriting(false);
+              }
+            });
+          }}
+        >
+          <Label htmlFor={`${id}-n`} className="text-sm">
+            Note or action, as a comment on {t.ref}
+          </Label>
+          <textarea
+            id={`${id}-n`}
+            rows={2}
+            maxLength={5000}
+            className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            className="min-h-11 self-start"
+            disabled={busy || !text.trim()}
+          >
+            Comment
+          </Button>
+        </form>
+      )}
+    </li>
+  );
+}

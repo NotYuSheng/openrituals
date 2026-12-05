@@ -2621,6 +2621,89 @@
               }
             ],
             "description": "The parts, their times and steps, that a new session starts from"
+          },
+          "ready": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "minItems": 1,
+                "maxItems": 10,
+                "default": [
+                  "status::ready",
+                  "workflow::ready",
+                  "ready"
+                ],
+                "description": "Labels meaning ready for a sprint (any case); the first is the one OpenRituals adds"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReadyCheck"
+                },
+                "maxItems": 4,
+                "default": [
+                  "why",
+                  "criteria",
+                  "estimate",
+                  "priority"
+                ],
+                "description": "What a ticket needs before it's ready"
+              },
+              "priorityLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "default": [
+                  "priority",
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3",
+                  "p4"
+                ],
+                "description": "A label starting with any of these (any case) gives a ticket its priority"
+              },
+              "whyLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "default": 30,
+                "description": "How many characters of description, outside the task list, say why"
+              }
+            },
+            "default": {
+              "labels": [
+                "status::ready",
+                "workflow::ready",
+                "ready"
+              ],
+              "needs": [
+                "why",
+                "criteria",
+                "estimate",
+                "priority"
+              ],
+              "priorityLabels": [
+                "priority",
+                "p0",
+                "p1",
+                "p2",
+                "p3",
+                "p4"
+              ],
+              "whyLength": 30
+            },
+            "description": "What counts as ready for a sprint, in backlog refinement (#238)"
           }
         },
         "default": {
@@ -2763,7 +2846,29 @@
                 }
               ]
             }
-          ]
+          ],
+          "ready": {
+            "labels": [
+              "status::ready",
+              "workflow::ready",
+              "ready"
+            ],
+            "needs": [
+              "why",
+              "criteria",
+              "estimate",
+              "priority"
+            ],
+            "priorityLabels": [
+              "priority",
+              "p0",
+              "p1",
+              "p2",
+              "p3",
+              "p4"
+            ],
+            "whyLength": 30
+          }
         }
       },
       "AgendaItem": {
@@ -2832,6 +2937,15 @@
         "required": [
           "id",
           "text"
+        ]
+      },
+      "ReadyCheck": {
+        "type": "string",
+        "enum": [
+          "why",
+          "criteria",
+          "estimate",
+          "priority"
         ]
       },
       "RagLevel": {
@@ -3468,6 +3582,67 @@
                 "minItems": 1,
                 "maxItems": 20,
                 "description": "The parts, their times and steps, that a new session starts from"
+              },
+              "ready": {
+                "type": "object",
+                "properties": {
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "default": [
+                      "status::ready",
+                      "workflow::ready",
+                      "ready"
+                    ],
+                    "description": "Labels meaning ready for a sprint (any case); the first is the one OpenRituals adds"
+                  },
+                  "needs": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReadyCheck"
+                    },
+                    "maxItems": 4,
+                    "default": [
+                      "why",
+                      "criteria",
+                      "estimate",
+                      "priority"
+                    ],
+                    "description": "What a ticket needs before it's ready"
+                  },
+                  "priorityLabels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "maxItems": 20,
+                    "default": [
+                      "priority",
+                      "p0",
+                      "p1",
+                      "p2",
+                      "p3",
+                      "p4"
+                    ],
+                    "description": "A label starting with any of these (any case) gives a ticket its priority"
+                  },
+                  "whyLength": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "default": 30,
+                    "description": "How many characters of description, outside the task list, say why"
+                  }
+                },
+                "description": "What counts as ready for a sprint, in backlog refinement (#238)"
               }
             },
             "additionalProperties": false
@@ -4428,6 +4603,203 @@
         },
         "required": [
           "kind",
+          "ref",
+          "text"
+        ]
+      },
+      "Refinement": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The next sprint the tickets are proposed for; null when none"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "milestone",
+              "none"
+            ],
+            "description": "Where the proposed order comes from: its saved plan, or its milestone"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefineTicket"
+            },
+            "description": "Proposed tickets in the lead's order, then flagged ones not proposed"
+          },
+          "unread": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tickets that couldn't be read from GitLab, so aren't checked"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More proposed tickets than are checked (50)"
+          },
+          "readyLabel": {
+            "type": "string",
+            "description": "The label marking a ticket ready adds"
+          },
+          "lead": {
+            "type": "boolean"
+          },
+          "canWrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next",
+          "order",
+          "tickets",
+          "unread",
+          "truncated",
+          "readyLabel",
+          "lead",
+          "canWrite"
+        ]
+      },
+      "RefineTicket": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "example": "my-team/core#5"
+          },
+          "title": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "estimate": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "proposed": {
+            "type": "boolean",
+            "description": "Proposed for the next sprint"
+          },
+          "flagged": {
+            "type": "boolean",
+            "description": "Flagged in the review (#236)"
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Carries one of the team's Ready labels"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "check": {
+                  "$ref": "#/components/schemas/ReadyCheck"
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "check",
+                "ok"
+              ]
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadyCheck"
+            },
+            "description": "The checks it fails"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "webUrl",
+          "state",
+          "assignees",
+          "labels",
+          "estimate",
+          "proposed",
+          "flagged",
+          "ready",
+          "checks",
+          "missing"
+        ]
+      },
+      "ReadyInput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "true adds the Ready label; false takes them all off"
+          }
+        },
+        "required": [
+          "ref",
+          "ready"
+        ]
+      },
+      "RefineNoteInput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        },
+        "required": [
           "ref",
           "text"
         ]
@@ -11365,6 +11737,441 @@
                     "lead",
                     "canWrite",
                     "notice"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/refinement": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Backlog refinement (#238): the tickets proposed for the next sprint and those flagged in the review, each checked against what the team counts as ready; read as you",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tickets and what each lacks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refinement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/refinement/ready": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Mark a ticket in refinement ready, or not (#238): adds the team's Ready label, or takes its Ready labels off, as you; Maintainers and Owners, with the api scope",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Refinement, with the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refinement"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/refinement/note": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "A refinement note or action as a comment on the ticket (#238), as you; Maintainers and Owners, with the api scope",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineNoteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Commented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
                   ]
                 }
               }

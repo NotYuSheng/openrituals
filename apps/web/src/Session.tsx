@@ -29,6 +29,7 @@ import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
+import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
 
@@ -332,6 +333,7 @@ export function SessionSection({ group }: { group: string }) {
               onChange={change}
               onPost={post}
             />
+            <RefinePanel q={q} present={present} />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>
         </div>

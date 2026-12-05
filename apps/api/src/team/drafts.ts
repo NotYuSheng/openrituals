@@ -397,7 +397,9 @@ export function sourceOf(p: DraftPayload): DraftSource | null {
   const url = new URL(p.path, "http://openrituals.invalid");
   const milestone = url.searchParams.get("milestone");
   if (url.pathname.endsWith("/plans/commit")) return { page: "planning", milestone, retro: null };
-  if (/\/sessions\/(apply|export|feedback)$/.test(url.pathname)) {
+  if (
+    /\/sessions\/(apply|export|feedback|refinement\/ready|refinement\/note)$/.test(url.pathname)
+  ) {
     return { page: "session", milestone, retro: null };
   }
   const retro = url.pathname.match(/^\/api\/v1\/retros\/([^/]+)\//)?.[1];
@@ -874,6 +876,9 @@ const GITLAB_WRITES: {
     match: /^\/api\/v1\/sessions\/feedback$/,
     kind: (body) => (body.kind === "ticket" ? "gitlab_issue" : "ticket_comment"),
   },
+  // Refinement (#238): marking a ticket ready changes its labels; a note is a comment.
+  { match: /^\/api\/v1\/sessions\/refinement\/ready$/, kind: "gitlab_change" },
+  { match: /^\/api\/v1\/sessions\/refinement\/note$/, kind: "ticket_comment" },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
@@ -885,6 +890,8 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/sessions/apply",
   "/api/v1/sessions/export",
   "/api/v1/sessions/feedback",
+  "/api/v1/sessions/refinement/ready",
+  "/api/v1/sessions/refinement/note",
   "/api/v1/retros/:id/actions/:actionId/approve",
 ];
 
@@ -956,6 +963,22 @@ export async function describeWrite(
       title: `Commit the sprint plan to GitLab (${milestoneLabel(milestone)})`,
       preview: lines.join("\n"),
     };
+  }
+  if (path.endsWith("/sessions/refinement/ready") || path.endsWith("/sessions/refinement/note")) {
+    // Checked again by the route when it's approved: the ticket must be up for refinement.
+    const ref = typeof body.ref === "string" ? body.ref : "";
+    if (!milestone || !ref) return null;
+    if (path.endsWith("/ready")) {
+      if (typeof body.ready !== "boolean") return null;
+      return {
+        kind,
+        title: `Mark ${ref} ${body.ready ? "ready" : "not ready"} for a sprint`,
+        preview: body.ready ? "Adds the team's Ready label" : "Takes its Ready labels off",
+      };
+    }
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text) return null;
+    return { kind, title: `Comment on ${ref} from refinement: ${excerpt(text)}`, preview: text };
   }
   if (path.endsWith("/sessions/feedback")) {
     // Checked again by the route when it's approved: the ticket must be in the session.

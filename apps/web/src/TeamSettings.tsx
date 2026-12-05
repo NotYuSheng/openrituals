@@ -3,12 +3,16 @@ import {
   type AgentWriteMode,
   DEFAULT_AMBER_PROMPT,
   DEFAULT_PREP_ITEMS,
+  DEFAULT_READY,
   DEFAULT_RED_PROMPT,
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
   PREP_LINKS,
   type PrepItem,
   type PrepLink,
+  READY_CHECK_NAMES,
+  READY_CHECKS,
+  type ReadyCheck,
   STATUS_NAMES,
   type StatusLabels,
   type TeamSettings,
@@ -88,6 +92,12 @@ export function TeamSettingsDialog({
     retro: String(settings.cadence.retroEvery),
     session: String(settings.cadence.sessionEvery),
   });
+  // What counts as ready for a sprint (#238), labels as typed.
+  const ready = settings.session.ready;
+  const [readyLabels, setReadyLabels] = useState(ready.labels.join(", "));
+  const [readyNeeds, setReadyNeeds] = useState<ReadyCheck[]>(ready.needs);
+  const [priorityLabels, setPriorityLabels] = useState(ready.priorityLabels.join(", "));
+  const [whyLength, setWhyLength] = useState(String(ready.whyLength));
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
   const [reactions, setReactions] = useState(settings.standup.reactions.join(" "));
@@ -129,6 +139,20 @@ export function TeamSettingsDialog({
               ? settings.prep.daysBefore
               : Math.min(10, Math.max(0, Math.round(Number(prepDays)))),
           items: prepItems.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text),
+        },
+        session: {
+          ready: {
+            // Emptied, the defaults: a ticket must have some way to be marked ready.
+            labels: splitLabels(readyLabels).length
+              ? splitLabels(readyLabels)
+              : DEFAULT_READY.labels,
+            needs: READY_CHECKS.filter((c) => readyNeeds.includes(c)),
+            priorityLabels: splitLabels(priorityLabels),
+            whyLength:
+              whyLength.trim() === "" || Number.isNaN(Number(whyLength))
+                ? ready.whyLength
+                : Math.min(1000, Math.max(1, Math.round(Number(whyLength)))),
+          },
         },
         cadence: {
           ...cadence,
@@ -472,6 +496,48 @@ export function TeamSettingsDialog({
                 Back to the suggested list
               </Button>
             </div>
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Ready for a sprint</legend>
+            <p className="text-sm text-muted-foreground">
+              Backlog refinement checks each proposed ticket against this, and leads mark the ready
+              ones with the first Ready label.
+            </p>
+            {field("Ready labels (comma-separated; the first is added)", (fid) => (
+              <Input
+                id={fid}
+                value={readyLabels}
+                onChange={(e) => setReadyLabels(e.target.value)}
+              />
+            ))}
+            <div className="flex flex-col">
+              <span className="text-sm font-medium">A ticket needs</span>
+              {READY_CHECKS.map((c) => (
+                <Fragment key={c}>
+                  {check(READY_CHECK_NAMES[c], readyNeeds.includes(c), (on) =>
+                    setReadyNeeds(on ? [...readyNeeds, c] : readyNeeds.filter((x) => x !== c)),
+                  )}
+                </Fragment>
+              ))}
+            </div>
+            {field("Priority labels start with (comma-separated)", (fid) => (
+              <Input
+                id={fid}
+                value={priorityLabels}
+                onChange={(e) => setPriorityLabels(e.target.value)}
+              />
+            ))}
+            {field("Characters of description that say why", (fid) => (
+              <Input
+                id={fid}
+                type="number"
+                min={1}
+                max={1000}
+                inputMode="numeric"
+                value={whyLength}
+                onChange={(e) => setWhyLength(e.target.value)}
+              />
+            ))}
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Standups</legend>

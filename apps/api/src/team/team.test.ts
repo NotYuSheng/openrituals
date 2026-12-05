@@ -61,18 +61,31 @@ function fakeGitLab() {
     // Title lookups (#221): how many were asked; my-team/app answers with this status.
     titleCalls: 0,
     appStatus: 404,
+    // Refinement (#238): a ticket's fields beyond the description, by iid; label changes made.
+    issueFields: {} as Record<number, Record<string, unknown>>,
+    labelPuts: [] as { path: string; body: Record<string, unknown> }[],
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     // A ticket's description (#236): its task list is the acceptance criteria.
-    if (
-      (!init?.method || init.method === "GET") &&
-      /^\/api\/v4\/projects\/my-team%2Fcore\/issues\/\d+$/.test(url.pathname)
-    ) {
+    const issue = /^\/api\/v4\/projects\/my-team%2Fcore\/issues\/(\d+)$/.exec(url.pathname);
+    if (issue && init?.method === "PUT") {
+      state.labelPuts.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
+      return Response.json({});
+    }
+    if (issue && (!init?.method || init.method === "GET")) {
+      const iid = Number(issue[1]);
       return Response.json({
+        title: `Ticket ${iid}`,
+        web_url: `${GITLAB}/my-team/core/-/issues/${iid}`,
+        state: "opened",
+        labels: [],
+        assignees: [],
+        time_stats: { time_estimate: 0 },
         description:
           "Why: retries lose rows.\n\n- [x] Retries keep every row\n- [ ] Times out after 30 s",
+        ...state.issueFields[iid],
       });
     }
     // Referenced tickets' titles (#221): my-team/core has issues 1 and 2 and merge request 7.
@@ -4842,6 +4855,116 @@ describe("sprint session API", () => {
         u("2026-11-23", "09:00", "Waiting on ops"),
       ]).has("core#1"),
     ).toBe(false);
+  });
+
+  it("refines the next sprint's tickets: what each lacks, marking ready, notes (#238)", async () => {
+    const { as, app, gl, milestones, clock } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      state: "active",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000; // past the refresh throttle, so the new milestone is seen
+    gl.state.issueFields[1] = {
+      description:
+        "Stakeholders lose rows when the parser retries; they need every row.\n\n- [ ] Retries keep every row",
+      labels: ["Priority::1", "Ready"],
+      time_stats: { time_estimate: 3600 },
+    };
+    await patch(as, "jordan", { flag: { ref: "my-team/core#2", on: true } });
+    const R = S.replace("/sessions?", "/sessions/refinement?");
+    const r = await (await as("sam").get(R)).json();
+    expect(r).toMatchObject({ next: { title: "Sprint 3" }, order: "milestone", lead: false });
+    const one = r.tickets.find((t: { ref: string }) => t.ref === "my-team/core#1");
+    expect(one).toMatchObject({ ready: true, missing: [], proposed: true });
+    const two = r.tickets.find((t: { ref: string }) => t.ref === "my-team/core#2");
+    expect(two).toMatchObject({
+      ready: false,
+      flagged: true,
+      missing: ["why", "estimate", "priority"],
+    });
+
+    // What counts as ready is the team's; changing it keeps the session's agenda.
+    const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      session: {
+        ready: {
+          labels: ["status::ready"],
+          needs: ["estimate"],
+          priorityLabels: [],
+          whyLength: 30,
+        },
+      },
+    });
+    expect(set.status).toBe(200);
+    expect((await set.json()).settings.session.agenda).toHaveLength(4);
+    const fewer = await (await as("sam").get(R)).json();
+    expect(fewer.tickets.find((t: { ref: string }) => t.ref === "my-team/core#2").missing).toEqual([
+      "estimate",
+    ]);
+    // "Ready" is no longer one of the team's labels.
+    expect(fewer.tickets.find((t: { ref: string }) => t.ref === "my-team/core#1").ready).toBe(
+      false,
+    );
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      session: {
+        ready: {
+          labels: ["status::ready", "ready"],
+          needs: ["why", "criteria", "estimate", "priority"],
+          priorityLabels: ["priority"],
+          whyLength: 30,
+        },
+      },
+    });
+
+    // Marking ready adds the team's first Ready label; not ready takes the ticket's own off.
+    const READY = S.replace("/sessions?", "/sessions/refinement/ready?");
+    expect(
+      (await as("jordan").send("POST", READY, { ref: "my-team/core#2", ready: true })).status,
+    ).toBe(200);
+    expect(gl.state.labelPuts.at(-1)).toEqual({
+      path: "/api/v4/projects/my-team%2Fcore/issues/2",
+      body: { add_labels: "status::ready" },
+    });
+    await as("jordan").send("POST", READY, { ref: "my-team/core#1", ready: false });
+    expect(gl.state.labelPuts.at(-1)?.body).toEqual({ remove_labels: "Ready" });
+    // Only tickets up for refinement, only leads.
+    expect(
+      (await as("jordan").send("POST", READY, { ref: "my-team/core#99", ready: true })).status,
+    ).toBe(400);
+    expect(
+      (await as("sam").send("POST", READY, { ref: "my-team/core#2", ready: true })).status,
+    ).toBe(403);
+
+    // A note is a comment on the ticket.
+    const NOTE = S.replace("/sessions?", "/sessions/refinement/note?");
+    expect(
+      (
+        await as("jordan").send("POST", NOTE, {
+          ref: "my-team/core#2",
+          text: "Split the export out",
+        })
+      ).status,
+    ).toBe(200);
+    expect(gl.state.notes.at(-1)?.body).toContain("Split the export out");
+
+    // From a token, drafted for the lead.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const puts = gl.state.labelPuts.length;
+    const viaToken = await app.request(READY, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ ref: "my-team/core#2", ready: true }),
+    });
+    expect(viaToken.status).toBe(202);
+    expect((await viaToken.json()).title).toBe("Mark my-team/core#2 ready for a sprint");
+    expect(gl.state.labelPuts.length).toBe(puts);
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

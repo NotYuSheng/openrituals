@@ -10,6 +10,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
+import { DEFAULT_READY, ReadySettingsSchema } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
@@ -378,9 +379,15 @@ const sessionField = {
     })
     .refine(uniqueSteps, { message: "Each step needs its own ID, across the agenda" })
     .meta({ description: "The parts, their times and steps, that a new session starts from" }),
+  ready: ReadySettingsSchema.meta({
+    description: "What counts as ready for a sprint, in backlog refinement (#238)",
+  }),
 };
 export const SessionSettingsSchema = z
-  .object({ agenda: sessionField.agenda.default(DEFAULT_AGENDA) })
+  .object({
+    agenda: sessionField.agenda.default(DEFAULT_AGENDA),
+    ready: sessionField.ready.default(DEFAULT_READY),
+  })
   .meta({ id: "SessionSettings" });
 export type SessionSettings = z.infer<typeof SessionSettingsSchema>;
 const DEFAULT_SESSION: SessionSettings = SessionSettingsSchema.parse({});

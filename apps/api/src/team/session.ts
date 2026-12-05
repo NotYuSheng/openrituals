@@ -12,6 +12,11 @@ import {
   HOURS_PER_DAY,
   type Milestone,
   parseFullRef,
+  ReadyInputSchema,
+  type Refinement,
+  RefinementSchema,
+  RefineNoteInputSchema,
+  readiness,
   readTeamSettings,
   SessionChangeSchema,
   SessionSettingsSchema,
@@ -34,6 +39,7 @@ import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
 import { settingsOf } from "./health.js";
+import { ownMilestone } from "./planning.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
@@ -174,6 +180,55 @@ export function latestBlockers(
   }
   return out;
 }
+
+const refinementRoute = createRoute({
+  method: "get",
+  path: "/api/v1/sessions/refinement",
+  tags: ["rituals"],
+  summary:
+    "Backlog refinement (#238): the tickets proposed for the next sprint and those flagged in the review, each checked against what the team counts as ready; read as you",
+  request: { query },
+  responses: { 200: json(RefinementSchema, "The tickets and what each lacks"), ...errors },
+});
+
+const drafted = json(
+  DraftSchema,
+  "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+);
+
+const readyRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/refinement/ready",
+  tags: ["rituals"],
+  summary:
+    "Mark a ticket in refinement ready, or not (#238): adds the team's Ready label, or takes its Ready labels off, as you; Maintainers and Owners, with the api scope",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: ReadyInputSchema } } },
+  },
+  responses: {
+    202: drafted,
+    200: json(RefinementSchema, "Refinement, with the change"),
+    ...errors,
+  },
+});
+
+const refineNoteRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/refinement/note",
+  tags: ["rituals"],
+  summary:
+    "A refinement note or action as a comment on the ticket (#238), as you; Maintainers and Owners, with the api scope",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: RefineNoteInputSchema } } },
+  },
+  responses: {
+    202: drafted,
+    200: json(z.object({ ok: z.literal(true) }), "Commented"),
+    ...errors,
+  },
+});
 
 class Refusal extends Error {
   constructor(
@@ -505,6 +560,242 @@ export function registerSessionRoutes(
           200,
         );
       }
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  // Backlog refinement (#238) ----------------------------------------------------------------
+
+  /** At most this many proposed tickets are read and checked. */
+  const REFINE_CAP = 50;
+
+  /**
+   * The next sprint: where the session moves tickets, else the team's own milestone starting
+   * first after this one ends.
+   */
+  async function nextSprint(d: Ready, session: Session, team: Team, m: Milestone) {
+    const all = (await d.sprints.milestones(session, team.group.path)).data;
+    const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+    const chosen = saved?.nextMilestone && all.find((x) => x.id === saved.nextMilestone);
+    if (chosen) return chosen;
+    const end = m.dueDate ?? m.startDate;
+    if (!end) return null;
+    return (
+      all
+        .filter(
+          (x) =>
+            x.id !== m.id && x.startDate && x.startDate > end && ownMilestone(x, team.group.path),
+        )
+        .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))[0] ?? null
+    );
+  }
+
+  /** What refinement looks at, in order: proposed (the next sprint's plan or milestone), then flagged. */
+  async function refineRefs(d: Ready, session: Session, team: Team, m: Milestone) {
+    const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+    const flagged = new Set(saved?.review?.flags ?? []);
+    const next = await nextSprint(d, session, team, m);
+    let proposed: string[] = [];
+    let order: Refinement["order"] = "none";
+    if (next) {
+      const plan = await stored(d.availability.store.getPlan(team.group.id, next.id));
+      if (plan?.items.length) {
+        proposed = plan.items.map((i) => i.ref);
+        order = "plan";
+      } else {
+        const { data } = await d.sprints.sprint(session, team.group.path, next.id);
+        proposed = data.items.filter((i) => i.state === "open").map((i) => i.ref);
+        order = "milestone";
+      }
+    }
+    const refs = [...new Set([...proposed, ...flagged])];
+    return { next, order, proposed: new Set(proposed), flagged, refs };
+  }
+
+  type GitLabIssue = {
+    title?: string;
+    web_url?: string;
+    state?: string;
+    description?: string | null;
+    labels?: string[];
+    assignees?: { username: string; name: string; avatar_url?: string | null }[];
+    time_stats?: { time_estimate?: number };
+  };
+
+  /** A ticket as GitLab has it now, or null when it can't be read. */
+  async function readIssue(session: Session, ref: string): Promise<GitLabIssue | null> {
+    if (!deps.gitlab) return null;
+    const t = ticketPath(ref);
+    const res = await deps.gitlab.fetch(
+      session,
+      `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`,
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as GitLabIssue;
+  }
+
+  async function refinement(
+    d: Ready,
+    session: Session,
+    team: Team,
+    me: Member,
+    m: Milestone,
+  ): Promise<Refinement> {
+    const { next, order, proposed, flagged, refs } = await refineRefs(d, session, team, m);
+    const ready = (await settingsOf(d.availability, team)).session.ready;
+    const checked = refs.slice(0, REFINE_CAP);
+    const read: (GitLabIssue | null)[] = [];
+    // A few at a time: GitLab is read as the person, so their rate limit applies.
+    for (let i = 0; i < checked.length; i += 8) {
+      read.push(
+        ...(await Promise.all(
+          checked.slice(i, i + 8).map((ref) => readIssue(session, ref).catch(() => null)),
+        )),
+      );
+    }
+    const tickets: Refinement["tickets"] = [];
+    const unread: string[] = [];
+    checked.forEach((ref, i) => {
+      const g = read[i];
+      if (!g) {
+        unread.push(ref);
+        return;
+      }
+      const labels = g.labels ?? [];
+      const estimate = g.time_stats?.time_estimate ?? 0;
+      tickets.push({
+        ref,
+        title: g.title ?? ref,
+        webUrl: g.web_url ?? "",
+        state: g.state === "closed" || g.state === "merged" ? "closed" : "open",
+        assignees: (g.assignees ?? []).map((a) => ({
+          username: a.username,
+          name: a.name,
+          avatarUrl: a.avatar_url ?? null,
+        })),
+        labels,
+        estimate,
+        proposed: proposed.has(ref),
+        flagged: flagged.has(ref),
+        ...readiness({ description: g.description ?? null, labels, estimate }, ready),
+      });
+    });
+    return {
+      next: next ? { id: next.id, title: next.title } : null,
+      order,
+      tickets,
+      unread,
+      truncated: refs.length > REFINE_CAP,
+      readyLabel: ready.labels[0] ?? "ready",
+      lead: me.lead,
+      canWrite: canWrite(session),
+    };
+  }
+
+  app.openapi(refinementRoute, async (c) => {
+    const session = c.get("session");
+    const d = ready();
+    if (!session || !d || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group, milestone } = c.req.valid("query");
+    try {
+      const { team, me } = await d.availability.directory.team(session, group);
+      const m = await findMilestone(d, session, group, milestone);
+      return c.json(await refinement(d, session, team, me, m), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  /** A lead's GitLab write about a ticket refinement looks at; anything else is refused. */
+  async function refineWrite(
+    session: Session,
+    q: { group: string; milestone: string },
+    ref: string,
+    kind: "gitlab_change" | "ticket_comment",
+  ) {
+    const ctx = await asLead(session, q.group, q.milestone, true, kind);
+    if (!ctx || !deps.gitlab) return null;
+    const { refs } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
+    if (!refs.includes(ref)) {
+      throw new Refusal(400, "invalid_request", `${ref} isn't proposed or flagged for refinement`);
+    }
+    return { ...ctx, gitlab: deps.gitlab, t: ticketPath(ref) };
+  }
+
+  app.openapi(readyRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const ctx = await refineWrite(session, q, body.ref, "gitlab_change");
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m, gitlab, t } = ctx;
+      const labels = (await settingsOf(d.availability, team)).session.ready.labels;
+      const now = await readIssue(session, body.ref);
+      if (!now) throw new Refusal(404, "not_found", `${body.ref} can't be read`);
+      // GitLab's label names are as written: take off the ticket's own spelling of each.
+      const wanted = new Set(labels.map((l) => l.toLowerCase()));
+      const on = (now.labels ?? []).filter((l) => wanted.has(l.toLowerCase()));
+      const change = body.ready
+        ? on.length
+          ? null
+          : { add_labels: labels[0] }
+        : on.length
+          ? { remove_labels: on.join(",") }
+          : null;
+      if (change) {
+        const res = await gitlab.fetch(
+          session,
+          `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`,
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(change),
+          },
+        );
+        if (!res.ok) {
+          throw new Refusal(400, "invalid_request", `GitLab didn't take the label (${res.status})`);
+        }
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `${body.ref} marked ${body.ready ? "ready" : "not ready"}`);
+      return c.json(await refinement(d, session, team, me, m), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(refineNoteRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const ctx = await refineWrite(session, q, body.ref, "ticket_comment");
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { team, m, gitlab, t } = ctx;
+      const res = await gitlab.fetch(
+        session,
+        `/api/v4/projects/${t.project}/${t.kind}/${t.iid}/notes`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            body: `${body.text}\n\n_From backlog refinement in the sprint session of ${m.title}, via OpenRituals._`,
+          }),
+        },
+      );
+      if (!res.ok) {
+        throw new Refusal(400, "invalid_request", `GitLab didn't take the comment (${res.status})`);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `refinement note on ${body.ref}`);
+      return c.json({ ok: true as const }, 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
