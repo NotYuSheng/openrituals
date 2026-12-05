@@ -1,7 +1,8 @@
 import { linkRefs, type RefContext, sharedProject, shortRef } from "@openrituals/shared";
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { RefTitleText } from "./RefTitle.js";
 
 /** Something a standup can mention: an issue (#) or a merge request (!). */
 export interface RefChoice {
@@ -52,17 +53,25 @@ export function LinkedText({ text, ctx }: { text: string; ctx: RefContext }) {
     <>
       {linkRefs(text, ctx).map((p, i) =>
         p.ref || p.mention ? (
-          <a
-            // Parts are positional and never reordered.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            key={i}
-            href={p.ref?.url ?? p.mention?.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-primary underline underline-offset-2"
-          >
-            {p.text}
-          </a>
+          // Parts are positional and never reordered.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          <Fragment key={i}>
+            <a
+              href={p.ref?.url ?? p.mention?.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-primary underline underline-offset-2"
+            >
+              {p.text}
+            </a>
+            {/* A ticket's title after its number (#221). */}
+            {p.ref && (
+              <RefTitleText
+                group={ctx.groupPath}
+                refText={`${p.ref.projectPath}${p.ref.kind === "mr" ? "!" : "#"}${p.ref.iid}`}
+              />
+            )}
+          </Fragment>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: positional text parts
           <span key={i}>{p.text}</span>

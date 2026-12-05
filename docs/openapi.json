@@ -4264,6 +4264,48 @@
           "done"
         ]
       },
+      "RefTitles": {
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefTitle"
+            },
+            "description": "Those GitLab knows and you can see; others are left out"
+          }
+        },
+        "required": [
+          "refs"
+        ]
+      },
+      "RefTitle": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "As asked: project path, # or !, number",
+            "example": "my-team/core#12"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "closed",
+              "merged",
+              "locked"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "state"
+        ]
+      },
       "PushStatus": {
         "type": "object",
         "properties": {
@@ -10719,6 +10761,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Prep"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/refs/titles": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Titles and states of referenced issues and merge requests (#221), read from GitLab as you",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Full references, comma-separated (up to 50)",
+              "example": "my-team/core#12,my-team/core!34"
+            },
+            "required": true,
+            "description": "Full references, comma-separated (up to 50)",
+            "name": "refs",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ones GitLab knows and you can see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefTitles"
                 }
               }
             }

@@ -213,6 +213,16 @@ picked like tickets (`GET /api/v1/standups/references`: open ones they wrote or 
 ones merged in the last three days, and the group's projects), and a standup can be posted as a
 comment on them too.
 
+In the app, each reference shows its title next to its number, as GitHub does (#221):
+`core#12` then a small label "Fix the parser retries", with "closed" or "merged" when it is.
+Titles are read from GitLab as the reader (`GET /api/v1/refs/titles?refs=`, up to 50 full
+references at once, one GitLab request per project and kind), so nobody sees a title they
+couldn't see in GitLab; one GitLab doesn't know, or the reader can't see, stays a plain number.
+The API keeps each person's answers for a minute, and the page gathers every reference it
+shows into one request. Long titles are cut short, in full on hover and to screen readers.
+Titles are shown, never stored: the text stays as written, and chat posts and ticket comments
+keep plain references.
+
 An update needs **Done** and **Doing next** on a working day (#157); Blockers (What would help,
 when amber or red) is optional. A team can turn the requirement off (Team settings →
 Standups); "not working" is exempt.
