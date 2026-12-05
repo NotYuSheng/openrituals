@@ -761,10 +761,16 @@ function StandupForm({
         Type <kbd className="font-mono">#</kbd> for an issue or <kbd className="font-mono">!</kbd>{" "}
         for a merge request to mention it; it links to GitLab.{" "}
         <kbd className="font-mono">@name</kbd> asks a teammate.
+        {(needDoneNext || helpRequired) && (
+          <>
+            {" "}
+            Fields marked <span className="text-destructive">*</span> are required.
+          </>
+        )}
       </p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
         <Field
-          label={`Done since last update${needDoneNext ? " (required)" : ""}`}
+          label="Done since last update"
           required={needDoneNext}
           value={done}
           onChange={setDone}
@@ -774,7 +780,7 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
         <Field
-          label={`Doing next${needDoneNext ? " (required)" : ""}`}
+          label="Doing next"
           required={needDoneNext}
           value={next}
           onChange={setNext}
@@ -785,6 +791,7 @@ function StandupForm({
         />
         <Field
           label={helpLabel(rag)}
+          required={helpRequired}
           value={blockers}
           onChange={setBlockers}
           placeholder={
@@ -818,7 +825,7 @@ function StandupForm({
         <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
           <p id={`${id}-ask`}>
             {RAG[asking].name} means you could use support. Say what would help, and @mention who
-            could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
+            could, so they can act on it.
           </p>
           {atRisk.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -956,6 +963,12 @@ function Field({
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id} className="font-semibold">
         {label}
+        {/* The field itself is announced as required; the star is for sighted readers (#167). */}
+        {required && (
+          <span aria-hidden="true" className="-ml-1.5 text-destructive">
+            *
+          </span>
+        )}
       </Label>
       <RefTextarea
         id={id}
