@@ -12,6 +12,8 @@ export const NOTIFICATION_KINDS = [
   "reaction",
   "thread_reply",
   "mention",
+  // Someone answered your comment in a conversation (#206).
+  "comment_reply",
   // A standup deadline passed (#183): yours isn't posted, or (for leads) whose aren't.
   "late",
   "team_late",
@@ -97,6 +99,8 @@ export function notificationRecipients(input: {
   text: string;
   /** For a reaction on a reply: that reply's author. */
   replyAuthor?: number | null;
+  /** For a reply to a comment (#206): that comment's author. */
+  answeredAuthor?: number | null;
   /** Others who replied on this update before. */
   earlierRepliers: readonly number[];
   people: readonly { gitlabUserId: number; username: string }[];
@@ -116,6 +120,8 @@ export function notificationRecipients(input: {
       const id = byName.get(u);
       if (id !== undefined) give(id, "mention");
     }
+    // Answering someone's comment tells them so, over "replied to your update".
+    if (input.answeredAuthor != null) give(input.answeredAuthor, "comment_reply");
     give(input.owner, "reply");
     for (const r of input.earlierRepliers) give(r, "thread_reply");
   } else if (input.kind === "help") {
@@ -156,6 +162,8 @@ export function notificationSentence(n: Notification, me: number): string {
       return `reacted ${n.text} to ${n.onReply ? `your reply on ${whose}` : "your update"}`;
     case "thread_reply":
       return `replied on ${whose}`;
+    case "comment_reply":
+      return `replied to your comment on ${whose}`;
     case "mention":
       return n.inReply ? `mentioned you in a reply on ${whose}` : `mentioned you in ${whose}`;
     // From OpenRituals itself, at the team's deadline (#183).

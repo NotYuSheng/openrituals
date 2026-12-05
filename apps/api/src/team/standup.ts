@@ -1167,6 +1167,15 @@ export function registerStandupRoutes(
           }
         }
       }
+      // Answering a comment (#206): another reply on this same update.
+      if (input.kind === "reply" && input.replyTo) {
+        const answered = (
+          await stored(availability.store.standupResponses(team.group.id, input.date, input.date))
+        ).find((x) => x.id === input.replyTo);
+        if (!answered || answered.kind !== "reply" || answered.owner !== input.owner) {
+          return c.json({ error: "not_found", message: "No such comment on that update" }, 404);
+        }
+      }
       if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
         return c.json(
           { error: "invalid_request", message: "Help is offered on amber or red updates" },
@@ -1180,6 +1189,7 @@ export function registerStandupRoutes(
         kind: input.kind,
         text: input.kind === "reply" || input.kind === "reaction" ? input.text : "",
         on: input.kind === "reaction" ? input.on : null,
+        replyTo: input.kind === "reply" ? input.replyTo : null,
       };
       const saved = await stored(availability.store.addStandupResponse(team.group.id, r));
       c.set("auditGroup", team.group.path);
@@ -1817,6 +1827,8 @@ async function notifyResponse(
     );
     const onThis = day.filter((x) => x.owner === saved.owner && x.id !== saved.id);
     const reply = saved.on ? onThis.find((x) => x.id === saved.on) : undefined;
+    // The comment a reply answers (#206), when it's still there.
+    const answered = saved.replyTo ? onThis.find((x) => x.id === saved.replyTo) : undefined;
     // Among everyone: a hidden account's update still has a conversation (#132).
     const owner = team.everyone.find((m) => m.gitlabUserId === saved.owner);
     if (!owner) return;
@@ -1826,6 +1838,7 @@ async function notifyResponse(
       owner: saved.owner,
       text: saved.text,
       replyAuthor: reply?.author ?? null,
+      answeredAuthor: answered?.author ?? null,
       earlierRepliers: [...new Set(onThis.filter((x) => x.kind === "reply").map((x) => x.author))],
       people: team.members,
     });

@@ -338,7 +338,13 @@ export function useConversation({
       setBusy(false);
     }
   };
-  const add = (kind: StandupResponse["kind"], body = "", on: string | null = null) =>
+  const add = (
+    kind: StandupResponse["kind"],
+    body = "",
+    on: string | null = null,
+    /** For a reply: the comment it answers (#206). */
+    replyTo: string | null = null,
+  ) =>
     act(() =>
       send("POST", `/api/v1/standups/responses?${q}`, {
         owner: entry.gitlabUserId,
@@ -346,6 +352,7 @@ export function useConversation({
         kind,
         text: body,
         on,
+        replyTo,
       }),
     );
   const reactionsOn = (on: string | null, what: string, inline = false) => (

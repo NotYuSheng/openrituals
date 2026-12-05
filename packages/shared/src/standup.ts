@@ -483,6 +483,10 @@ export const StandupResponseSchema = z
       .nullable()
       .default(null)
       .meta({ description: "For a reaction: the reply it reacts to; null for the update (#172)" }),
+    replyTo: z.string().nullable().default(null).meta({
+      description:
+        "For a reply: the comment it answers (#206); null when it answers the update. The comment may since have been deleted",
+    }),
     editedAt: z.iso
       .datetime({ offset: true })
       .nullable()
@@ -503,6 +507,9 @@ export const StandupResponseInputSchema = z
     on: z.uuid().toLowerCase().nullable().default(null).meta({
       description: "For a reaction: the reply to react to; null or left out for the update",
     }),
+    replyTo: z.uuid().toLowerCase().nullable().default(null).meta({
+      description: "For a reply: the comment (another reply on this update) it answers (#206)",
+    }),
   })
   .refine((r) => r.kind !== "reply" || r.text.length > 0, {
     message: "A reply needs some text",
@@ -515,6 +522,10 @@ export const StandupResponseInputSchema = z
   .refine((r) => r.kind === "reaction" || r.on === null, {
     message: "Only a reaction can be on a reply",
     path: ["on"],
+  })
+  .refine((r) => r.kind === "reply" || r.replyTo === null, {
+    message: "Only a reply can answer a comment",
+    path: ["replyTo"],
   })
   .meta({ id: "StandupResponseInput" });
 export type StandupResponseInput = z.input<typeof StandupResponseInputSchema>;

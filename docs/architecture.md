@@ -261,6 +261,14 @@ set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any si
 API); an empty set turns reactions off. Accounts the team lists as not people can't react.
 Deleting a reply removes its reactions.
 
+A reply can answer a particular comment (#206): **Reply** on a comment starts one, and the box
+shows what it answers until it's sent or cancelled. The reply (`replyTo` on
+`POST /api/v1/standups/responses`: another reply on the same update) shows a compact quote
+above its text, the author and the first line of what it answers; activating the quote moves
+to that comment (showing earlier ones if needed) and focuses it. If the comment is deleted,
+the reply stays and its quote says so. Both the update's page and Team today's reading pane
+show it.
+
 Team today is a roster and a reading pane (#199): the team grouped by what's needed (asking
 for help, posted, not posted yet with Late past the deadline, and those off on one line), each
 row with a one-line summary, its level or Late, and New; picking someone shows their update and
@@ -299,8 +307,8 @@ late notice for a standup already listed).
 People hear about conversations on standups (#173): a reply, an offer of help or a reaction
 on their update (or a reaction to their reply), a reply in a conversation they've replied in,
 and an @mention of them in an update or a reply. Each response notifies each person once, the
-most specific reason winning (a mention over a reply to your update over a reply in a
-conversation you're in); you're never told about your own, accounts the team lists as not
+most specific reason winning (a mention over an answer to your comment, #206, over a reply to
+your update over a reply in a conversation you're in); you're never told about your own, accounts the team lists as not
 people aren't told, and an update's mentions notify once a day however often it's edited.
 Taking a response back (deleting a reply, undoing help or a reaction) removes what it
 notified. **Notifications** (sidebar, with an unread count; the bell on phones) lists them

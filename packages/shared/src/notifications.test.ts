@@ -22,6 +22,28 @@ describe("who hears about a response (#173)", () => {
     expect(as(notificationRecipients({ ...base, owner: 3, kind: "reply", text: "x" }))).toEqual({});
   });
 
+  it("tells a comment's author when it's answered, below a mention (#206)", () => {
+    // Jordan answers Alex's comment on Sam's update; Alex had replied before.
+    const reply = { ...base, kind: "reply" as const, text: "Yes", earlierRepliers: [1] };
+    expect(as(notificationRecipients({ ...reply, answeredAuthor: 1 }))).toEqual({
+      1: "comment_reply",
+      2: "reply",
+    });
+    // Answering Sam's own comment: "replied to your comment" for Sam.
+    expect(as(notificationRecipients({ ...reply, answeredAuthor: 2 }))).toEqual({
+      1: "thread_reply",
+      2: "comment_reply",
+    });
+    // A mention wins; answering yourself tells you nothing.
+    expect(
+      as(notificationRecipients({ ...reply, text: "@alex yes", answeredAuthor: 1 })),
+    ).toMatchObject({ 1: "mention" });
+    expect(as(notificationRecipients({ ...reply, answeredAuthor: 3 }))).toEqual({
+      1: "thread_reply",
+      2: "reply",
+    });
+  });
+
   it("tells a reply's author about a reaction to it", () => {
     expect(
       as(notificationRecipients({ ...base, kind: "reaction", text: "🙏", replyAuthor: 1 })),

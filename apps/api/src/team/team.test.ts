@@ -2301,6 +2301,63 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(200);
   });
 
+  it("answers a particular comment, tells its author, and keeps the reply if it goes (#206)", async () => {
+    const { as } = await setup();
+    const day = "2026-11-23";
+    await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "Tests",
+      rag: "green",
+    });
+    const feed = await (
+      await as("jordan").get(`/api/v1/standups?group=my-team&today=${day}`)
+    ).json();
+    const id = (u: string) =>
+      (feed.people as { username: string; gitlabUserId: number }[]).find((p) => p.username === u)
+        ?.gitlabUserId as number;
+    const R = "/api/v1/standups/responses?group=my-team";
+    const respond = (who: Who, body: Record<string, unknown>) =>
+      as(who).send("POST", R, { owner: id("sam"), date: day, kind: "reply", ...body });
+    const kinds = async (who: Who) =>
+      (
+        (await (await as(who).get("/api/v1/notifications")).json()).notifications as {
+          kind: string;
+        }[]
+      ).map((n) => n.kind);
+    const alexs = await (await respond("alex", { text: "Which parser?" })).json();
+    const answer = await respond("jordan", { text: "The CSV one", replyTo: alexs.id });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({ replyTo: alexs.id });
+    // Alex hears "replied to your comment", once; Sam still hears about the reply.
+    expect(await kinds("alex")).toEqual(["comment_reply"]);
+    expect((await kinds("sam")).filter((k) => k === "reply")).toHaveLength(2);
+    // Answering yourself tells nobody new about it.
+    await respond("alex", { text: "Thanks!", replyTo: alexs.id });
+    expect(await kinds("alex")).toEqual(["comment_reply"]);
+    // Only a comment on this update; only a reply can answer one.
+    expect((await respond("jordan", { text: "x", replyTo: crypto.randomUUID() })).status).toBe(404);
+    expect(
+      (
+        await as("jordan").send("POST", R, {
+          owner: id("sam"),
+          date: day,
+          kind: "help",
+          replyTo: alexs.id,
+        })
+      ).status,
+    ).toBe(400);
+    // The answered comment goes; the reply stays, still saying what it answered.
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/standups/responses/${alexs.id}?group=my-team`))
+        .status,
+    ).toBe(204);
+    const page = await (
+      await as("jordan").get(`/api/v1/standups/entry?group=my-team&person=sam&date=${day}`)
+    ).json();
+    const jordans = page.responses.find((r: { text: string }) => r.text === "The CSV one");
+    expect(jordans).toMatchObject({ replyTo: alexs.id });
+  });
+
   it("notifies people about replies, help, reactions and mentions (#173)", async () => {
     const { as } = await setup();
     const day = "2026-11-23";

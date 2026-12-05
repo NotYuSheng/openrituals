@@ -1026,11 +1026,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
         kind: StandupResponse["kind"];
         text: string;
         on_id: string | null;
+        reply_to: string | null;
         created_at: Date;
         edited_at: Date | null;
       }[]
     >`
-      select id, owner_id, date, author_id, kind, text, on_id, created_at, edited_at
+      select id, owner_id, date, author_id, kind, text, on_id, reply_to, created_at, edited_at
       from standup_responses
       where group_id = ${groupId} and date between ${from}::date and ${to}::date
       order by created_at, id`;
@@ -1042,6 +1043,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
       kind: r.kind,
       text: r.text,
       on: r.on_id,
+      replyTo: r.reply_to,
       editedAt: r.edited_at?.toISOString() ?? null,
       createdAt: r.created_at.toISOString(),
     }));
@@ -1067,9 +1069,10 @@ export class PgAvailabilityStore implements AvailabilityStore {
       // Only while the update is there: it may be deleted between the route's check and here
       // (#203), and a response left behind would turn up on the next one posted that day.
       [row] = await this.sql<{ id: string; created_at: Date }[]>`
-        insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id)
+        insert into standup_responses (group_id, owner_id, date, author_id, kind, text, on_id,
+          reply_to)
         select ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind}, ${r.text},
-          ${r.on}::uuid
+          ${r.on}::uuid, ${r.replyTo ?? null}::uuid
         where exists (
           select 1 from standups
           where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date

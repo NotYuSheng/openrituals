@@ -5,7 +5,7 @@ import {
   StandupSchema,
   zonedNow,
 } from "@openrituals/shared";
-import { Eye, EyeOff, HandHelping, Pencil, Trash2 } from "lucide-react";
+import { Eye, EyeOff, HandHelping, Pencil, Reply, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -71,8 +71,67 @@ export function threadItems(responses: readonly StandupResponse[]): StandupRespo
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** The first line of a comment, plain and short, for a reply's quote (#206). */
+export function quoteLine(text: string, n = 90): string {
+  const line =
+    text
+      .split("\n")
+      .map((l) => l.replace(/^[>#\-*\s]+/, "").trim())
+      .find(Boolean) ?? "";
+  const plain = line.replace(/[*_`~]/g, "");
+  return plain.length > n ? `${plain.slice(0, n - 1)}…` : plain;
+}
+
+/** The DOM id of a reply's card, for its quotes to move to (#206). */
+const cardId = (id: string) => `reply-${id}`;
+
+/**
+ * What a reply answers (#206), above its text: who, and the first line. Activating it moves to
+ * that comment; a deleted one says so.
+ */
+function ReplyQuote({
+  original,
+  name,
+  onGo,
+}: {
+  original: StandupResponse | null;
+  name: (who: number) => string;
+  onGo: (id: string) => void;
+}) {
+  const box = "mb-2 flex items-start gap-1.5 border-l-2 border-border pl-2 text-sm";
+  if (!original) {
+    return (
+      <p className={cn(box, "text-muted-foreground italic")}>
+        <Reply aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        Replying to a comment that has been deleted
+      </p>
+    );
+  }
+  return (
+    <a
+      href={`#${cardId(original.id)}`}
+      className={cn(box, "min-h-11 text-muted-foreground no-underline hover:text-foreground")}
+      onClick={(e) => {
+        e.preventDefault();
+        onGo(original.id);
+      }}
+    >
+      <Reply aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0">
+        <span className="sr-only">In reply to </span>
+        <strong className="font-semibold">{name(original.author)}</strong>
+        <span aria-hidden="true">: </span>
+        <span className="sr-only">, who wrote: </span>
+        <span className="break-words">{quoteLine(original.text)}</span>
+        <span className="sr-only"> (go to that comment)</span>
+      </span>
+    </a>
+  );
+}
+
 /** A post in the thread: the author's avatar beside a card with a header bar, like an issue. */
 function ThreadCard({
+  domId,
   person,
   label,
   meta,
@@ -89,9 +148,16 @@ function ThreadCard({
   actions?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
+  /** Its id in the page, so a reply's quote can move to it (#206). */
+  domId?: string;
 }) {
   return (
-    <article aria-label={label} className="flex gap-3">
+    <article
+      id={domId}
+      tabIndex={domId ? -1 : undefined}
+      aria-label={label}
+      className="flex gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+    >
       <span className="hidden pt-1 sm:block">
         <Avatar name={person.name} url={person.avatarUrl ?? null} size={36} />
       </span>
@@ -352,6 +418,10 @@ export function UpdateThread({
     root.current?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(id)}"]`)?.focus();
   }, [editing]);
   const [text, setText] = useState("");
+  // The comment being answered (#206), shown above the box until sent or cancelled.
+  const [answering, setAnswering] = useState<StandupResponse | null>(null);
+  // A quote's comment that's among the earlier ones: shown, then moved to.
+  const [goTo, setGoTo] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const removeUpdate = async () => {
@@ -376,6 +446,26 @@ export function UpdateThread({
   const items = threadItems(c.all);
   const earlier = showAll ? 0 : Math.max(0, items.length - THREAD_SHOWN);
   const shownItems = items.slice(earlier);
+  const byId = new Map(c.all.map((r) => [r.id, r]));
+  // Moving to a quoted comment (#206): shown first if it's among the earlier ones, then focused.
+  const go = (target: string) => {
+    if (!shownItems.some((r) => r.id === target)) setShowAll(true);
+    setGoTo(target);
+  };
+  useEffect(() => {
+    if (!goTo) return;
+    const el = root.current?.querySelector<HTMLElement>(`#${CSS.escape(cardId(goTo))}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+    setGoTo(null);
+  });
+  const textBox = useRef<HTMLDivElement>(null);
+  const answer = (r: StandupResponse) => {
+    setAnswering(r);
+    // Straight to the box, to write.
+    requestAnimationFrame(() => textBox.current?.querySelector("textarea")?.focus());
+  };
   // What #, ! and @ suggest in every box here (#186).
   const choices = useTicketChoices(
     group,
@@ -518,6 +608,7 @@ export function UpdateThread({
           ) : (
             <li key={r.id}>
               <ThreadCard
+                domId={cardId(r.id)}
                 person={person(r.author)}
                 label={`${r.author === c.me ? "Your" : `${name(r.author)}'s`} reply`}
                 meta={
@@ -529,6 +620,13 @@ export function UpdateThread({
                 actions={
                   <>
                     {!reacted(r.id) && c.reactionsOn(r.id, c.what(r), true)}
+                    {editing !== r.id && (
+                      <IconAction
+                        icon={Reply}
+                        label={`Reply to ${r.author === c.me ? "your" : `${name(r.author)}'s`} comment`}
+                        onClick={() => answer(r)}
+                      />
+                    )}
                     {r.author === c.me && editing !== r.id && (
                       <span className="flex gap-1">
                         <IconAction
@@ -562,7 +660,12 @@ export function UpdateThread({
                     onSaved={onChanged}
                   />
                 ) : (
-                  <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
+                  <>
+                    {r.replyTo && (
+                      <ReplyQuote original={byId.get(r.replyTo) ?? null} name={name} onGo={go} />
+                    )}
+                    <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
+                  </>
                 )}
               </ThreadCard>
             </li>
@@ -599,28 +702,54 @@ export function UpdateThread({
           onSubmit={(e) => {
             e.preventDefault();
             if (!text.trim()) return;
-            void c.add("reply", text).then((ok) => ok && setText(""));
+            // A comment answered that has gone since: the reply goes to the update instead.
+            const to = answering && byId.has(answering.id) ? answering.id : null;
+            void c.add("reply", text, null, to).then((ok) => {
+              if (!ok) return;
+              setText("");
+              setAnswering(null);
+            });
           }}
         >
           <Label id={`${id}-comment`} htmlFor={`${id}-text`} className="font-semibold">
-            {c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
+            {answering
+              ? `Reply to ${answering.author === c.me ? "your" : `${name(answering.author)}'s`} comment`
+              : c.mine
+                ? "Add a comment"
+                : `Reply to ${data.person.name}`}
           </Label>
+          {answering && (
+            <div className="flex items-start gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-sm">
+              <Reply aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 text-muted-foreground">
+                <strong className="font-semibold text-foreground">{name(answering.author)}</strong>:{" "}
+                {quoteLine(answering.text)}
+              </span>
+              <IconAction
+                icon={X}
+                label={`Cancel the reply to ${name(answering.author)}'s comment`}
+                onClick={() => setAnswering(null)}
+              />
+            </div>
+          )}
           <WritePreview
             value={text}
             ctx={ctx}
             label={c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
           >
-            <RefTextarea
-              id={`${id}-text`}
-              value={text}
-              maxLength={1000}
-              compact
-              placeholder="Type # for an issue, ! for a merge request, @ for someone. Markdown works."
-              onChange={setText}
-              choices={choices}
-              people={people}
-              groupPath={group}
-            />
+            <div ref={textBox} className="contents">
+              <RefTextarea
+                id={`${id}-text`}
+                value={text}
+                maxLength={1000}
+                compact
+                placeholder="Type # for an issue, ! for a merge request, @ for someone. Markdown works."
+                onChange={setText}
+                choices={choices}
+                people={people}
+                groupPath={group}
+              />
+            </div>
           </WritePreview>
           {c.error && (
             <p role="alert" className="text-sm text-warn-ink">

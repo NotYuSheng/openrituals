@@ -358,6 +358,7 @@ describe("responses to standups (#146)", () => {
     kind,
     text: kind === "reply" ? "ok" : "",
     on: null,
+    replyTo: null,
     editedAt: null,
     createdAt: `${date}T10:00:00Z`,
   });
@@ -431,6 +432,7 @@ describe("Today's to-do list (#189)", () => {
           kind: "help" as const,
           text: "",
           on: null,
+          replyTo: null,
           editedAt: null,
           createdAt: "2026-11-24T10:00:00Z",
         },
