@@ -1810,7 +1810,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
   });
 
   it("says when the next retro and session are due, by the team's cadence (#133)", async () => {
-    const { as } = await setup();
+    const { as, app } = await setup();
     const next = async () =>
       await (await as("sam").get("/api/v1/rituals/next?group=my-team&today=2026-11-23")).json();
     const before = await next();
@@ -1830,6 +1830,20 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(400);
+    // From a browser only, even for a lead's token.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:drafts"] })
+      ).json()
+    ).token as string;
+    for (const change of [{ cadence: { retroEvery: 3 } }, { standup: { mode: "async" } }]) {
+      const res = await app.request("/api/v1/team-settings?group=my-team", {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify(change),
+      });
+      expect(res.status).toBe(403);
+    }
   });
 
   it("can keep standups off the team's tickets (#133)", async () => {

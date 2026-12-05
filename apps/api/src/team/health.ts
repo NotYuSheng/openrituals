@@ -204,10 +204,16 @@ export function registerHealthRoutes(
           403,
         );
       }
-      // How far agents may go is for a person in a browser, never a token (#31, #128).
-      if (change.agents && session.via) {
+      // How far agents may go, and the team's ritual rhythm, are for a person in a browser,
+      // never a token (#31, #128, #133).
+      if ((change.agents || change.standup || change.cadence) && session.via) {
         return c.json(
-          { error: "browser_only", message: "Change agent settings from a signed-in browser" },
+          {
+            error: "browser_only",
+            message: change.agents
+              ? "Change agent settings from a signed-in browser"
+              : "Change the team's standup and ritual settings from a signed-in browser",
+          },
           403,
         );
       }
