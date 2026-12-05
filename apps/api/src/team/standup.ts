@@ -188,6 +188,16 @@ const editTextRoute = createRoute({
   responses: { 200: json(StandupSchema, "The update as it is now"), ...errors },
 });
 
+const deleteRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/standups/mine",
+  tags: ["rituals"],
+  summary:
+    "Delete your update for a day, with its replies, help, reactions, read receipts and notifications (#203). Chat posts and ticket comments already sent stay",
+  request: { query: z.object({ group: groupParam, date: z.iso.date() }) },
+  responses: { 204: { description: "Deleted" }, ...errors },
+});
+
 const daysRoute = createRoute({
   method: "put",
   path: "/api/v1/standups/days",
@@ -1036,6 +1046,41 @@ export function registerStandupRoutes(
       }
       await notifyMentions(availability, team, me, saved);
       return c.json(saved, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const mine = (
+        await stored(availability.store.standups(team.group.id, date, "9999-12-31"))
+      ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+      const gone = mine.find((e) => e.date === date);
+      if (
+        !gone ||
+        !(await stored(availability.store.deleteStandup(team.group.id, me.gitlabUserId, date)))
+      ) {
+        return c.json({ error: "not_found", message: "You have no update that day" }, 404);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `standup ${date} deleted`);
+      // The sprint's reported status came from the newest update in it; only that one clears it.
+      const newer = mine.some(
+        (e) => e.date > date && !e.notWorking && e.milestone === gone.milestone,
+      );
+      if (gone.milestone && gone.rag && !gone.notWorking && !newer) {
+        await stored(
+          availability.store.deleteReport(team.group.id, gone.milestone, me.gitlabUserId),
+        );
+      }
+      return c.body(null, 204);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

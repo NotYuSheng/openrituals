@@ -172,6 +172,11 @@ export interface AvailabilityStore {
   ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
+  /**
+   * Removes someone's update for a day with its conversation (replies, help, seen, reactions),
+   * the notifications about it and who has opened it (#203). False when there's none.
+   */
+  deleteStandup(groupId: number, gitlabUserId: number, date: string): Promise<boolean>;
   /** Keeps a team's people as last seen, for work done on a timer (#183). */
   saveRoster(roster: Roster): Promise<void>;
   /** Every team's people as last seen. */
@@ -244,6 +249,8 @@ export interface AvailabilityStore {
     userId: number,
     r: { level: RagLevel; note: string },
   ): Promise<RagReported>;
+  /** Clears someone's reported RAG for a sprint (#203). */
+  deleteReport(groupId: number, milestoneId: string, userId: number): Promise<void>;
   /** A group's saved settings as stored (JSON), or null when it has none. */
   getSettings(groupId: number): Promise<unknown | null>;
   setSettings(groupId: number, settings: unknown, by: number): Promise<void>;
@@ -1115,6 +1122,27 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.length > 0;
   }
 
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string) {
+    return this.sql.begin(async (tx) => {
+      const gone = await tx`
+        delete from standups
+        where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date`;
+      if (gone.count === 0) return false;
+      // Reactions (on_id) and notifications (response_id) go with their responses.
+      await tx`
+        delete from standup_responses
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date`;
+      await tx`
+        delete from notifications
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date
+          and response_id is null and kind = 'mention'`;
+      await tx`
+        delete from standup_views
+        where group_id = ${groupId} and owner_id = ${gitlabUserId} and date = ${date}::date`;
+      return true;
+    });
+  }
+
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const [row] = await this.sql<StandupRow[]>`
       insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
@@ -1203,6 +1231,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
       set level = excluded.level, note = excluded.note, updated_at = now()
       returning updated_at`;
     return { ...r, updatedAt: (row as { updated_at: Date }).updated_at.toISOString() };
+  }
+
+  async deleteReport(groupId: number, milestoneId: string, userId: number) {
+    await this.sql`
+      delete from rag_reports
+      where group_id = ${groupId} and milestone_id = ${milestoneId} and gitlab_user_id = ${userId}`;
   }
 
   async getSettings(groupId: number) {
@@ -1903,6 +1937,37 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
 
   readonly #standups = new Map<string, Standup & { groupId: number }>();
+  async deleteStandup(groupId: number, gitlabUserId: number, date: string) {
+    if (!this.#standups.delete(`${groupId}:${gitlabUserId}:${date}`)) return false;
+    const on = (x: { groupId: number; owner: number; date: string }) =>
+      x.groupId === groupId && x.owner === gitlabUserId && x.date === date;
+    const dropped = new Set<string>();
+    for (let j = this.#responses.length - 1; j >= 0; j--) {
+      const x = this.#responses[j];
+      if (x && on(x)) {
+        dropped.add(x.id);
+        this.#responses.splice(j, 1);
+      }
+    }
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      const n = this.#notifications[j];
+      if (!n) continue;
+      const mention =
+        n.responseId === null &&
+        n.kind === "mention" &&
+        on({ groupId: n.groupId, owner: n.owner.gitlabUserId, date: n.date });
+      if (mention || (n.responseId && dropped.has(n.responseId))) {
+        this.#notifications.splice(j, 1);
+      }
+    }
+    for (const key of [...this.#views.keys()]) {
+      const [g, , owner, d] = key.split(":");
+      if (Number(g) === groupId && Number(owner) === gitlabUserId && d === date) {
+        this.#views.delete(key);
+      }
+    }
+    return true;
+  }
   async standups(groupId: number, from: string, to: string) {
     return [...this.#standups.values()]
       .filter((s) => s.groupId === groupId && s.date >= from && s.date <= to)
@@ -1988,6 +2053,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const saved = { ...r, updatedAt: new Date().toISOString() };
     this.#reports.set(`${groupId}\n${milestoneId}\n${userId}`, saved);
     return { ...saved };
+  }
+  async deleteReport(groupId: number, milestoneId: string, userId: number) {
+    this.#reports.delete(`${groupId}\n${milestoneId}\n${userId}`);
   }
 
   readonly #settings = new Map<number, unknown>();

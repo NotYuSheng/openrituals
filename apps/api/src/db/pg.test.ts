@@ -666,6 +666,66 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("deletes an update with its conversation, mentions and views; late notes stay (#203)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const G = 21;
+    const day = "2026-11-25";
+    const update = {
+      gitlabUserId: 31,
+      date: day,
+      milestone: "m1",
+      tickets: [],
+      done: "Work",
+      next: "More",
+      blockers: "",
+      notes: "",
+      rag: "green" as const,
+      notWorking: false,
+    };
+    await store.saveStandup(G, update);
+    await store.saveStandup(G, { ...update, date: "2026-11-24" }); // another day stays
+    const r = { owner: 31, date: day, author: 41, text: "", on: null };
+    const reply = await store.addStandupResponse(G, { ...r, kind: "reply", text: "On it" });
+    await store.addStandupResponse(G, {
+      ...r,
+      kind: "reaction",
+      text: "👍",
+      on: reply?.id as string,
+    });
+    await store.addStandupResponse(G, { ...r, kind: "seen" });
+    const n = {
+      groupId: G,
+      groupPath: "my-team",
+      recipient: 41,
+      actor: { gitlabUserId: 31, name: "Sam" },
+      owner: { gitlabUserId: 31, username: "sam", name: "Sam" },
+      date: day,
+      onReply: false,
+      text: "",
+    };
+    await store.addNotifications([
+      { ...n, kind: "mention", responseId: null },
+      { ...n, recipient: 31, kind: "reply", responseId: reply?.id as string },
+      { ...n, recipient: 31, kind: "late", responseId: null },
+    ]);
+    await store.viewStandup(G, 41, 31, day, "2026-11-25T10:00:00.000Z");
+
+    expect(await store.deleteStandup(G, 41, day)).toBe(false); // not theirs
+    expect(await store.deleteStandup(G, 31, day)).toBe(true);
+    expect(await store.deleteStandup(G, 31, day)).toBe(false); // gone
+    expect((await store.standups(G, "2026-11-01", "2026-11-30")).map((s) => s.date)).toEqual([
+      "2026-11-24",
+    ]);
+    expect(await store.standupResponses(G, day, day)).toEqual([]);
+    expect(await store.standupViews(G, 41, day, day)).toEqual([]);
+    expect(await store.notifications(41, 10)).toEqual([]);
+    expect((await store.notifications(31, 10)).map((x) => x.kind)).toEqual(["late"]);
+
+    await store.setReport(G, "m1", 31, { level: "amber", note: "x" });
+    await store.deleteReport(G, "m1", 31);
+    expect((await store.reports(G, "m1")).size).toBe(0);
+  });
+
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

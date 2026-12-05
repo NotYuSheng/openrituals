@@ -21,7 +21,7 @@ import {
   RefTextarea,
   type refContext,
 } from "./StandupRefs.js";
-import { deleteReply, useConversation } from "./StandupResponses.js";
+import { deleteReply, deleteStandup, useConversation } from "./StandupResponses.js";
 import { useTicketChoices } from "./useTicketChoices.js";
 
 type Entry = NonNullable<StandupEntry["entry"]>;
@@ -339,6 +339,15 @@ export function UpdateThread({
   const c = useConversation({ feed: data, group, entry, onChanged, onPage: true, root });
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const removeUpdate = async () => {
+    setDeleteError(null);
+    try {
+      if (await deleteStandup(window.confirm.bind(window), group, entry.date)) onChanged();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Couldn't delete your update");
+    }
+  };
   const name = (who: number) => data.people.find((p) => p.gitlabUserId === who)?.name ?? "Someone";
   const person = (who: number) => ({ gitlabUserId: who, name: name(who) });
   const me = person(c.me);
@@ -368,6 +377,11 @@ export function UpdateThread({
 
   return (
     <div ref={root} className="flex flex-col gap-4">
+      {deleteError && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {deleteError}
+        </p>
+      )}
       <ol aria-label="Conversation" className="flex flex-col gap-4">
         <li>
           <ThreadCard
@@ -396,9 +410,14 @@ export function UpdateThread({
               <>
                 {!reacted(null) && c.reactionsOn(null, `${c.owner} update`, true)}
                 {c.mine && editing !== "update" && (
-                  <HeaderButton onClick={() => setEditing("update")}>
-                    Edit<span className="sr-only"> your update</span>
-                  </HeaderButton>
+                  <>
+                    <HeaderButton onClick={() => setEditing("update")}>
+                      Edit<span className="sr-only"> your update</span>
+                    </HeaderButton>
+                    <HeaderButton onClick={() => void removeUpdate()}>
+                      Delete<span className="sr-only"> your update</span>
+                    </HeaderButton>
+                  </>
                 )}
               </>
             }

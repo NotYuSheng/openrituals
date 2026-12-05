@@ -306,7 +306,13 @@ of help and who has seen it as small events between them, and a comment box at t
 I'll help and Seen. Authors edit their update in place on any day (`PATCH
 /api/v1/standups/mine/text`: the text only, under the same rules as posting; due dates and
 tickets stay) and their replies (`PATCH /api/v1/standups/responses/{id}`); an edited one says
-"edited" with when, and someone an edit newly @mentions is told once.
+"edited" with when, and someone an edit newly @mentions is told once. Authors can also delete
+their update for a day, after confirming, from its page or Today's posted line (`DELETE
+/api/v1/standups/mine`, #203): its replies, help, reactions, read receipts and the
+notifications about it go with it, and the day shows as not posted again. If it was the newest
+update in its sprint, the reported status it set is cleared; deleting an older one leaves
+today's alone. Chat posts and ticket comments already sent stay. The audit log records it
+("standup <day> deleted").
 
 Standups and replies are Markdown (#179): lists, bold, italics, links, inline code and code
 blocks, with #tickets, !merge requests and @people still linked (never inside code or a link).

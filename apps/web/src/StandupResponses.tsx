@@ -227,6 +227,21 @@ export async function deleteReply(
   return true;
 }
 
+/** What deleting an update takes with it, and what it can't reach (#203). */
+export const DELETE_STANDUP_QUESTION =
+  "Delete your update for this day? Its replies, help, reactions and read receipts go too, and it can't be undone. Chat posts and ticket comments already sent stay where they are.";
+
+/** Deletes your update for a day once you confirm (#203). False when you cancel. */
+export async function deleteStandup(
+  confirm: (question: string) => boolean,
+  group: string,
+  date: string,
+): Promise<boolean> {
+  if (!confirm(DELETE_STANDUP_QUESTION)) return false;
+  await send("DELETE", `/api/v1/standups/mine?${new URLSearchParams({ group, date })}`);
+  return true;
+}
+
 const nameOf = (feed: ResponsesSource, id: number) =>
   feed.people.find((p) => p.gitlabUserId === id)?.name ?? "Someone";
 
