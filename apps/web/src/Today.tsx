@@ -764,7 +764,10 @@ function StandupForm({
         {(needDoneNext || helpRequired) && (
           <>
             {" "}
-            Fields marked <span className="text-destructive">*</span> are required.
+            {/* Each field announces "required" itself, so screen readers skip this (#167). */}
+            <span aria-hidden="true">
+              Fields marked <span className="text-destructive">*</span> are required.
+            </span>
           </>
         )}
       </p>
@@ -825,7 +828,7 @@ function StandupForm({
         <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
           <p id={`${id}-ask`}>
             {RAG[asking].name} means you could use support. Say what would help, and @mention who
-            could, so they can act on it.
+            could, so they can act on it{helpRequired ? " (needed before posting)" : ""}.
           </p>
           {atRisk.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -962,13 +965,15 @@ function Field({
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id} className="font-semibold">
-        {label}
         {/* The field itself is announced as required; the star is for sighted readers (#167). */}
-        {required && (
-          <span aria-hidden="true" className="-ml-1.5 text-destructive">
-            *
-          </span>
-        )}
+        <span>
+          {label}
+          {required && (
+            <span aria-hidden="true" className="text-destructive">
+              {" *"}
+            </span>
+          )}
+        </span>
       </Label>
       <RefTextarea
         id={id}
