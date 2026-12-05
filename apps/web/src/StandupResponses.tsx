@@ -7,12 +7,11 @@ import type {
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { send } from "./api.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { Reactions, reactionGroups } from "./StandupReactions.js";
-import { type refContext } from "./StandupRefs.js";
+import { type PersonChoice, type RefChoice, RefTextarea, type refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
 import { newnessOf, REPLIES_SHOWN } from "./standupLayout.js";
 
@@ -379,7 +378,12 @@ export function StandupResponses({
   onChanged,
   ownerUsername,
   viewedAt = null,
+  choices = [],
+  people = [],
 }: {
+  /** What # and ! and @ suggest in the reply box (#186). */
+  choices?: readonly RefChoice[];
+  people?: readonly PersonChoice[];
   feed: ResponsesSource;
   group: string;
   entry: Standup;
@@ -512,12 +516,15 @@ export function StandupResponses({
             ctx={ctx}
             label={`Reply to ${nameOf(feed, entry.gitlabUserId)}`}
           >
-            <Textarea
+            <RefTextarea
               id={`${id}-reply`}
               value={text}
               maxLength={1000}
-              rows={2}
-              onChange={(e) => setText(e.target.value)}
+              compact
+              onChange={setText}
+              choices={choices}
+              people={people}
+              groupPath={group}
             />
           </WritePreview>
           <div className="flex flex-wrap gap-2">
