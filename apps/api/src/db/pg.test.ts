@@ -665,6 +665,51 @@ describe.skipIf(!url)("Postgres", () => {
     await expect(store.addStandupResponse(7, onReply)).rejects.toBeInstanceOf(MissingReplyError);
   });
 
+  it("finds browsers that take notifications, and says which notifications were new (#173)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const base = {
+      gitlabUserId: 7,
+      groupId: 13,
+      groupPath: "my-team",
+      scope: "my-team",
+      p256dh: "K",
+      auth: "A",
+      timeZone: "UTC",
+    };
+    await store.savePush({
+      ...base,
+      endpoint: "https://push.example.com/a",
+      standupTime: null,
+      activity: true,
+    });
+    await store.savePush({
+      ...base,
+      endpoint: "https://push.example.com/b",
+      standupTime: "09:00",
+      activity: false,
+    });
+    expect((await store.activityPush(7, 13)).map((p) => p.endpoint)).toEqual([
+      "https://push.example.com/a",
+    ]);
+    const n = {
+      groupId: 13,
+      groupPath: "my-team",
+      recipient: 7,
+      kind: "late" as const,
+      actor: { gitlabUserId: 0, name: "OpenRituals" },
+      owner: { gitlabUserId: 7, username: "x", name: "X" },
+      date: "2026-11-23",
+      responseId: null,
+      onReply: false,
+      text: "Due by 09:30",
+    };
+    expect(await store.addNotifications([n])).toHaveLength(1);
+    expect(await store.addNotifications([n])).toEqual([]); // already there: nothing new to push
+    // Leave no subscriptions for the tests after.
+    await store.dropEndpoint("https://push.example.com/a");
+    await store.dropEndpoint("https://push.example.com/b");
+  });
+
   it("keeps team rosters, claims deadline runs once, and stores late notices (#183)", async () => {
     const store = new PgAvailabilityStore(sql);
     const members = [{ gitlabUserId: 1, username: "alex", name: "Alex", lead: false }];

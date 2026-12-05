@@ -1,6 +1,7 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { noteLateStandups } from "./deadline.js";
+import { remindStandups } from "./push.js";
 import { MemoryAvailabilityStore } from "./store.js";
 
 const roster = {
@@ -88,5 +89,45 @@ describe("standup deadlines (#183)", () => {
     const store = await team({ postBy: "09:30" });
     // The list was kept now; a week on, it's too old.
     expect(await noteLateStandups(store, new Date(Date.now() + 7 * 86_400_000))).toBe(0);
+  });
+
+  it("pushes late notices to browsers that take them, never as a reminder (#173)", async () => {
+    const store = await team({ postBy: "09:30" });
+    await store.savePush({
+      gitlabUserId: 1,
+      groupId: 5,
+      groupPath: "my-team",
+      scope: "my-team",
+      endpoint: "https://push.example.com/alex",
+      p256dh: "K",
+      auth: "A",
+      standupTime: null,
+      timeZone: "UTC",
+      activity: true,
+    });
+    const sent: { endpoint: string; payload: { title: string; body: string; url: string } }[] = [];
+    const push = {
+      publicKey: "K",
+      send: async (
+        sub: { endpoint: string },
+        payload: { title: string; body: string; url: string },
+      ) => {
+        sent.push({ endpoint: sub.endpoint, payload });
+        return "sent" as const;
+      },
+    };
+    await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"), push);
+    expect(sent).toEqual([
+      {
+        endpoint: "https://push.example.com/alex",
+        payload: expect.objectContaining({
+          title: "OpenRituals",
+          body: "Your standup isn't posted yet (due by 09:30)",
+          url: "/today?group=my-team",
+        }),
+      },
+    ]);
+    // Notifications only: no standup reminder from this subscription.
+    expect(await remindStandups(store, push, new Date("2026-11-23T23:00:00Z"))).toBe(0);
   });
 });

@@ -6,6 +6,8 @@ import {
   weekdayIndex,
   zonedNow,
 } from "@openrituals/shared";
+import { deliver } from "./notify.js";
+import type { PushSender } from "./push.js";
 import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
 
 /** How long after the deadline late notices still go out (not hours later, #183). */
@@ -67,7 +69,12 @@ async function lateToday(
  * late, and (if the team asks) its leads who is. Once a team a day: each run is claimed first,
  * so two runs or replicas can't both do it. Returns how many notifications went out.
  */
-export async function noteLateStandups(store: AvailabilityStore, now: Date): Promise<number> {
+export async function noteLateStandups(
+  store: AvailabilityStore,
+  now: Date,
+  /** Pushes the notices to browsers that take them (#173). */
+  push?: PushSender | null,
+): Promise<number> {
   let sent = 0;
   for (const roster of await store.rosters()) {
     let claimed: string | null = null;
@@ -117,7 +124,7 @@ export async function noteLateStandups(store: AvailabilityStore, now: Date): Pro
           });
         }
       }
-      await store.addNotifications(notes);
+      await deliver(store, push, notes);
       sent += notes.length;
     } catch (err) {
       console.warn(`Standup deadline for ${roster.groupPath} failed:`, String(err));

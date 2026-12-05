@@ -1,6 +1,7 @@
 import { type PushStatus, PushStatusSchema } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchParsed, send } from "./api.js";
@@ -46,7 +47,7 @@ export function ReminderSetting({ group }: { group: string }) {
       (v) => PushStatusSchema.parse(v),
     ).catch(() => null);
     setStatus(s);
-    if (s?.subscribed) setTime(s.subscribed.standupTime);
+    if (s?.subscribed?.standupTime) setTime(s.subscribed.standupTime);
   }, [q]);
   useEffect(() => {
     void load();
@@ -66,10 +67,25 @@ export function ReminderSetting({ group }: { group: string }) {
   }
   if (!supported()) return null;
 
-  const turnOn = async () => {
+  /**
+   * Saves what this browser gets for the team: the reminder (a time, or none) and pushed
+   * notifications (#173). Neither: unsubscribes.
+   */
+  const save = async (standupTime: string | null, activity: boolean, done: string) => {
     setBusy(true);
     setMessage("");
     try {
+      if (!standupTime && !activity) {
+        if (endpoint) {
+          setStatus(
+            PushStatusSchema.parse(
+              await send("DELETE", `/api/v1/push/subscriptions?${q}`, { endpoint }),
+            ),
+          );
+        }
+        setMessage(done);
+        return;
+      }
       if ((await Notification.requestPermission()) !== "granted") {
         throw new Error("Notifications are blocked for this site; allow them in your browser");
       }
@@ -90,13 +106,14 @@ export function ReminderSetting({ group }: { group: string }) {
         PushStatusSchema.parse(
           await send("POST", `/api/v1/push/subscriptions?${q}`, {
             subscription: { endpoint: json.endpoint, keys: json.keys },
-            standupTime: time,
+            standupTime,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            activity,
           }),
         ),
       );
       setEndpoint(json.endpoint);
-      setMessage(`You'll be reminded at ${time} on days you work, if you haven't posted.`);
+      setMessage(done);
     } catch (err) {
       setMessage((err as Error).message);
     } finally {
@@ -104,32 +121,15 @@ export function ReminderSetting({ group }: { group: string }) {
     }
   };
 
-  const turnOff = async () => {
-    if (!endpoint) return;
-    setBusy(true);
-    try {
-      // The browser's subscription stays: other teams may use it.
-      setStatus(
-        PushStatusSchema.parse(
-          await send("DELETE", `/api/v1/push/subscriptions?${q}`, { endpoint }),
-        ),
-      );
-      setMessage("Reminders off for this team.");
-    } catch (err) {
-      setMessage((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const on = Boolean(status.subscribed);
+  const reminderOn = Boolean(status.subscribed?.standupTime);
+  const activityOn = Boolean(status.subscribed?.activity);
   return (
     <section
       aria-labelledby={`${id}-h`}
-      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
       <h3 id={`${id}-h`} className="text-base font-bold">
-        Reminders
+        Reminders and notifications
       </h3>
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1.5">
@@ -142,18 +142,54 @@ export function ReminderSetting({ group }: { group: string }) {
             onChange={(e) => setTime(e.target.value)}
           />
         </div>
-        <Button disabled={busy} onClick={turnOn}>
-          {on ? "Change reminder" : "Turn on reminders"}
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void save(
+              time,
+              activityOn,
+              `You'll be reminded at ${time} on days you work, if you haven't posted.`,
+            )
+          }
+        >
+          {reminderOn ? "Change reminder" : "Turn on reminders"}
         </Button>
-        {on && (
-          <Button variant="outline" disabled={busy} onClick={turnOff}>
+        {reminderOn && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => void save(null, activityOn, "Reminders off for this team.")}
+          >
             Turn off
           </Button>
         )}
       </div>
+      {/* Notifications pushed here too (#173): replies, mentions, reactions, late standups. */}
+      <div className="flex items-start gap-2">
+        <Checkbox
+          id={`${id}-activity`}
+          checked={activityOn}
+          disabled={busy}
+          className="mt-0.5"
+          onCheckedChange={(v) =>
+            void save(
+              reminderOn ? (status.subscribed?.standupTime ?? null) : null,
+              v === true,
+              v === true
+                ? "Your notifications will come to this browser too."
+                : "Notifications won't come to this browser.",
+            )
+          }
+        />
+        <Label htmlFor={`${id}-activity`} className="leading-snug font-normal">
+          Also send my notifications to this browser: replies, mentions, reactions and late standups
+        </Label>
+      </div>
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {message ||
-          (on ? `On, at ${status.subscribed?.standupTime} (${status.subscribed?.timeZone}).` : "")}
+          (reminderOn
+            ? `Reminder on, at ${status.subscribed?.standupTime} (${status.subscribed?.timeZone}).`
+            : "")}
       </p>
     </section>
   );

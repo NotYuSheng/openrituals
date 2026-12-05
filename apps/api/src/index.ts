@@ -168,6 +168,8 @@ if (config.vapid) {
     "Push reminders are off: set VAPID_SUBJECT (mailto: or https:) or an https PUBLIC_URL",
   );
 }
+// Notifications are pushed as they're made (#173).
+if (availability && push) availability.push = push;
 
 const audit = sql ? new PgAuditStore(sql) : null;
 
@@ -253,7 +255,7 @@ const deadlines = availability
   ? setInterval(() => {
       if ((sql && !migrated) || !availability || deadlining) return;
       deadlining = true;
-      void noteLateStandups(availability.store, new Date())
+      void noteLateStandups(availability.store, new Date(), push)
         .then((n) => n && console.log(`Sent ${n} late-standup notification(s)`))
         .catch((err) => console.warn("Standup deadlines failed:", String(err)))
         .finally(() => {

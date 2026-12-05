@@ -268,7 +268,11 @@ Taking a response back (deleting a reply, undoing help or a reaction) removes wh
 notified. **Notifications** (sidebar, with an unread count; the bell on phones) lists them
 across teams, newest first, each linking to the update; opening the page or the update reads
 them. `GET /api/v1/notifications`, `POST /api/v1/notifications/read` (some ids, all, or one
-update). The author sees
+update). A browser can also take them as push notifications (Today → Reminders and
+notifications: "Also send my notifications to this browser"), per team and separately from the
+standup reminder; a subscription carries either or both (`activity`, `standupTime` null for no
+reminder). Each new notification is pushed once to the recipient's browsers that take them,
+worded as on the Notifications page and leading to the same place. The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page
