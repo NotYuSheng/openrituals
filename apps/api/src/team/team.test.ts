@@ -2136,8 +2136,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         body: (await res.json().catch(() => null)) as Record<string, any>,
       };
     };
-    // No token: refused before MCP.
+    // No token, or a bad one: refused at connect, before MCP.
     expect((await rpc("tools/list", {}, "")).status).toBe(401);
+    expect((await rpc("tools/list", {}, "Bearer or_pat_not-a-token")).status).toBe(401);
+    // Stateless: no stream to open; a browser's preflight is answered.
+    expect(
+      (await app.request("/mcp", { headers: { authorization: `Bearer ${tok}` } })).status,
+    ).toBe(405);
+    expect((await app.request("/mcp", { method: "OPTIONS" })).status).toBe(204);
     const init = await rpc("initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -2177,9 +2183,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         body: { done: "Parser", next: "Tests", rag: "green", share: { chat: true } },
       },
     });
-    expect(JSON.parse(posted.body.result.content[0].text).shared.chat.draftId).toEqual(
-      expect.any(String),
-    );
+    const [note, json] = (posted.body.result.content[0].text as string).split("\n");
+    expect(note).toBe("Drafted, not sent: it waits in your person's Inbox for approval.");
+    expect(JSON.parse(json ?? "").shared.chat.draftId).toEqual(expect.any(String));
     expect(chat).toHaveLength(0);
     // The route's refusals come back as errors.
     const bad = await rpc("tools/call", { name: "sprint_health", arguments: {} });

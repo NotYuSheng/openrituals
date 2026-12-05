@@ -94,6 +94,8 @@ export function buildTools(doc: Json): Tool[] {
     const properties: Json = {};
     const required: string[] = [];
     const params: Tool["params"] = [];
+    // Only query and path parameters are passed on: a route that needs others isn't a tool.
+    if (((op.parameters ?? []) as Json[]).some((p) => p.in === "header" && p.required)) return [];
     for (const p of (op.parameters ?? []) as Json[]) {
       if (p.in !== "query" && p.in !== "path") continue;
       const name = String(p.name);
@@ -131,15 +133,38 @@ export function registerMcpRoute(app: OpenAPIHono<never>) {
   };
 
   app.all("/mcp", async (c) => {
+    // Browser-based clients: the token travels in a header (no cookies), so any origin may ask.
+    c.header("access-control-allow-origin", "*");
+    if (c.req.method === "OPTIONS") {
+      return c.body(null, 204, {
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers":
+          "authorization, content-type, accept, mcp-protocol-version, mcp-session-id",
+        "access-control-max-age": "600",
+      });
+    }
+    // Stateless: no server-sent stream to open (GET) or session to end (DELETE).
+    if (c.req.method !== "POST") {
+      return c.json({ error: "method_not_allowed", message: "POST MCP messages to /mcp" }, 405, {
+        allow: "POST, OPTIONS",
+      });
+    }
     const authorization = c.req.header("authorization");
+    const refuse = (message: string) =>
+      c.json({ error: "unauthenticated", message }, 401, {
+        "www-authenticate": 'Bearer realm="openrituals"',
+      });
     if (!authorization || !/^Bearer\s+\S+/i.test(authorization)) {
-      return c.json(
-        {
-          error: "unauthenticated",
-          message: "Send an OpenRituals API token: Authorization: Bearer <token>",
-        },
-        401,
-      );
+      return refuse("Send an OpenRituals API token: Authorization: Bearer <token>");
+    }
+    // The token checked up front, so a bad one fails at connect, not at every tool call.
+    const check = await app.request("/api/v1/drafts?status=pending", {
+      headers: { authorization },
+    });
+    if (check.status === 401)
+      return refuse("That token isn't valid, or its owner has no sign-in left");
+    if (check.status >= 500) {
+      return c.json({ error: "unavailable", message: "Couldn't check the token; try again" }, 503);
     }
     const list = await toolsOf();
     const server = new Server(
@@ -165,6 +190,15 @@ export function registerMcpRoute(app: OpenAPIHono<never>) {
       const args = (req.params.arguments ?? {}) as Json;
       let path = tool.def.path;
       const query = new URLSearchParams();
+      const missing = tool.params
+        .filter((p) => p.in === "path" && (args[p.name] === undefined || args[p.name] === null))
+        .map((p) => p.name);
+      if (missing.length) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Missing ${missing.join(", ")}` }],
+        };
+      }
       for (const p of tool.params) {
         const v = args[p.name];
         if (v === undefined || v === null) continue;
@@ -177,12 +211,13 @@ export function registerMcpRoute(app: OpenAPIHono<never>) {
         ...(tool.hasBody && args.body !== undefined ? { body: JSON.stringify(args.body) } : {}),
       });
       const text = await res.text();
-      const note =
-        res.status === 202
-          ? "Drafted, not sent: it waits in your person's Inbox for approval.\n"
-          : res.status >= 400
-            ? `The API answered ${res.status}.\n`
-            : "";
+      // A draft is waiting, not sent: a 202, or a standup's share with a draftId.
+      const drafted = res.status === 202 || /"draftId":"[^"]+"/.test(text);
+      const note = drafted
+        ? "Drafted, not sent: it waits in your person's Inbox for approval.\n"
+        : res.status >= 400
+          ? `The API answered ${res.status}.\n`
+          : "";
       return {
         isError: res.status >= 400,
         content: [{ type: "text", text: `${note}${text}` }],
@@ -193,6 +228,10 @@ export function registerMcpRoute(app: OpenAPIHono<never>) {
       enableJsonResponse: true,
     });
     await server.connect(transport);
-    return transport.handleRequest(c.req.raw);
+    const res = await transport.handleRequest(c.req.raw);
+    // JSON responses are complete: nothing is kept per request.
+    void server.close().catch(() => undefined);
+    res.headers.set("access-control-allow-origin", "*");
+    return res;
   });
 }

@@ -12,10 +12,9 @@ Person(lead, "Team lead", "Runs planning, health checks and the sprint session; 
 
 System_Boundary(system, "OpenRituals (Docker Compose / Helm)") {
   Container(web, "Web app (PWA)", "React, TypeScript, nginx", "Desktop and phone UI; installable, offline cache, push; uses only the public API")
-  Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI; GitLab sign-in, rituals, availability, calendar feeds, reminders and chat posts")
+  Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI, and MCP tools at /mcp; GitLab sign-in, rituals, availability, calendar feeds, reminders and chat posts")
   ContainerDb(db, "Database", "PostgreSQL", "Standups, retros, plans, availability, team settings, sessions, feeds, GitLab cache")
   Container(worker, "Worker", "TypeScript, Node.js", "Scheduled GitLab sync, and drafts carried out after approval", $tags="planned")
-  Container(mcp, "MCP server", "TypeScript, Node.js", "Typed agent tools over the public API; writes become drafts", $tags="planned")
 }
 
 System_Ext(gitlab, "GitLab (Free or paid)", "Source of truth for tickets, milestones and people; signs people in (OAuth 2.0 / OIDC)", $type="external system")
@@ -34,9 +33,7 @@ Rel(api, chat, "Posts standups when asked", "HTTPS webhook")
 Rel(api, push, "Sends standup reminders", "Web Push")
 Rel(api, cal, "Imports holiday feeds", "HTTPS, .ics")
 Rel(cal, api, "Subscribe to feeds", "HTTPS, .ics")
-Rel(agent, mcp, "Calls tools", "MCP, person's token", $tags="planned")
-Rel(agent, api, "Calls the API", "HTTPS, person's token", $tags="planned")
-Rel(mcp, api, "Calls", "HTTPS, JSON", $tags="planned")
+Rel(agent, api, "Calls the API and MCP tools", "HTTPS, MCP, person's token")
 Rel(worker, db, "Reads jobs, writes cache", "SQL", $tags="planned")
 Rel(worker, gitlab, "Syncs, and carries out approved drafts", "REST, GraphQL", $tags="planned")
 
