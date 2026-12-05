@@ -691,7 +691,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
     if (!ids.length) return new Map<number, boolean[]>();
     const rows = await this.sql<{ gitlab_user_id: string; days: boolean[] }[]>`
       select gitlab_user_id, days from standup_days
-      where group_id = ${groupId} and gitlab_user_id = any(${ids as number[]})`;
+      where group_id = ${groupId} and gitlab_user_id = any(${ids as number[]}::bigint[])`;
     return new Map(rows.map((r) => [Number(r.gitlab_user_id), r.days]));
   }
 

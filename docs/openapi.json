@@ -4222,10 +4222,23 @@
             "properties": {
               "gitlabUserId": {
                 "type": "integer"
+              },
+              "standupDays": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                },
+                "description": "Your standup days, Monday first (#133)"
+              },
+              "ownDays": {
+                "type": "boolean",
+                "description": "Whether you've set your own"
               }
             },
             "required": [
-              "gitlabUserId"
+              "gitlabUserId",
+              "standupDays",
+              "ownDays"
             ]
           },
           "days": {

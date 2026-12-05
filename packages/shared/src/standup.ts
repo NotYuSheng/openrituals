@@ -104,7 +104,14 @@ export const StandupFeedSchema = z
   .object({
     group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
     today: z.iso.date(),
-    me: z.object({ gitlabUserId: z.number().int() }),
+    me: z.object({
+      gitlabUserId: z.number().int(),
+      standupDays: z
+        .array(z.boolean())
+        .length(7)
+        .meta({ description: "Your standup days, Monday first (#133)" }),
+      ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
+    }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
     people: z.array(
       z.object({

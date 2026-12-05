@@ -1715,6 +1715,21 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     }
   });
 
+  it("won't send a waiting standup comment once the team keeps standups off tickets (#133)", async () => {
+    const { as, gl, token, standup } = await agentSetup();
+    const shared = (await (await standup(await token(["write:drafts"]))).json()).shared;
+    const id = shared.comments[0].draftId;
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { ticketComments: false },
+    });
+    const res = await (await as("jordan").send("POST", `/api/v1/drafts/${id}/approve`)).json();
+    expect(res).toMatchObject({
+      status: "failed",
+      result: "This team doesn't add standups to its tickets any more",
+    });
+    expect(gl.state.notes).toHaveLength(0);
+  });
+
   it("won't send a waiting draft once the team stops agents doing that kind", async () => {
     const { as, chat, token, standup } = await agentSetup();
     const id = (await (await standup(await token(["write:drafts"]))).json()).shared.chat.draftId;
@@ -1762,11 +1777,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     }
     const sam = (await feed()).find((p) => p.username === "sam");
     expect(sam).toMatchObject({ standupDays: MWF, ownDays: false });
-    // Only Mon, Wed and Fri in the record (the days someone has a standup).
-    const days = (
-      await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json()
-    ).days;
-    expect(days.every((d: string) => [1, 3, 5].includes(new Date(d).getUTCDay()))).toBe(true);
+    // Tue and Thu aren't standup days: off, never missed. A post on one keeps its column.
+    const record = await (
+      await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    const tue = record.days.indexOf("2026-11-17");
+    expect(record.people.find((p: { username: string }) => p.username === "sam").marks[tue]).toBe(
+      "off",
+    );
+    expect(record.me).toMatchObject({ standupDays: MWF, ownDays: false });
     // Sam sets his own; Alex can't set Sam's; Jordan (a lead) can.
     const none = Array(7).fill(false);
     expect(

@@ -322,7 +322,7 @@ export function TodayPage({ group, myId }: { group: string; myId: number }) {
             context={context}
             existing={mine}
             onPosted={loadFeed}
-            myDays={me?.standupDays ?? null}
+            myDays={feed.me.standupDays}
           />
         )}
         {day !== today && (

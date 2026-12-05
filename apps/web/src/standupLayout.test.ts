@@ -275,7 +275,11 @@ describe("asks for help (#134)", () => {
   const feed = (today: string, days: string[], entries: ReturnType<typeof entry>[]) => ({
     group: { id: 5, path: "my-team", name: "My Team" },
     today,
-    me: { gitlabUserId: 3 },
+    me: {
+      gitlabUserId: 3,
+      standupDays: [true, true, true, true, true, false, false],
+      ownDays: false,
+    },
     days,
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
     entries,

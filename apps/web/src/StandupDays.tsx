@@ -29,7 +29,10 @@ export function StandupDaysSetting({
 }) {
   const id = useId();
   const [who, setWho] = useState(feed.me.gitlabUserId);
-  const person = feed.people.find((p) => p.gitlabUserId === who);
+  // You, even if the team lists you as not a person (#132) and you're not among its people.
+  const person =
+    feed.people.find((p) => p.gitlabUserId === who) ??
+    (who === feed.me.gitlabUserId ? { ...feed.me, username: "", name: "You" } : undefined);
   const current: Choice = !person?.ownDays
     ? "team"
     : person.standupDays.some(Boolean)
@@ -42,7 +45,9 @@ export function StandupDaysSetting({
   const mine = who === feed.me.gitlabUserId;
 
   const pick = (id: number) => {
-    const p = feed.people.find((x) => x.gitlabUserId === id);
+    const p =
+      feed.people.find((x) => x.gitlabUserId === id) ??
+      (id === feed.me.gitlabUserId ? feed.me : undefined);
     setWho(id);
     setChoice(!p?.ownDays ? "team" : p.standupDays.some(Boolean) ? "own" : "none");
     setDays([...(p?.standupDays ?? teamDays)]);

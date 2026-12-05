@@ -253,12 +253,11 @@ export function TeamSettingsDialog({
                 onChange={(e) => setStandup({ ...standup, time: e.target.value || null })}
               />
             ))}
-            {field("Team time zone", (fid) => (
+            {field("Team time zone (blank: none)", (fid) => (
               <>
                 <Input
                   id={fid}
                   list={`${fid}-zones`}
-                  placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone}
                   value={standup.timeZone ?? ""}
                   onChange={(e) => setStandup({ ...standup, timeZone: e.target.value || null })}
                 />

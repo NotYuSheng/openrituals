@@ -479,19 +479,19 @@ export function registerStandupRoutes(
       const ids = team.members.map((m) => m.gitlabUserId);
       const [patterns, ownDays, settings] = await Promise.all([
         stored(availability.store.patterns(scope, ids)),
-        stored(availability.store.standupDays(team.group.id, ids)),
+        // Yours too, even if the team lists you as not a person (#132).
+        stored(availability.store.standupDays(team.group.id, [...ids, me.gitlabUserId])),
         settingsOf(availability, team),
       ]);
       // Each person's standup days (#133): their own, else the team's.
       const standupDays = new Map(
         ids.map((id) => [id, standupDaysFor(settings.standup.days, ownDays.get(id))]),
       );
-      // The record's days: ones someone both works and has a standup.
+      // The record's days: ones someone works. A day without a standup shows as off, and a
+      // post made on one anyway still has its column.
       const days = recordDays(
         day,
-        ids.map((id) =>
-          (patterns.get(id) ?? DEFAULT_PATTERN).map((w, i) => (standupDays.get(id)?.[i] ? w : 0)),
-        ),
+        ids.map((id) => patterns.get(id) ?? DEFAULT_PATTERN),
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
@@ -520,7 +520,11 @@ export function registerStandupRoutes(
         {
           group: team.group,
           today: day,
-          me: { gitlabUserId: me.gitlabUserId },
+          me: {
+            gitlabUserId: me.gitlabUserId,
+            standupDays: [...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId))],
+            ownDays: ownDays.has(me.gitlabUserId),
+          },
           days,
           people: team.members.map((m) => ({
             gitlabUserId: m.gitlabUserId,
