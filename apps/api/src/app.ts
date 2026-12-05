@@ -9,6 +9,8 @@ import {
   MeSchema,
   MetaSchema,
 } from "@openrituals/shared";
+import type { Llm } from "./assist/llm.js";
+import { registerAssistRoutes } from "./assist/routes.js";
 import { type AuditStore, auditWrites, MemoryAuditStore, registerAuditRoutes } from "./audit.js";
 import {
   type AuthDeps,
@@ -67,6 +69,8 @@ export interface AppDeps {
   retros?: { store: RetroStore; bus: RetroBus };
   /** Where agents' outward writes wait for approval (#31); in memory when not given. */
   drafts?: DraftStore;
+  /** The model for ritual assistance (#145); none: assistance is off. */
+  llm?: Llm;
   /** Where every write is recorded (#32); in memory when not given. */
   audit?: AuditStore;
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
@@ -313,6 +317,7 @@ export function createApp(deps: AppDeps) {
   );
 
   registerAuditRoutes(app, { store: audit, availability: deps.availability ?? null });
+  registerAssistRoutes(app, { availability: deps.availability ?? null, llm: deps.llm ?? null });
 
   if (auth) app.route("/", authRoutes(auth));
 

@@ -208,7 +208,10 @@ export function registerHealthRoutes(
       }
       // How far agents may go, who counts as a person, and the team's ritual rhythm are for a
       // person in a browser, never a token (#31, #128, #132, #133).
-      if ((change.agents || change.members || change.standup || change.cadence) && session.via) {
+      if (
+        (change.agents || change.members || change.standup || change.cadence || change.assist) &&
+        session.via
+      ) {
         return c.json(
           {
             error: "browser_only",
@@ -232,6 +235,7 @@ export function registerHealthRoutes(
         members: { ...current.members, ...change.members },
         standup: { ...current.standup, ...change.standup },
         cadence: { ...current.cadence, ...change.cadence },
+        assist: { ...current.assist, ...change.assist },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);

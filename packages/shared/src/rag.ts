@@ -270,6 +270,24 @@ export const CadenceSettingsSchema = z
 export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;
 const DEFAULT_CADENCE: CadenceSettings = CadenceSettingsSchema.parse({});
 
+/** LLM assistance (#145), per ritual; off until a team turns it on. */
+const assistField = {
+  planning: z.boolean().meta({ description: "Sprint goal coach and check in Planning" }),
+  standups: z.boolean().meta({ description: "Tidy up in the standup form" }),
+  includeNames: z.boolean().meta({
+    description: "Send people's names to the model; otherwise they're replaced (Person A…)",
+  }),
+};
+export const AssistSettingsSchema = z
+  .object({
+    planning: assistField.planning.default(false),
+    standups: assistField.standups.default(false),
+    includeNames: assistField.includeNames.default(false),
+  })
+  .meta({ id: "AssistSettings" });
+export type AssistSettings = z.infer<typeof AssistSettingsSchema>;
+const DEFAULT_ASSIST: AssistSettings = AssistSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
@@ -279,6 +297,7 @@ export const TeamSettingsSchema = z
     members: MemberSettingsSchema.default(DEFAULT_MEMBERS),
     standup: StandupSettingsSchema.default(DEFAULT_STANDUP),
     cadence: CadenceSettingsSchema.default(DEFAULT_CADENCE),
+    assist: AssistSettingsSchema.default(DEFAULT_ASSIST),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -301,6 +320,7 @@ export const TeamSettingsChangeSchema = z
     members: z.strictObject(membersField).partial().optional(),
     standup: z.strictObject(standupField).partial().optional(),
     cadence: z.strictObject(cadenceField).partial().optional(),
+    assist: z.strictObject(assistField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -407,8 +427,15 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "cadence",
     dropped,
   );
+  const assist = lenient(
+    AssistSettingsSchema,
+    DEFAULT_ASSIST,
+    section("assist"),
+    "assist",
+    dropped,
+  );
   return {
-    settings: { rag, statusLabels, planning, agents, members, standup, cadence },
+    settings: { rag, statusLabels, planning, agents, members, standup, cadence, assist },
     dropped,
   };
 }

@@ -4,6 +4,7 @@ import postgres from "postgres";
 // web-push 4 is an ES module with named exports only.
 import { sendNotification } from "web-push";
 import { createApp } from "./app.js";
+import { HttpLlm } from "./assist/llm.js";
 import { PgAuditStore } from "./audit.js";
 import { Sealer } from "./auth/crypto.js";
 import type { AuthDeps } from "./auth/routes.js";
@@ -184,6 +185,7 @@ const app = createApp({
   ...(availability && { availability }),
   ...(sql && { drafts: new PgDraftStore(sql) }),
   ...(audit && { audit }),
+  ...(config.llm && { llm: new HttpLlm(config.llm) }),
   ...(push && { push }),
   ...(availability && {
     retros: sql

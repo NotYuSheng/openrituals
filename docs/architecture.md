@@ -231,6 +231,20 @@ new replies and offers of help at the top of their Today; leads see which of the
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log.
 
+### Assistance (an LLM)
+
+An instance can configure a model (#145): any OpenAI-compatible chat endpoint (OpenAI, vLLM,
+Ollama, LM Studio…) or Anthropic, over plain HTTP. Each team turns it on per ritual (Team
+settings → Assistance; leads, from a browser) and chooses whether people's names are sent
+(by default they're replaced: Person A, Person B). It only suggests; nothing is written for
+anyone. Planning has a **sprint goal coach** (two or three goals from the plan's tickets,
+carry-over and capacity) and a **goal check** (one focus, an outcome, verifiable, achievable,
+aligned with the tickets; with a clearer wording). The standup form has **Tidy up**: a
+clearer version side by side to use or discard, and for amber or red what the ask doesn't say
+yet; a suggestion that changes any reference (`#12`, `!34`) or mention (`@name`) is dropped.
+Each answer carries exactly what was sent. The routes read the plan through the public API as
+the caller, and are POSTs, so each use is in the audit log.
+
 ## Planning
 
 Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open

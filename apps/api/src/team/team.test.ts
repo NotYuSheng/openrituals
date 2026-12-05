@@ -1,6 +1,7 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
+import type { Llm } from "../assist/llm.js";
 import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { MemoryTokenStore } from "../auth/tokens.js";
@@ -176,7 +177,7 @@ const session = (who: Who): Session => ({
   lastSeenAt: new Date(),
 });
 
-async function setup() {
+async function setup(opts: { llm?: Llm } = {}) {
   const gl = fakeGitLab();
   const sessions = new MemorySessionStore();
   for (const who of Object.keys(PEOPLE) as Who[]) await sessions.create(session(who));
@@ -311,6 +312,7 @@ async function setup() {
     () => new Date(clock.t),
   );
   const app = createApp({
+    ...(opts.llm && { llm: opts.llm }),
     version: "1",
     gitlabUrl: GITLAB,
     now: () => new Date("2026-11-23T09:00:00Z"),
@@ -2260,6 +2262,107 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       result: "Replaced by a newer draft",
     });
     expect(all.find((d) => d.id === b.chat.draftId)?.status).toBe("pending");
+  });
+});
+
+describe("ritual assistance (#145)", () => {
+  /** A fake model: answers with whatever the test set, and keeps what it was sent. */
+  const fake = (reply: string | (() => string)) => {
+    const sent: string[] = [];
+    const llm: Llm = {
+      model: "fake-model",
+      complete: async (messages) => {
+        sent.push(messages.map((m) => m.content).join("\n"));
+        return typeof reply === "string" ? reply : reply();
+      },
+    };
+    return { llm, sent };
+  };
+  const plans = "group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23";
+  const on = (as: Awaited<ReturnType<typeof setup>>["as"], assist: Record<string, boolean>) =>
+    as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", { assist });
+
+  it("is off until the team turns it on, and unavailable without a model", async () => {
+    const without = await setup();
+    expect(await (await without.as("sam").get("/api/v1/assist?group=my-team")).json()).toEqual({
+      available: false,
+      model: null,
+      planning: false,
+      standups: false,
+      includeNames: false,
+    });
+    const { as } = await setup({ llm: fake("{}").llm });
+    const off = await as("sam").send("POST", `/api/v1/assist/goal/suggest?${plans}`);
+    expect(off.status).toBe(403);
+    expect((await off.json()).error).toBe("assist_off");
+    // Only from a browser, by a lead.
+    expect((await on(as, { planning: true })).status).toBe(200);
+  });
+
+  it("suggests and checks sprint goals from the plan, without names unless allowed", async () => {
+    const { llm, sent } = fake(() =>
+      sent.length === 1
+        ? 'Sure! ```json\n{"options":[{"goal":"Parser handles timeouts","why":"Most tickets are parser work"},{"goal":"","why":"x"}]}\n```'
+        : '{"criteria":[{"id":"single_focus","ok":true,"note":"One thing."},{"id":"aligned","ok":false,"note":"core#3 does not serve it."}],"summary":"Mostly good.","rewrite":"Parsing survives slow servers"}',
+    );
+    const { as } = await setup({ llm });
+    await on(as, { planning: true });
+    const res = await as("sam").send("POST", `/api/v1/assist/goal/suggest?${plans}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.options).toEqual([
+      { goal: "Parser handles timeouts", why: "Most tickets are parser work" },
+    ]);
+    expect(body.sent).toContain("Sprint: Sprint");
+    // Names replaced by default.
+    expect(sent[0]).not.toMatch(/\b(Sam|Alex|Jordan)\b/);
+    const check = await (
+      await as("sam").send("POST", `/api/v1/assist/goal/check?${plans}`, { goal: "Parser stuff" })
+    ).json();
+    expect(check.criteria.map((c: { id: string; ok: boolean }) => `${c.id} ${c.ok}`)).toEqual([
+      "single_focus true",
+      "outcome false",
+      "verifiable false",
+      "achievable false",
+      "aligned false",
+    ]);
+    expect(check).toMatchObject({
+      summary: "Mostly good.",
+      rewrite: "Parsing survives slow servers",
+    });
+    expect(sent[1]).toContain("Goal to check: Parser stuff");
+    // The plan as shown (unsaved) is what's checked.
+    await as("sam").send("POST", `/api/v1/assist/goal/check?${plans}`, {
+      goal: "Parser stuff",
+      items: [{ ref: "my-team/core#2", assignees: [] }],
+    });
+    expect(sent[2]).toMatch(/core#2 [^\n]*\(planned/);
+  });
+
+  it("tidies a standup, keeping references and mentions, or drops the suggestion", async () => {
+    let reply =
+      '{"done":"Merged core#5.","next":"Review !34 with @sam.","blockers":"","missing":["by when"]}';
+    const { as } = await setup({ llm: fake(() => reply).llm });
+    await on(as, { standups: true });
+    const tidy = (body: Record<string, unknown>) =>
+      as("alex").send("POST", "/api/v1/assist/standup/tidy?group=my-team", body);
+    const ok = await (
+      await tidy({ done: "merged core#5", next: "review !34 w @sam", rag: "amber" })
+    ).json();
+    expect(ok).toMatchObject({
+      done: "Merged core#5.",
+      next: "Review !34 with @sam.",
+      missing: ["by when"],
+    });
+    // Names weren't sent (the default): @sam went as an alias and came back.
+    expect(ok.sent).not.toContain("@sam");
+    // A changed reference: dropped.
+    reply = '{"done":"Merged core#6.","next":"Review !34 with @sam.","blockers":""}';
+    const bad = await tidy({ done: "merged core#5", next: "review !34 w @sam" });
+    expect(bad.status).toBe(502);
+    // A model that fails: a clear error, nothing else.
+    reply = "not json at all";
+    expect((await tidy({ done: "x" })).status).toBe(502);
   });
 });
 

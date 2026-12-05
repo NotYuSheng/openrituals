@@ -75,6 +75,13 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
       value: `${describeDays(s.standup.days)}${s.standup.time ? ` at ${s.standup.time}` : ""}${s.standup.timeZone ? ` (${s.standup.timeZone})` : ""}, ${s.standup.mode === "meeting" ? "a meeting" : "async"}`,
     },
     {
+      name: "Assistance (LLM)",
+      value:
+        [s.assist.planning && "planning", s.assist.standups && "standups"]
+          .filter(Boolean)
+          .join(", ") || "off",
+    },
+    {
       name: "Retros",
       value: ritualCadence(s.cadence.retroEvery, s.cadence.retroDay),
     },

@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { TidyUp, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { openPage, pageHref } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
@@ -508,6 +509,7 @@ function StandupForm({
     missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
   });
   const mentionable = refChoices(context, myUsername);
+  const assist = useAssist(group);
   // Amber or red: the third field asks what would help (#134).
   const asking = rag === "amber" || rag === "red" ? rag : null;
   const helpRequired = rag === "red" && context.standup.requireHelpOnRed;
@@ -785,6 +787,21 @@ function StandupForm({
           hintId={`${id}-refs`}
         />
       </div>
+      {assist?.available && assist.standups && (
+        <TidyUp
+          group={group}
+          done={done}
+          next={next}
+          blockers={blockers}
+          rag={rag}
+          model={assist.model}
+          onUse={(v) => {
+            setDone(v.done);
+            setNext(v.next);
+            setBlockers(v.blockers);
+          }}
+        />
+      )}
       {asking && (
         <div className="-mt-2 flex flex-col gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
           <p id={`${id}-ask`}>

@@ -13,6 +13,7 @@ describe("team rules on Settings", () => {
       { name: "Red when a ticket can't fit", value: "on" },
       { name: "Red when a ticket is blocked", value: "on" },
       { name: "Standups", value: "Mon–Fri, async" },
+      { name: "Assistance (LLM)", value: "off" },
       { name: "Retros", value: "every sprint, on its last day" },
       { name: "Sprint sessions", value: "every sprint, on its last day" },
       { name: "Standups on tickets", value: "allowed" },
