@@ -1,10 +1,11 @@
 <h1 align="center">OpenRituals</h1>
 
 <p align="center">
-  <strong>Open-source, self-hosted sprint rituals for GitLab teams: roadmap, standups, availability, planning and retros on top of the tickets you already have, built for people and coding agents.</strong>
+  <strong>Open-source, self-hosted sprint rituals for GitLab teams that guide you through running them well: a roadmap, standups, availability, planning, sprint reviews and retros on top of the tickets you already have, built for people and coding agents.</strong>
 </p>
 
 <p align="center">
+  <a href="#rituals-that-teach-themselves">Guided rituals</a> •
   <a href="#quick-start">Quick start</a> •
   <a href="#features">Features</a> •
   <a href="#see-it-in-action">See it in action</a> •
@@ -28,6 +29,34 @@
 </div>
 
 ---
+
+## Rituals that teach themselves
+
+**OpenRituals guides your team through its sprint rituals.** Standups, planning, reviews and
+retros only pay off when they're run well, and most teams are never shown how: the standup turns
+into a status read-out, planning ignores who's actually around, the retro produces the same
+complaints every sprint. OpenRituals builds good practice into each ritual. It asks the right
+questions, starts from sound defaults, and nudges at the moment it matters, so a team new to
+Scrum runs its rituals like a seasoned one, and an experienced team keeps them sharp.
+
+What guides you today:
+
+- **Standup:** three plain questions (what got done, what's next, what's blocking you), a
+  green/amber/red call on your due dates checked against what your tickets say, and an amber or
+  red update that prompts for what would help (required on red if the team chooses), so a
+  teammate can offer it the same day.
+- **Health:** the colour each person reports next to the one their tickets suggest, with the
+  reasons, so a risk is talked about before it's late.
+- **Planning:** capacity from real working patterns, time off and holidays, load limits and
+  spike timeboxes, and a coach that suggests and checks the sprint goal (one focus, an outcome,
+  achievable).
+- **Sprint session:** one agenda with a timer for the review, the delivery numbers and the
+  sprint goal, and a decision for every unfinished ticket.
+- **Retro:** clear steps (review the last retro's actions, write, vote while a lead groups the
+  cards, agree actions), with actions that become GitLab issues once a lead approves them (with
+  the `api` scope), so they're followed up.
+
+Most defaults are team settings: OpenRituals guides, the team decides.
 
 **OpenRituals** is for teams whose tickets live in GitLab but whose sprint routines live
 everywhere else: standups in a chat thread, retros on a whiteboard, time off in someone's head.
