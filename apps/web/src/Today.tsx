@@ -919,7 +919,8 @@ function PrepCard({
           <li key={i.id} className="flex flex-wrap items-center gap-x-3">
             <CheckRow
               checked={i.done}
-              disabled={busy !== null}
+              // Found done by its check (#254): nothing to tick, and nothing to untick.
+              disabled={busy !== null || (i.check?.state === "done" && !i.ticked)}
               onChange={(v) => void tick(i.id, v)}
             >
               {i.text}
@@ -938,6 +939,7 @@ function PrepCard({
                 Open {PREP_PAGE[i.link].name}
               </a>
             )}
+            {i.check && <PrepFindings check={i.check} />}
           </li>
         ))}
       </ul>
@@ -977,6 +979,49 @@ function PrepCard({
         </p>
       )}
     </section>
+  );
+}
+
+/** What an item's check found (#254): a line, and what's left, linked. */
+function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["check"]> }) {
+  const tone =
+    check.state === "done"
+      ? "text-ok-ink"
+      : check.state === "todo"
+        ? "text-warn-ink"
+        : "text-muted-foreground";
+  const shown = check.items.slice(0, 8);
+  return (
+    <div className="basis-full pb-1 pl-8 text-sm">
+      <p className={tone}>
+        {check.state === "done" && <span aria-hidden="true">✓ </span>}
+        {check.summary}
+      </p>
+      {shown.length > 0 && (
+        <ul className="flex flex-col">
+          {shown.map((t) => (
+            <li key={`${t.ref}-${t.why}`} className="text-ink-2">
+              {t.url ? (
+                <a
+                  href={t.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex min-h-11 items-center text-primary underline"
+                >
+                  {t.ref}
+                </a>
+              ) : (
+                t.ref
+              )}{" "}
+              {t.title}: <span className="text-muted-foreground">{t.why}</span>
+            </li>
+          ))}
+          {check.items.length > shown.length && (
+            <li className="text-muted-foreground">and {check.items.length - shown.length} more</li>
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
 

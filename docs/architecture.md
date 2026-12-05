@@ -677,6 +677,21 @@ The suggested items, so anything that can be done alone is done beforehand:
 
 Each item says who it's for and, where OpenRituals has a page for it (your tickets, the retro,
 Availability, Planning, the sprint session), links there. Ticking is always the person's own.
+
+The built-in items are also checked from the sprint's data (#254, `check` on each item of
+`GET /api/v1/prep`), read as the person while the checklist shows, and list what's left with
+links: your tickets in the sprint open past their due date, open with no status label, or
+estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
+all ticked, or that have none; your unfinished tickets, to comment on; whether you've written
+a card in the sprint's retro; your actions from the last retro whose issues are still open;
+your tickets in the next sprint with no estimate; whether your working pattern is entered, and
+your time off in the next sprint; and for leads, the next sprint's tickets not marked Ready and
+whether its plan has a goal. A check that finds nothing left counts the item as done by itself
+(`done` without `ticked`); one that lists what only the person can judge (`info`: comments,
+time off), a team's own items (and built-in ones it has reworded), and any check that can't be
+worked out are ticked by hand. A check that couldn't read everything (GitLab refused a ticket,
+or more than 12 to read) never says done: it says how many it couldn't check. Merge requests
+aren't your tickets here; only issues are. Ticking answers with the checklist checked again.
 A lead changes the list and the number of days in Team settings; an empty list turns it off.
 Ticks are kept per person per sprint (`prep_ticks`), against each item's ID, so rewording an
 item keeps them. Until everything is ticked the card counts in Today's "things need you"; done,

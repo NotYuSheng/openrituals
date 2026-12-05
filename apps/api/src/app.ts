@@ -294,7 +294,11 @@ export function createApp(deps: AppDeps) {
   registerSessionRoutes(app, { ...teamDeps, gitlab: deps.gitlab ?? null }, deps.now);
   registerNewSprintRoute(app, { ...teamDeps, gitlab: deps.gitlab ?? null });
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
-  registerPrepRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
+  registerPrepRoutes(
+    app,
+    { ...teamDeps, retros: deps.retros?.store ?? null, gitlab: deps.gitlab ?? null },
+    deps.now,
+  );
   registerRefRoutes(
     app,
     { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null },

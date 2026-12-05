@@ -2045,6 +2045,84 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(403);
   });
 
+  it("checks each prep item from the sprint's data and lists what's left (#254)", async () => {
+    const { as, planning } = await setup();
+    // core#1 (Sam's) is done; core#2 (Sam's and Jordan's) is still open.
+    planning.closed = [1];
+    const prep = async (who: "sam" | "jordan") =>
+      (await (await as(who).get("/api/v1/prep?group=my-team&today=2026-11-25")).json()) as {
+        items: {
+          id: string;
+          done: boolean;
+          ticked: boolean;
+          check: { state: string; summary: string; items: { ref: string; why: string }[] } | null;
+        }[];
+      };
+    const item = async (who: "sam" | "jordan", id: string) =>
+      (await prep(who)).items.find((i) => i.id === id);
+    // Sam's open ticket has no status label: listed, not done.
+    const status = await item("sam", "ticket-status");
+    expect(status?.check).toMatchObject({ state: "todo" });
+    expect(status?.check?.items.map((i) => i.ref)).toEqual(["my-team/core#2"]);
+    expect(status?.done).toBe(false);
+    // Unfinished ones are listed to comment on: only Sam can say that's done.
+    expect((await item("sam", "incomplete"))?.check).toMatchObject({ state: "info" });
+    // No working pattern entered yet.
+    expect((await item("sam", "time-off"))?.check).toMatchObject({ state: "todo" });
+    // The retro isn't open yet.
+    expect((await item("sam", "retro-notes"))?.check).toMatchObject({ state: "info" });
+    // A done ticket with a criterion left unticked (core#1's task list has one).
+    const demo = await item("sam", "demo-ready");
+    expect(demo?.check).toMatchObject({ state: "todo" });
+    expect(demo?.check?.items[0]).toMatchObject({
+      ref: "my-team/core#1",
+      why: "1 of 2 criteria not ticked",
+    });
+    // A card in the sprint's retro: done by itself, without a tick.
+    const retro = (
+      await (
+        await as("jordan").send("POST", "/api/v1/retros?group=my-team", {
+          milestone: "gid://gitlab/Milestone/1",
+        })
+      ).json()
+    ).retro as { id: string };
+    await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?group=my-team`, {
+      phase: "write",
+    });
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?group=my-team`, {
+      column: "keep",
+      text: "Pairing on the parser",
+    });
+    const notes = await item("sam", "retro-notes");
+    expect(notes).toMatchObject({ done: true, ticked: false, check: { state: "done" } });
+    // Leads' items need the next sprint; without one, they're ticked by hand.
+    expect((await item("jordan", "goal-draft"))?.check).toBeNull();
+    // A tick answers with the checklist as the next read gives it: ticked, and still checked.
+    const ticked = await (
+      await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-25", {
+        milestone: "gid://gitlab/Milestone/1",
+        item: "ticket-status",
+        done: true,
+      })
+    ).json();
+    expect(ticked.items.find((i: { id: string }) => i.id === "ticket-status")).toMatchObject({
+      done: true,
+      ticked: true,
+      check: { state: "todo" },
+    });
+    // A built-in item reworded by the team may ask for something else: not checked.
+    const defaults = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())
+      .settings.prep.items as { id: string; text: string }[];
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      prep: {
+        items: defaults.map((d) =>
+          d.id === "incomplete" ? { ...d, text: "Demo your unfinished work too" } : d,
+        ),
+      },
+    });
+    expect((await item("sam", "incomplete"))?.check).toBeNull();
+  });
+
   it("holds the session on the first day of the next sprint, or the day a lead sets (#242)", async () => {
     const { as } = await setup();
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {

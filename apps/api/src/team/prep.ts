@@ -1,12 +1,21 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { type Prep, PrepSchema, PrepTickSchema, workingDaysBefore } from "@openrituals/shared";
+import {
+  DEFAULT_PREP_ITEMS,
+  type Prep,
+  type PrepCheck,
+  PrepSchema,
+  PrepTickSchema,
+  workingDaysBefore,
+} from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
+import type { GitLabClient } from "../gitlab/client.js";
 import { json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import { nextRituals } from "./cadence.js";
 import type { Member, Team } from "./directory.js";
 import { settingsOf } from "./health.js";
+import { prepChecks } from "./prep-checks.js";
 import type { RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
@@ -43,6 +52,8 @@ export function registerPrepRoutes(
     availability: AvailabilityDeps | null;
     sprints: SprintService | null;
     retros: RetroStore | null;
+    /** For reading tickets' acceptance criteria and retro actions' issues (#254). */
+    gitlab?: GitLabClient | null;
   },
   clock: () => Date = () => new Date(),
 ) {
@@ -55,8 +66,10 @@ export function registerPrepRoutes(
     me: Member,
     day: string,
     zone?: string,
+    /** Check the items (#254); a tick only needs to know the checklist in hand. */
+    withChecks = true,
   ): Promise<Prep> {
-    const [{ prep }, next] = await Promise.all([
+    const [settings, next] = await Promise.all([
       settingsOf(availability, team),
       nextRituals({ availability, sprints, retros: deps.retros }, session, team, day, zone),
     ]);
@@ -69,6 +82,7 @@ export function registerPrepRoutes(
       .filter((r): r is NonNullable<typeof r> => Boolean(r))
       .filter((r) => r.date >= day)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const { prep } = settings;
     const items = prep.items.filter((i) => i.who === "everyone" || me.lead);
     if (!coming) return { ritual: null, from: null, shown: false, items: [] };
     const ticked = new Set(
@@ -77,6 +91,24 @@ export function registerPrepRoutes(
       ),
     );
     const from = workingDaysBefore(coming.date, prep.daysBefore);
+    const shown = items.length > 0 && day >= from && day <= coming.date;
+    // Each built-in item checked from the sprint's data (#254), only while it shows: a check
+    // that fails is left to the person's tick.
+    const checks =
+      shown && withChecks
+        ? await prepChecks(
+            { availability, sprints, retros: deps.retros, gitlab: deps.gitlab ?? null },
+            session,
+            team,
+            me,
+            coming.milestone.id,
+            day,
+            settings,
+          ).catch((err: unknown) => {
+            console.warn("Prep checks failed:", String(err));
+            return {} as Record<string, PrepCheck>;
+          })
+        : {};
     return {
       ritual: {
         kind: coming.kind,
@@ -85,8 +117,19 @@ export function registerPrepRoutes(
         milestone: coming.milestone,
       },
       from,
-      shown: items.length > 0 && day >= from && day <= coming.date,
-      items: items.map((i) => ({ ...i, done: ticked.has(i.id) })),
+      shown,
+      items: items.map((i) => {
+        // Only a built-in item as it ships is checked: a team's own item, or one reworded,
+        // may ask for something else (#254).
+        const builtIn = DEFAULT_PREP_ITEMS.find((d) => d.id === i.id);
+        const check = builtIn && builtIn.text === i.text ? (checks[i.id] ?? null) : null;
+        return {
+          ...i,
+          ticked: ticked.has(i.id),
+          done: ticked.has(i.id) || check?.state === "done",
+          check,
+        };
+      }),
     };
   }
 
@@ -114,7 +157,8 @@ export function registerPrepRoutes(
     try {
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
-      const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone);
+      // Which checklist is in hand, without checking it: that's for the answer.
+      const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone, false);
       // Only the checklist in hand, in its days: the next ritual's sprint, and an item that's
       // yours.
       if (!now.ritual || !now.shown || now.ritual.milestone.id !== body.milestone) {
@@ -137,13 +181,8 @@ export function registerPrepRoutes(
       );
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `prep ${body.item} ${body.done ? "ticked" : "unticked"}`);
-      return c.json(
-        {
-          ...now,
-          items: now.items.map((i) => (i.id === body.item ? { ...i, done: body.done } : i)),
-        },
-        200,
-      );
+      // The checklist as the next read gives it: ticks and checks together.
+      return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

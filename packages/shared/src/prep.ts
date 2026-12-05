@@ -149,6 +149,28 @@ export function workingDaysBefore(date: string, n: number): string {
   return d;
 }
 
+/**
+ * What an item's check found (#254), from the sprint's data, read as the person: done (nothing
+ * left), todo (what's left, listed), or info (listed, but only the person can say it's done).
+ */
+export const PrepCheckSchema = z
+  .object({
+    state: z.enum(["done", "todo", "info"]),
+    summary: z.string().meta({ example: "2 tickets to bring up to date" }),
+    items: z
+      .array(
+        z.object({
+          ref: z.string(),
+          title: z.string(),
+          url: z.string(),
+          why: z.string().meta({ example: "past its due date" }),
+        }),
+      )
+      .meta({ description: "What's left, linked" }),
+  })
+  .meta({ id: "PrepCheck" });
+export type PrepCheck = z.infer<typeof PrepCheckSchema>;
+
 export const PrepSchema = z
   .object({
     ritual: z
@@ -166,7 +188,13 @@ export const PrepSchema = z
       .meta({ description: "The first day the checklist shows (daysBefore working days before)" }),
     shown: z.boolean().meta({ description: "Whether it shows today" }),
     items: z
-      .array(PrepItemSchema.extend({ done: z.boolean() }))
+      .array(
+        PrepItemSchema.extend({
+          done: z.boolean().meta({ description: "Ticked by you, or found done by its check" }),
+          ticked: z.boolean().default(false).meta({ description: "Ticked by you" }),
+          check: PrepCheckSchema.nullable().default(null),
+        }),
+      )
       .meta({ description: "Your items (leads' items only for leads), with what you've ticked" }),
   })
   .meta({ id: "Prep" });
