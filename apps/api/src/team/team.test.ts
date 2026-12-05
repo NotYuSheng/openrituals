@@ -3415,7 +3415,7 @@ describe("ritual assistance (#145)", () => {
 
   it("asks nothing once the team has its product goal and priorities, and keeps only real tickets (#225)", async () => {
     const { llm, sent } = fake(
-      '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We'll know it's met when a 10k-row import survives a network drop","serves":["my-team/core#1","my-team/nope#9"]}]}',
+      '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We’ll know it’s met when a 10k-row import survives a network drop","serves":["my-team/core#1","my-team/nope#9"]}]}',
     );
     const { as } = await setup({ llm });
     await on(as, { planning: true });
