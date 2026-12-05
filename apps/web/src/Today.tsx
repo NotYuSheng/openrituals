@@ -1096,6 +1096,8 @@ function TeamToday({
             </span>
             {entry && !entry.notWorking && (
               <StandupResponses
+                // A draft reply belongs to this day's update, never the next one shown.
+                key={`${entry.gitlabUserId}:${entry.date}`}
                 feed={feed}
                 group={group}
                 entry={entry}

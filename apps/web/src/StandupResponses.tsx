@@ -110,14 +110,17 @@ export function StandupResponses({
   const [error, setError] = useState<string | null>(null);
   const q = `group=${encodeURIComponent(group)}`;
 
-  const act = async (work: () => Promise<unknown>) => {
+  /** Whether it worked: a failed send keeps what was typed. */
+  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       await work();
       onChanged();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -136,7 +139,8 @@ export function StandupResponses({
 
   return (
     <div className="flex flex-col gap-2 border-t border-muted pt-2 text-sm">
-      {asking && (
+      {/* Also after it turned green, so offers stay visible (and can be taken back). */}
+      {(asking || helping.length > 0) && (
         <p className={helping.length ? "text-ok-ink" : "text-amber-ink"}>
           {helping.length
             ? `Helping: ${helping.map((r) => nameOf(feed, r.author)).join(", ")}`
@@ -174,7 +178,8 @@ export function StandupResponses({
           onSubmit={(e) => {
             e.preventDefault();
             if (!text.trim()) return;
-            void add("reply", text).then(() => {
+            void add("reply", text).then((ok) => {
+              if (!ok) return;
               setText("");
               setReplying(false);
             });
@@ -213,7 +218,7 @@ export function StandupResponses({
           >
             Reply<span className="sr-only"> to {nameOf(feed, entry.gitlabUserId)}</span>
           </Button>
-          {!mine && asking && (
+          {!mine && (asking || myHelp) && (
             <Button
               variant="outline"
               size="sm"

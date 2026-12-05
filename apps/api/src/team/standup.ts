@@ -571,10 +571,8 @@ export function registerStandupRoutes(
             ownDays: ownDays.has(m.gitlabUserId),
           })),
           entries: mine,
-          // On the team's people's updates, by anyone still in the team.
-          responses: responses.filter(
-            (r) => members.has(r.owner) && team.everyone.some((m) => m.gitlabUserId === r.author),
-          ),
+          // On and by the team's people (as listed), so every name shows.
+          responses: responses.filter((r) => members.has(r.owner) && members.has(r.author)),
         },
         200,
       );
@@ -658,8 +656,11 @@ export function registerStandupRoutes(
       const [entry] = (
         await stored(availability.store.standups(team.group.id, input.date, input.date))
       ).filter((e) => e.gitlabUserId === input.owner);
-      if (!entry) {
-        return c.json({ error: "not_found", message: "No standup for that person and day" }, 404);
+      if (!entry || entry.notWorking) {
+        return c.json(
+          { error: "not_found", message: "No standup update for that person and day" },
+          404,
+        );
       }
       // Help and seen are for someone else's update; help only when they asked (amber/red).
       if (input.kind !== "reply" && input.owner === me.gitlabUserId) {

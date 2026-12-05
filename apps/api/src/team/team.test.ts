@@ -1950,6 +1950,19 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       "reply",
       "seen",
     ]);
+    // A malformed id is simply not found; a not-working day has no update to respond to.
+    expect(
+      (
+        await as("jordan").send(
+          "DELETE",
+          `/api/v1/standups/responses/${"-".repeat(36)}?group=my-team`,
+        )
+      ).status,
+    ).toBe(404);
+    await as("alex").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      notWorking: true,
+    });
+    expect((await respond("sam", { owner: id("alex"), date: day, kind: "seen" })).status).toBe(404);
   });
 
   it("lets a team require red standups to say what would help (#134)", async () => {

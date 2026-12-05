@@ -776,7 +776,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async deleteStandupResponse(groupId: number, id: string, author: number) {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    if (!UUID.test(id)) return false;
     const rows = await this.sql`
       delete from standup_responses
       where id = ${id}::uuid and group_id = ${groupId} and author_id = ${author}
