@@ -199,7 +199,7 @@ const session = (who: Who): Session => ({
   lastSeenAt: new Date(),
 });
 
-async function setup(opts: { llm?: Llm } = {}) {
+async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
   const gl = fakeGitLab();
   const sessions = new MemorySessionStore();
   for (const who of Object.keys(PEOPLE) as Who[]) await sessions.create(session(who));
@@ -335,6 +335,7 @@ async function setup(opts: { llm?: Llm } = {}) {
   );
   const app = createApp({
     ...(opts.llm && { llm: opts.llm }),
+    ...(opts.llmAllowPrivate && { llmAllowPrivate: true }),
     version: "1",
     gitlabUrl: GITLAB,
     now: () => new Date("2026-11-23T09:00:00Z"),
@@ -3483,6 +3484,145 @@ describe("ritual assistance (#145)", () => {
     // A model that fails: a clear error, nothing else.
     reply = "not json at all";
     expect((await tidy({ done: "x" })).status).toBe(502);
+  });
+});
+
+describe("a team's own LLM connection (#202)", () => {
+  /** A model endpoint on this machine: lists two models for key "k1", and answers chats. */
+  async function modelServer() {
+    const { createServer } = await import("node:http");
+    const server = createServer((req, res) => {
+      if (req.headers.authorization !== "Bearer k1") {
+        res.writeHead(401).end("{}");
+        return;
+      }
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "model-b" }, { id: "model-a" }] }));
+        return;
+      }
+      res.writeHead(404).end("{}");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as { port: number }).port;
+    return { base: `http://127.0.0.1:${port}/v1`, close: () => server.close() };
+  }
+  const C = "/api/v1/assist/connection?group=my-team";
+  const T = "/api/v1/assist/connection/test?group=my-team";
+
+  it("refuses endpoints on private addresses unless the instance allows them", async () => {
+    const srv = await modelServer();
+    try {
+      const { as } = await setup();
+      const res = await (
+        await as("jordan").send("POST", T, { provider: "openai", baseUrl: srv.base, apiKey: "k1" })
+      ).json();
+      expect(res.ok).toBe(false);
+      expect(res.message).toMatch(/https|private/);
+    } finally {
+      srv.close();
+    }
+  });
+
+  it("lets a lead test, set and clear it; the key is stored but never shown", async () => {
+    const srv = await modelServer();
+    try {
+      const { as, app } = await setup({ llmAllowPrivate: true });
+      // Leads only.
+      expect((await as("sam").get(C)).status).toBe(403);
+      expect(await (await as("jordan").get(C)).json()).toMatchObject({
+        source: "none",
+        team: null,
+        allowPrivate: true,
+      });
+      // Tested: a wrong key is said plainly; the right one lists the models.
+      const bad = await (
+        await as("jordan").send("POST", T, { provider: "openai", baseUrl: srv.base, apiKey: "no" })
+      ).json();
+      expect(bad).toMatchObject({ ok: false, models: [] });
+      expect(bad.message).toMatch(/refused the key/);
+      const good = await (
+        await as("jordan").send("POST", T, {
+          provider: "openai",
+          baseUrl: srv.base,
+          apiKey: "k1",
+          model: "model-c",
+        })
+      ).json();
+      expect(good).toMatchObject({ ok: true, models: ["model-a", "model-b"] });
+      expect(good.message).toContain("model-c isn't among them");
+      // Set: the key is kept (sealed) and never comes back.
+      const set = await as("jordan").send("PUT", C, {
+        provider: "openai",
+        baseUrl: srv.base,
+        apiKey: "k1",
+        model: "model-a",
+        timeoutSeconds: 30,
+      });
+      expect(set.status).toBe(200);
+      const text = await set.text();
+      expect(text).not.toContain("k1");
+      expect(JSON.parse(text)).toMatchObject({
+        source: "team",
+        team: { model: "model-a", keySet: true, timeoutSeconds: 30 },
+      });
+      // A test without a key uses the stored one (same endpoint).
+      expect(
+        (
+          await (
+            await as("jordan").send("POST", T, { provider: "openai", baseUrl: srv.base })
+          ).json()
+        ).ok,
+      ).toBe(true);
+      // Assistance now reports the team's model.
+      expect(await (await as("sam").get("/api/v1/assist?group=my-team")).json()).toMatchObject({
+        available: true,
+        model: "model-a",
+      });
+      // Saving again without a key keeps it; null clears it.
+      await as("jordan").send("PUT", C, {
+        provider: "openai",
+        baseUrl: srv.base,
+        model: "model-b",
+      });
+      expect((await (await as("jordan").get(C)).json()).team).toMatchObject({
+        model: "model-b",
+        keySet: true,
+      });
+      await as("jordan").send("PUT", C, {
+        provider: "openai",
+        baseUrl: srv.base,
+        model: "model-b",
+        apiKey: null,
+      });
+      expect((await (await as("jordan").get(C)).json()).team.keySet).toBe(false);
+      // An agent token can't change it.
+      const tok = (
+        await (
+          await as("jordan").send("POST", "/api/v1/tokens", {
+            name: "claude-code",
+            scopes: ["write:direct"],
+          })
+        ).json()
+      ).token as string;
+      const viaToken = await app.request(C, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      expect(viaToken.status).toBe(403);
+      // The audit log says what changed, never the key.
+      const audited = (await (await as("jordan").get("/api/v1/audit?group=my-team")).json())
+        .entries as { path: string; detail: string | null }[];
+      const changes = audited.filter((e) => e.path === "/api/v1/assist/connection");
+      expect(changes.length).toBeGreaterThan(0);
+      expect(JSON.stringify(changes)).not.toContain("k1");
+      expect(changes.some((e) => e.detail?.includes("model model-a, with a key"))).toBe(true);
+      // Cleared: back to the instance's (none here).
+      const cleared = await (await as("jordan").send("DELETE", C)).json();
+      expect(cleared).toMatchObject({ source: "none", team: null });
+    } finally {
+      srv.close();
+    }
   });
 });
 

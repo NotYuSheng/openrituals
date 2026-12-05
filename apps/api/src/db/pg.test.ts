@@ -788,6 +788,23 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.prepTicks(23, "m1", 34)).toEqual(["retro-notes"]);
   });
 
+  it("keeps a team's own LLM connection, and clears it (#202)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    expect(await store.teamLlm(24)).toBeNull();
+    const c = {
+      provider: "anthropic" as const,
+      baseUrl: "https://api.anthropic.com",
+      apiKeySealed: "v1.sealed",
+      model: "claude-x",
+      timeoutSeconds: 60,
+    };
+    await store.setTeamLlm(24, c, 4);
+    await store.setTeamLlm(24, { ...c, model: "claude-y", apiKeySealed: null }, 4); // replaced
+    expect(await store.teamLlm(24)).toMatchObject({ model: "claude-y", apiKeySealed: null });
+    await store.setTeamLlm(24, null, 4);
+    expect(await store.teamLlm(24)).toBeNull();
+  });
+
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

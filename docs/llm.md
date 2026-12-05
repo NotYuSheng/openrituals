@@ -14,6 +14,22 @@ Set these on the API (see [Configuration](configuration.md)):
 
 Without them, assistance is off and nothing is offered.
 
+## A team's own connection
+
+A lead can give the team its own model instead (#202): **Settings → Assistance: LLM
+connection** (from a browser). Pick the provider, give the endpoint, the API key (if it needs
+one) and the model, then **Test connection**: it asks the endpoint for its models (`/v1/models`)
+and says plainly whether that worked, and why not; the model can be picked from the list or
+typed. The key is stored encrypted with the instance's secret and never shown again (only
+whether one is set); it can be replaced or removed. Saving without typing a key keeps the
+stored one, and a stored key is only ever sent to the endpoint it was given for. **Use the
+instance's instead** clears the team's connection.
+
+Team endpoints must be `https://` and not on a private network address (checked as each
+connection is made), unless the instance sets `LLM_ALLOW_PRIVATE=true`, which also allows plain
+`http://` for a model on the local network. Requests time out after the connection's timeout.
+Changes are in the audit log, never the key.
+
 ## Turn it on for a team
 
 A lead turns it on per ritual in **Team settings → Assistance** (from a browser), and chooses
