@@ -94,6 +94,12 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
       value: s.standup.ticketComments ? "allowed" : "off",
     },
     {
+      name: "Read receipts on updates",
+      value: { auto: "automatic", manual: "manual (Seen button)", off: "off" }[
+        s.standup.readReceipts
+      ],
+    },
+    {
       name: "Done and Doing next required",
       value: s.standup.requireDoneNext ? "yes" : "no",
     },

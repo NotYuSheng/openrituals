@@ -133,6 +133,7 @@ export const StandupFeedSchema = z
       .array(z.lazy(() => StandupResponseSchema))
       .default([])
       .meta({ description: "Replies, help and seen on those updates (#146), oldest first" }),
+    conversation: z.lazy(() => StandupConversationSchema),
   })
   .meta({ id: "StandupFeed" });
 export type StandupFeed = z.infer<typeof StandupFeedSchema>;
@@ -325,7 +326,7 @@ export const StandupDaysChangeSchema = z
 
 /**
  * Responses to a standup (#146): a reply in its thread, "I'll help" on an amber or red ask,
- * or "Seen". Each is one person's, on one person's standup for a day.
+ * or "Seen" (a read receipt, #171). Each is one person's, on one person's standup for a day.
  */
 export const STANDUP_RESPONSE_KINDS = ["reply", "help", "seen"] as const;
 export const StandupResponseKindSchema = z
@@ -360,6 +361,17 @@ export const StandupResponseInputSchema = z
   .meta({ id: "StandupResponseInput" });
 export type StandupResponseInput = z.input<typeof StandupResponseInputSchema>;
 
+/** How the team's conversations on updates work, from its settings. */
+export const StandupConversationSchema = z
+  .object({
+    readReceipts: z.enum(["auto", "manual", "off"]).meta({
+      description:
+        "auto: seen is recorded on opening or viewing; manual: a Seen button; off (#171)",
+    }),
+  })
+  .meta({ id: "StandupConversation" });
+export type StandupConversation = z.infer<typeof StandupConversationSchema>;
+
 /** One update with its conversation (#162): for its own page. */
 export const StandupEntrySchema = z
   .object({
@@ -373,6 +385,7 @@ export const StandupEntrySchema = z
     }),
     entry: StandupSchema.nullable().meta({ description: "Null when nothing was posted that day" }),
     responses: z.array(StandupResponseSchema).meta({ description: "Oldest first" }),
+    conversation: StandupConversationSchema,
     people: z
       .array(z.object({ gitlabUserId: z.number().int(), username: z.string(), name: z.string() }))
       .meta({ description: "The team's people, for names" }),

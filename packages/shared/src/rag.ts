@@ -220,6 +220,10 @@ const standupField = {
   requireDoneNext: z
     .boolean()
     .meta({ description: "Whether a working-day standup must say what got done and what's next" }),
+  readReceipts: z.enum(["auto", "manual", "off"]).meta({
+    description:
+      "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing",
+  }),
 };
 export const StandupSettingsSchema = z
   .object({
@@ -232,6 +236,7 @@ export const StandupSettingsSchema = z
     timeZone: standupField.timeZone.default(null),
     mode: standupField.mode.default("async"),
     ticketComments: standupField.ticketComments.default(true),
+    readReceipts: standupField.readReceipts.default("auto"),
   })
   .refine((s) => s.mode === "async" || s.time !== null, {
     message: "A meeting needs a standup time",

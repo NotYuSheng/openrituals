@@ -285,6 +285,7 @@ describe("asks for help (#134)", () => {
     people: [person(1, "alex"), person(2, "jordan"), person(3, "sam")],
     entries,
     responses: [],
+    conversation: { readReceipts: "auto" as const },
   });
   const ids = (asks: { gitlabUserId: number; date: string }[]) =>
     asks.map((e) => `${e.gitlabUserId} ${e.date}`);
@@ -338,6 +339,7 @@ describe("responses to standups (#146)", () => {
     },
     days: ["2026-11-20", "2026-11-23", "2026-11-24"],
     people: [],
+    conversation: { readReceipts: "auto" as const },
   };
   const entry = (gitlabUserId: number, rag: "green" | "amber" | "red") => ({
     gitlabUserId,

@@ -6,12 +6,14 @@ import {
   RECORD_DAYS,
   type RefContext,
   type Standup,
+  type StandupConversation,
   StandupDaysChangeSchema,
   StandupEntrySchema,
   StandupFeedSchema,
   StandupInputSchema,
   StandupPostedSchema,
   StandupReferencesSchema,
+  type StandupResponse,
   StandupResponseInputSchema,
   StandupResponseSchema,
   StandupSchema,
@@ -588,7 +590,10 @@ export function registerStandupRoutes(
           })),
           entries: mine,
           // On and by the team's people (as listed), so every name shows.
-          responses: responses.filter((r) => members.has(r.owner) && members.has(r.author)),
+          responses: shownResponses(settings, responses).filter(
+            (r) => members.has(r.owner) && members.has(r.author),
+          ),
+          conversation: conversationOf(settings),
         },
         200,
       );
@@ -669,12 +674,11 @@ export function registerStandupRoutes(
           404,
         );
       }
-      const [entries, responses] = await stored(
-        Promise.all([
-          availability.store.standups(team.group.id, date, date),
-          availability.store.standupResponses(team.group.id, date, date),
-        ]),
-      );
+      const [entries, responses, settings] = await Promise.all([
+        stored(availability.store.standups(team.group.id, date, date)),
+        stored(availability.store.standupResponses(team.group.id, date, date)),
+        settingsOf(availability, team),
+      ]);
       const members = new Set(team.members.map((m) => m.gitlabUserId));
       return c.json(
         {
@@ -687,7 +691,10 @@ export function registerStandupRoutes(
             avatarUrl: who.avatarUrl,
           },
           entry: entries.find((e) => e.gitlabUserId === who.gitlabUserId) ?? null,
-          responses: responses.filter((r) => r.owner === who.gitlabUserId && members.has(r.author)),
+          responses: shownResponses(settings, responses).filter(
+            (r) => r.owner === who.gitlabUserId && members.has(r.author),
+          ),
+          conversation: conversationOf(settings),
           people: team.members.map((m) => ({
             gitlabUserId: m.gitlabUserId,
             username: m.username,
@@ -736,6 +743,15 @@ export function registerStandupRoutes(
       // Help and seen are for someone else's update; help only when they asked (amber/red).
       if (input.kind !== "reply" && input.owner === me.gitlabUserId) {
         return c.json({ error: "invalid_request", message: "That's your own update" }, 400);
+      }
+      if (
+        input.kind === "seen" &&
+        (await settingsOf(availability, team)).standup.readReceipts === "off"
+      ) {
+        return c.json(
+          { error: "invalid_request", message: "Read receipts are off in this team" },
+          400,
+        );
       }
       if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
         return c.json(
@@ -983,4 +999,19 @@ export function registerStandupRoutes(
       return c.json(f.body, f.status);
     }
   });
+}
+
+/** Responses as the team's settings show them: no read receipts when they're off (#171). */
+function shownResponses(
+  settings: Awaited<ReturnType<typeof settingsOf>>,
+  responses: StandupResponse[],
+): StandupResponse[] {
+  return settings.standup.readReceipts === "off"
+    ? responses.filter((r) => r.kind !== "seen")
+    : responses;
+}
+
+/** How conversations on updates work in a team (#171), for the feed and an update's page. */
+function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): StandupConversation {
+  return { readReceipts: settings.standup.readReceipts };
 }

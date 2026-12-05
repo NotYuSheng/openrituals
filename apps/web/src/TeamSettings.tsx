@@ -358,6 +358,23 @@ export function TeamSettingsDialog({
                 <option value="meeting">A meeting, at the standup time</option>
               </select>
             ))}
+            {field("Read receipts on updates", (fid) => (
+              <select
+                id={fid}
+                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                value={standup.readReceipts}
+                onChange={(e) =>
+                  setStandup({
+                    ...standup,
+                    readReceipts: e.target.value as typeof standup.readReceipts,
+                  })
+                }
+              >
+                <option value="auto">Automatic: seen when someone opens or views it</option>
+                <option value="manual">Manual: a Seen button</option>
+                <option value="off">Off</option>
+              </select>
+            ))}
             {check(
               "Let standups be added as comments on their tickets",
               standup.ticketComments,
