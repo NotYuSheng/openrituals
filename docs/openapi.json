@@ -242,6 +242,12 @@
             "description": "Group opened by default",
             "example": "my-team"
           },
+          "docsUrl": {
+            "type": "string",
+            "format": "uri",
+            "default": "https://notyusheng.github.io/openrituals/",
+            "description": "Where this instance's documentation is (the ritual guides link there, #197)"
+          },
           "outsideAvatars": {
             "type": "boolean",
             "default": true,

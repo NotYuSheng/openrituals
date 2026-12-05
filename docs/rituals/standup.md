@@ -35,8 +35,12 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 Then read the team's: **Team today** lists who's asking for help first, then who posted and who
 hasn't. Open an update to reply, react, or offer help.
 
+```{image} ../screenshots/guide-update.png
+:alt: Sam's update on its own page: the update, then Jordan's replies, offers of help and who has seen it
+```
+
 ```{image} ../screenshots/guide-standup.png
-:alt: The Standup page for Sam: replies on Sam's update, Sam's posted update, the update for the next standup day, and Team today with Sam asking for help
+:alt: The Standup page for Sam: the guide's link, replies on Sam's update, Sam's posted update, and the update for the next standup day
 ```
 
 ## What good looks like

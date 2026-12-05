@@ -14,6 +14,7 @@ import { AuditPage } from "./Audit.js";
 import { AvatarPolicyContext } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
+import { DOCS_URL, DocsUrlContext } from "./GuideLink.js";
 import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
@@ -285,75 +286,77 @@ export function App() {
 
   return (
     <AvatarPolicyContext.Provider value={avatarPolicy}>
-      <a
-        href="#main"
-        onClick={(e) => {
-          // Focus without a #main history entry or hash in shared links.
-          e.preventDefault();
-          document.getElementById("main")?.focus();
-        }}
-        className="sr-only z-50 min-h-11 items-center rounded-md bg-card px-4 font-semibold text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:inline-flex"
-      >
-        Skip to content
-      </a>
-      {signedIn ? (
-        <Sidebar
-          page={page}
-          group={group}
-          go={go}
-          me={signedIn}
-          onGroup={chooseGroup}
-          onSignOut={signOut}
-          pending={pending}
-          unread={unread}
-        />
-      ) : null}
-      <div className={signedIn ? "md:pl-60" : undefined}>
-        <main
-          id="main"
-          tabIndex={-1}
-          className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-12"
+      <DocsUrlContext.Provider value={meta.kind === "ok" ? meta.value.docsUrl : DOCS_URL}>
+        <a
+          href="#main"
+          onClick={(e) => {
+            // Focus without a #main history entry or hash in shared links.
+            e.preventDefault();
+            document.getElementById("main")?.focus();
+          }}
+          className="sr-only z-50 min-h-11 items-center rounded-md bg-card px-4 font-semibold text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:inline-flex"
         >
-          <OfflineBanner />
+          Skip to content
+        </a>
+        {signedIn ? (
+          <Sidebar
+            page={page}
+            group={group}
+            go={go}
+            me={signedIn}
+            onGroup={chooseGroup}
+            onSignOut={signOut}
+            pending={pending}
+            unread={unread}
+          />
+        ) : null}
+        <div className={signedIn ? "md:pl-60" : undefined}>
+          <main
+            id="main"
+            tabIndex={-1}
+            className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-12"
+          >
+            <OfflineBanner />
 
-          {signedIn && signinError && (
-            // A failed sign-in while an older session still holds (e.g. switching accounts).
-            <div
-              role="alert"
-              className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#e7a57f] bg-warn-soft px-3 text-sm text-warn-ink"
-            >
-              <span className="py-2">
-                {signInErrorText(signinError)} You're still signed in as {signedIn.name}.
-              </span>
-              <Button variant="ghost" className="ml-auto" onClick={() => setSigninError(null)}>
-                Dismiss
-              </Button>
-            </div>
-          )}
-          {!signedIn && !signInState && <SignInLoading />}
-          {signInState && <SignInCard state={signInState} returnTo={returnTo} onRetry={loadMe} />}
+            {signedIn && signinError && (
+              // A failed sign-in while an older session still holds (e.g. switching accounts).
+              <div
+                role="alert"
+                className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#e7a57f] bg-warn-soft px-3 text-sm text-warn-ink"
+              >
+                <span className="py-2">
+                  {signInErrorText(signinError)} You're still signed in as {signedIn.name}.
+                </span>
+                <Button variant="ghost" className="ml-auto" onClick={() => setSigninError(null)}>
+                  Dismiss
+                </Button>
+              </div>
+            )}
+            {!signedIn && !signInState && <SignInLoading />}
+            {signInState && <SignInCard state={signInState} returnTo={returnTo} onRetry={loadMe} />}
 
-          {signedIn &&
-            // Pages are mounted on first visit and kept, so switching back keeps their state
-            // (except Calendar, which reloads each visit so it reflects Availability edits).
-            [...new Set([...visited].map(instanceOf))]
-              .filter((instance) => instance !== "calendar" || page === "calendar")
-              .map((instance) => (
-                <div key={instance} hidden={instanceOf(page) !== instance}>
-                  {pageFor(instance, signedIn.gitlabUserId)}
-                </div>
-              ))}
+            {signedIn &&
+              // Pages are mounted on first visit and kept, so switching back keeps their state
+              // (except Calendar, which reloads each visit so it reflects Availability edits).
+              [...new Set([...visited].map(instanceOf))]
+                .filter((instance) => instance !== "calendar" || page === "calendar")
+                .map((instance) => (
+                  <div key={instance} hidden={instanceOf(page) !== instance}>
+                    {pageFor(instance, signedIn.gitlabUserId)}
+                  </div>
+                ))}
 
-          {signedIn && meta.kind === "ok" && (
-            <p className="mt-8 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
-              API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
-              <a href="/docs">API docs</a>
-              <InstallHint />
-            </p>
-          )}
-        </main>
-      </div>
-      {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
+            {signedIn && meta.kind === "ok" && (
+              <p className="mt-8 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
+                API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
+                <a href="/docs">API docs</a>
+                <InstallHint />
+              </p>
+            )}
+          </main>
+        </div>
+        {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
+      </DocsUrlContext.Provider>
     </AvatarPolicyContext.Provider>
   );
 }

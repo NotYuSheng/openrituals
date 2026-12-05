@@ -12,6 +12,8 @@ gitlab:
 defaultGroup: ""
 # People's pictures from outside GitLab (e.g. Gravatar): false shows their initial instead (#212)
 outsideAvatars: true
+# Optional: where the ritual guides link (#197); empty uses the project's documentation site
+docsUrl: ""
 
 # Secrets: either set them here (stored in a Secret created by the chart)...
 secrets:

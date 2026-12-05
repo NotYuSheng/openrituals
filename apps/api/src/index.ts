@@ -45,6 +45,7 @@ const app = createApp({
   }),
   defaultGroup: config.defaultGroup,
   outsideAvatars: config.outsideAvatars,
+  docsUrl: config.docsUrl,
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

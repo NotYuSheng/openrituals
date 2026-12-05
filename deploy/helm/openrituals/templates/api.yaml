@@ -33,6 +33,9 @@ spec:
             - { name: DEFAULT_GROUP, value: {{ . | quote }} }
             {{- end }}
             - { name: OUTSIDE_AVATARS, value: {{ ternary "on" "off" (ne .Values.outsideAvatars false) | quote }} }
+            {{- with .Values.docsUrl }}
+            - { name: DOCS_URL, value: {{ . | quote }} }
+            {{- end }}
             {{- if .Values.postgres.enabled }}
             - { name: PGHOST, value: "{{ .Release.Name }}-postgres" }
             - { name: PGUSER, value: openrituals }

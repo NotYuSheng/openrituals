@@ -522,7 +522,7 @@ export function TodayPage({
         )}
       </div>
       {/* The Standup page links to its guide (#197); Today is a to-do list, not the ritual. */}
-      {!dashboard && <GuideLink ritual="standup" />}
+      {!todo && <GuideLink ritual="standup" />}
       {error && (
         <p role="alert" className="text-warn-ink">
           {error}

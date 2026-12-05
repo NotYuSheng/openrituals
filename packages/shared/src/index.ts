@@ -22,6 +22,9 @@ export const MetaSchema = z
       .string()
       .nullable()
       .meta({ description: "Group opened by default", example: "my-team" }),
+    docsUrl: z.url().default("https://notyusheng.github.io/openrituals/").meta({
+      description: "Where this instance's documentation is (the ritual guides link there, #197)",
+    }),
     outsideAvatars: z.boolean().default(true).meta({
       description:
         "Whether people's pictures from outside GitLab (e.g. Gravatar) are shown (#212); when false, only ones GitLab serves, else their initial",

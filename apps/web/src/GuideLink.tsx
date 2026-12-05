@@ -1,7 +1,12 @@
 import { BookOpen } from "lucide-react";
+import { createContext, useContext } from "react";
 
-/** The documentation site's ritual guides (#197). */
-export const GUIDES_URL = "https://notyusheng.github.io/openrituals/rituals/";
+/**
+ * Where the documentation lives (#197), from /api/v1/meta: the project's site by default, or an
+ * instance's own (DOCS_URL), e.g. docs matching the version it runs.
+ */
+export const DOCS_URL = "https://notyusheng.github.io/openrituals/";
+export const DocsUrlContext = createContext<string>(DOCS_URL);
 
 const GUIDES = {
   standup: { page: "standup.html", name: "a standup" },
@@ -17,12 +22,13 @@ const GUIDES = {
  */
 export function GuideLink({ ritual }: { ritual: keyof typeof GUIDES }) {
   const g = GUIDES[ritual];
+  const docs = useContext(DocsUrlContext).replace(/\/*$/, "/");
   return (
     <a
-      href={`${GUIDES_URL}${g.page}`}
+      href={`${docs}rituals/${g.page}`}
       target="_blank"
       rel="noreferrer noopener"
-      className="inline-flex min-h-11 items-center gap-1.5 text-sm text-primary underline underline-offset-2"
+      className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm text-primary underline underline-offset-2"
     >
       <BookOpen className="size-4" aria-hidden="true" />
       How to run {g.name}

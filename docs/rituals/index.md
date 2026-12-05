@@ -5,6 +5,7 @@ through running them well. Each guide says what the ritual is for, who comes and
 how to run it step by step in OpenRituals, what good looks like, and the common pitfalls.
 
 ```{toctree}
+:hidden:
 :maxdepth: 1
 
 standup

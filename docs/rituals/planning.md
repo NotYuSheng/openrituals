@@ -32,8 +32,9 @@ time off and holidays is a wish.
 5. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
    has dates, nobody over their load, spikes within their timebox.
 6. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
-   sprint's milestone, assignees and dates. Nothing changes in GitLab until you do, and it's
-   refused while a planned ticket has no dates or someone is over their load.
+   sprint's milestone, assignees and dates. Nothing changes in GitLab until you do. While a planned ticket has no dates or
+   someone is over their load, it asks for a reason to go ahead, so that's a decision, not an
+   accident.
 
 ```{image} ../screenshots/plan.png
 :alt: Planning: the sprint goal, each person's load against their available days, and the checks before closing
