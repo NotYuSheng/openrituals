@@ -13,8 +13,10 @@ describe("ritual cadence (#133)", () => {
   it("falls on the sprint's last day or a weekday of its last week", () => {
     expect(ritualDate(sprints[2] as (typeof sprints)[number], "last")).toBe("2026-12-11");
     expect(ritualDate(sprints[2] as (typeof sprints)[number], 3)).toBe("2026-12-10"); // Thu
-    // A weekday before the sprint started: its last day instead.
+    // A weekday before the sprint started, or after its last day: its last day instead.
     expect(ritualDate({ startDate: "2026-12-10", dueDate: "2026-12-11" }, 0)).toBe("2026-12-11");
+    // Sat or Sun of a sprint ending Friday: never the weekend before, mid-sprint.
+    expect(ritualDate(sprints[2] as (typeof sprints)[number], 5)).toBe("2026-12-11");
   });
 
   it("is every N sprints from the last one held; the current sprint when none was", () => {
@@ -22,7 +24,9 @@ describe("ritual cadence (#133)", () => {
       nextRitual({ sprints, held: new Set(held), every, day: "last", today });
     expect(at([], 1)).toMatchObject({ milestone: { id: "s3" }, date: "2026-12-11" });
     expect(at(["s2"], 2)).toMatchObject({ milestone: { id: "s4" }, date: "2026-12-25", every: 2 });
-    expect(at(["s3"], 1)).toMatchObject({ milestone: { id: "s4" } });
+    // s3's retro opened early (its day is still ahead): s3's is still the next one.
+    expect(at(["s3"], 1)).toMatchObject({ milestone: { id: "s3" } });
+    expect(at(["s3"], 1, "2026-12-12")).toMatchObject({ milestone: { id: "s4" } });
     // Missed its turn (s3 ended without one): the next turn after that.
     expect(at(["s1"], 2, "2026-12-14")).toBeNull();
     expect(at(["s1"], 1, "2026-12-14")).toMatchObject({ milestone: { id: "s4" } });

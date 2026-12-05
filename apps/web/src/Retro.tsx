@@ -98,7 +98,7 @@ export function RetroSection({ group }: { group: string }) {
       <h3 id="retro-h" className="mt-6 text-2xl font-bold">
         Retro
       </h3>
-      <NextRitualLine group={group} kind="retro" />
+      <NextRitualLine group={group} kind="retro" version={retros.map((r) => r.id).join()} />
       <div className="my-3 flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {retros.length > 0 && (
           <label className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">

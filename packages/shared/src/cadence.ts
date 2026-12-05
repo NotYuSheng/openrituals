@@ -30,14 +30,17 @@ export const NextRitualsSchema = z
   .meta({ id: "NextRituals" });
 export type NextRituals = z.infer<typeof NextRitualsSchema>;
 
-/** The day a ritual falls on in a sprint: its last day, or that weekday in its last week. */
+/**
+ * The day a ritual falls on in a sprint: its last day, or that weekday in the calendar week
+ * (Mon–Sun) holding its last day; its last day when that weekday is after it or before the
+ * sprint starts.
+ */
 export function ritualDate(sprint: Pick<DatedSprint, "startDate" | "dueDate">, day: RitualDay) {
   if (day === "last") return sprint.dueDate;
-  for (let d = sprint.dueDate, i = 0; i < 7; i++, d = addDays(d, -1)) {
-    if (sprint.startDate && d < sprint.startDate) break;
-    if (weekdayIndex(d) === day) return d;
-  }
-  return sprint.dueDate;
+  const monday = addDays(sprint.dueDate, -weekdayIndex(sprint.dueDate));
+  const d = addDays(monday, day);
+  if (d > sprint.dueDate || (sprint.startDate && d < sprint.startDate)) return sprint.dueDate;
+  return d;
 }
 
 export function nextRitual(input: {
@@ -49,9 +52,11 @@ export function nextRitual(input: {
   today: string;
 }): NextRitual | null {
   const sprints = [...input.sprints].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // The last sprint that had one, once its day has passed: a retro opened early this week
+  // doesn't move this sprint's on to the next.
   let last = -1;
   sprints.forEach((s, i) => {
-    if (input.held.has(s.id)) last = i;
+    if (input.held.has(s.id) && ritualDate(s, input.day) < input.today) last = i;
   });
   // From the sprint after the last one held, every N; with none held yet, the current one.
   for (

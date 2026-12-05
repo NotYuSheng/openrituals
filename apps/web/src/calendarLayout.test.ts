@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
 import { holidaySummary } from "./HolidayCalendars.js";
 import { nextRitualText } from "./NextRitual.js";
+import { everyOf } from "./TeamSettings.js";
 
 const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
   id: "x",
@@ -112,5 +113,13 @@ describe("next retro and session (#133)", () => {
     expect(nextRitualText("sprint session", null)).toBe(
       "No sprint is planned for the next sprint session yet.",
     );
+  });
+});
+
+describe("every N sprints as typed (#133)", () => {
+  it("reads a whole number from 1 to 6", () => {
+    expect([everyOf(""), everyOf("3"), everyOf("13"), everyOf("0"), everyOf("2.6")]).toEqual([
+      1, 3, 6, 1, 3,
+    ]);
   });
 });

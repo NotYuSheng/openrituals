@@ -230,7 +230,13 @@ export function SessionSection({ group }: { group: string }) {
               planning in one sitting
             </span>
           )}
-          {!present && <NextRitualLine group={group} kind="session" />}
+          {!present && (
+            <NextRitualLine
+              group={group}
+              kind="session"
+              version={s ? `${s.milestone.id}:${s.itemStartedAt ?? ""}:${s.notes.length > 0}` : ""}
+            />
+          )}
         </div>
         <div className="ml-auto flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">

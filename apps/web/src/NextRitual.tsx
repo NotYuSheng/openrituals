@@ -19,8 +19,24 @@ export function nextRitualText(name: string, next: NextRituals["retro"]): string
 }
 
 /** On Retro and Sprint session (#133): when the next one is due, by the team's cadence. */
-export function NextRitualLine({ group, kind }: { group: string; kind: "retro" | "session" }) {
+export function NextRitualLine({
+  group,
+  kind,
+  version = "",
+}: {
+  group: string;
+  kind: "retro" | "session";
+  /** Changes when the page's own state does (a retro opened, a session run). */
+  version?: string;
+}) {
   const [next, setNext] = useState<NextRituals | null>(null);
+  // Asked again after any in-app navigation, so a cadence changed in Settings shows.
+  const [visits, setVisits] = useState(0);
+  useEffect(() => {
+    const onPop = () => setVisits((n) => n + 1);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   useEffect(() => {
     let live = true;
     setNext(null);
@@ -31,7 +47,7 @@ export function NextRitualLine({ group, kind }: { group: string; kind: "retro" |
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, version, visits]);
   if (!next) return null;
   return (
     <p className="text-sm text-muted-foreground">
