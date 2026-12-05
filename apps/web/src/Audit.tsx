@@ -69,13 +69,15 @@ export function AuditPage({ group }: { group: string }) {
     to: "",
   });
   const [data, setData] = useState<AuditResponse | null>(null);
+  /** Who leads can filter by: asked for once per team, as it rarely changes. */
+  const [people, setPeople] = useState<AuditResponse["people"]>([]);
   const [error, setError] = useState<string | null>(null);
   const query = auditQuery(group, filters).toString();
 
   useEffect(() => {
     let live = true;
     setError(null);
-    // Typing a name shouldn't ask on every key.
+    // A short wait, so stepping through dates doesn't ask on every change.
     const t = setTimeout(() => {
       fetchParsed(`/api/v1/audit?${query}`, (v) => AuditResponseSchema.parse(v))
         .then((v) => live && setData(v))
@@ -86,6 +88,19 @@ export function AuditPage({ group }: { group: string }) {
       clearTimeout(t);
     };
   }, [query]);
+
+  useEffect(() => {
+    let live = true;
+    setPeople([]);
+    // Entries before 1970: none, just the list.
+    const q = new URLSearchParams({ group, people: "true", to: new Date(0).toISOString() });
+    fetchParsed(`/api/v1/audit?${q}`, (v) => AuditResponseSchema.parse(v))
+      .then((v) => live && setPeople(v.people))
+      .catch(() => undefined); // the filter then lists nobody
+    return () => {
+      live = false;
+    };
+  }, [group]);
 
   const set = <K extends keyof AuditFilters>(k: K, v: AuditFilters[K]) =>
     setFilters((f) => ({ ...f, [k]: v }));
@@ -130,7 +145,7 @@ export function AuditPage({ group }: { group: string }) {
               onChange={(e) => set("person", e.target.value)}
             >
               <option value="">Everyone</option>
-              {data.people.map((p) => (
+              {people.map((p) => (
                 <option key={p.username} value={p.username}>
                   {p.name} (@{p.username})
                 </option>

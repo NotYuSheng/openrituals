@@ -4898,14 +4898,14 @@
                 "name"
               ]
             },
-            "description": "For leads, the team's members to filter by (accounts hidden as not people too); empty otherwise"
+            "default": [],
+            "description": "With ?people=true, for leads: who can be filtered by (members, accounts marked as not people, and others with entries here); empty otherwise"
           }
         },
         "required": [
           "entries",
           "lead",
-          "more",
-          "people"
+          "more"
         ]
       },
       "AuditEntry": {
@@ -12597,6 +12597,21 @@
             },
             "required": false,
             "name": "format",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false",
+              "description": "Leads: also list who can be filtered by (the response's people)"
+            },
+            "required": false,
+            "description": "Leads: also list who can be filtered by (the response's people)",
+            "name": "people",
             "in": "query"
           }
         ],
