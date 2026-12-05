@@ -88,6 +88,15 @@ export interface AvailabilityStore {
     overrideReason: string | null,
     version: string,
   ): Promise<StoredPlan | null>;
+  /** People's own standup days in a team (#133), by GitLab user ID; absent: the team's. */
+  standupDays(groupId: number, ids: readonly number[]): Promise<Map<number, boolean[]>>;
+  /** Sets (or, with null, clears) someone's own standup days in a team. */
+  setStandupDays(
+    groupId: number,
+    gitlabUserId: number,
+    days: boolean[] | null,
+    by: number,
+  ): Promise<void>;
   /** The team's chat webhook address, or null. */
   chatWebhook(groupId: number): Promise<string | null>;
   setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
@@ -678,6 +687,27 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return row ? fromPlanRow(row) : null;
   }
 
+  async standupDays(groupId: number, ids: readonly number[]) {
+    if (!ids.length) return new Map<number, boolean[]>();
+    const rows = await this.sql<{ gitlab_user_id: string; days: boolean[] }[]>`
+      select gitlab_user_id, days from standup_days
+      where group_id = ${groupId} and gitlab_user_id = any(${ids as number[]})`;
+    return new Map(rows.map((r) => [Number(r.gitlab_user_id), r.days]));
+  }
+
+  async setStandupDays(groupId: number, gitlabUserId: number, days: boolean[] | null, by: number) {
+    if (days === null) {
+      await this.sql`
+        delete from standup_days where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId}`;
+      return;
+    }
+    await this.sql`
+      insert into standup_days (group_id, gitlab_user_id, days, updated_by)
+      values (${groupId}, ${gitlabUserId}, ${this.sql.json(days)}, ${by})
+      on conflict (group_id, gitlab_user_id) do update set days = excluded.days,
+        updated_by = excluded.updated_by, updated_at = now()`;
+  }
+
   async chatWebhook(groupId: number) {
     const [row] = await this.sql<{ chat_webhook_url: string | null }[]>`
       select chat_webhook_url from team_integrations where group_id = ${groupId}`;
@@ -1239,6 +1269,20 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       committedAt: new Date().toISOString(),
     });
     return structuredClone(p);
+  }
+
+  readonly #standupDays = new Map<string, boolean[]>();
+  async standupDays(groupId: number, ids: readonly number[]) {
+    const out = new Map<number, boolean[]>();
+    for (const id of ids) {
+      const d = this.#standupDays.get(`${groupId}:${id}`);
+      if (d) out.set(id, [...d]);
+    }
+    return out;
+  }
+  async setStandupDays(groupId: number, gitlabUserId: number, days: boolean[] | null) {
+    if (days === null) this.#standupDays.delete(`${groupId}:${gitlabUserId}`);
+    else this.#standupDays.set(`${groupId}:${gitlabUserId}`, [...days]);
   }
 
   readonly #webhooks = new Map<number, string | null>();

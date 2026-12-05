@@ -2,6 +2,7 @@ import {
   type AgentWriteMode,
   DRAFT_KINDS,
   type DraftKind,
+  describeDays,
   type Meta,
   STATUS_NAMES,
   type TeamSettings,
@@ -64,6 +65,14 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     { name: "Red when work left is over", value: `${s.rag.redLoad} × days left` },
     { name: "Red when a ticket can't fit", value: onOff(s.rag.redUnfit) },
     { name: "Red when a ticket is blocked", value: onOff(s.rag.redBlocked) },
+    {
+      name: "Standups",
+      value: `${describeDays(s.standup.days)}${s.standup.time ? ` at ${s.standup.time}` : ""}${s.standup.timeZone ? ` (${s.standup.timeZone})` : ""}, ${s.standup.mode === "meeting" ? "a meeting" : "async"}`,
+    },
+    {
+      name: "Standups on tickets",
+      value: s.standup.ticketComments ? "allowed" : "off",
+    },
     {
       name: "Red standups must say what would help",
       value: s.standup.requireHelpOnRed ? "yes" : "no, asked",

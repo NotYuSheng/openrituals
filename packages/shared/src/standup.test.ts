@@ -3,6 +3,7 @@ import type { TimeOff } from "./availability.js";
 import {
   chatSafe,
   commentSafe,
+  describeDays,
   StandupInputSchema,
   standupComment,
   standupDigest,
@@ -43,6 +44,23 @@ describe("standupMarks", () => {
     expect(marks.get(2)).toEqual(["off", "off", "posted", "due", "upcoming"]);
     // Wed holiday, Thu posted as not working, Fri not a working day, Mon due.
     expect(marks.get(3)).toEqual(["off", "not_working", "off", "due", "upcoming"]);
+  });
+
+  it("marks days that aren't someone's standup days as off, never missed (#133)", () => {
+    const marks = standupMarks({
+      people: [{ gitlabUserId: 2, pattern: [1, 1, 1, 1, 1, 0, 0] }],
+      timeOff: [],
+      holidays: new Set(),
+      entries: [],
+      days,
+      today: "2026-11-23",
+      // Mon, Wed, Fri: Thu 19 is off, Wed 18 and Fri 20 missed, Mon due.
+      standupDays: new Map([[2, [true, false, true, false, true, false, false]]]),
+    });
+    expect(marks.get(2)).toEqual(["missed", "off", "missed", "due", "upcoming"]);
+    expect(describeDays([true, true, true, true, true, false, false])).toBe("Mon–Fri");
+    expect(describeDays([true, false, true, false, true, false, false])).toBe("Mon, Wed, Fri");
+    expect(describeDays([false, false, false, false, false, false, false])).toBe("none");
   });
 
   it("counts a past working day with nothing posted as missed", () => {

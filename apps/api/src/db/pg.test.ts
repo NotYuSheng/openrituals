@@ -596,6 +596,19 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await audit.list({ limit: 10 })).toHaveLength(2);
   });
 
+  it("stores people's own standup days per team (#133)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    expect(await store.standupDays(5, [3, 4])).toEqual(new Map());
+    await store.setStandupDays(5, 3, [true, false, true, false, true, false, false], 4);
+    await store.setStandupDays(6, 3, Array(7).fill(false), 4); // another team
+    expect(await store.standupDays(5, [3, 4])).toEqual(
+      new Map([[3, [true, false, true, false, true, false, false]]]),
+    );
+    await store.setStandupDays(5, 3, null, 3);
+    expect((await store.standupDays(5, [3])).size).toBe(0);
+    expect((await store.standupDays(6, [3])).get(3)).toEqual(Array(7).fill(false));
+  });
+
   it("stores team settings per group", async () => {
     const store = new PgAvailabilityStore(sql);
     expect(await store.getSettings(5)).toBeNull();

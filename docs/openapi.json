@@ -1970,13 +1970,88 @@
             "type": "boolean",
             "default": false,
             "description": "Whether a red standup must say what would help before it's posted"
+          },
+          "days": {
+            "$ref": "#/components/schemas/StandupDays"
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": null,
+            "description": "The usual standup time, HH:MM, in timeZone; null for any time"
+          },
+          "timeZone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "default": null,
+            "description": "The team's time zone for the standup time",
+            "example": "Asia/Singapore"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "async",
+              "meeting"
+            ],
+            "default": "async",
+            "description": "async: post any time that day; meeting: at the standup time"
+          },
+          "ticketComments": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether a standup may be added as a comment on its tickets"
           }
         },
         "default": {
           "amberPrompt": "What's at risk (ticket, date), what would keep it on track, and who could help (@name) by when.",
           "redPrompt": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
-          "requireHelpOnRed": false
+          "requireHelpOnRed": false,
+          "days": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            false
+          ],
+          "time": null,
+          "timeZone": null,
+          "mode": "async",
+          "ticketComments": true
         }
+      },
+      "StandupDays": {
+        "type": "array",
+        "items": {
+          "type": "boolean"
+        },
+        "default": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false
+        ],
+        "description": "Monday to Sunday: whether there's a standup that day",
+        "example": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false
+        ]
       },
       "RagLevel": {
         "type": "string",
@@ -2433,6 +2508,39 @@
           "standup": {
             "type": "object",
             "properties": {
+              "days": {
+                "$ref": "#/components/schemas/StandupDays"
+              },
+              "time": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "description": "The usual standup time, HH:MM, in timeZone; null for any time"
+              },
+              "timeZone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The team's time zone for the standup time",
+                "example": "Asia/Singapore"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "async",
+                  "meeting"
+                ],
+                "description": "async: post any time that day; meeting: at the standup time"
+              },
+              "ticketComments": {
+                "type": "boolean",
+                "description": "Whether a standup may be added as a comment on its tickets"
+              },
               "amberPrompt": {
                 "type": "string",
                 "minLength": 1,
@@ -4154,6 +4262,17 @@
                     "$ref": "#/components/schemas/StandupMark"
                   },
                   "description": "One per day in `days`"
+                },
+                "standupDays": {
+                  "type": "array",
+                  "items": {
+                    "type": "boolean"
+                  },
+                  "description": "Their standup days, Monday first: their own if set, else the team's (#133)"
+                },
+                "ownDays": {
+                  "type": "boolean",
+                  "description": "Whether they have their own standup days"
                 }
               },
               "required": [
@@ -4161,7 +4280,9 @@
                 "username",
                 "name",
                 "avatarUrl",
-                "marks"
+                "marks",
+                "standupDays",
+                "ownDays"
               ]
             }
           },
@@ -4257,6 +4378,24 @@
           "rag",
           "notWorking",
           "updatedAt"
+        ]
+      },
+      "StandupDaysChange": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "boolean"
+            },
+            "description": "Your own standup days, Monday first; all false for none; null for the team's"
+          }
+        },
+        "required": [
+          "days"
         ]
       },
       "StandupReferences": {
@@ -10836,6 +10975,146 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StandupFeed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/days": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Set someone's own standup days in a team, or none (yours; a lead's for anyone); null for the team's",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Username; yours by default"
+            },
+            "required": false,
+            "description": "Username; yours by default",
+            "name": "person",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandupDaysChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Their standup days now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "standupDays": {
+                      "type": "array",
+                      "items": {
+                        "type": "boolean"
+                      }
+                    },
+                    "ownDays": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "standupDays",
+                    "ownDays"
+                  ]
                 }
               }
             }

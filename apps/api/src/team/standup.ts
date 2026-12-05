@@ -6,6 +6,7 @@ import {
   RECORD_DAYS,
   type RefContext,
   type Standup,
+  StandupDaysChangeSchema,
   StandupFeedSchema,
   StandupInputSchema,
   StandupPostedSchema,
@@ -14,6 +15,7 @@ import {
   scopesCanWrite,
   sharedProject,
   standupComment,
+  standupDaysFor,
   standupDigest,
   standupMarks,
   TeamIntegrationsChangeSchema,
@@ -72,6 +74,31 @@ const postRoute = createRoute({
 });
 
 const groupQuery = z.object({ group: groupParam });
+
+const daysRoute = createRoute({
+  method: "put",
+  path: "/api/v1/standups/days",
+  tags: ["rituals"],
+  summary:
+    "Set someone's own standup days in a team, or none (yours; a lead's for anyone); null for the team's",
+  request: {
+    query: z.object({
+      group: groupParam,
+      person: z.string().min(1).optional().meta({ description: "Username; yours by default" }),
+    }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: StandupDaysChangeSchema } },
+    },
+  },
+  responses: {
+    200: json(
+      z.object({ standupDays: z.array(z.boolean()).length(7), ownDays: z.boolean() }),
+      "Their standup days now",
+    ),
+    ...errors,
+  },
+});
 
 const referencesRoute = createRoute({
   method: "get",
@@ -450,10 +477,21 @@ export function registerStandupRoutes(
       const { team, me } = await availability.directory.team(session, q.group);
       const scope = await scopeOf(availability, team);
       const ids = team.members.map((m) => m.gitlabUserId);
-      const patterns = await stored(availability.store.patterns(scope, ids));
+      const [patterns, ownDays, settings] = await Promise.all([
+        stored(availability.store.patterns(scope, ids)),
+        stored(availability.store.standupDays(team.group.id, ids)),
+        settingsOf(availability, team),
+      ]);
+      // Each person's standup days (#133): their own, else the team's.
+      const standupDays = new Map(
+        ids.map((id) => [id, standupDaysFor(settings.standup.days, ownDays.get(id))]),
+      );
+      // The record's days: ones someone both works and has a standup.
       const days = recordDays(
         day,
-        ids.map((id) => patterns.get(id) ?? DEFAULT_PATTERN),
+        ids.map((id) =>
+          (patterns.get(id) ?? DEFAULT_PATTERN).map((w, i) => (standupDays.get(id)?.[i] ? w : 0)),
+        ),
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
@@ -476,6 +514,7 @@ export function registerStandupRoutes(
         entries: mine,
         days,
         today: day,
+        standupDays,
       });
       return c.json(
         {
@@ -489,6 +528,8 @@ export function registerStandupRoutes(
             name: m.name,
             avatarUrl: m.avatarUrl,
             marks: marks.get(m.gitlabUserId) ?? [],
+            standupDays: [...(standupDays.get(m.gitlabUserId) ?? settings.standup.days)],
+            ownDays: ownDays.has(m.gitlabUserId),
           })),
           entries: mine,
         },
@@ -557,6 +598,46 @@ export function registerStandupRoutes(
     };
   }
 
+  app.openapi(daysRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, person } = c.req.valid("query");
+    const { days } = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      const who = person
+        ? team.everyone.find((m) => m.username.toLowerCase() === person.toLowerCase())
+        : me;
+      if (!who) {
+        return c.json(
+          { error: "not_found", message: `${person} isn't a member of ${team.group.path}` },
+          404,
+        );
+      }
+      if (who.gitlabUserId !== me.gitlabUserId && !me.lead) {
+        return c.json(
+          {
+            error: "forbidden",
+            message: "Only Maintainers and Owners can set someone else's standup days",
+          },
+          403,
+        );
+      }
+      await stored(
+        availability.store.setStandupDays(team.group.id, who.gitlabUserId, days, me.gitlabUserId),
+      );
+      const { standup } = await settingsOf(availability, team);
+      return c.json(
+        { standupDays: [...standupDaysFor(standup.days, days)], ownDays: days !== null },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(referencesRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -595,9 +676,9 @@ export function registerStandupRoutes(
     }
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      const { standup } = await settingsOf(availability, team);
       // A team can ask that red says what would help (#134).
       if (input.rag === "red" && !input.notWorking && !input.blockers.trim()) {
-        const { standup } = await settingsOf(availability, team);
         if (standup.requireHelpOnRed) {
           return c.json(
             {
@@ -641,13 +722,14 @@ export function registerStandupRoutes(
           }),
         );
       }
-      const shared = await share(
+      const sharedRaw = await share(
         availability,
         session,
         team.group.id,
         { name: me.name, lead: me.lead },
         saved,
-        input.share,
+        // A team can keep standups off its tickets (#133).
+        { ...input.share, comment: input.share.comment && standup.ticketComments },
         input.share.chat
           ? await refContext(
               session,
@@ -658,6 +740,18 @@ export function registerStandupRoutes(
           : undefined,
         await drafting(session, team, input.share),
       );
+      const shared =
+        input.share.comment && !standup.ticketComments && !saved.notWorking
+          ? {
+              ...sharedRaw,
+              comments: saved.tickets.slice(0, MAX_COMMENTS).map((ref) => ({
+                ref,
+                ok: false,
+                error: "This team doesn't add standups to its tickets",
+                draftId: null,
+              })),
+            }
+          : sharedRaw;
       // For the audit log (#32): the standup is saved either way; say what became of sharing.
       const items = [
         ...(shared.chat ? [{ what: "chat post", ...shared.chat }] : []),

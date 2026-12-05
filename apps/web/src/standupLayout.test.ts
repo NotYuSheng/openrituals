@@ -252,6 +252,8 @@ describe("asks for help (#134)", () => {
     name: username,
     avatarUrl: null,
     marks: [],
+    standupDays: [true, true, true, true, true, false, false],
+    ownDays: false,
   });
   const entry = (
     gitlabUserId: number,

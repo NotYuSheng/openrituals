@@ -228,6 +228,65 @@ export function TeamSettingsDialog({
           </fieldset>
           <fieldset className={GROUP}>
             <legend className={LEGEND}>Standups</legend>
+            <div role="group" aria-labelledby={`${id}-sdays`} className="flex flex-col gap-1">
+              <span id={`${id}-sdays`} className="text-sm font-medium">
+                Standup days (people can set their own on Today)
+              </span>
+              <div className="flex flex-wrap gap-x-3">
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                  <div key={d}>
+                    {check(d, standup.days[i] ?? false, (v) =>
+                      setStandup({
+                        ...standup,
+                        days: standup.days.map((x, j) => (j === i ? v : x)),
+                      }),
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {field("Usual standup time (blank for any time)", (fid) => (
+              <Input
+                id={fid}
+                type="time"
+                value={standup.time ?? ""}
+                onChange={(e) => setStandup({ ...standup, time: e.target.value || null })}
+              />
+            ))}
+            {field("Team time zone", (fid) => (
+              <>
+                <Input
+                  id={fid}
+                  list={`${fid}-zones`}
+                  placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  value={standup.timeZone ?? ""}
+                  onChange={(e) => setStandup({ ...standup, timeZone: e.target.value || null })}
+                />
+                <datalist id={`${fid}-zones`}>
+                  {(Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => (
+                    <option key={z} value={z} />
+                  ))}
+                </datalist>
+              </>
+            ))}
+            {field("How the team stands up", (fid) => (
+              <select
+                id={fid}
+                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                value={standup.mode}
+                onChange={(e) =>
+                  setStandup({ ...standup, mode: e.target.value as typeof standup.mode })
+                }
+              >
+                <option value="async">Async: post any time that day</option>
+                <option value="meeting">A meeting, at the standup time</option>
+              </select>
+            ))}
+            {check(
+              "Let standups be added as comments on their tickets",
+              standup.ticketComments,
+              (v) => setStandup({ ...standup, ticketComments: v }),
+            )}
             <p className="text-sm text-muted-foreground">
               Amber and red mean someone could use support. These prompts ask them what would help,
               so whoever reads it can act.
