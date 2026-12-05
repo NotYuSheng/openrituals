@@ -53,4 +53,15 @@ describe("config", () => {
     expect(loadConfig({ BACKGROUND_JOBS: "worker" }).backgroundJobs).toBe("worker");
     expect(() => loadConfig({ BACKGROUND_JOBS: "elsewhere" })).toThrow();
   });
+
+  it("shows outside pictures unless told not to, on/off or true/false (#212)", () => {
+    expect(loadConfig({}).outsideAvatars).toBe(true);
+    for (const v of ["off", "OFF", "false", " False "]) {
+      expect(loadConfig({ OUTSIDE_AVATARS: v }).outsideAvatars).toBe(false);
+    }
+    for (const v of ["on", "true", "True"]) {
+      expect(loadConfig({ OUTSIDE_AVATARS: v }).outsideAvatars).toBe(true);
+    }
+    expect(() => loadConfig({ OUTSIDE_AVATARS: "maybe" })).toThrow();
+  });
 });

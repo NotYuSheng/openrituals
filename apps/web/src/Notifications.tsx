@@ -156,7 +156,6 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                   </span>
                 )}
                 <Avatar
-                  id={n.actor.gitlabUserId}
                   name={n.actor.name}
                   url={n.actor.avatarUrl}
                   size={24}

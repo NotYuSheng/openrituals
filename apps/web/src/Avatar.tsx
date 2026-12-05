@@ -1,12 +1,11 @@
 import { createContext, useContext, useState } from "react";
 
 const AVATARS = ["#0F766E", "#7C3AED", "#3B4350", "#2557D6", "#B45309", "#BE185D"];
-/** Their colour: by GitLab user ID, or (where only a username is known) by username. */
-const avatarColour = (id: number | string) =>
+
+/** Their colour, by name: the one thing every page knows of a person, so it's the same everywhere. */
+const avatarColour = (name: string) =>
   AVATARS[
-    (typeof id === "number"
-      ? id
-      : [...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7)) % AVATARS.length
+    [...name].reduce((n, ch) => (n * 31 + (ch.codePointAt(0) ?? 0)) >>> 0, 7) % AVATARS.length
   ];
 
 /**
@@ -19,15 +18,20 @@ export interface AvatarPolicy {
 }
 export const AvatarPolicyContext = createContext<AvatarPolicy>({ gitlabUrl: null, outside: true });
 
-/** Whether a picture may be shown: any, or only from GitLab's own address. */
-export function avatarAllowed(url: string, policy: AvatarPolicy): boolean {
-  if (policy.outside) return true;
-  if (!policy.gitlabUrl) return false;
+/**
+ * Where to load a picture from, or null when it mustn't be: any (a path resolved against
+ * GitLab, which served it), or with outside pictures off only GitLab's own.
+ */
+export function avatarSrc(url: string, policy: AvatarPolicy): string | null {
+  let full: URL;
   try {
-    return new URL(url, policy.gitlabUrl).origin === new URL(policy.gitlabUrl).origin;
+    full = policy.gitlabUrl ? new URL(url, policy.gitlabUrl) : new URL(url);
   } catch {
-    return false;
+    return null;
   }
+  if (policy.outside) return full.href;
+  if (!policy.gitlabUrl) return null;
+  return full.origin === new URL(policy.gitlabUrl).origin ? full.href : null;
 }
 
 /**
@@ -36,13 +40,11 @@ export function avatarAllowed(url: string, policy: AvatarPolicy): boolean {
  * decorative: their name is beside it.
  */
 export function Avatar({
-  id,
   name,
   url = null,
   size = 32,
   className,
 }: {
-  id: number | string;
   name: string;
   url?: string | null;
   size?: number;
@@ -51,12 +53,13 @@ export function Avatar({
   const policy = useContext(AvatarPolicyContext);
   // The picture that failed, so a new one (a changed avatar) is tried again.
   const [failed, setFailed] = useState<string | null>(null);
-  const src = url && url !== failed && avatarAllowed(url, policy) ? url : null;
+  const allowed = url ? avatarSrc(url, policy) : null;
+  const src = allowed && allowed !== failed ? allowed : null;
   return (
     <span
       aria-hidden="true"
       className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-bold text-white ${className ?? ""}`}
-      style={{ width: size, height: size, background: avatarColour(id), fontSize: size * 0.4 }}
+      style={{ width: size, height: size, background: avatarColour(name), fontSize: size * 0.4 }}
     >
       {src ? (
         <img

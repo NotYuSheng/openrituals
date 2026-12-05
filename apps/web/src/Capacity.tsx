@@ -111,7 +111,6 @@ export function CapacitySection({
                 <tr key={p.username}>
                   <th scope="row">
                     <Avatar
-                      id={p.username}
                       name={p.name}
                       url={p.avatarUrl}
                       size={24}

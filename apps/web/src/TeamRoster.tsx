@@ -153,7 +153,7 @@ export function TeamRoster({
             const current = wide && picked?.gitlabUserId === r.gitlabUserId;
             const body = (
               <>
-                <Avatar id={r.gitlabUserId} name={r.name} url={r.avatarUrl} size={36} />
+                <Avatar name={r.name} url={r.avatarUrl} size={36} />
                 <span className="flex min-w-0 flex-col">
                   <strong className="text-[15px]">{r.name}</strong>
                   <span className="truncate text-[13px] text-ink-2">{r.summary}</span>

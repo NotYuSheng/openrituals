@@ -1126,7 +1126,7 @@ function StandupForm({
       }}
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        {name && <Avatar id={myId} name={name} url={avatarUrl} />}
+        {name && <Avatar name={name} url={avatarUrl} />}
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
           {ahead
             ? `Your update for ${longDay(today)}`

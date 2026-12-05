@@ -497,7 +497,6 @@ export function PlanView({ group }: { group: string }) {
                   >
                     <div className="flex items-center gap-2.5">
                       <Avatar
-                        id={person?.username ?? ""}
                         name={person?.name ?? "?"}
                         url={person?.avatarUrl ?? null}
                         size={36}

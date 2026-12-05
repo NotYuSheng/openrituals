@@ -92,22 +92,12 @@ function ThreadCard({
   return (
     <article aria-label={label} className="flex gap-3">
       <span className="hidden pt-1 sm:block">
-        <Avatar
-          id={person.gitlabUserId}
-          name={person.name}
-          url={person.avatarUrl ?? null}
-          size={36}
-        />
+        <Avatar name={person.name} url={person.avatarUrl ?? null} size={36} />
       </span>
       <div className="min-w-0 flex-1 rounded-lg border border-border bg-card">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-border bg-muted/60 px-3 py-1.5 text-sm">
           <span className="sm:hidden">
-            <Avatar
-              id={person.gitlabUserId}
-              name={person.name}
-              url={person.avatarUrl ?? null}
-              size={22}
-            />
+            <Avatar name={person.name} url={person.avatarUrl ?? null} size={22} />
           </span>
           <strong className="font-semibold">{person.name}</strong>
           <span className="text-muted-foreground">{meta}</span>
@@ -580,7 +570,7 @@ export function UpdateThread({
 
       <section aria-labelledby={`${id}-comment`} className="flex gap-3">
         <span className="hidden pt-1 sm:block">
-          <Avatar id={me.gitlabUserId} name={me.name} url={me.avatarUrl} size={36} />
+          <Avatar name={me.name} url={me.avatarUrl} size={36} />
         </span>
         <form
           className="flex min-w-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-3"

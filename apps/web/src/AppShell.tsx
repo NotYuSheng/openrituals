@@ -536,7 +536,7 @@ function AvatarMenu({
   wide?: boolean;
 }) {
   // Decorative: the button around it is named (Signed in as …).
-  const avatar = <Avatar id={me.gitlabUserId} name={me.name} url={me.avatarUrl} size={44} />;
+  const avatar = <Avatar name={me.name} url={me.avatarUrl} size={44} />;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

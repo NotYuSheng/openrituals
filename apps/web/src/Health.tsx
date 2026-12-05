@@ -443,7 +443,7 @@ function People({
             className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
           >
             <div className="flex items-center gap-3">
-              <Avatar id={p.username} name={p.name} url={p.avatarUrl} size={40} />
+              <Avatar name={p.name} url={p.avatarUrl} size={40} />
               <div className="flex flex-col">
                 <h3 className="text-[17px] font-bold">{p.name}</h3>
                 <span className="text-muted-foreground">

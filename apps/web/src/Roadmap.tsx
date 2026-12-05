@@ -73,14 +73,7 @@ export interface LaneCapacity {
 }
 
 function LaneAvatar({ person }: { person: Person | null }) {
-  return (
-    <Avatar
-      id={person?.username ?? ""}
-      name={person?.name || "?"}
-      url={person?.avatarUrl ?? null}
-      size={28}
-    />
-  );
+  return <Avatar name={person?.name || "?"} url={person?.avatarUrl ?? null} size={28} />;
 }
 
 function barMeta(bar: Bar): { text: string; late: boolean } {
