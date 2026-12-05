@@ -22,6 +22,7 @@ import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { registerEditionRoutes } from "./gitlab/edition.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerLlmsRoute } from "./llms.js";
+import { registerMcpRoute } from "./mcp.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
 import { registerCadenceRoutes } from "./team/cadence.js";
@@ -144,6 +145,9 @@ export function createApp(deps: AppDeps) {
 
   // Public and first: an agent with a bad token can still read how to get a good one (#34).
   registerLlmsRoute(app as never);
+  // Before sign-in too: MCP speaks POST whatever a tool does, and each tool call goes through
+  // the routes (and their sign-in and scope checks) itself (#33).
+  registerMcpRoute(app as never);
   // Before sign-in, so writes the sign-in middleware refuses are recorded too (#32).
   const audit = deps.audit ?? new MemoryAuditStore();
   const availabilityForAudit = deps.availability;

@@ -2118,6 +2118,80 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await withToken(reader, "GET", "/api/v1/audit")).status).toBe(200);
   });
 
+  it("serves the API as MCP tools over the caller's token (#33)", async () => {
+    const { app, token, chat } = await agentSetup();
+    const tok = await token(["write:drafts"]);
+    const rpc = async (method: string, params: unknown, auth = `Bearer ${tok}`) => {
+      const res = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: auth,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      return {
+        status: res.status,
+        body: (await res.json().catch(() => null)) as Record<string, any>,
+      };
+    };
+    // No token, or a bad one: refused at connect, before MCP.
+    expect((await rpc("tools/list", {}, "")).status).toBe(401);
+    expect((await rpc("tools/list", {}, "Bearer or_pat_not-a-token")).status).toBe(401);
+    // Stateless: no stream to open; a browser's preflight is answered.
+    expect(
+      (await app.request("/mcp", { headers: { authorization: `Bearer ${tok}` } })).status,
+    ).toBe(405);
+    expect((await app.request("/mcp", { method: "OPTIONS" })).status).toBe(204);
+    const init = await rpc("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    });
+    expect(init.body.result.serverInfo.name).toBe("openrituals");
+    const tools = (await rpc("tools/list", {})).body.result.tools as {
+      name: string;
+      inputSchema: { properties: Record<string, unknown>; required?: string[] };
+    }[];
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        "list_groups",
+        "sprint_health",
+        "team_availability",
+        "get_sprint",
+        "post_standup",
+      ]),
+    );
+    // Input schemas come from the spec: group is required for health; the standup has a body.
+    const health = tools.find((t) => t.name === "sprint_health");
+    expect(health?.inputSchema.required).toContain("group");
+    expect(tools.find((t) => t.name === "post_standup")?.inputSchema.properties.body).toBeTruthy();
+    // A read tool answers with the route's JSON.
+    const avail = await rpc("tools/call", {
+      name: "team_availability",
+      arguments: { group: "my-team", from: "2026-11-23", to: "2026-11-27" },
+    });
+    expect(avail.body.result.isError).toBe(false);
+    expect(JSON.parse(avail.body.result.content[0].text).group.path).toBe("my-team");
+    // A write tool goes through the route: a standup with chat sharing becomes a draft.
+    const posted = await rpc("tools/call", {
+      name: "post_standup",
+      arguments: {
+        group: "my-team",
+        date: "2026-11-23",
+        body: { done: "Parser", next: "Tests", rag: "green", share: { chat: true } },
+      },
+    });
+    const [note, json] = (posted.body.result.content[0].text as string).split("\n");
+    expect(note).toBe("Drafted, not sent: it waits in your person's Inbox for approval.");
+    expect(JSON.parse(json ?? "").shared.chat.draftId).toEqual(expect.any(String));
+    expect(chat).toHaveLength(0);
+    // The route's refusals come back as errors.
+    const bad = await rpc("tools/call", { name: "sprint_health", arguments: {} });
+    expect(bad.body.result.isError).toBe(true);
+  });
+
   it("keeps a token away from feeds, and the integrations answer honest", async () => {
     const { app, token } = await agentSetup();
     const writer = await token(["write:direct"]);

@@ -18,6 +18,7 @@ export default defineConfig({
       "/healthz": api,
       "/openapi.json": api,
       "/llms.txt": api,
+      "/mcp": api,
       "/docs": api,
       "/auth": api,
     },

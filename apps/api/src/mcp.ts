@@ -1,0 +1,237 @@
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+
+/**
+ * MCP server (#33) at /mcp: OpenRituals as typed tools for Claude Code and other agents.
+ * Each tool is one public API route, its input schema generated from the OpenAPI spec, and a
+ * call is a request to that route with the caller's own token (Streamable HTTP, stateless). So
+ * an agent can do exactly what its token can do through the API, no more: writes that reach
+ * people or GitLab become drafts by the team's rules, and every write is in the audit log.
+ */
+
+interface ToolDef {
+  name: string;
+  method: "get" | "post" | "put" | "patch" | "delete";
+  path: string;
+  /** Said before the route's own summary. */
+  hint?: string;
+}
+
+/** The tools, by route. A test checks each still exists in the spec. */
+export const MCP_TOOLS: ToolDef[] = [
+  { name: "list_groups", method: "get", path: "/api/v1/groups", hint: "Start here: your teams." },
+  { name: "list_sprints", method: "get", path: "/api/v1/milestones" },
+  {
+    name: "get_sprint",
+    method: "get",
+    path: "/api/v1/sprint",
+    hint: "Tickets with dates, assignees and labels; in-review and overdue tickets are here.",
+  },
+  {
+    name: "sprint_health",
+    method: "get",
+    path: "/api/v1/health",
+    hint: "RAG with reasons: overdue, overloaded, can't fit, blocked.",
+  },
+  { name: "team_availability", method: "get", path: "/api/v1/availability" },
+  { name: "sprint_capacity", method: "get", path: "/api/v1/capacity" },
+  { name: "team_standups", method: "get", path: "/api/v1/standups" },
+  { name: "my_merge_requests", method: "get", path: "/api/v1/standups/references" },
+  { name: "team_calendar", method: "get", path: "/api/v1/calendar" },
+  { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },
+  { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
+  { name: "my_drafts", method: "get", path: "/api/v1/drafts" },
+  {
+    name: "post_standup",
+    method: "put",
+    path: "/api/v1/standups/mine",
+    hint: "Sharing to chat or tickets becomes a draft for your person's approval unless the team allows this token to post at once.",
+  },
+  { name: "reply_to_standup", method: "post", path: "/api/v1/standups/responses" },
+  { name: "save_sprint_plan", method: "put", path: "/api/v1/plans" },
+  {
+    name: "commit_sprint_plan",
+    method: "post",
+    path: "/api/v1/plans/commit",
+    hint: "Writes the plan to GitLab: usually a draft (answer 202) for your person to approve.",
+  },
+  { name: "add_time_off", method: "post", path: "/api/v1/availability/time-off" },
+];
+
+type Json = Record<string, unknown>;
+
+/** A schema with every #/components/schemas/… reference written out (cycles stop at depth). */
+function inline(schema: unknown, components: Json, depth = 0): unknown {
+  if (Array.isArray(schema)) return schema.map((s) => inline(s, components, depth));
+  if (!schema || typeof schema !== "object") return schema;
+  const s = schema as Json;
+  if (typeof s.$ref === "string") {
+    const name = s.$ref.replace("#/components/schemas/", "");
+    if (depth > 8) return { type: "object" };
+    return inline(components[name] ?? { type: "object" }, components, depth + 1);
+  }
+  return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, inline(v, components, depth)]));
+}
+
+interface Tool {
+  def: ToolDef;
+  description: string;
+  inputSchema: Json & { type: "object" };
+  params: { name: string; in: "query" | "path" }[];
+  hasBody: boolean;
+}
+
+/** The tools as MCP lists them, read from the OpenAPI document. */
+export function buildTools(doc: Json): Tool[] {
+  const paths = (doc.paths ?? {}) as Record<string, Record<string, Json>>;
+  const components = ((doc.components as Json | undefined)?.schemas ?? {}) as Json;
+  return MCP_TOOLS.flatMap((def) => {
+    // The spec writes path parameters as {id}; the routes too.
+    const op = paths[def.path]?.[def.method];
+    if (!op) return [];
+    const properties: Json = {};
+    const required: string[] = [];
+    const params: Tool["params"] = [];
+    // Only query and path parameters are passed on: a route that needs others isn't a tool.
+    if (((op.parameters ?? []) as Json[]).some((p) => p.in === "header" && p.required)) return [];
+    for (const p of (op.parameters ?? []) as Json[]) {
+      if (p.in !== "query" && p.in !== "path") continue;
+      const name = String(p.name);
+      properties[name] = {
+        ...(inline(p.schema, components) as Json),
+        ...(p.description ? { description: p.description } : {}),
+      };
+      if (p.required) required.push(name);
+      params.push({ name, in: p.in });
+    }
+    const body = (op.requestBody as Json | undefined)?.content as Json | undefined;
+    const bodySchema = (body?.["application/json"] as Json | undefined)?.schema;
+    if (bodySchema) {
+      properties.body = inline(bodySchema, components);
+      if ((op.requestBody as Json).required) required.push("body");
+    }
+    const summary = String(op.summary ?? `${def.method.toUpperCase()} ${def.path}`);
+    return [
+      {
+        def,
+        description: def.hint ? `${summary}. ${def.hint}` : summary,
+        inputSchema: { type: "object", properties, ...(required.length ? { required } : {}) },
+        params,
+        hasBody: Boolean(bodySchema),
+      },
+    ];
+  });
+}
+
+export function registerMcpRoute(app: OpenAPIHono<never>) {
+  let tools: Tool[] | null = null;
+  const toolsOf = async () => {
+    tools ??= buildTools((await (await app.request("/openapi.json")).json()) as Json);
+    return tools;
+  };
+
+  app.all("/mcp", async (c) => {
+    // Browser-based clients: the token travels in a header (no cookies), so any origin may ask.
+    c.header("access-control-allow-origin", "*");
+    if (c.req.method === "OPTIONS") {
+      return c.body(null, 204, {
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers":
+          "authorization, content-type, accept, mcp-protocol-version, mcp-session-id",
+        "access-control-max-age": "600",
+      });
+    }
+    // Stateless: no server-sent stream to open (GET) or session to end (DELETE).
+    if (c.req.method !== "POST") {
+      return c.json({ error: "method_not_allowed", message: "POST MCP messages to /mcp" }, 405, {
+        allow: "POST, OPTIONS",
+      });
+    }
+    const authorization = c.req.header("authorization");
+    const refuse = (message: string) =>
+      c.json({ error: "unauthenticated", message }, 401, {
+        "www-authenticate": 'Bearer realm="openrituals"',
+      });
+    if (!authorization || !/^Bearer\s+\S+/i.test(authorization)) {
+      return refuse("Send an OpenRituals API token: Authorization: Bearer <token>");
+    }
+    // The token checked up front, so a bad one fails at connect, not at every tool call.
+    const check = await app.request("/api/v1/drafts?status=pending", {
+      headers: { authorization },
+    });
+    if (check.status === 401)
+      return refuse("That token isn't valid, or its owner has no sign-in left");
+    if (check.status >= 500) {
+      return c.json({ error: "unavailable", message: "Couldn't check the token; try again" }, 503);
+    }
+    const list = await toolsOf();
+    const server = new Server(
+      { name: "openrituals", version: "1.0.0" },
+      {
+        capabilities: { tools: {} },
+        instructions:
+          "OpenRituals: sprint rituals on GitLab. Start with list_groups; most tools take group (a GitLab group path). Writes that reach people or GitLab usually become drafts the person approves. See /llms.txt.",
+      },
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: list.map((t) => ({
+        name: t.def.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+      })),
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+      const tool = list.find((t) => t.def.name === req.params.name);
+      if (!tool) {
+        return { isError: true, content: [{ type: "text", text: `No tool ${req.params.name}` }] };
+      }
+      const args = (req.params.arguments ?? {}) as Json;
+      let path = tool.def.path;
+      const query = new URLSearchParams();
+      const missing = tool.params
+        .filter((p) => p.in === "path" && (args[p.name] === undefined || args[p.name] === null))
+        .map((p) => p.name);
+      if (missing.length) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Missing ${missing.join(", ")}` }],
+        };
+      }
+      for (const p of tool.params) {
+        const v = args[p.name];
+        if (v === undefined || v === null) continue;
+        if (p.in === "path") path = path.replace(`{${p.name}}`, encodeURIComponent(String(v)));
+        else query.set(p.name, String(v));
+      }
+      const res = await app.request(`${path}${query.size ? `?${query}` : ""}`, {
+        method: tool.def.method.toUpperCase(),
+        headers: { authorization, "content-type": "application/json" },
+        ...(tool.hasBody && args.body !== undefined ? { body: JSON.stringify(args.body) } : {}),
+      });
+      const text = await res.text();
+      // A draft is waiting, not sent: a 202, or a standup's share with a draftId.
+      const drafted = res.status === 202 || /"draftId":"[^"]+"/.test(text);
+      const note = drafted
+        ? "Drafted, not sent: it waits in your person's Inbox for approval.\n"
+        : res.status >= 400
+          ? `The API answered ${res.status}.\n`
+          : "";
+      return {
+        isError: res.status >= 400,
+        content: [{ type: "text", text: `${note}${text}` }],
+      };
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      // No session id: stateless, a fresh server per request.
+      enableJsonResponse: true,
+    });
+    await server.connect(transport);
+    const res = await transport.handleRequest(c.req.raw);
+    // JSON responses are complete: nothing is kept per request.
+    void server.close().catch(() => undefined);
+    res.headers.set("access-control-allow-origin", "*");
+    return res;
+  });
+}

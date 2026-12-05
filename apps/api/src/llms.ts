@@ -14,7 +14,8 @@ const INTRO = `# OpenRituals
 
 ## Using the API
 
-- Base: this server. Full spec: /openapi.json (OpenAPI 3.1); browsable at /docs.
+- Base: this server. Full spec: /openapi.json (OpenAPI 3.1); browsable at /docs. An MCP server
+  (Streamable HTTP) at /mcp offers the main routes as tools, with the same token.
 - Auth: \`Authorization: Bearer <token>\`. Make a token in OpenRituals (Inbox -> API tokens) with
   the least scope that works: \`read\`, \`write:drafts\` (changes inside OpenRituals) or
   \`write:direct\`. A token acts as its person and never sees more than they can in GitLab.
