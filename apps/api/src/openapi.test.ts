@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
+import { buildTools, MCP_TOOLS } from "./mcp.js";
 import { formatDocument, openApiDocument } from "./openapi.js";
 
 describe("committed OpenAPI spec", () => {
@@ -38,5 +39,14 @@ describe("/llms.txt (#34)", () => {
         expect(text, `${method} ${path}`).toContain(`- ${method.toUpperCase()} ${path}:`);
       }
     }
+  });
+});
+
+describe("MCP tools (#33)", () => {
+  it("each tool is a route in the spec", async () => {
+    const app = createApp({ version: "test", gitlabUrl: null });
+    const spec = (await (await app.request("/openapi.json")).json()) as Record<string, unknown>;
+    const tools = buildTools(spec);
+    expect(tools.map((t) => t.def.name)).toEqual(MCP_TOOLS.map((t) => t.name));
   });
 });

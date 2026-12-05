@@ -12,16 +12,16 @@ installable web app (PWA), and simple self-hosting.
 
 ## Decision
 
-| Part            | Choice                                                                                           |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| Language        | TypeScript everywhere (one language for API, worker, MCP server and web app)                     |
-| Runtime         | Node.js (current LTS)                                                                            |
-| API framework   | Hono with `@hono/zod-openapi`: zod schemas are the source of the OpenAPI spec                    |
-| Web app         | React + Vite, with a PWA plugin for install, offline cache and push; UI kit in ADR 0003          |
-| Database        | PostgreSQL                                                                                       |
-| Background jobs | A Postgres-backed queue (no separate broker)                                                     |
-| Packaging       | One Docker image per container; Docker Compose for local and small installs, Helm for Kubernetes |
-| Repo layout     | pnpm workspaces: `apps/api`, `apps/worker`, `apps/mcp`, `apps/web`, `packages/shared`            |
+| Part            | Choice                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| Language        | TypeScript everywhere (one language for API, worker, MCP server and web app)                                    |
+| Runtime         | Node.js (current LTS)                                                                                           |
+| API framework   | Hono with `@hono/zod-openapi`: zod schemas are the source of the OpenAPI spec                                   |
+| Web app         | React + Vite, with a PWA plugin for install, offline cache and push; UI kit in ADR 0003                         |
+| Database        | PostgreSQL                                                                                                      |
+| Background jobs | A Postgres-backed queue (no separate broker)                                                                    |
+| Packaging       | One Docker image per container; Docker Compose for local and small installs, Helm for Kubernetes                |
+| Repo layout     | pnpm workspaces: `apps/api`, `apps/web`, `packages/shared`; the MCP server is served by the API at `/mcp` (#33) |
 
 The container view is in [`docs/c4-container.puml`](../c4-container.puml)
 ([PNG](../c4-container.png)).

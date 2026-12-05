@@ -34,6 +34,7 @@ const neverCache = (url) =>
   url.pathname.startsWith("/auth/") ||
   // Served by the API, not the app: never the offline shell.
   url.pathname === "/llms.txt" ||
+  url.pathname === "/mcp" ||
   url.pathname === "/openapi.json" ||
   url.pathname.startsWith("/docs") ||
   url.pathname.endsWith("/events") ||

@@ -21,6 +21,37 @@ OpenAPI spec, so it's always current). The full spec is at `/openapi.json`, brow
 A token acts as you and never sees more than you can in GitLab. It stops working when it
 expires, when you revoke it, or when you have no sign-in left.
 
+## MCP
+
+Every instance serves an MCP server at **`/mcp`** (Streamable HTTP). Its tools are the API's
+routes, with input schemas generated from the OpenAPI spec, and each call is made with your
+token, so a tool can do exactly what the token can do: reads (your groups, sprints, sprint
+health with overdue tickets, tickets in review, availability, capacity, standups, calendar,
+next rituals, plans, drafts) and writes (post a standup, reply to one, save or commit a plan,
+add time off), where writes that reach people or GitLab become drafts by the team's rules.
+
+**Claude Code:**
+
+```sh
+claude mcp add --transport http openrituals https://rituals.example.com/mcp \
+  --header "Authorization: Bearer $OPENRITUALS_TOKEN"
+```
+
+**Cursor** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project):
+
+```json
+{
+  "mcpServers": {
+    "openrituals": {
+      "url": "https://rituals.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${env:OPENRITUALS_TOKEN}" }
+    }
+  }
+}
+```
+
+Any other MCP client that speaks Streamable HTTP with a custom header works the same way.
+
 ## What agents may do
 
 Each team decides, per kind of outward write (chat posts, ticket comments, GitLab issues,
