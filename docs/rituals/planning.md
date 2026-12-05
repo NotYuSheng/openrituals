@@ -1,0 +1,59 @@
+# How to run sprint planning
+
+## What it's for
+
+Planning decides **what the next sprint is for** (its goal) and **what work fits** in the days
+people actually have. A good plan is one the team believes it can deliver; a plan that ignores
+time off and holidays is a wish.
+
+|              |                                                                          |
+| ------------ | ------------------------------------------------------------------------ |
+| **Who**      | The whole team; the lead runs it                                         |
+| **When**     | At the start of each sprint, usually the last part of the sprint session |
+| **How long** | About 30 minutes, if the backlog was refined beforehand                  |
+
+## Before you start
+
+- Everyone has entered **time off** for the coming sprint in Availability.
+- The backlog is **refined**: the next sprint's tickets have acceptance criteria, an estimate
+  and a priority. (Both are on the [prep checklist](../architecture.md#getting-ready-for-the-next-ritual)
+  on Today.)
+
+## Running it in OpenRituals
+
+1. **Open Planning** for the next sprint (its GitLab milestone). It shows the dates and the
+   working days after public holidays.
+2. **Write the sprint goal**: what this sprint is for, in a sentence. If your team turned on
+   assistance, the **goal coach** suggests some, and the **goal check** says whether yours is one
+   focus, an outcome, verifiable and achievable.
+3. **Pick tickets** from the backlog and assign them. Each person's load (planned days against
+   available days) shows as you go; the team's **load limit** keeps a margin for the unexpected.
+4. **Set a drop order**: if the sprint runs short, what goes first.
+5. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
+   has dates, nobody over their load, spikes within their timebox.
+6. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
+   sprint's milestone, assignees and dates. Nothing changes in GitLab until you do, and it's
+   refused while a planned ticket has no dates or someone is over their load.
+
+```{image} ../screenshots/plan.png
+:alt: Planning: the sprint goal, each person's load against their available days, and the checks before closing
+```
+
+## What good looks like
+
+- **One goal** the team can say in a sentence, and every ticket either serves it or is
+  knowingly extra.
+- **Nobody over their load limit**, with a margin for bugs and reviews.
+- **A drop order agreed up front**, so a short sprint is a decision, not a scramble.
+
+## Common pitfalls
+
+| Pitfall                                     | What helps in OpenRituals                                            |
+| ------------------------------------------- | -------------------------------------------------------------------- |
+| Planning to everyone's full week            | Capacity comes from working patterns, time off and holidays          |
+| A goal that's a list of tickets             | The goal coach and check (with assistance on)                        |
+| Tickets without estimates or dates          | "Before closing planning" lists them                                 |
+| Research that never ends                    | Spikes have a timebox (Team settings → Planning)                     |
+| The plan lives in a spreadsheet, not GitLab | Writing the plan sets milestones, assignees and dates on the tickets |
+
+See also: [Planning](../architecture.md#planning).

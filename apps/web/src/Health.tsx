@@ -34,6 +34,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
 import { TeamSettingsDialog } from "./TeamSettings.js";
@@ -246,6 +247,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
           <h2 id="health-h" className="text-2xl font-bold">
             {h ? `${h.milestone.title} health` : "Health"}
           </h2>
+          <GuideLink ritual="health" />
           {h && (
             <span className="text-ink-2">
               {asOfText(

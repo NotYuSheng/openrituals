@@ -49,6 +49,7 @@ import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
@@ -520,6 +521,8 @@ export function TodayPage({
           </Button>
         )}
       </div>
+      {/* The Standup page links to its guide (#197); Today is a to-do list, not the ritual. */}
+      {!dashboard && <GuideLink ritual="standup" />}
       {error && (
         <p role="alert" className="text-warn-ink">
           {error}

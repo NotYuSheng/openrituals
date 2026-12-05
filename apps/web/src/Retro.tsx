@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 
@@ -98,6 +99,7 @@ export function RetroSection({ group }: { group: string }) {
       <h3 id="retro-h" className="mt-6 text-2xl font-bold">
         Retro
       </h3>
+      <GuideLink ritual="retro" />
       <NextRitualLine group={group} kind="retro" version={retros.map((r) => r.id).join()} />
       <div className="my-3 flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {retros.length > 0 && (

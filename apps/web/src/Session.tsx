@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
@@ -230,6 +231,7 @@ export function SessionSection({ group }: { group: string }) {
               planning in one sitting
             </span>
           )}
+          {!present && <GuideLink ritual="session" />}
           {!present && (
             <NextRitualLine
               group={group}

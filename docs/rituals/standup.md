@@ -1,0 +1,62 @@
+# How to run a standup
+
+## What it's for
+
+A standup keeps the team in step day to day: what moved, what's next, and above all **who needs
+help**. It isn't a status report to a manager; it's how teammates find out, early, where they
+can unblock each other. In OpenRituals the standup is **written**, so it works across time zones
+and part-time days, and nobody has to sit through a meeting to read three lines.
+
+|              |                                                                  |
+| ------------ | ---------------------------------------------------------------- |
+| **Who**      | Everyone in the team, on their standup days                      |
+| **When**     | Each working morning, before the team's deadline (if it has one) |
+| **How long** | Two minutes to write; a few to read the team's                   |
+
+## Running it in OpenRituals
+
+1. **Open Today.** Your update is the first thing there when it's due. On days you're off (time
+   off, a holiday, not one of your standup days) it says so and doesn't count as missed.
+2. **Tick the tickets you touched.** They come from GitLab: your issues in the sprint and your
+   merge requests. Typing `#` or `!` in any field suggests them too.
+3. **Answer three questions:**
+   - _Done since last update_: what you finished or moved forward ("Merged the login fix
+     (core#12); load test ran").
+   - _Doing next_: what you'll work on before the next update.
+   - _Blockers_: anything in the way. Leave it empty if nothing is.
+4. **Say whether your due dates will hold:** green (they hold), amber (one may slip, or you're
+   unsure), red (a commitment won't make it). Your tickets' own colour is shown next to it, so a
+   difference is easy to spot.
+5. **Amber or red? Say what would help.** The third field becomes _What would help_, and the
+   update shows on everyone's Today as an ask. Name who and by when: "Review of core#6 from
+   @jordan by Monday".
+6. **Post.** Optionally to the team's chat, and as a comment on the tickets you picked.
+
+Then read the team's: **Team today** lists who's asking for help first, then who posted and who
+hasn't. Open an update to reply, react, or offer help.
+
+```{image} ../screenshots/guide-standup.png
+:alt: The Standup page for Sam: replies on Sam's update, Sam's posted update, the update for the next standup day, and Team today with Sam asking for help
+```
+
+## What good looks like
+
+- **Specific:** tickets by number, outcomes not activity ("core#12 merged", not "worked on
+  the parser").
+- **Honest colours:** amber early beats red late. Amber is a normal, useful thing to say.
+- **Asks get answered the same day.** When Sam is amber and asks Jordan for a review, Jordan
+  offers help (**I'll help**) or replies, and Sam sees it on Today.
+- **Short.** Three lines and the tickets. Detail goes in the ticket or a reply.
+
+## Common pitfalls
+
+| Pitfall                                          | What helps in OpenRituals                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| The standup becomes a status report nobody reads | Updates show on teammates' Today with what's new to them; asks for help come first                     |
+| Everything is always green                       | Your tickets' colour sits next to yours; Health shows a mismatch as worth a check-in                   |
+| Asks for help get lost in a chat thread          | An amber or red update is an ask on everyone's Today until someone offers help                         |
+| People forget, or post late                      | Reminders on your phone, a posting deadline with late notices (Team settings)                          |
+| A busy morning means no update                   | Write it the day before for your next standup day; it posts when that day starts                       |
+| Vague updates ("worked on stuff")                | Picking tickets links them; **Tidy up** (if your team turned on assistance) suggests a clearer version |
+
+See also: [Standups](../architecture.md#standups) in the architecture notes.
