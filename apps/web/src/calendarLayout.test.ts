@@ -2,6 +2,8 @@ import type { CalendarEvent } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { monthGrid, monthRange, shiftMonth, withKind } from "./calendarLayout.js";
 import { holidaySummary } from "./HolidayCalendars.js";
+import { nextRitualText } from "./NextRitual.js";
+import { everyOf } from "./TeamSettings.js";
 
 const ev = (over: Partial<CalendarEvent>): CalendarEvent => ({
   id: "x",
@@ -96,5 +98,28 @@ describe("holiday summary on Availability (#141)", () => {
         { name: "Company day", holidays: 1 },
       ]),
     ).toBe("Singapore (22 days), Company day (1 day)");
+  });
+});
+
+describe("next retro and session (#133)", () => {
+  it("says when, and how often", () => {
+    expect(
+      nextRitualText("retro", {
+        milestone: { id: "m", title: "Sprint 4" },
+        date: "2026-12-25",
+        every: 2,
+      }),
+    ).toBe("Next retro: Sprint 4 · Fri 25 Dec (every 2 sprints).");
+    expect(nextRitualText("sprint session", null)).toBe(
+      "No sprint is planned for the next sprint session yet.",
+    );
+  });
+});
+
+describe("every N sprints as typed (#133)", () => {
+  it("reads a whole number from 1 to 6", () => {
+    expect([everyOf(""), everyOf("3"), everyOf("13"), everyOf("0"), everyOf("2.6")]).toEqual([
+      1, 3, 6, 1, 3,
+    ]);
   });
 });

@@ -237,6 +237,35 @@ export const StandupSettingsSchema = z
 export type StandupSettings = z.infer<typeof StandupSettingsSchema>;
 const DEFAULT_STANDUP: StandupSettings = StandupSettingsSchema.parse({});
 
+/** When a ritual falls in its sprint: the sprint's last day, or a weekday of its last week. */
+export const RitualDaySchema = z.union([z.literal("last"), z.number().int().min(0).max(6)]).meta({
+  id: "RitualDay",
+  description:
+    "\"last\" (the sprint's last day) or a weekday, 0 = Monday, in the sprint's last week",
+});
+export type RitualDay = z.infer<typeof RitualDaySchema>;
+const cadenceField = {
+  retroEvery: z.number().int().min(1).max(6).meta({ description: "A retro every N sprints" }),
+  retroDay: RitualDaySchema,
+  sessionEvery: z
+    .number()
+    .int()
+    .min(1)
+    .max(6)
+    .meta({ description: "A sprint session (review and planning) every N sprints" }),
+  sessionDay: RitualDaySchema,
+};
+export const CadenceSettingsSchema = z
+  .object({
+    retroEvery: cadenceField.retroEvery.default(1),
+    retroDay: cadenceField.retroDay.default("last"),
+    sessionEvery: cadenceField.sessionEvery.default(1),
+    sessionDay: cadenceField.sessionDay.default("last"),
+  })
+  .meta({ id: "CadenceSettings" });
+export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;
+const DEFAULT_CADENCE: CadenceSettings = CadenceSettingsSchema.parse({});
+
 export const TeamSettingsSchema = z
   .object({
     rag: RagSettingsSchema.default(DEFAULT_RAG),
@@ -245,6 +274,7 @@ export const TeamSettingsSchema = z
     agents: AgentSettingsSchema.default(DEFAULT_AGENTS),
     members: MemberSettingsSchema.default(DEFAULT_MEMBERS),
     standup: StandupSettingsSchema.default(DEFAULT_STANDUP),
+    cadence: CadenceSettingsSchema.default(DEFAULT_CADENCE),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -266,6 +296,7 @@ export const TeamSettingsChangeSchema = z
       .optional(),
     members: z.strictObject(membersField).partial().optional(),
     standup: z.strictObject(standupField).partial().optional(),
+    cadence: z.strictObject(cadenceField).partial().optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -365,7 +396,17 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "standup",
     dropped,
   );
-  return { settings: { rag, statusLabels, planning, agents, members, standup }, dropped };
+  const cadence = lenient(
+    CadenceSettingsSchema,
+    DEFAULT_CADENCE,
+    section("cadence"),
+    "cadence",
+    dropped,
+  );
+  return {
+    settings: { rag, statusLabels, planning, agents, members, standup, cadence },
+    dropped,
+  };
 }
 
 export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;

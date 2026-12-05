@@ -32,6 +32,10 @@ export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
   off: "Not allowed",
 };
 
+/** "Every N sprints" as typed, read as a whole number from 1 to 6 (blank: 1). */
+export const everyOf = (text: string) =>
+  Math.min(6, Math.max(1, Math.round(Number(text.trim()) || 1)));
+
 /** "a, b , c" → ["a", "b", "c"]: labels can contain spaces but not commas. */
 export const splitLabels = (text: string) =>
   text
@@ -66,6 +70,12 @@ export function TeamSettingsDialog({
   );
   const [agents, setAgents] = useState(settings.agents);
   const [standup, setStandup] = useState(settings.standup);
+  const [cadence, setCadence] = useState(settings.cadence);
+  // As typed, so a field can be cleared and retyped; read when saving.
+  const [every, setEvery] = useState({
+    retro: String(settings.cadence.retroEvery),
+    session: String(settings.cadence.sessionEvery),
+  });
   const savedNotPeople = settings.members.notPeople.join(", ");
   const [notPeople, setNotPeople] = useState(savedNotPeople);
   const [busy, setBusy] = useState(false);
@@ -96,6 +106,11 @@ export function TeamSettingsDialog({
           spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
         },
         agents,
+        cadence: {
+          ...cadence,
+          retroEvery: everyOf(every.retro),
+          sessionEvery: everyOf(every.session),
+        },
         // An emptied prompt goes back to the default rather than being refused.
         standup: {
           ...standup,
@@ -224,6 +239,48 @@ export function TeamSettingsDialog({
                 value={spikeCap}
                 onChange={(e) => setSpikeCap(e.target.value)}
               />
+            ))}
+          </fieldset>
+          <fieldset className={GROUP}>
+            <legend className={LEGEND}>Retros and sprint sessions</legend>
+            {(
+              [
+                ["retro", "Retro"],
+                ["session", "Sprint session"],
+              ] as const
+            ).map(([k, name]) => (
+              <div key={k} className="grid grid-cols-2 gap-3">
+                {field(`${name}: every … sprints`, (fid) => (
+                  <Input
+                    id={fid}
+                    type="number"
+                    min={1}
+                    max={6}
+                    value={every[k]}
+                    onChange={(e) => setEvery({ ...every, [k]: e.target.value })}
+                  />
+                ))}
+                {field(`${name}: on`, (fid) => (
+                  <select
+                    id={fid}
+                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                    value={String(cadence[`${k}Day`])}
+                    onChange={(e) =>
+                      setCadence({
+                        ...cadence,
+                        [`${k}Day`]: e.target.value === "last" ? "last" : Number(e.target.value),
+                      })
+                    }
+                  >
+                    <option value="last">The sprint's last day</option>
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                      <option key={d} value={i}>
+                        {d} of the sprint's last week
+                      </option>
+                    ))}
+                  </select>
+                ))}
+              </div>
             ))}
           </fieldset>
           <fieldset className={GROUP}>

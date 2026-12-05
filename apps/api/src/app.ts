@@ -23,6 +23,7 @@ import { registerEditionRoutes } from "./gitlab/edition.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
+import { registerCadenceRoutes } from "./team/cadence.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
 import {
@@ -267,6 +268,7 @@ export function createApp(deps: AppDeps) {
   registerHealthRoutes(app, teamDeps);
   registerPlanningRoutes(app, teamDeps, deps.now);
   registerSessionRoutes(app, teamDeps, deps.now);
+  registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPushRoutes(app, { availability: deps.availability ?? null, push: deps.push ?? null });
   registerRetroRoutes(
     app,

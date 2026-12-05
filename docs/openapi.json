@@ -1691,6 +1691,9 @@
           },
           "standup": {
             "$ref": "#/components/schemas/StandupSettings"
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/CadenceSettings"
           }
         }
       },
@@ -2052,6 +2055,54 @@
           false,
           false
         ]
+      },
+      "CadenceSettings": {
+        "type": "object",
+        "properties": {
+          "retroEvery": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6,
+            "default": 1,
+            "description": "A retro every N sprints"
+          },
+          "retroDay": {
+            "$ref": "#/components/schemas/RitualDay"
+          },
+          "sessionEvery": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6,
+            "default": 1,
+            "description": "A sprint session (review and planning) every N sprints"
+          },
+          "sessionDay": {
+            "$ref": "#/components/schemas/RitualDay"
+          }
+        },
+        "default": {
+          "retroEvery": 1,
+          "retroDay": "last",
+          "sessionEvery": 1,
+          "sessionDay": "last"
+        }
+      },
+      "RitualDay": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "last"
+            ]
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        ],
+        "default": "last",
+        "description": "\"last\" (the sprint's last day) or a weekday, 0 = Monday, in the sprint's last week"
       },
       "RagLevel": {
         "type": "string",
@@ -2556,6 +2607,30 @@
               "requireHelpOnRed": {
                 "type": "boolean",
                 "description": "Whether a red standup must say what would help before it's posted"
+              }
+            },
+            "additionalProperties": false
+          },
+          "cadence": {
+            "type": "object",
+            "properties": {
+              "retroEvery": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "A retro every N sprints"
+              },
+              "retroDay": {
+                "$ref": "#/components/schemas/RitualDay"
+              },
+              "sessionEvery": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "A sprint session (review and planning) every N sprints"
+              },
+              "sessionDay": {
+                "$ref": "#/components/schemas/RitualDay"
               }
             },
             "additionalProperties": false
@@ -3568,6 +3643,89 @@
         },
         "required": [
           "results"
+        ]
+      },
+      "NextRituals": {
+        "type": "object",
+        "properties": {
+          "retro": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "every": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "milestone",
+              "date",
+              "every"
+            ],
+            "description": "Null when no sprint is planned"
+          },
+          "session": {
+            "$ref": "#/components/schemas/NextRitual"
+          }
+        },
+        "required": [
+          "retro",
+          "session"
+        ]
+      },
+      "NextRitual": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "milestone": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "every": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "milestone",
+          "date",
+          "every"
         ]
       },
       "PushStatus": {
@@ -8616,6 +8774,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rituals/next": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "When the next retro and sprint session are due, by the team's cadence (#133)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The next retro and session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextRituals"
                 }
               }
             }

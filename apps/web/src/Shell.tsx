@@ -29,6 +29,11 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+const DAY_NAME = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** "every sprint, on its last day", "every 2 sprints, Thu of its last week". */
+const ritualCadence = (every: number, day: "last" | number) =>
+  `${every === 1 ? "every sprint" : `every ${every} sprints`}, ${day === "last" ? "on its last day" : `${DAY_NAME[day]} of its last week`}`;
+
 const AGENT_KIND_PLURAL: Record<DraftKind, string> = {
   chat_post: "chat posts",
   ticket_comment: "ticket comments",
@@ -68,6 +73,14 @@ export function ruleRows(s: TeamSettings): { name: string; value: string }[] {
     {
       name: "Standups",
       value: `${describeDays(s.standup.days)}${s.standup.time ? ` at ${s.standup.time}` : ""}${s.standup.timeZone ? ` (${s.standup.timeZone})` : ""}, ${s.standup.mode === "meeting" ? "a meeting" : "async"}`,
+    },
+    {
+      name: "Retros",
+      value: ritualCadence(s.cadence.retroEvery, s.cadence.retroDay),
+    },
+    {
+      name: "Sprint sessions",
+      value: ritualCadence(s.cadence.sessionEvery, s.cadence.sessionDay),
     },
     {
       name: "Standups on tickets",

@@ -28,6 +28,13 @@ import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
 
+/** Whether a milestone is the group's own, not an ancestor's (a parent group's release). */
+export function ownMilestone(m: { webUrl: string | null }, groupPath: string): boolean {
+  if (!m.webUrl) return true;
+  const path = /\/groups\/(.+)\/-\/milestones\/\d+$/.exec(new URL(m.webUrl).pathname)?.[1];
+  return !path || path.toLowerCase() === groupPath.toLowerCase();
+}
+
 const query = z.object({
   group: groupParam,
   milestone: z.string().min(1).meta({
@@ -97,11 +104,7 @@ async function carriedOver(
   const start = milestone.startDate;
   if (!start) return { refs, open };
   // Only the team's own milestones: a parent group's release isn't the last sprint.
-  const own = (m: { webUrl: string | null }) => {
-    if (!m.webUrl) return true;
-    const path = /\/groups\/(.+)\/-\/milestones\/\d+$/.exec(new URL(m.webUrl).pathname)?.[1];
-    return !path || path.toLowerCase() === team.group.path.toLowerCase();
-  };
+  const own = (m: { webUrl: string | null }) => ownMilestone(m, team.group.path);
   try {
     const all = (await deps.sprints.milestones(session, team.group.path)).data;
     const previous = all
