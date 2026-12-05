@@ -961,13 +961,14 @@ export function registerStandupRoutes(
       const mine = entries.filter((e) => members.has(e.gitlabUserId));
       // Yours, written ahead (#214, #253): only you see them, each until its day.
       const aheads = await stored(availability.store.aheadsOf(team.group.id, me.gitlabUserId));
-      const aheadDays = await aheadDaysFor(
-        availability,
-        team,
-        me.gitlabUserId,
-        day,
-        settings.standup.days,
-      );
+      // Judged from today where it'll be posted, as the PUT judges it (#253): the team's
+      // time zone, else yours. Never today or earlier by yours, which the PUT refuses.
+      const aheadToday = settings.standup.timeZone
+        ? (todayIn(settings.standup.timeZone, clock()) ?? day)
+        : day;
+      const aheadDays = (
+        await aheadDaysFor(availability, team, me.gitlabUserId, aheadToday, settings.standup.days)
+      ).filter((d) => d > day);
       const shown = (a: StoredAhead) => ({
         date: a.date,
         milestone: a.milestone,
@@ -1509,7 +1510,7 @@ export function registerStandupRoutes(
     const { group, date, tz } = c.req.valid("query");
     const input = c.req.valid("json");
     // Today: yours, when you say where you are; otherwise a date it is somewhere now. Or
-    // ahead, for your next standup day (#214); never an earlier day.
+    // ahead, for any of your standup days in the next two weeks (#214, #253); never earlier.
     const now = clock();
     const yours = tz ? todayIn(tz, now) : null;
     if (tz && !yours) {
@@ -1521,7 +1522,8 @@ export function registerStandupRoutes(
       return c.json(
         {
           error: "invalid_request",
-          message: "Standups can be posted for today, or written ahead for your next standup day",
+          message:
+            "Standups can be posted for today, or written ahead for any of your standup days in the next two weeks",
         },
         400,
       );
@@ -1662,7 +1664,7 @@ export function registerStandupRoutes(
   });
 }
 
-/** How far ahead to look for someone's next standup day (#214). */
+/** How far ahead someone can write their standup (#214, #253): their standup days in this many days. */
 const AHEAD_DAYS = 14;
 
 /** Where "today" is judged for writing and posting ahead (#214): the team's, else the author's. */

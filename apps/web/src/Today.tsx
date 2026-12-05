@@ -433,6 +433,8 @@ export function TodayPage({
   const setEditingAhead = (v: boolean) => {
     setEditingAheadState(v);
     if (v) setAheadSignal((n) => n + 1);
+    // Done or cancelled: back to your next standup day, here and on the Standup page.
+    else setAheadPick(null);
   };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
@@ -446,8 +448,12 @@ export function TodayPage({
   });
   const aheadDays = feed?.me.aheadDays ?? [];
   const aheads = feed?.me.aheads ?? [];
+  // Kept while you write, even if it stops being one of your days (time off added, say):
+  // saving then says why, instead of the form switching days and dropping your draft.
   const aheadDay =
-    aheadPick && aheadDays.includes(aheadPick) ? aheadPick : (feed?.me.nextDay ?? null);
+    aheadPick && (editingAhead || aheadDays.includes(aheadPick))
+      ? aheadPick
+      : (feed?.me.nextDay ?? null);
   // Prefilled for the day it was written for, while that's still one of your standup days;
   // if it isn't any more (time off since), its line says so and it can be deleted (#214).
   const aheadFor = aheads.find((a) => a.date === aheadDay) ?? null;
@@ -626,6 +632,8 @@ export function TodayPage({
                 <AheadLine
                   aheads={aheads}
                   days={aheadDays}
+                  today={today}
+                  todayIsStandupDay={standupState !== "not_due"}
                   group={group}
                   onWrite={(date) => {
                     setAheadPick(date);
@@ -691,7 +699,7 @@ export function TodayPage({
                 myId={myId}
                 context={context}
                 existing={aheadExisting}
-                ahead={{ share: aheadFor?.share ?? null }}
+                ahead={{ share: aheadFor?.share ?? null, next: aheadDay === feed.me.nextDay }}
                 onPosted={() => {
                   loadFeed();
                   setEditingAhead(false);
@@ -1035,6 +1043,8 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
 function AheadLine({
   aheads,
   days,
+  today,
+  todayIsStandupDay,
   group,
   onWrite,
   onDeleted,
@@ -1043,6 +1053,9 @@ function AheadLine({
   aheads: readonly StandupAhead[];
   /** Your standup days in the next two weeks: the days you can write for (#253). */
   days: readonly string[];
+  today: string;
+  /** Today is one of your working standup days: one written for today still posts. */
+  todayIsStandupDay: boolean;
   group: string;
   onWrite: (date: string) => void;
   onDeleted: () => void;
@@ -1057,7 +1070,7 @@ function AheadLine({
         <AheadRow
           key={a.date}
           ahead={a}
-          standupDay={days.includes(a.date)}
+          standupDay={days.includes(a.date) || (a.date === today && todayIsStandupDay)}
           group={group}
           onEdit={() => onWrite(a.date)}
           onDeleted={onDeleted}
@@ -1252,10 +1265,10 @@ function StandupForm({
   ahead = null,
 }: {
   /**
-   * Written ahead for your next standup day (#214): `today` is that day; what it shares is
-   * kept until it posts.
+   * Written ahead for one of your standup days (#214, #253): `today` is that day; what it
+   * shares is kept until it posts. `next`: it's your next standup day.
    */
-  ahead?: { share: { chat: boolean; comment: boolean } | null } | null;
+  ahead?: { share: { chat: boolean; comment: boolean } | null; next?: boolean } | null;
   /** Opens the form each time it changes (someone asked to edit or post). */
   openSignal?: number;
   /** Folded by its own Hide (Today then stops editing). */
@@ -1297,7 +1310,9 @@ function StandupForm({
   const folded = ahead
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
-      : `For ${longDay(today)}, your next standup day`
+      : ahead.next
+        ? `For ${longDay(today)}, your next standup day`
+        : `For ${longDay(today)}`
     : existing
       ? existing.notWorking
         ? "Marked not working today"
