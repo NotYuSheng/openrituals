@@ -67,7 +67,8 @@ describe("roadmap lane extras", () => {
       }),
     ]);
     // Each in its type's look (#150).
-    expect(off.get("@alex")?.map((o) => o.type?.id)).toEqual(["exam", "leave"]);
+    // Found among the team's types (a stand-in would have the plain "?" mark).
+    expect(off.get("@alex")?.map((o) => o.type.mark)).toEqual(["E", "L"]);
     expect(off.size).toBe(1);
   });
 

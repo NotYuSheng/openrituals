@@ -48,9 +48,6 @@ const CHIP: Record<Status, string> = {
   done: "bg-ok-soft text-ok-ink",
 };
 
-/** Hatched, as drafted, for time off on a person's lane. */
-const HATCH =
-  "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2";
 const TAIL =
   "bg-[repeating-linear-gradient(135deg,#fbd9c4_0_6px,#fdf1ea_6px_12px)] border border-[#e7a57f]";
 
@@ -65,7 +62,7 @@ export interface LaneOff {
   /** For screen readers: "2026-12-02" or "2026-12-02 to 2026-12-04". */
   dates: string;
   /** Its type, drawn in the type's look as on Availability (#150). */
-  type?: TimeOffType;
+  type: TimeOffType;
 }
 
 /** A lane's capacity line ("10 d available · ~15 d estimated · 2 d logged"). */
@@ -336,16 +333,16 @@ export function Roadmap({
                       title={`${o.label}: ${o.dates}`}
                       className={cn(
                         "mx-0.5 my-px flex h-6 items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-semibold whitespace-nowrap",
-                        !o.type && HATCH,
                       )}
                       style={{
                         gridColumn: `${o.startCol} / ${o.endCol}`,
                         gridRow: o.row,
                         // The type's fill behind the words; its pattern and mark in the swatch.
-                        ...(o.type && labelStyle(o.type)),
+                        ...labelStyle(o.type),
                       }}
                     >
-                      {o.type && <TypeSwatch type={o.type} />}
+                      {/* A one-column bar is too narrow for the swatch: its fill and label suffice. */}
+                      {o.endCol - o.startCol > 1 && <TypeSwatch type={o.type} />}
                       {o.label}
                       <span className="sr-only">, {o.dates}</span>
                     </div>
@@ -449,12 +446,18 @@ export function Roadmap({
               ...new Map(
                 [...offByLane.values()]
                   .flat()
-                  .flatMap((x) => (x.type ? [[x.type.id, x.type] as const] : [])),
+                  // By look: removed types all share the plain stand-in, listed once.
+                  .flatMap((x) => [
+                    [
+                      `${x.type.name}|${x.type.mark}|${x.type.colour}|${x.type.pattern}`,
+                      x.type,
+                    ] as const,
+                  ]),
               ).values(),
             ].map((t) => (
-              <span key={t.id} className="flex items-center gap-1.5">
+              <span key={`${t.name}|${t.mark}`} className="flex items-center gap-1.5">
                 <TypeSwatch type={t} />
-                Time off: {t.name}
+                {t.name === "Time off" ? "Time off" : `Time off: ${t.name}`}
               </span>
             ))}
           <span className="flex items-center gap-1.5">
