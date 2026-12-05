@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
+import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { reactionGroups } from "./StandupReactions.js";
 import { LinkedText, RefTextarea, type refContext } from "./StandupRefs.js";
 import { deleteReply, useConversation } from "./StandupResponses.js";
@@ -146,11 +147,13 @@ function useSave(onSaved: () => void) {
 function UpdateEditor({
   entry,
   group,
+  ctx,
   onDone,
   onSaved,
 }: {
   entry: Entry;
   group: string;
+  ctx: Ctx;
   onDone: () => void;
   onSaved: () => void;
 }) {
@@ -158,11 +161,13 @@ function UpdateEditor({
   const [done, setDone] = useState(entry.done);
   const [next, setNext] = useState(entry.next);
   const [blockers, setBlockers] = useState(entry.blockers);
+  const [notes, setNotes] = useState(entry.notes);
   const { busy, error, save } = useSave(onSaved);
   const fields: [string, string, (v: string) => void][] = [
     ["Done since last update", done, setDone],
     ["Doing next", next, setNext],
     [helpLabel(entry.rag), blockers, setBlockers],
+    ["Notes (optional)", notes, setNotes],
   ];
   return (
     <form
@@ -173,23 +178,28 @@ function UpdateEditor({
           send(
             "PATCH",
             `/api/v1/standups/mine/text?${new URLSearchParams({ group, date: entry.date })}`,
-            { done, next, blockers },
+            { done, next, blockers, notes },
           ).then((v) => StandupSchema.parse(v)),
         ).then((ok) => ok && onDone());
       }}
     >
+      <p className="-mb-1 text-sm text-muted-foreground">{MARKDOWN_HINT}</p>
       {fields.map(([label, value, set], i) => (
         <div key={label} className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-${i}`} className="font-semibold">
             {label}
           </Label>
-          <RefTextarea
-            id={`${id}-${i}`}
-            value={value}
-            onChange={set}
-            choices={[]}
-            groupPath={group}
-          />
+          <WritePreview value={value} ctx={ctx} label={label}>
+            <RefTextarea
+              id={`${id}-${i}`}
+              value={value}
+              onChange={set}
+              choices={[]}
+              groupPath={group}
+              // Notes take more than the three fields (#179).
+              maxLength={i === 3 ? 5000 : 2000}
+            />
+          </WritePreview>
         </div>
       ))}
       {error && (
@@ -213,11 +223,13 @@ function UpdateEditor({
 function ReplyEditor({
   reply,
   group,
+  ctx,
   onDone,
   onSaved,
 }: {
   reply: StandupResponse;
   group: string;
+  ctx: Ctx;
   onDone: () => void;
   onSaved: () => void;
 }) {
@@ -242,13 +254,15 @@ function ReplyEditor({
       <Label htmlFor={id} className="sr-only">
         Your reply
       </Label>
-      <Textarea
-        id={id}
-        value={text}
-        maxLength={1000}
-        rows={3}
-        onChange={(e) => setText(e.target.value)}
-      />
+      <WritePreview value={text} ctx={ctx} label="Your reply">
+        <Textarea
+          id={id}
+          value={text}
+          maxLength={1000}
+          rows={3}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </WritePreview>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
           {error}
@@ -299,6 +313,7 @@ export function UpdateThread({
       ["Done", entry.done],
       ["Next", entry.next],
       [helpLabel(entry.rag), entry.blockers],
+      ["Notes", entry.notes],
     ] as const
   ).filter(([, t]) => t);
 
@@ -344,6 +359,7 @@ export function UpdateThread({
               <UpdateEditor
                 entry={entry}
                 group={group}
+                ctx={ctx}
                 onDone={() => setEditing(null)}
                 onSaved={onChanged}
               />
@@ -358,8 +374,8 @@ export function UpdateThread({
                   {fields.map(([label, t]) => (
                     <div key={label}>
                       <dt className="font-semibold">{label}</dt>
-                      <dd className="whitespace-pre-line text-ink-2">
-                        <LinkedText text={t} ctx={ctx} />
+                      <dd className="text-ink-2">
+                        <Markdown text={t} ctx={ctx} />
                       </dd>
                     </div>
                   ))}
@@ -428,13 +444,12 @@ export function UpdateThread({
                   <ReplyEditor
                     reply={r}
                     group={group}
+                    ctx={ctx}
                     onDone={() => setEditing(null)}
                     onSaved={onChanged}
                   />
                 ) : (
-                  <p className="whitespace-pre-line text-ink-2">
-                    <LinkedText text={r.text} ctx={ctx} />
-                  </p>
+                  <Markdown text={r.text} ctx={ctx} className="text-ink-2" />
                 )}
               </ThreadCard>
             </li>
@@ -463,14 +478,20 @@ export function UpdateThread({
           <Label id={`${id}-comment`} htmlFor={`${id}-text`} className="font-semibold">
             {c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
           </Label>
-          <Textarea
-            id={`${id}-text`}
+          <WritePreview
             value={text}
-            maxLength={1000}
-            rows={3}
-            placeholder="#12 and !34 link to GitLab; @name asks someone"
-            onChange={(e) => setText(e.target.value)}
-          />
+            ctx={ctx}
+            label={c.mine ? "Add a comment" : `Reply to ${data.person.name}`}
+          >
+            <Textarea
+              id={`${id}-text`}
+              value={text}
+              maxLength={1000}
+              rows={3}
+              placeholder="#12 and !34 link to GitLab; @name asks someone. Markdown works."
+              onChange={(e) => setText(e.target.value)}
+            />
+          </WritePreview>
           {c.error && (
             <p role="alert" className="text-sm text-warn-ink">
               {c.error}

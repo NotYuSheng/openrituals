@@ -120,6 +120,7 @@ describe("postedMessage", () => {
       notWorking: false,
       updatedAt: "2026-11-23T09:00:00Z",
       editedAt: null,
+      notes: "",
     };
     expect(postedMessage({ ...base, shared: { chat: null, comments: [] } })).toBe("Posted.");
     expect(
@@ -175,6 +176,7 @@ describe("standup page texts", () => {
       notWorking: false,
       updatedAt: "2026-12-01T08:10:00",
       editedAt: null,
+      notes: "",
     };
     expect(dayTag(entry, "posted", null)).toEqual({ text: "Amber · 08:10", tone: "amber" });
     expect(dayTag({ ...entry, rag: null, notWorking: true }, "posted", null).text).toBe(
@@ -275,6 +277,7 @@ describe("asks for help (#134)", () => {
     notWorking: false,
     updatedAt: `${date}T09:00:00Z`,
     editedAt: null,
+    notes: "",
   });
   const feed = (today: string, days: string[], entries: ReturnType<typeof entry>[]) => ({
     group: { id: 5, path: "my-team", name: "My Team" },
@@ -356,6 +359,7 @@ describe("responses to standups (#146)", () => {
     notWorking: false,
     updatedAt: "2026-11-24T09:00:00Z",
     editedAt: null,
+    notes: "",
   });
   const r = (
     owner: number,

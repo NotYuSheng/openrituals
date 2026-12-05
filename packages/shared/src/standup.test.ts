@@ -4,6 +4,8 @@ import {
   chatSafe,
   commentSafe,
   describeDays,
+  markdownToMrkdwn,
+  noQuickActions,
   StandupInputSchema,
   standupComment,
   standupDigest,
@@ -110,6 +112,31 @@ describe("standup messages", () => {
     expect(
       standupComment({ ...s, rag: "green", blockers: "Staging access" }, "Mon 23 Nov"),
     ).toContain("- **Blockers:** Staging access");
+  });
+
+  it("writes basic Markdown as chat formatting (#179)", () => {
+    expect(
+      markdownToMrkdwn("## Plan\n**ship** it, *soon*, ~~not~~ [docs](https://x.example/a)"),
+    ).toBe("*Plan*\n*ship* it, _soon_, ~not~ <https://x.example/a|docs>");
+    expect(markdownToMrkdwn("~2h on it")).toBe("~2h on it");
+    // Only web links become chat links.
+    expect(markdownToMrkdwn("[x](javascript:alert(1))")).toBe("[x](javascript:alert(1))");
+  });
+
+  it("escapes quick actions outside code only (#179)", () => {
+    expect(noQuickActions("/close\n```\n/etc/hosts\n```\n  /assign @x")).toBe(
+      "\\/close\n```\n/etc/hosts\n```\n  \\/assign @x",
+    );
+  });
+
+  it("carries the notes, as Markdown in the comment (#179)", () => {
+    const notes = "- Decided: ship Friday\n/close isn't a command here";
+    expect(standupDigest({ ...s, notes }, "Sam", "Mon 23 Nov")).toContain(
+      "Notes: - Decided: ship Friday",
+    );
+    const c = standupComment({ ...s, notes }, "Mon 23 Nov");
+    expect(c).toContain("**Notes**\n\n- Decided: ship Friday\n\\/close");
+    expect(standupComment(s, "Mon 23 Nov")).not.toContain("Notes");
   });
 
   it("defuses chat mentions and links people type", () => {

@@ -99,7 +99,10 @@ export function RefTextarea({
   groupPath,
   describedBy,
   required = false,
+  maxLength = 2000,
 }: {
+  /** The API's limit for this field (#179: notes take more). */
+  maxLength?: number;
   id: string;
   value: string;
   onChange: (v: string) => void;
@@ -208,7 +211,7 @@ export function RefTextarea({
         aria-describedby={describedBy}
         aria-required={required || undefined}
         value={value}
-        maxLength={2000}
+        maxLength={maxLength}
         rows={4}
         placeholder={placeholder}
         onChange={(e) => {

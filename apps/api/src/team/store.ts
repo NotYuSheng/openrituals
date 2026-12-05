@@ -154,7 +154,7 @@ export interface AvailabilityStore {
     groupId: number,
     gitlabUserId: number,
     date: string,
-    text: Pick<Standup, "done" | "next" | "blockers">,
+    text: Pick<Standup, "done" | "next" | "blockers" | "notes">,
   ): Promise<Standup | null>;
   /** Removes someone's own response; false when it isn't theirs or doesn't exist. */
   deleteStandupResponse(groupId: number, id: string, author: number): Promise<boolean>;
@@ -534,6 +534,7 @@ interface StandupRow {
   done: string;
   next: string;
   blockers: string;
+  notes: string;
   rag: Standup["rag"];
   not_working: boolean;
   updated_at: Date;
@@ -542,7 +543,7 @@ interface StandupRow {
 }
 
 const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done, next,
-  blockers, rag, not_working, updated_at, posted_at, edited_at`;
+  blockers, notes, rag, not_working, updated_at, posted_at, edited_at`;
 
 const fromStandupRow = (r: StandupRow): Standup => ({
   gitlabUserId: Number(r.gitlab_user_id),
@@ -552,6 +553,7 @@ const fromStandupRow = (r: StandupRow): Standup => ({
   done: r.done,
   next: r.next,
   blockers: r.blockers,
+  notes: r.notes,
   rag: r.rag,
   notWorking: r.not_working,
   updatedAt: r.updated_at.toISOString(),
@@ -989,13 +991,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const [row] = await this.sql<StandupRow[]>`
       insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
-        blockers, rag, not_working)
+        blockers, notes, rag, not_working)
       values (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
-        ${s.done}, ${s.next}, ${s.blockers}, ${s.rag}, ${s.notWorking})
+        ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking})
       on conflict (group_id, gitlab_user_id, date) do update set
         milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
-        next = excluded.next, blockers = excluded.blockers, rag = excluded.rag,
-        not_working = excluded.not_working, updated_at = now(),
+        next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
+        rag = excluded.rag, not_working = excluded.not_working, updated_at = now(),
         -- After a "not working" mark, this is the first real post, not an edit.
         posted_at = case when standups.not_working then now() else standups.posted_at end,
         edited_at = case when standups.not_working then null else now() end
@@ -1007,11 +1009,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
     groupId: number,
     gitlabUserId: number,
     date: string,
-    text: Pick<Standup, "done" | "next" | "blockers">,
+    text: Pick<Standup, "done" | "next" | "blockers" | "notes">,
   ) {
     const [row] = await this.sql<StandupRow[]>`
       update standups set done = ${text.done}, next = ${text.next}, blockers = ${text.blockers},
-        updated_at = now(), edited_at = now()
+        notes = ${text.notes ?? ""}, updated_at = now(), edited_at = now()
       where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date
       returning ${this.sql.unsafe(STANDUP_COLUMNS)}`;
     return row ? fromStandupRow(row) : null;
@@ -1737,6 +1739,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const now = new Date().toISOString();
     const saved = {
       ...s,
+      notes: s.notes ?? "",
       tickets: [...s.tickets],
       updatedAt: now,
       // After a "not working" mark, this is the first real post, not an edit.
@@ -1750,7 +1753,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     groupId: number,
     gitlabUserId: number,
     date: string,
-    text: Pick<Standup, "done" | "next" | "blockers">,
+    text: Pick<Standup, "done" | "next" | "blockers" | "notes">,
   ) {
     const s = this.#standups.get(`${groupId}:${gitlabUserId}:${date}`);
     if (!s) return null;

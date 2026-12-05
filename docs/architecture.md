@@ -261,7 +261,16 @@ of help and who has seen it as small events between them, and a comment box at t
 I'll help and Seen. Authors edit their update in place on any day (`PATCH
 /api/v1/standups/mine/text`: the text only, under the same rules as posting; due dates and
 tickets stay) and their replies (`PATCH /api/v1/standups/responses/{id}`); an edited one says
-"edited" with when, and someone an edit newly @mentions is told once. Names in Team today, the asks for you
+"edited" with when, and someone an edit newly @mentions is told once.
+
+Standups and replies are Markdown (#179): lists, bold, italics, links, inline code and code
+blocks, with #tickets, !merge requests and @people still linked (never inside code or a link).
+Raw HTML is shown as text, links open in a new tab without the page as referrer, headings show
+as bold lines and images as links, so nothing is loaded from elsewhere. Every box that takes
+Markdown has **Write** and **Preview** tabs. An update can also have **Notes**: an optional
+free-form section for anything beyond the three fields, shown after them, and carried into
+chat posts and ticket comments (where a leading `/` is escaped, so it can't run a GitLab
+quick action). Names in Team today, the asks for you
 and the notices on your update link to it.
 
 ### Assistance (an LLM)
