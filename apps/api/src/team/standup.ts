@@ -3,6 +3,8 @@ import {
   addDays,
   DEFAULT_PATTERN,
   type MergeRequestChoice,
+  NOTIFICATION_TEXT,
+  notificationRecipients,
   RECORD_DAYS,
   type RefContext,
   type Standup,
@@ -25,6 +27,7 @@ import {
   standupMarks,
   TeamIntegrationsChangeSchema,
   TeamIntegrationsSchema,
+  updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -32,7 +35,7 @@ import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
-import type { Team } from "./directory.js";
+import type { Member, Team } from "./directory.js";
 import { AGENTS_OFF, agentWrite, type DraftStore, saveDraft } from "./drafts.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
@@ -797,7 +800,10 @@ export function registerStandupRoutes(
       const saved = await stored(availability.store.addStandupResponse(team.group.id, r));
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `${input.kind} on ${input.date}`);
-      if (saved) return c.json(saved, 200);
+      if (saved) {
+        await notifyResponse(availability, team, me, saved);
+        return c.json(saved, 200);
+      }
       // Already there (help, seen or that reaction): answer with the one there is.
       const existing = (
         await stored(availability.store.standupResponses(team.group.id, input.date, input.date))
@@ -972,6 +978,7 @@ export function registerStandupRoutes(
           notWorking: input.notWorking,
         }),
       );
+      if (!saved.notWorking) await notifyMentions(availability, team, me, saved);
       // The standup's answer is what Health shows as reported for the sprint.
       // Blockers become its note; with none, a note written in Health stays.
       if (milestone && saved.rag) {
@@ -1057,4 +1064,95 @@ function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): Stand
     readReceipts: settings.standup.readReceipts,
     reactions: settings.standup.reactions,
   };
+}
+
+type Person = Pick<Member, "gitlabUserId" | "username" | "name">;
+
+/**
+ * Tells people about a new response (#173): the update's author, a reply's author for a
+ * reaction to it, others in the conversation, and anyone @mentioned. A failure here never
+ * fails the response; it's logged.
+ */
+async function notifyResponse(
+  availability: AvailabilityDeps,
+  team: Team,
+  actor: Person,
+  saved: StandupResponse,
+): Promise<void> {
+  try {
+    if (saved.kind === "seen") return;
+    const day = await stored(
+      availability.store.standupResponses(team.group.id, saved.date, saved.date),
+    );
+    const onThis = day.filter((x) => x.owner === saved.owner && x.id !== saved.id);
+    const reply = saved.on ? onThis.find((x) => x.id === saved.on) : undefined;
+    const owner = team.members.find((m) => m.gitlabUserId === saved.owner);
+    if (!owner) return;
+    const who = notificationRecipients({
+      kind: saved.kind,
+      author: actor.gitlabUserId,
+      owner: saved.owner,
+      text: saved.text,
+      replyAuthor: reply?.author ?? null,
+      earlierRepliers: [...new Set(onThis.filter((x) => x.kind === "reply").map((x) => x.author))],
+      people: team.members,
+    });
+    await stored(
+      availability.store.addNotifications(
+        [...who].map(([recipient, kind]) => ({
+          groupId: team.group.id,
+          groupPath: team.group.path,
+          recipient,
+          kind,
+          actor: { gitlabUserId: actor.gitlabUserId, name: actor.name },
+          owner: { gitlabUserId: owner.gitlabUserId, username: owner.username, name: owner.name },
+          date: saved.date,
+          responseId: saved.id,
+          onReply: Boolean(reply),
+          text: saved.text.slice(0, NOTIFICATION_TEXT),
+        })),
+      ),
+    );
+  } catch (err) {
+    console.warn("Notifications failed:", String(err));
+  }
+}
+
+/** Tells people @mentioned in an update (#173), once a day however often it's edited. */
+async function notifyMentions(
+  availability: AvailabilityDeps,
+  team: Team,
+  author: Person,
+  saved: Standup,
+): Promise<void> {
+  try {
+    const found = updateMentions(
+      [saved.done, saved.next, saved.blockers],
+      author.gitlabUserId,
+      team.members,
+    );
+    if (!found.length) return;
+    await stored(
+      availability.store.addNotifications(
+        found.map((m) => ({
+          groupId: team.group.id,
+          groupPath: team.group.path,
+          recipient: m.gitlabUserId,
+          kind: "mention" as const,
+          actor: { gitlabUserId: author.gitlabUserId, name: author.name },
+          owner: {
+            gitlabUserId: author.gitlabUserId,
+            username: author.username,
+            name: author.name,
+          },
+          date: saved.date,
+          responseId: null,
+          onReply: false,
+          text: m.text,
+        })),
+      ),
+    );
+  } catch (err) {
+    console.warn("Notifications failed:", String(err));
+  }
 }

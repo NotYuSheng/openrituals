@@ -1,5 +1,6 @@
 import { GroupsResponseSchema, type Me } from "@openrituals/shared";
 import {
+  Bell,
   CalendarDays,
   ChartGantt,
   ChevronDown,
@@ -127,11 +128,21 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   settings: Settings,
   audit: ScrollText,
   inbox: Inbox,
+  notifications: Bell,
   update: MessagesSquare,
 };
 
-/** How many drafts wait, in words for screen readers and as a number to see. */
-function PendingBadge({ n, small = false }: { n: number; small?: boolean }) {
+/** How many wait, in words for screen readers and as a number to see. */
+function PendingBadge({
+  n,
+  small = false,
+  what = ["draft waiting", "drafts waiting"],
+}: {
+  n: number;
+  small?: boolean;
+  /** Singular and plural, for screen readers. */
+  what?: [string, string];
+}) {
   return (
     <span
       className={cn(
@@ -140,7 +151,7 @@ function PendingBadge({ n, small = false }: { n: number; small?: boolean }) {
       )}
     >
       {n}
-      <span className="sr-only"> {n === 1 ? "draft" : "drafts"} waiting</span>
+      <span className="sr-only"> {n === 1 ? what[0] : what[1]}</span>
     </span>
   );
 }
@@ -151,12 +162,15 @@ function NavList({
   group,
   go,
   pending,
+  unread,
 }: {
   page: Page;
   group: string;
   go: Go;
   /** Drafts waiting for approval, for the Inbox badge. */
   pending: number;
+  /** Unread notifications (#173). */
+  unread: number;
 }) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
@@ -180,6 +194,9 @@ function NavList({
           <Icon className="size-[18px] flex-none" aria-hidden="true" />
           {PAGE_NAME[p]}
           {p === "inbox" && pending > 0 && <PendingBadge n={pending} />}
+          {p === "notifications" && unread > 0 && (
+            <PendingBadge n={unread} what={["unread", "unread"]} />
+          )}
         </PageLink>
       </li>
     );
@@ -200,7 +217,10 @@ function NavList({
           </ul>
         </div>
       ))}
-      <ul className="flex flex-col gap-0.5">{item("inbox")}</ul>
+      <ul className="flex flex-col gap-0.5">
+        {item("notifications")}
+        {item("inbox")}
+      </ul>
     </div>
   );
 }
@@ -232,6 +252,7 @@ export function Sidebar({
   onGroup,
   onSignOut,
   pending,
+  unread,
 }: {
   page: Page;
   group: string;
@@ -240,6 +261,7 @@ export function Sidebar({
   onGroup: (g: string) => void;
   onSignOut: () => void;
   pending: number;
+  unread: number;
 }) {
   const [open, setOpen] = useState(false);
   // Widening past the phone layout leaves no drawer open over the sidebar.
@@ -259,7 +281,7 @@ export function Sidebar({
           <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          <NavList page={page} group={group} go={go} pending={pending} />
+          <NavList page={page} group={group} go={go} pending={pending} unread={unread} />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <SyncStatus group={group} />
@@ -290,7 +312,7 @@ export function Sidebar({
                 className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
                 onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
               >
-                <NavList page={page} group={group} go={go} pending={pending} />
+                <NavList page={page} group={group} go={go} pending={pending} unread={unread} />
               </nav>
               <div className="border-t border-border p-3">
                 <SyncStatus group={group} />
@@ -299,6 +321,25 @@ export function Sidebar({
           </Sheet>
           <span className="min-w-0 truncate font-semibold">{PAGE_NAME[page]}</span>
           <div className="ml-auto flex items-center gap-2">
+            {/* Notifications on phones: the tab bar is full (#173). */}
+            <PageLink
+              to="notifications"
+              group={group}
+              go={go}
+              current={page === "notifications"}
+              label={`Notifications${unread ? `, ${unread} unread` : ""}`}
+              className="relative inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-muted"
+            >
+              <Bell aria-hidden="true" className="size-5" />
+              {unread > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold text-primary-foreground"
+                >
+                  {unread}
+                </span>
+              )}
+            </PageLink>
             <TeamSwitcher group={group} onChange={onGroup} />
             <AvatarMenu me={me} onSignOut={onSignOut} />
           </div>

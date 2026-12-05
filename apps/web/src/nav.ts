@@ -17,6 +17,7 @@ export type Page =
   | "settings"
   | "audit"
   | "inbox"
+  | "notifications"
   | "update";
 
 export type Section = "sprint" | "rituals" | "team";
@@ -34,6 +35,7 @@ export const PAGE_PATH: Record<Page, string> = {
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
+  notifications: "/notifications",
   update: "/rituals/standup/update",
 };
 
@@ -50,6 +52,7 @@ export const PAGE_NAME: Record<Page, string> = {
   settings: "Settings",
   audit: "Audit log",
   inbox: "Inbox",
+  notifications: "Notifications",
   update: "Standup update",
 };
 

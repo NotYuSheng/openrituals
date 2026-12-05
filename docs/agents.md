@@ -27,8 +27,8 @@ Every instance serves an MCP server at **`/mcp`** (Streamable HTTP). Its tools a
 routes, with input schemas generated from the OpenAPI spec, and each call is made with your
 token, so a tool can do exactly what the token can do: reads (your groups, sprints, sprint
 health with overdue tickets, tickets in review, availability, capacity, standups, calendar,
-next rituals, plans, drafts) and writes (post a standup, reply to one, save or commit a plan,
-add time off), where writes that reach people or GitLab become drafts by the team's rules.
+next rituals, plans, drafts, notifications) and writes (post a standup, reply to or react to
+one, save or commit a plan, add time off), where writes that reach people or GitLab become drafts by the team's rules.
 
 **Claude Code:**
 

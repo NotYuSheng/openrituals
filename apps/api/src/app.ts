@@ -38,6 +38,7 @@ import {
   registerDraftRoutes,
 } from "./team/drafts.js";
 import { registerHealthRoutes } from "./team/health.js";
+import { registerNotificationRoutes } from "./team/notifications.js";
 import { registerPlanningRoutes } from "./team/planning.js";
 import { type PushSender, registerPushRoutes } from "./team/push.js";
 import { registerRetroRoutes } from "./team/retro.js";
@@ -281,6 +282,7 @@ export function createApp(deps: AppDeps) {
   registerSessionRoutes(app, teamDeps, deps.now);
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPushRoutes(app, { availability: deps.availability ?? null, push: deps.push ?? null });
+  registerNotificationRoutes(app, { availability: deps.availability ?? null });
   registerRetroRoutes(
     app,
     {

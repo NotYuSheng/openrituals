@@ -7,6 +7,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
+import { readUpdate } from "./Notifications.js";
 import { openPage, pageHref } from "./nav.js";
 import { LinkedText } from "./StandupRefs.js";
 import { StandupResponses } from "./StandupResponses.js";
@@ -78,6 +79,13 @@ export function StandupUpdatePage({ group }: { group: string }) {
     setError(null);
     load();
   }, [load]);
+  // Opening an update reads its notifications (#173).
+  const readKey = data ? `${data.group.path}\n${data.person.gitlabUserId}\n${date}` : null;
+  useEffect(() => {
+    if (!readKey) return;
+    const [g = "", id = "", d = ""] = readKey.split("\n");
+    readUpdate(g, Number(id), d);
+  }, [readKey]);
   // Arriving here: the heading takes focus, so screen readers start at the update.
   useEffect(() => {
     if (data) heading.current?.focus();

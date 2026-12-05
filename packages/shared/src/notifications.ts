@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { mentionsIn } from "./refs.js";
+
+/**
+ * Notifications about standup conversations (#173): someone replied to, offered help on or
+ * reacted to your update (or reacted to your reply), replied in a conversation you're in, or
+ * @mentioned you.
+ */
+export const NOTIFICATION_KINDS = ["reply", "help", "reaction", "thread_reply", "mention"] as const;
+export const NotificationKindSchema = z.enum(NOTIFICATION_KINDS).meta({ id: "NotificationKind" });
+export type NotificationKind = z.infer<typeof NotificationKindSchema>;
+
+export const NotificationSchema = z
+  .object({
+    id: z.string(),
+    kind: NotificationKindSchema,
+    group: z.string().meta({ description: "The team's group path" }),
+    actor: z.object({ gitlabUserId: z.number().int(), name: z.string() }),
+    update: z
+      .object({
+        gitlabUserId: z.number().int(),
+        username: z.string(),
+        name: z.string(),
+        date: z.iso.date(),
+      })
+      .meta({ description: "The standup update it's about" }),
+    onReply: z.boolean().meta({ description: "A reaction to your reply, not to your update" }),
+    inReply: z.boolean().meta({ description: "A mention in a reply, not in the update itself" }),
+    text: z.string().meta({ description: "The reply (shortened) or the emoji; empty for help" }),
+    createdAt: z.iso.datetime({ offset: true }),
+    read: z.boolean(),
+  })
+  .meta({ id: "Notification" });
+export type Notification = z.infer<typeof NotificationSchema>;
+
+export const NotificationsSchema = z
+  .object({
+    notifications: z.array(NotificationSchema).meta({ description: "Newest first" }),
+    unread: z.number().int().meta({ description: "How many are unread, in all" }),
+  })
+  .meta({ id: "Notifications" });
+export type Notifications = z.infer<typeof NotificationsSchema>;
+
+export const NotificationsReadSchema = z
+  .object({
+    ids: z.array(z.uuid().toLowerCase()).max(200).optional(),
+    all: z.literal(true).optional(),
+    update: z
+      .object({ group: z.string().min(1), gitlabUserId: z.number().int(), date: z.iso.date() })
+      .optional()
+      .meta({ description: "Everything about one update, as when its page is opened" }),
+  })
+  .refine((r) => [r.ids, r.all, r.update].filter((x) => x !== undefined).length === 1, {
+    message: "Say which: ids, all or update",
+  })
+  .meta({ id: "NotificationsRead" });
+export type NotificationsRead = z.input<typeof NotificationsReadSchema>;
+
+/** How long a reply's text is kept in its notification. */
+export const NOTIFICATION_TEXT = 200;
+
+/**
+ * Who hears about a new response, and as what: one notification each, the most specific
+ * winning (a mention over a reply to your update over a reply in a conversation you're in).
+ * Never the person who did it, and only the team's people.
+ */
+export function notificationRecipients(input: {
+  kind: "reply" | "help" | "reaction" | "seen";
+  author: number;
+  owner: number;
+  text: string;
+  /** For a reaction on a reply: that reply's author. */
+  replyAuthor?: number | null;
+  /** Others who replied on this update before. */
+  earlierRepliers: readonly number[];
+  people: readonly { gitlabUserId: number; username: string }[];
+}): Map<number, NotificationKind> {
+  const out = new Map<number, NotificationKind>();
+  const isPerson = new Set(input.people.map((p) => p.gitlabUserId));
+  const give = (who: number, kind: NotificationKind) => {
+    if (who === input.author || !isPerson.has(who) || out.has(who)) return;
+    out.set(who, kind);
+  };
+  if (input.kind === "reply") {
+    const byName = new Map(input.people.map((p) => [p.username, p.gitlabUserId]));
+    for (const u of mentionsIn(
+      input.text,
+      input.people.map((p) => p.username),
+    )) {
+      const id = byName.get(u);
+      if (id !== undefined) give(id, "mention");
+    }
+    give(input.owner, "reply");
+    for (const r of input.earlierRepliers) give(r, "thread_reply");
+  } else if (input.kind === "help") {
+    give(input.owner, "help");
+  } else if (input.kind === "reaction") {
+    give(input.replyAuthor ?? input.owner, "reaction");
+  }
+  return out;
+}
+
+/** People @mentioned in an update, other than its author: each told once that day. */
+export function updateMentions(
+  fields: readonly string[],
+  author: number,
+  people: readonly { gitlabUserId: number; username: string }[],
+): { gitlabUserId: number; text: string }[] {
+  const out: { gitlabUserId: number; text: string }[] = [];
+  for (const p of people) {
+    if (p.gitlabUserId === author) continue;
+    const where = fields.find((f) => mentionsIn(f, [p.username]).length > 0);
+    if (where) out.push({ gitlabUserId: p.gitlabUserId, text: where.slice(0, NOTIFICATION_TEXT) });
+  }
+  return out;
+}

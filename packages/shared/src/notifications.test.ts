@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { notificationRecipients, updateMentions } from "./notifications.js";
+
+const people = [
+  { gitlabUserId: 1, username: "alex" },
+  { gitlabUserId: 2, username: "sam" },
+  { gitlabUserId: 3, username: "jordan" },
+];
+const base = { author: 3, owner: 2, text: "", earlierRepliers: [], people };
+const as = (m: Map<number, string>) => Object.fromEntries(m);
+
+describe("who hears about a response (#173)", () => {
+  it("tells the update's author about a reply, help or reaction, never yourself", () => {
+    expect(as(notificationRecipients({ ...base, kind: "reply", text: "On it" }))).toEqual({
+      2: "reply",
+    });
+    expect(as(notificationRecipients({ ...base, kind: "help" }))).toEqual({ 2: "help" });
+    expect(as(notificationRecipients({ ...base, kind: "reaction", text: "👍" }))).toEqual({
+      2: "reaction",
+    });
+    expect(as(notificationRecipients({ ...base, kind: "seen" }))).toEqual({});
+    expect(as(notificationRecipients({ ...base, owner: 3, kind: "reply", text: "x" }))).toEqual({});
+  });
+
+  it("tells a reply's author about a reaction to it", () => {
+    expect(
+      as(notificationRecipients({ ...base, kind: "reaction", text: "🙏", replyAuthor: 1 })),
+    ).toEqual({ 1: "reaction" });
+  });
+
+  it("tells others in the conversation, and mentions win", () => {
+    expect(
+      as(
+        notificationRecipients({
+          ...base,
+          kind: "reply",
+          text: "@alex can you look? cc @SAM",
+          earlierRepliers: [1, 3],
+        }),
+      ),
+    ).toEqual({ 1: "mention", 2: "mention" });
+    expect(
+      as(notificationRecipients({ ...base, kind: "reply", text: "ok", earlierRepliers: [1, 3] })),
+    ).toEqual({ 2: "reply", 1: "thread_reply" });
+  });
+
+  it("leaves out anyone who isn't one of the team's people", () => {
+    expect(
+      as(
+        notificationRecipients({
+          ...base,
+          kind: "reply",
+          text: "@bot hi",
+          earlierRepliers: [9],
+          people: [...people, { gitlabUserId: 8, username: "other" }].slice(1),
+        }),
+      ),
+    ).toEqual({ 2: "reply" });
+  });
+});
+
+describe("mentions in an update (#173)", () => {
+  it("finds each mentioned person once, with the field that mentions them", () => {
+    expect(
+      updateMentions(["Parser with @alex", "Review from @jordan and @alex", ""], 2, people),
+    ).toEqual([
+      { gitlabUserId: 1, text: "Parser with @alex" },
+      { gitlabUserId: 3, text: "Review from @jordan and @alex" },
+    ]);
+    expect(updateMentions(["Talked to @sam"], 2, people)).toEqual([]); // yourself
+  });
+});

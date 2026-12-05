@@ -44,12 +44,23 @@ export const MCP_TOOLS: ToolDef[] = [
   { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
   { name: "my_drafts", method: "get", path: "/api/v1/drafts" },
   {
+    name: "my_notifications",
+    method: "get",
+    path: "/api/v1/notifications",
+    hint: "Replies, help, reactions and mentions about your person's standups.",
+  },
+  {
     name: "post_standup",
     method: "put",
     path: "/api/v1/standups/mine",
     hint: "Sharing to chat or tickets becomes a draft for your person's approval unless the team allows this token to post at once.",
   },
-  { name: "reply_to_standup", method: "post", path: "/api/v1/standups/responses" },
+  {
+    name: "reply_to_standup",
+    method: "post",
+    path: "/api/v1/standups/responses",
+    hint: "Also help, seen and emoji reactions (on the update or, with `on`, a reply).",
+  },
   { name: "save_sprint_plan", method: "put", path: "/api/v1/plans" },
   {
     name: "commit_sprint_plan",

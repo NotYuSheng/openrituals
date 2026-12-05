@@ -1,0 +1,144 @@
+import { type Notification, NotificationsSchema } from "@openrituals/shared";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { fetchParsed, send } from "./api.js";
+import { UpdateLink } from "./StandupUpdate.js";
+
+/** Fired when notifications are read, so the badge catches up at once (#173). */
+export const NOTIFICATIONS_CHANGED = "openrituals:notifications";
+export const notificationsChanged = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
+
+/** Marks everything about one update read, as its page is opened. Quiet on failure. */
+export function readUpdate(group: string, gitlabUserId: number, date: string) {
+  void send("POST", "/api/v1/notifications/read", { update: { group, gitlabUserId, date } })
+    .then(notificationsChanged)
+    .catch(() => undefined);
+}
+
+/** What happened, as a sentence (without the actor, who comes first in bold). */
+export function notificationSentence(n: Notification, me: number): string {
+  const whose = n.update.gitlabUserId === me ? "your update" : `${n.update.name}'s update`;
+  switch (n.kind) {
+    case "reply":
+      return "replied to your update";
+    case "help":
+      return "offered to help with your update";
+    case "reaction":
+      return `reacted ${n.text} to ${n.onReply ? `your reply on ${whose}` : "your update"}`;
+    case "thread_reply":
+      return `replied on ${whose}`;
+    case "mention":
+      return n.inReply ? `mentioned you in a reply on ${whose}` : `mentioned you in ${whose}`;
+  }
+}
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+/**
+ * Notifications (#173): replies, help and reactions on your updates, replies in conversations
+ * you're in, and mentions, in every team. Opening the page reads them; this visit still shows
+ * which were new.
+ */
+export function NotificationsPage({ active, me }: { active: boolean; me: number }) {
+  const [list, setList] = useState<Notification[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const v = await fetchParsed("/api/v1/notifications?limit=50", (x) =>
+        NotificationsSchema.parse(x),
+      );
+      setList(v.notifications);
+      if (v.unread > 0) {
+        await send("POST", "/api/v1/notifications/read", { all: true });
+        notificationsChanged();
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, []);
+  // Kept mounted; fresh each time it's shown.
+  useEffect(() => {
+    if (active) void load();
+  }, [active, load]);
+
+  return (
+    <section aria-labelledby="notifications-h" className="flex flex-col gap-4 py-2">
+      <div>
+        <h2 id="notifications-h" className="text-[26px] font-bold">
+          Notifications
+        </h2>
+        <p className="text-muted-foreground">
+          Replies, offers of help and reactions on your standups, replies in conversations you're
+          in, and @mentions of you, in all your teams.
+        </p>
+      </div>
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-warn-ink">
+          {error}
+          <Button variant="outline" size="sm" className="min-h-11" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {!list && !error && <p className="text-muted-foreground">Loading…</p>}
+      {list && list.length === 0 && (
+        <p className="rounded-xl border border-border bg-card p-4 text-muted-foreground">
+          Nothing yet. When someone replies to or mentions you, it shows up here.
+        </p>
+      )}
+      {list && list.length > 0 && (
+        <ul className="flex flex-col rounded-xl border border-border bg-card">
+          {list.map((n) => (
+            <li
+              key={n.id}
+              className={cn(
+                "flex flex-col gap-1 border-b border-muted px-4 py-3 last:border-0",
+                !n.read && "bg-accent/40",
+              )}
+            >
+              <p>
+                {!n.read && (
+                  <span className="mr-2 rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">
+                    New
+                  </span>
+                )}
+                <strong>{n.actor.name}</strong> {notificationSentence(n, me)}
+              </p>
+              {n.text && n.kind !== "reaction" && (
+                <p className="line-clamp-2 whitespace-pre-line text-ink-2">{n.text}</p>
+              )}
+              <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+                <span>
+                  {when(n.createdAt)} · {n.group}
+                </span>
+                <UpdateLink
+                  group={n.group}
+                  username={n.update.username}
+                  date={n.update.date}
+                  className="inline-flex min-h-11 items-center text-primary underline"
+                >
+                  Open the update
+                  <span className="sr-only">
+                    {" "}
+                    ({n.update.gitlabUserId === me ? "yours" : `${n.update.name}'s`},{" "}
+                    {n.update.date})
+                  </span>
+                </UpdateLink>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
