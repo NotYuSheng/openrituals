@@ -320,7 +320,7 @@ async function setup(opts: { llm?: Llm } = {}) {
     sprints,
     retros: { store: new MemoryRetroStore(), bus: new MemoryRetroBus() },
     push: pushSender,
-    availability: { directory, store, fetchIcs, postWebhook },
+    availability: { directory, store, fetchIcs, postWebhook, push: pushSender },
     auth: {
       oauth,
       sessions,
@@ -4093,6 +4093,47 @@ describe("push reminders", () => {
     subscription: { endpoint, keys: { p256dh: "BKEY", auth: "AUTH" } },
     standupTime,
     timeZone,
+  });
+
+  it("pushes notifications to browsers that take them, and only those (#173)", async () => {
+    const { as, pushed } = await setup();
+    const day = "2026-11-23";
+    // Alex: notifications only; Jordan: a reminder only.
+    const alexSub = await as("alex").send("POST", P, {
+      ...sub("https://push.example.com/send/alex"),
+      standupTime: null,
+      activity: true,
+    });
+    expect(alexSub.status).toBe(200);
+    expect((await alexSub.json()).subscribed).toMatchObject({ standupTime: null, activity: true });
+    await as("jordan").send("POST", P, sub("https://push.example.com/send/jordan"));
+    // Neither: refused (unsubscribe instead).
+    expect(
+      (
+        await as("sam").send("POST", P, {
+          ...sub("https://push.example.com/send/sam"),
+          standupTime: null,
+        })
+      ).status,
+    ).toBe(400);
+    await as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
+      done: "Parser",
+      next: "Tests",
+      blockers: "Review from @alex and @jordan",
+      rag: "amber",
+    });
+    // Pushes go out in the background, after the post is answered.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pushed).toEqual([
+      {
+        endpoint: "https://push.example.com/send/alex",
+        payload: expect.objectContaining({
+          title: "Sam",
+          body: "Mentioned you in Sam's update",
+          url: `/rituals/standup/update?group=my-team&person=sam&date=${day}`,
+        }),
+      },
+    ]);
   });
 
   it("subscribes a browser to the team's standup reminder, and unsubscribes it", async () => {

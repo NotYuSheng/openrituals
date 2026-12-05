@@ -1,4 +1,12 @@
-import { type Notification, NotificationsSchema } from "@openrituals/shared";
+import {
+  fromOpenRituals,
+  type Notification,
+  NotificationsSchema,
+  notificationSentence,
+} from "@openrituals/shared";
+
+export { notificationSentence };
+
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,31 +37,6 @@ export function readUpdate(group: string, gitlabUserId: number, date: string, at
 let pending: Promise<void> = Promise.resolve();
 /** Settles once views being recorded are stored, so Team today reads them back (#182). */
 export const viewsRecorded = () => pending;
-
-/** Notices from OpenRituals itself (#183), not from a person. */
-const fromOpenRituals = (n: Notification) => n.kind === "late" || n.kind === "team_late";
-
-/** What happened, as a sentence (without the actor, who comes first in bold). */
-export function notificationSentence(n: Notification, me: number): string {
-  const whose = n.update.gitlabUserId === me ? "your update" : `${n.update.name}'s update`;
-  switch (n.kind) {
-    case "reply":
-      return "replied to your update";
-    case "help":
-      return "offered to help with your update";
-    case "reaction":
-      return `reacted ${n.text} to ${n.onReply ? `your reply on ${whose}` : "your update"}`;
-    case "thread_reply":
-      return `replied on ${whose}`;
-    case "mention":
-      return n.inReply ? `mentioned you in a reply on ${whose}` : `mentioned you in ${whose}`;
-    // From OpenRituals itself, at the team's deadline (#183).
-    case "late":
-      return `your standup isn't posted yet (${n.text.toLowerCase()})`;
-    case "team_late":
-      return `not posted yet: ${n.text}`;
-  }
-}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", {

@@ -3925,20 +3925,28 @@
             ],
             "properties": {
               "standupTime": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                "description": "Local time, HH:MM",
+                "description": "The reminder's time; null for none",
                 "example": "09:30"
               },
               "timeZone": {
                 "type": "string"
+              },
+              "activity": {
+                "type": "boolean",
+                "default": false,
+                "description": "Whether notifications are pushed here too (#173)"
               }
             },
             "required": [
               "standupTime",
               "timeZone"
             ],
-            "description": "This browser's reminder for the team, if any"
+            "description": "This browser's push for the team, if any"
           }
         },
         "required": [
@@ -3984,9 +3992,12 @@
             ]
           },
           "standupTime": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-            "description": "Local time, HH:MM",
+            "description": "Remind me to post at this time; null for no reminder",
             "example": "09:30"
           },
           "timeZone": {
@@ -3994,6 +4005,11 @@
             "minLength": 1,
             "maxLength": 64,
             "example": "Europe/London"
+          },
+          "activity": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also push my notifications here (#173): replies, mentions, reactions, late standups"
           }
         },
         "required": [
@@ -10158,7 +10174,7 @@
         "tags": [
           "team"
         ],
-        "summary": "Remind me to post my standup, in this browser, at a time of my choosing",
+        "summary": "Push to this browser for the team: a reminder to post at a time of my choosing, and/or my notifications (#173)",
         "parameters": [
           {
             "schema": {

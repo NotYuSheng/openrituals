@@ -152,7 +152,8 @@ if (config.vapid) {
         await sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
-          { vapidDetails: { subject, publicKey, privateKey }, TTL: 3600, agent },
+          // A push service that doesn't answer in 10 s is given up on.
+          { vapidDetails: { subject, publicKey, privateKey }, TTL: 3600, agent, timeout: 10_000 },
         );
         return "sent";
       } catch (err) {
@@ -230,6 +231,13 @@ const checkMember: MemberCheck | undefined =
       }
     : undefined;
 
+// Notifications are pushed as they're made (#173), only to people still signed in somewhere
+// and still in the team (as reminders are).
+if (availability && push) {
+  availability.push = push;
+  if (checkMember) availability.pushMember = checkMember;
+}
+
 // Standup reminders: checked every minute, one run at a time; each subscription fires at
 // most once a day.
 let reminding = false;
@@ -253,7 +261,7 @@ const deadlines = availability
   ? setInterval(() => {
       if ((sql && !migrated) || !availability || deadlining) return;
       deadlining = true;
-      void noteLateStandups(availability.store, new Date())
+      void noteLateStandups(availability.store, new Date(), push, checkMember)
         .then((n) => n && console.log(`Sent ${n} late-standup notification(s)`))
         .catch((err) => console.warn("Standup deadlines failed:", String(err)))
         .finally(() => {

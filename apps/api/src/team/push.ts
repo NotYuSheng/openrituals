@@ -67,7 +67,8 @@ const subscribeRoute = createRoute({
   method: "post",
   path: "/api/v1/push/subscriptions",
   tags: ["team"],
-  summary: "Remind me to post my standup, in this browser, at a time of my choosing",
+  summary:
+    "Push to this browser for the team: a reminder to post at a time of my choosing, and/or my notifications (#173)",
   request: {
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: PushSubscribeSchema } } },
@@ -128,7 +129,9 @@ export function registerPushRoutes(
         {
           available: true,
           publicKey: push.publicKey,
-          subscribed: sub ? { standupTime: sub.standupTime, timeZone: sub.timeZone } : null,
+          subscribed: sub
+            ? { standupTime: sub.standupTime, timeZone: sub.timeZone, activity: sub.activity }
+            : null,
         },
         200,
       );
@@ -174,13 +177,18 @@ export function registerPushRoutes(
           auth: body.subscription.keys.auth,
           standupTime: body.standupTime,
           timeZone: body.timeZone,
+          activity: body.activity,
         }),
       );
       return c.json(
         {
           available: true,
           publicKey: push.publicKey,
-          subscribed: { standupTime: sub.standupTime, timeZone: sub.timeZone },
+          subscribed: {
+            standupTime: sub.standupTime,
+            timeZone: sub.timeZone,
+            activity: sub.activity,
+          },
         },
         200,
       );
@@ -274,6 +282,8 @@ export async function remindStandups(
 ): Promise<number> {
   let sent = 0;
   for (const sub of await store.allPush()) {
+    // Notifications only (#173): no reminder here.
+    if (!sub.standupTime) continue;
     const local = localNow(sub.timeZone, now);
     if (local.time < sub.standupTime || sub.lastRemindedOn === local.date) continue;
     if (!(await store.claimReminder(sub.id, local.date).catch(() => false))) continue;

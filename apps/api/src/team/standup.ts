@@ -43,6 +43,7 @@ import type { Member, Team } from "./directory.js";
 import { AGENTS_OFF, agentWrite, type DraftStore, saveDraft } from "./drafts.js";
 import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
+import { deliver } from "./notify.js";
 import {
   type AvailabilityDeps,
   errors,
@@ -1322,7 +1323,9 @@ async function notifyResponse(
     });
     const who = mentionsOnly ? new Map([...all].filter(([, k]) => k === "mention")) : all;
     await stored(
-      availability.store.addNotifications(
+      deliver(
+        availability.store,
+        availability.push,
         [...who].map(([recipient, kind]) => ({
           groupId: team.group.id,
           groupPath: team.group.path,
@@ -1335,6 +1338,7 @@ async function notifyResponse(
           onReply: Boolean(reply),
           text: clip(saved.text),
         })),
+        availability.pushMember,
       ),
     );
   } catch (err) {
@@ -1368,7 +1372,9 @@ async function notifyMentions(
     );
     if (!found.length) return;
     await stored(
-      availability.store.addNotifications(
+      deliver(
+        availability.store,
+        availability.push,
         found.map((m) => ({
           groupId: team.group.id,
           groupPath: team.group.path,
@@ -1385,6 +1391,7 @@ async function notifyMentions(
           onReply: false,
           text: m.text,
         })),
+        availability.pushMember,
       ),
     );
   } catch (err) {

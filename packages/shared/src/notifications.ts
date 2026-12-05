@@ -127,3 +127,39 @@ export function updateMentions(
   }
   return out;
 }
+
+/** Notices from OpenRituals itself (#183), not from a person. */
+export const fromOpenRituals = (n: Notification) => n.kind === "late" || n.kind === "team_late";
+
+/** What happened, as a sentence (without the actor, who comes first in bold). */
+export function notificationSentence(n: Notification, me: number): string {
+  const whose = n.update.gitlabUserId === me ? "your update" : `${n.update.name}'s update`;
+  switch (n.kind) {
+    case "reply":
+      return "replied to your update";
+    case "help":
+      return "offered to help with your update";
+    case "reaction":
+      return `reacted ${n.text} to ${n.onReply ? `your reply on ${whose}` : "your update"}`;
+    case "thread_reply":
+      return `replied on ${whose}`;
+    case "mention":
+      return n.inReply ? `mentioned you in a reply on ${whose}` : `mentioned you in ${whose}`;
+    // From OpenRituals itself, at the team's deadline (#183).
+    case "late":
+      return `your standup isn't posted yet (${n.text.toLowerCase()})`;
+    case "team_late":
+      return `not posted yet: ${n.text}`;
+  }
+}
+
+/**
+ * Where a notification leads (#173): the update's page, or for a late notice, Today (to post)
+ * or the team's standups.
+ */
+export function notificationUrl(n: Pick<Notification, "kind" | "group" | "update">): string {
+  const group = encodeURIComponent(n.group);
+  if (n.kind === "late") return `/today?group=${group}`;
+  if (n.kind === "team_late") return `/rituals/standup?group=${group}`;
+  return `/rituals/standup/update?group=${group}&person=${encodeURIComponent(n.update.username)}&date=${n.update.date}`;
+}

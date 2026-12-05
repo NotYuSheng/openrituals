@@ -22,6 +22,7 @@ import { gitlabFailure, json, unauthenticated } from "../http.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
 import { IcsError, parseIcs } from "./ics.js";
+import type { MemberCheck, PushSender } from "./push.js";
 import {
   type AvailabilityStore,
   groupScope,
@@ -38,6 +39,10 @@ export interface AvailabilityDeps {
   fetchIcs?: (url: string) => Promise<string>;
   /** Posts to a chat webhook; defaults to postWebhook, which refuses private addresses. */
   postWebhook?: (url: string, body: unknown) => Promise<void>;
+  /** Pushes notifications to browsers that take them (#173); none when push isn't set up. */
+  push?: PushSender | null;
+  /** Whether a browser's owner is still signed in and in the team; else it's unsubscribed. */
+  pushMember?: MemberCheck | undefined;
 }
 
 export const groupParam = z

@@ -38,6 +38,9 @@ export class MissingReplyError extends Error {
   }
 }
 
+/** A notification as added (#173): what was new, to push. */
+export type AddedNotification = NewNotification & { id: string; createdAt: string };
+
 /** A team's people as last seen (#183). */
 export interface Roster {
   groupId: number;
@@ -193,7 +196,9 @@ export interface AvailabilityStore {
     at: string,
   ): Promise<string>;
   /** Adds notifications (#173); one per person per response, an update's mention once a day. */
-  addNotifications(list: readonly NewNotification[]): Promise<void>;
+  addNotifications(list: readonly NewNotification[]): Promise<AddedNotification[]>;
+  /** A person's browsers that take pushed notifications for a team (#173). */
+  activityPush(userId: number, groupId: number): Promise<StoredPush[]>;
   /** Someone's notifications in every team, newest first. */
   notifications(recipient: number, limit: number): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
@@ -338,8 +343,11 @@ export interface StoredPush {
   endpoint: string;
   p256dh: string;
   auth: string;
-  standupTime: string;
+  /** The reminder's time; null when it only pushes notifications. */
+  standupTime: string | null;
   timeZone: string;
+  /** Whether notifications are pushed here too (#173). */
+  activity: boolean;
   lastRemindedOn: string | null;
 }
 
@@ -352,8 +360,9 @@ interface PushRow {
   endpoint: string;
   p256dh: string;
   auth: string;
-  standup_time: string;
+  standup_time: string | null;
   time_zone: string;
+  activity: boolean;
   last_reminded_on: string | null;
 }
 
@@ -368,6 +377,7 @@ const fromPushRow = (r: PushRow): StoredPush => ({
   auth: r.auth,
   standupTime: r.standup_time,
   timeZone: r.time_zone,
+  activity: r.activity,
   lastRemindedOn: r.last_reminded_on,
 });
 
@@ -407,7 +417,7 @@ const fromNotificationRow = (r: NotificationRow): Notification => ({
 });
 
 const PUSH_COLUMNS = `id, gitlab_user_id, group_id, group_path, scope, endpoint, p256dh, auth,
-  standup_time, time_zone, last_reminded_on::text as last_reminded_on`;
+  standup_time, time_zone, activity, last_reminded_on::text as last_reminded_on`;
 
 /** A change to a session: decisions and send-backs as changes, merged under a lock. */
 export type SessionChange = Partial<StoredSession> & {
@@ -700,13 +710,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">) {
     const [row] = await this.sql<PushRow[]>`
       insert into push_subscriptions (gitlab_user_id, group_id, group_path, scope, endpoint,
-        p256dh, auth, standup_time, time_zone)
+        p256dh, auth, standup_time, time_zone, activity)
       values (${p.gitlabUserId}, ${p.groupId}, ${p.groupPath}, ${p.scope}, ${p.endpoint},
-        ${p.p256dh}, ${p.auth}, ${p.standupTime}, ${p.timeZone})
+        ${p.p256dh}, ${p.auth}, ${p.standupTime}, ${p.timeZone}, ${p.activity ?? false})
       on conflict (endpoint, group_id) do update set gitlab_user_id = excluded.gitlab_user_id,
         group_path = excluded.group_path, scope = excluded.scope, p256dh = excluded.p256dh,
         auth = excluded.auth, standup_time = excluded.standup_time,
-        time_zone = excluded.time_zone,
+        time_zone = excluded.time_zone, activity = excluded.activity,
         -- A new time or zone may fall later today; the same one keeps today's reminder done.
         last_reminded_on = case
           when push_subscriptions.standup_time = excluded.standup_time
@@ -1010,10 +1020,18 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return (row as { viewed_at: Date }).viewed_at.toISOString();
   }
 
+  async activityPush(userId: number, groupId: number) {
+    const rows = await this.sql<PushRow[]>`
+      select ${this.sql.unsafe(PUSH_COLUMNS)} from push_subscriptions
+      where gitlab_user_id = ${userId} and group_id = ${groupId} and activity`;
+    return rows.map(fromPushRow);
+  }
+
   async addNotifications(list: readonly NewNotification[]) {
+    const added: AddedNotification[] = [];
     for (const n of list) {
       // A response deleted meanwhile takes its notifications with it, so none to add.
-      await this.sql`
+      const [row] = await this.sql<{ id: string; created_at: Date }[]>`
         insert into notifications (group_id, group_path, recipient_id, kind, actor_id, actor_name,
           owner_id, owner_username, owner_name, date, response_id, on_reply, text)
         select ${n.groupId}, ${n.groupPath}, ${n.recipient}, ${n.kind}, ${n.actor.gitlabUserId},
@@ -1021,8 +1039,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
           ${n.date}::date, ${n.responseId}::uuid, ${n.onReply}, ${n.text}
         where ${n.responseId}::uuid is null
           or exists (select 1 from standup_responses where id = ${n.responseId}::uuid)
-        on conflict do nothing`;
+        on conflict do nothing
+        returning id, created_at`;
+      if (row) added.push({ ...n, id: row.id, createdAt: row.created_at.toISOString() });
     }
+    return added;
   }
 
   async dropUpdateMentions(groupId: number, owner: number, date: string, keep: readonly number[]) {
@@ -1737,7 +1758,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     this.#views.set(key, kept);
     return kept;
   }
+  async activityPush(userId: number, groupId: number) {
+    return [...this.#push.values()]
+      .filter((p) => p.gitlabUserId === userId && p.groupId === groupId && p.activity)
+      .map((p) => ({ ...p }));
+  }
   async addNotifications(list: readonly NewNotification[]) {
+    const added: AddedNotification[] = [];
     for (const n of list) {
       if (n.responseId && !this.#responses.some((r) => r.id === n.responseId)) continue;
       const dupe = this.#notifications.some(
@@ -1756,8 +1783,11 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       const last = this.#notifications.at(-1)?.createdAt;
       const now = new Date().toISOString();
       const createdAt = last && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
-      this.#notifications.push({ ...n, id: crypto.randomUUID(), createdAt, read: false });
+      const id = crypto.randomUUID();
+      this.#notifications.push({ ...n, id, createdAt, read: false });
+      added.push({ ...n, id, createdAt });
     }
+    return added;
   }
   async notifications(recipient: number, limit: number) {
     return this.#notifications
