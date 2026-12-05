@@ -13,7 +13,11 @@ describe("api", () => {
       gitlabUrl: "https://gitlab.example.com",
       signIn: { gitlab: false, scopes: [] },
       defaultGroup: null,
+      outsideAvatars: true,
     });
+    // An instance can keep to GitLab's own pictures (#212).
+    const off = await createApp({ ...base, outsideAvatars: false }).request("/api/v1/meta");
+    expect((await off.json()).outsideAvatars).toBe(false);
   });
 
   it("reports health without a database", async () => {

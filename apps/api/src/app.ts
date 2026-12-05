@@ -63,6 +63,8 @@ export interface AppDeps {
   gitlab?: GitLabClient;
   /** Group the web app opens by default. */
   defaultGroup?: string | null;
+  /** People's pictures from outside GitLab (#212); false shows initials instead. */
+  outsideAvatars?: boolean;
   fetch?: typeof fetch;
   /** Sends push reminders; absent when no VAPID keys are configured. */
   push?: PushSender;
@@ -201,6 +203,7 @@ export function createApp(deps: AppDeps) {
           scopes: auth ? auth.oauth.config.scopes.split(/\s+/).filter(Boolean) : [],
         },
         defaultGroup: deps.defaultGroup ?? null,
+        outsideAvatars: deps.outsideAvatars ?? true,
       },
       200,
     ),

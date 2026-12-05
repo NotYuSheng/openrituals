@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Avatar } from "./Avatar.js";
 import {
   type Bar,
   buildRoadmap,
@@ -71,19 +72,8 @@ export interface LaneCapacity {
   over: boolean;
 }
 
-function Avatar({ person }: { person: Person | null }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-2 text-xs font-bold text-white"
-    >
-      {person?.avatarUrl ? (
-        <img src={person.avatarUrl} alt="" className="size-full object-cover" />
-      ) : (
-        person?.name?.[0] || "?"
-      )}
-    </span>
-  );
+function LaneAvatar({ person }: { person: Person | null }) {
+  return <Avatar name={person?.name || "?"} url={person?.avatarUrl ?? null} size={28} />;
 }
 
 function barMeta(bar: Bar): { text: string; late: boolean } {
@@ -303,7 +293,7 @@ export function Roadmap({
                   className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2 text-sm"
                   style={{ width: LABEL_W }}
                 >
-                  {lane.person !== undefined && <Avatar person={lane.person} />}
+                  {lane.person !== undefined && <LaneAvatar person={lane.person} />}
                   <span className="font-bold">{lane.title}</span>
                   {lane.person && (
                     <span className="font-normal text-muted-foreground">
@@ -692,7 +682,7 @@ export function RoadmapList({
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
-            {lane.person !== undefined && <Avatar person={lane.person} />}
+            {lane.person !== undefined && <LaneAvatar person={lane.person} />}
             {lane.title}
             <span className="ml-auto text-sm font-normal text-muted-foreground">
               {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}

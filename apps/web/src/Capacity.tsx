@@ -5,6 +5,7 @@ import {
   toDays,
 } from "@openrituals/shared";
 import { useEffect, useRef, useState } from "react";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { localToday } from "./Roadmap.js";
 
@@ -109,6 +110,12 @@ export function CapacitySection({
               return (
                 <tr key={p.username}>
                   <th scope="row">
+                    <Avatar
+                      name={p.name}
+                      url={p.avatarUrl}
+                      size={24}
+                      className="mr-2 align-middle"
+                    />
                     {p.name}
                     {!p.inGroup && (
                       <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-ink-2">

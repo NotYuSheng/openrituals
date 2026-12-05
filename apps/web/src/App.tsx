@@ -7,10 +7,11 @@ import {
   MetaSchema,
   NotificationsSchema,
 } from "@openrituals/shared";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sidebar, TabBar } from "./AppShell.js";
 import { AuditPage } from "./Audit.js";
+import { AvatarPolicyContext } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
 import { HealthPage } from "./Health.js";
@@ -200,6 +201,14 @@ export function App() {
   );
 
   const signedIn = meta.kind === "ok" && me.kind === "ok" && me.value ? me.value : null;
+  // Which people's pictures show (#212): the instance may keep to GitLab's own.
+  const avatarPolicy = useMemo(
+    () => ({
+      gitlabUrl: meta.kind === "ok" ? meta.value.gitlabUrl : null,
+      outside: meta.kind === "ok" ? meta.value.outsideAvatars : true,
+    }),
+    [meta],
+  );
   const [pending, refreshPending] = usePendingDrafts(Boolean(signedIn));
   const unread = useUnreadNotifications(Boolean(signedIn));
   // Signed out, or we can't tell: the sign-in card says which, with a next step.
@@ -275,7 +284,7 @@ export function App() {
   };
 
   return (
-    <>
+    <AvatarPolicyContext.Provider value={avatarPolicy}>
       <a
         href="#main"
         onClick={(e) => {
@@ -345,6 +354,6 @@ export function App() {
         </main>
       </div>
       {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
-    </>
+    </AvatarPolicyContext.Provider>
   );
 }

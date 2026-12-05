@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
@@ -442,16 +443,7 @@ function People({
             className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
           >
             <div className="flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="inline-flex size-10 items-center justify-center overflow-hidden rounded-full bg-ink-2 font-bold text-white"
-              >
-                {p.avatarUrl ? (
-                  <img src={p.avatarUrl} alt="" className="size-full object-cover" />
-                ) : (
-                  p.name.slice(0, 1).toUpperCase()
-                )}
-              </span>
+              <Avatar name={p.name} url={p.avatarUrl} size={40} />
               <div className="flex flex-col">
                 <h3 className="text-[17px] font-bold">{p.name}</h3>
                 <span className="text-muted-foreground">

@@ -160,6 +160,7 @@ async function loadPlanning(
       return {
         username: p.username,
         name: p.name,
+        avatarUrl: p.avatarUrl,
         availableDays: p.availableDays,
         // Half days count as half: Friday mornings make 4.5 days a week.
         daysPerWeek: pattern.reduce<number>((a, d) => a + d, 0),

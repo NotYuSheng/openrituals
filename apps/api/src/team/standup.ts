@@ -1084,6 +1084,7 @@ export function registerStandupRoutes(
             gitlabUserId: m.gitlabUserId,
             username: m.username,
             name: m.name,
+            avatarUrl: m.avatarUrl,
           })),
           loadedAt,
           // What references link against, as Team today has it; links are a help, so a
@@ -1794,7 +1795,7 @@ function conversationOf(settings: Awaited<ReturnType<typeof settingsOf>>): Stand
   };
 }
 
-type Person = Pick<Member, "gitlabUserId" | "username" | "name">;
+type Person = Pick<Member, "gitlabUserId" | "username" | "name" | "avatarUrl">;
 
 /**
  * Tells people about a new response (#173): the update's author, a reply's author for a
@@ -1838,7 +1839,7 @@ async function notifyResponse(
           groupPath: team.group.path,
           recipient,
           kind,
-          actor: { gitlabUserId: actor.gitlabUserId, name: actor.name },
+          actor: { gitlabUserId: actor.gitlabUserId, name: actor.name, avatarUrl: actor.avatarUrl },
           owner: { gitlabUserId: owner.gitlabUserId, username: owner.username, name: owner.name },
           date: saved.date,
           responseId: saved.id,
@@ -1887,7 +1888,11 @@ async function notifyMentions(
           groupPath: team.group.path,
           recipient: m.gitlabUserId,
           kind: "mention" as const,
-          actor: { gitlabUserId: author.gitlabUserId, name: author.name },
+          actor: {
+            gitlabUserId: author.gitlabUserId,
+            name: author.name,
+            avatarUrl: author.avatarUrl,
+          },
           owner: {
             gitlabUserId: author.gitlabUserId,
             username: author.username,

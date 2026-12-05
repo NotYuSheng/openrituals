@@ -73,6 +73,11 @@ export const PlanLoadSchema = z
   .object({
     username: z.string(),
     name: z.string(),
+    avatarUrl: z
+      .string()
+      .nullable()
+      .default(null)
+      .meta({ description: "Their GitLab picture (#212)" }),
     availableDays: z.number().nullable(),
     plannedDays: z.number().meta({ description: "Remaining estimate of their planned tickets" }),
     load: z.number().nullable().meta({ description: "plannedDays / availableDays" }),
@@ -190,6 +195,7 @@ export function planChecks(input: {
   people: readonly {
     username: string;
     name: string;
+    avatarUrl?: string | null;
     availableDays: number | null;
     daysPerWeek?: number;
     patternSet?: boolean;
@@ -228,6 +234,7 @@ export function planChecks(input: {
     return {
       username: p.username,
       name: p.name,
+      avatarUrl: p.avatarUrl ?? null,
       availableDays: p.availableDays,
       daysPerWeek: p.daysPerWeek ?? 5,
       patternSet: p.patternSet ?? true,

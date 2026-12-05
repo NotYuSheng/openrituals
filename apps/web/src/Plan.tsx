@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { GoalCoach, useAssist } from "./Assist.js";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
@@ -495,12 +496,11 @@ export function PlanView({ group }: { group: string }) {
                     }}
                   >
                     <div className="flex items-center gap-2.5">
-                      <span
-                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-[#0f766e] font-bold text-white"
-                        aria-hidden="true"
-                      >
-                        {(person?.name ?? "?").slice(0, 1).toUpperCase()}
-                      </span>
+                      <Avatar
+                        name={person?.name ?? "?"}
+                        url={person?.avatarUrl ?? null}
+                        size={36}
+                      />
                       <div>
                         <strong>
                           {person ? person.name : "Not assigned to anyone in the team"}

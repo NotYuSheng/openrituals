@@ -22,6 +22,10 @@ export const MetaSchema = z
       .string()
       .nullable()
       .meta({ description: "Group opened by default", example: "my-team" }),
+    outsideAvatars: z.boolean().default(true).meta({
+      description:
+        "Whether people's pictures from outside GitLab (e.g. Gravatar) are shown (#212); when false, only ones GitLab serves, else their initial",
+    }),
   })
   .meta({ id: "Meta" });
 export type Meta = z.infer<typeof MetaSchema>;

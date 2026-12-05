@@ -960,7 +960,7 @@ describe.skipIf(!url)("Postgres", () => {
       groupPath: "my-team",
       recipient: 3,
       kind: "reply" as const,
-      actor: { gitlabUserId: 4, name: "Jordan" },
+      actor: { gitlabUserId: 4, name: "Jordan", avatarUrl: "https://gitlab.example.com/j.png" },
       owner: { gitlabUserId: 3, username: "sam", name: "Sam" },
       date: "2026-11-25",
       responseId: reply?.id as string,
@@ -973,6 +973,10 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await store.notifications(3, 10)).map((x) => [x.kind, x.inReply, x.read])).toEqual([
       ["reply", true, false],
     ]);
+    // With the actor's picture as it was (#212).
+    expect((await store.notifications(3, 10))[0]?.actor.avatarUrl).toBe(
+      "https://gitlab.example.com/j.png",
+    );
     expect((await store.notifications(5, 10)).map((x) => [x.kind, x.text])).toEqual([
       ["mention", "On it"],
     ]);

@@ -24,7 +24,15 @@ export const NotificationSchema = z
     id: z.string(),
     kind: NotificationKindSchema,
     group: z.string().meta({ description: "The team's group path" }),
-    actor: z.object({ gitlabUserId: z.number().int(), name: z.string() }),
+    actor: z.object({
+      gitlabUserId: z.number().int(),
+      name: z.string(),
+      avatarUrl: z
+        .string()
+        .nullable()
+        .default(null)
+        .meta({ description: "Their GitLab picture when it was made (#212)" }),
+    }),
     update: z
       .object({
         gitlabUserId: z.number().int(),
