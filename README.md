@@ -121,6 +121,7 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 - Personal API tokens with scopes, tied to a person and never with more access than they have in GitLab.
 - [Drafts and approvals](docs/architecture.md#writes-and-approvals): what an agent would post or change in GitLab waits in its person's Inbox; each team chooses, kind by kind, what agents may do at once, only with approval, or not at all.
 - An [audit log](docs/architecture.md#audit-log) of every write by people and their agents, to filter and export.
+- [`/llms.txt`](docs/agents.md) on every instance: the API in plain words for agents, with example workflows.
 - Coming next: an MCP server.
 
 ## See it in action

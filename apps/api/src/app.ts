@@ -21,6 +21,7 @@ import { registerTokenRoutes, tokenResolver } from "./auth/tokens.js";
 import { GitLabClient, SessionExpiredError } from "./gitlab/client.js";
 import { registerEditionRoutes } from "./gitlab/edition.js";
 import { GitLabError, GitLabUser } from "./gitlab/oauth.js";
+import { registerLlmsRoute } from "./llms.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
 import { registerCadenceRoutes } from "./team/cadence.js";
@@ -314,6 +315,7 @@ export function createApp(deps: AppDeps) {
     info: { title: "OpenRituals API", version: deps.version, license: { name: "AGPL-3.0-only" } },
   });
   app.get("/docs", swaggerUI({ url: "/openapi.json" }));
+  registerLlmsRoute(app as never);
 
   return app;
 }
