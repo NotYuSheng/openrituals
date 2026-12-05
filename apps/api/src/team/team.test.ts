@@ -1924,8 +1924,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const prep = async (who: "sam" | "jordan", today: string) =>
       (await as(who).get(`/api/v1/prep?group=my-team&today=${today}`)).json();
     const early = await prep("sam", "2026-11-23");
-    // The retro on the sprint's last day (Fri 27 Nov); two working days before, from Wed.
-    expect(early.ritual).toMatchObject({ kind: "retro", name: "Retro", date: "2026-11-27" });
+    // The session on the sprint's last day (Fri 27 Nov); two working days before, from Wed.
+    // On the day the retro and the session share, it's the sprint session's (#235).
+    expect(early.ritual).toMatchObject({
+      kind: "session",
+      name: "Sprint session",
+      date: "2026-11-27",
+    });
     expect(early.from).toBe("2026-11-25");
     expect(early.shown).toBe(false);
     // Leads have their own items too.
@@ -4608,17 +4613,56 @@ describe("sprint session API", () => {
   it("shows the default agenda and planned vs delivered, and only leads change it", async () => {
     const { as } = await setup();
     const s = await (await as("sam").get(S)).json();
+    // The four parts (#235), each with its steps.
     expect(s.agenda.map((a: { id: string }) => a.id)).toEqual([
       "review",
-      "decide",
       "retro",
       "refine",
       "plan",
     ]);
+    expect(s.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([30, 30, 20, 30]);
+    expect(s.agenda[0].steps[0]).toMatchObject({ id: "review-goal", link: "session" });
+    expect(s.stepsDone).toEqual([]);
     expect(s.delivery).toMatchObject({ basis: "milestone", planned: 3, delivered: 0, added: 0 });
     expect(s.unfinished).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);
     expect(s).toMatchObject({ lead: false, current: -1, notes: "" });
     expect((await patch(as, "sam", { notes: "x" })).status).toBe(403);
+  });
+
+  it("ticks steps as the team goes, and keeps the team's own agenda (#235)", async () => {
+    const { as } = await setup();
+    // A lead ticks a step; only the agenda's own steps.
+    const ticked = await (
+      await patch(as, "jordan", { step: { id: "review-goal", done: true } })
+    ).json();
+    expect(ticked.stepsDone).toEqual(["review-goal"]);
+    expect((await patch(as, "jordan", { step: { id: "nope", done: true } })).status).toBe(400);
+    expect((await patch(as, "sam", { step: { id: "review-demo", done: true } })).status).toBe(403);
+    const unticked = await (
+      await patch(as, "jordan", { step: { id: "review-goal", done: false } })
+    ).json();
+    expect(unticked.stepsDone).toEqual([]);
+    // A shorter agenda, made the team's default: a new session starts from it.
+    const short = [
+      { id: "review", title: "Sprint Review", minutes: 20, steps: [{ id: "demo", text: "Demo" }] },
+      { id: "plan", title: "Sprint Planning", minutes: 25, steps: [] },
+    ];
+    expect((await patch(as, "jordan", { agenda: short, saveAsTeamDefault: true })).status).toBe(
+      200,
+    );
+    const settings = await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json();
+    expect(settings.settings.session.agenda.map((a: { id: string }) => a.id)).toEqual([
+      "review",
+      "plan",
+    ]);
+    const other = await (
+      await as("sam").get(
+        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F2",
+      )
+    ).json();
+    if (other.agenda) {
+      expect(other.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([20, 25]);
+    }
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

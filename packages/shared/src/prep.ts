@@ -23,65 +23,98 @@ export const PrepItemSchema = z
     link: PrepLinkSchema.nullable().meta({
       description: "Where it's done in OpenRituals, if anywhere",
     }),
+    part: z
+      .enum(["review", "retro", "refine", "plan"])
+      .nullable()
+      .default(null)
+      .meta({ description: "Which part of the sprint session it prepares (#235)" }),
   })
   .meta({ id: "PrepItem" });
 export type PrepItem = z.infer<typeof PrepItemSchema>;
 
+const item = (
+  id: string,
+  part: PrepItem["part"],
+  who: PrepItem["who"],
+  text: string,
+  link: PrepItem["link"] = null,
+): PrepItem => ({ id, part, who, text, link });
+
+/**
+ * What to do on your own before the sprint session (#235), by the part it prepares. Anything
+ * that can be done alone is done beforehand, so the session itself is about two hours.
+ */
 export const DEFAULT_PREP_ITEMS: PrepItem[] = [
-  {
-    id: "ticket-status",
-    text: "Bring each of your tickets' status up to date (dropped work is closed with a comment, never marked done)",
-    who: "everyone",
-    link: "tickets",
-  },
-  {
-    id: "retro-notes",
-    text: "Write your retro notes: what went well, what went badly, what we can do better",
-    who: "everyone",
-    link: "retro",
-  },
-  {
-    id: "retro-actions",
-    text: "Check the actions you took on at the last retro are done",
-    who: "everyone",
-    link: "retro",
-  },
-  {
-    id: "demo-ready",
-    text: "Be ready to show your finished tickets against their acceptance criteria, and what's left and why",
-    who: "everyone",
-    link: "tickets",
-  },
-  {
-    id: "next-estimates",
-    text: "Comment on and roughly estimate your tickets for the next sprint",
-    who: "everyone",
-    link: "planning",
-  },
-  {
-    id: "time-off",
-    text: "Add your time off and part-time days for the next sprint",
-    who: "everyone",
-    link: "availability",
-  },
-  {
-    id: "backlog-ready",
-    text: "Refine the backlog: next sprint's tickets have acceptance criteria, an estimate and a priority",
-    who: "leads",
-    link: "planning",
-  },
-  {
-    id: "goal-draft",
-    text: "Draft the next sprint goal",
-    who: "leads",
-    link: "planning",
-  },
-  {
-    id: "stakeholders",
-    text: "Invite stakeholders to the review, or plan a written summary for them",
-    who: "leads",
-    link: null,
-  },
+  item(
+    "ticket-status",
+    "review",
+    "everyone",
+    "Bring your tickets' status up to date: done means merged; dropped work is closed with a comment, never done. Log your time",
+    "tickets",
+  ),
+  item(
+    "demo-ready",
+    "review",
+    "everyone",
+    "For your done tickets: tick the acceptance criteria, deploy where they'll be shown, and note any deviation from the requirements on the ticket",
+    "tickets",
+  ),
+  item(
+    "incomplete",
+    "review",
+    "everyone",
+    "For your unfinished tickets: comment where each stands, what's blocking it, and what's left",
+    "tickets",
+  ),
+  item(
+    "retro-notes",
+    "retro",
+    "everyone",
+    "Write your retro notes: what went well, what went badly, what we can do better",
+    "retro",
+  ),
+  item(
+    "retro-actions",
+    "retro",
+    "everyone",
+    "Check the actions you took on at the last retro are done",
+    "retro",
+  ),
+  item(
+    "next-estimates",
+    "refine",
+    "everyone",
+    "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
+    "planning",
+  ),
+  item(
+    "time-off",
+    "plan",
+    "everyone",
+    "Update your availability for the next sprint: leave, part-time days, events",
+    "availability",
+  ),
+  item(
+    "review-prep",
+    "review",
+    "leads",
+    "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
+    "session",
+  ),
+  item(
+    "backlog-ready",
+    "refine",
+    "leads",
+    "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
+    "planning",
+  ),
+  item(
+    "goal-draft",
+    "plan",
+    "leads",
+    "Draft the next sprint goal, checked against the product goal; look over capacity",
+    "planning",
+  ),
 ];
 
 const prepField = {

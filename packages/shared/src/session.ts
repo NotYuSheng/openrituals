@@ -113,7 +113,11 @@ export const DEFAULT_AGENDA: AgendaItem[] = [
         "Review the proposed tickets; pick from Ready within capacity; balance the load",
         "planning",
       ),
-      step("plan-start", "Estimate and assign each ticket, check the workload, start the sprint", "planning"),
+      step(
+        "plan-start",
+        "Estimate and assign each ticket, check the workload, start the sprint",
+        "planning",
+      ),
     ],
   },
 ];

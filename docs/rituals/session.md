@@ -11,14 +11,21 @@ beforehand, keeps the whole thing to about two hours.
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Who**      | The whole team; stakeholders join the review if they can                                                                                          |
 | **When**     | At the end of a sprint or the first day of the next (Team settings); when it has to move, the lead schedules it for another day and Today follows |
-| **How long** | About 2 hours: review 20, decisions 10, retro 30, refinement 20, planning 30 minutes                                                              |
+| **How long** | About 2 hours: Sprint Review 30, Retro 30, Backlog refinement 20, Sprint Planning 30 minutes                                                      |
 
 ## Before you start
 
-In the days before, Today shows each person a [checklist to get ready](../architecture.md#getting-ready-for-the-next-ritual):
-tickets' status up to date, retro notes written, finished work ready to show, time off entered
-for the next sprint. Leads also refine the backlog, draft the next sprint goal and invite
-stakeholders.
+In the days before, Today shows each person a [checklist to get ready](../architecture.md#getting-ready-for-the-next-ritual),
+grouped by the part it prepares. Anything that can be done alone is done beforehand:
+
+- **Everyone:** tickets' status up to date (done means merged; dropped work closed with a
+  comment) and time logged; done tickets' acceptance criteria ticked, deployed where they'll be
+  shown, deviations noted; unfinished tickets commented with where they stand, the blocker and
+  what's left; retro notes written and your last retro actions checked; next sprint's likely
+  tickets commented and roughly estimated; availability updated for the next sprint.
+- **Leads:** the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
+  summary planned; the backlog refined (background, acceptance criteria, priority, in order);
+  a draft sprint goal checked against the product goal; capacity looked over.
 
 ```{image} ../screenshots/guide-prep.png
 :alt: Today's checklist to get ready for the retro, with each item linking to where it's done
@@ -26,22 +33,44 @@ stakeholders.
 
 ## Running it in OpenRituals
 
-1. **Open Sprint session.** The lead sets when it's held; the agenda shows each part's time.
-   Start an item and its timer runs, showing any overrun. **Present mode** puts it on a screen.
-2. **Review: planned vs delivered.** The delivery numbers for the sprint and its goal. Show the
-   finished tickets against their acceptance criteria; take feedback as new tickets.
-3. **Decide on unfinished tickets.** For each: close it, move it to the next sprint, or send it
-   back to the backlog. Closed means dropped, never "done".
-4. **Retro.** See [How to run a retro](retro.md).
-5. **Refinement.** Make sure the next sprint's tickets are ready: why we're doing each,
-   acceptance criteria, an estimate.
-6. **Planning.** See [How to run sprint planning](planning.md).
-7. **Write it back.** Decisions and notes can be written to GitLab (the summary goes in the
-   milestone's description), with the `api` scope.
+Open **Sprint session**. The agenda is the four parts, each with its time and its steps; start a
+part and its timer runs (showing any overrun), and its steps show beside the agenda for the lead
+to tick as the team goes. **Present mode** puts it on a shared screen. The lead sets when the
+session is held; if it has to move (a day off), schedule it for another day and Today follows.
 
-```{image} ../screenshots/session.png
-:alt: The sprint session: the agenda with its timer, the delivery numbers, and decisions on unfinished tickets
-```
+**1. Sprint Review (~30 min).** Stakeholders join if they can.
+
+1. Restate the sprint goal, and what was committed to (the delivery numbers and the goal are
+   on the page).
+2. Demo the Done tickets against their acceptance criteria; note any deviation from the
+   requirements.
+3. Present incomplete work and its blockers, and decide each: close it, move it to the next
+   sprint, or send it back to the backlog. Closed means dropped, never "done".
+4. Take feedback as comments or new tickets.
+5. Review the impact on the roadmap and priorities.
+6. Flag items for refinement or the next planning.
+7. Confirm owners and timelines for follow-ups. No stakeholders this time? Send them the written
+   summary (the export writes it into the milestone's description).
+
+**2. Retro (~30 min).** The team only. See [How to run a retro](retro.md): check last retro's
+actions, read the notes written beforehand, group and vote, discuss the top few, agree actions
+with owners.
+
+**3. Backlog refinement (~20 min).**
+
+1. Present the tickets proposed for the next sprint.
+2. For each: why we're doing it, its link to the goal and roadmap, acceptance criteria (its
+   definition of done), actions needed (as comments), an estimate from whoever will do it.
+3. Ask for other tickets to discuss or add.
+4. Set priorities; move ready tickets to Ready.
+
+**4. Sprint Planning (~30 min).** See [How to run sprint planning](planning.md): recap the product
+goal, close the last sprint (rollovers and accomplishments), set the sprint goal, check
+capacity, pick from Ready within capacity, then estimate, assign, check the workload and start
+the sprint (written to GitLab).
+
+The lead can change the parts, times and steps (**Edit agenda**), and make that agenda the
+team's for new sessions.
 
 ## What good looks like
 

@@ -1717,6 +1717,9 @@
           },
           "prep": {
             "$ref": "#/components/schemas/PrepSettings"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionSettings"
           }
         }
       },
@@ -2259,57 +2262,73 @@
             "default": [
               {
                 "id": "ticket-status",
-                "text": "Bring each of your tickets' status up to date (dropped work is closed with a comment, never marked done)",
+                "part": "review",
                 "who": "everyone",
+                "text": "Bring your tickets' status up to date: done means merged; dropped work is closed with a comment, never done. Log your time",
+                "link": "tickets"
+              },
+              {
+                "id": "demo-ready",
+                "part": "review",
+                "who": "everyone",
+                "text": "For your done tickets: tick the acceptance criteria, deploy where they'll be shown, and note any deviation from the requirements on the ticket",
+                "link": "tickets"
+              },
+              {
+                "id": "incomplete",
+                "part": "review",
+                "who": "everyone",
+                "text": "For your unfinished tickets: comment where each stands, what's blocking it, and what's left",
                 "link": "tickets"
               },
               {
                 "id": "retro-notes",
-                "text": "Write your retro notes: what went well, what went badly, what we can do better",
+                "part": "retro",
                 "who": "everyone",
+                "text": "Write your retro notes: what went well, what went badly, what we can do better",
                 "link": "retro"
               },
               {
                 "id": "retro-actions",
-                "text": "Check the actions you took on at the last retro are done",
+                "part": "retro",
                 "who": "everyone",
+                "text": "Check the actions you took on at the last retro are done",
                 "link": "retro"
               },
               {
-                "id": "demo-ready",
-                "text": "Be ready to show your finished tickets against their acceptance criteria, and what's left and why",
-                "who": "everyone",
-                "link": "tickets"
-              },
-              {
                 "id": "next-estimates",
-                "text": "Comment on and roughly estimate your tickets for the next sprint",
+                "part": "refine",
                 "who": "everyone",
+                "text": "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
                 "link": "planning"
               },
               {
                 "id": "time-off",
-                "text": "Add your time off and part-time days for the next sprint",
+                "part": "plan",
                 "who": "everyone",
+                "text": "Update your availability for the next sprint: leave, part-time days, events",
                 "link": "availability"
               },
               {
-                "id": "backlog-ready",
-                "text": "Refine the backlog: next sprint's tickets have acceptance criteria, an estimate and a priority",
+                "id": "review-prep",
+                "part": "review",
                 "who": "leads",
+                "text": "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
+                "link": "session"
+              },
+              {
+                "id": "backlog-ready",
+                "part": "refine",
+                "who": "leads",
+                "text": "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
                 "link": "planning"
               },
               {
                 "id": "goal-draft",
-                "text": "Draft the next sprint goal",
+                "part": "plan",
                 "who": "leads",
+                "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
                 "link": "planning"
-              },
-              {
-                "id": "stakeholders",
-                "text": "Invite stakeholders to the review, or plan a written summary for them",
-                "who": "leads",
-                "link": null
               }
             ],
             "description": "The checklist, in order; empty turns it off"
@@ -2320,57 +2339,73 @@
           "items": [
             {
               "id": "ticket-status",
-              "text": "Bring each of your tickets' status up to date (dropped work is closed with a comment, never marked done)",
+              "part": "review",
               "who": "everyone",
+              "text": "Bring your tickets' status up to date: done means merged; dropped work is closed with a comment, never done. Log your time",
+              "link": "tickets"
+            },
+            {
+              "id": "demo-ready",
+              "part": "review",
+              "who": "everyone",
+              "text": "For your done tickets: tick the acceptance criteria, deploy where they'll be shown, and note any deviation from the requirements on the ticket",
+              "link": "tickets"
+            },
+            {
+              "id": "incomplete",
+              "part": "review",
+              "who": "everyone",
+              "text": "For your unfinished tickets: comment where each stands, what's blocking it, and what's left",
               "link": "tickets"
             },
             {
               "id": "retro-notes",
-              "text": "Write your retro notes: what went well, what went badly, what we can do better",
+              "part": "retro",
               "who": "everyone",
+              "text": "Write your retro notes: what went well, what went badly, what we can do better",
               "link": "retro"
             },
             {
               "id": "retro-actions",
-              "text": "Check the actions you took on at the last retro are done",
+              "part": "retro",
               "who": "everyone",
+              "text": "Check the actions you took on at the last retro are done",
               "link": "retro"
             },
             {
-              "id": "demo-ready",
-              "text": "Be ready to show your finished tickets against their acceptance criteria, and what's left and why",
-              "who": "everyone",
-              "link": "tickets"
-            },
-            {
               "id": "next-estimates",
-              "text": "Comment on and roughly estimate your tickets for the next sprint",
+              "part": "refine",
               "who": "everyone",
+              "text": "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
               "link": "planning"
             },
             {
               "id": "time-off",
-              "text": "Add your time off and part-time days for the next sprint",
+              "part": "plan",
               "who": "everyone",
+              "text": "Update your availability for the next sprint: leave, part-time days, events",
               "link": "availability"
             },
             {
-              "id": "backlog-ready",
-              "text": "Refine the backlog: next sprint's tickets have acceptance criteria, an estimate and a priority",
+              "id": "review-prep",
+              "part": "review",
               "who": "leads",
+              "text": "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
+              "link": "session"
+            },
+            {
+              "id": "backlog-ready",
+              "part": "refine",
+              "who": "leads",
+              "text": "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
               "link": "planning"
             },
             {
               "id": "goal-draft",
-              "text": "Draft the next sprint goal",
+              "part": "plan",
               "who": "leads",
+              "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
               "link": "planning"
-            },
-            {
-              "id": "stakeholders",
-              "text": "Invite stakeholders to the review, or plan a written summary for them",
-              "who": "leads",
-              "link": null
             }
           ]
         }
@@ -2411,6 +2446,21 @@
               null
             ],
             "description": "Where it's done in OpenRituals, if anywhere"
+          },
+          "part": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "review",
+              "retro",
+              "refine",
+              "plan",
+              null
+            ],
+            "default": null,
+            "description": "Which part of the sprint session it prepares (#235)"
           }
         },
         "required": [
@@ -2418,6 +2468,370 @@
           "text",
           "who",
           "link"
+        ]
+      },
+      "SessionSettings": {
+        "type": "object",
+        "properties": {
+          "agenda": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgendaItem"
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "default": [
+              {
+                "id": "review",
+                "title": "Sprint Review",
+                "minutes": 30,
+                "steps": [
+                  {
+                    "id": "review-goal",
+                    "text": "Restate the sprint goal, and what was committed to",
+                    "link": "session"
+                  },
+                  {
+                    "id": "review-demo",
+                    "text": "Demo the Done tickets against their acceptance criteria; note any deviation from the requirements",
+                    "link": "session"
+                  },
+                  {
+                    "id": "review-incomplete",
+                    "text": "Present incomplete work and its blockers; decide each: close, move or back to the backlog",
+                    "link": "session"
+                  },
+                  {
+                    "id": "review-feedback",
+                    "text": "Take feedback as comments or new tickets",
+                    "link": "tickets"
+                  },
+                  {
+                    "id": "review-roadmap",
+                    "text": "Review the impact on the roadmap and priorities",
+                    "link": "roadmap"
+                  },
+                  {
+                    "id": "review-flag",
+                    "text": "Flag items for refinement or the next planning",
+                    "link": null
+                  },
+                  {
+                    "id": "review-followups",
+                    "text": "Confirm owners and timelines for follow-ups",
+                    "link": null
+                  }
+                ]
+              },
+              {
+                "id": "retro",
+                "title": "Retro",
+                "minutes": 30,
+                "steps": [
+                  {
+                    "id": "retro-actions",
+                    "text": "Check the last retro's actions were done",
+                    "link": "retro"
+                  },
+                  {
+                    "id": "retro-read",
+                    "text": "Read the notes written beforehand",
+                    "link": "retro"
+                  },
+                  {
+                    "id": "retro-vote",
+                    "text": "Group the notes and vote",
+                    "link": "retro"
+                  },
+                  {
+                    "id": "retro-discuss",
+                    "text": "Discuss the top few, a few minutes each",
+                    "link": null
+                  },
+                  {
+                    "id": "retro-act",
+                    "text": "Agree actions, each with an owner and a due date",
+                    "link": "retro"
+                  }
+                ]
+              },
+              {
+                "id": "refine",
+                "title": "Backlog refinement",
+                "minutes": 20,
+                "steps": [
+                  {
+                    "id": "refine-present",
+                    "text": "Present the tickets proposed for the next sprint",
+                    "link": "planning"
+                  },
+                  {
+                    "id": "refine-each",
+                    "text": "For each: why we're doing it, its link to the goal and roadmap, acceptance criteria, actions needed, an estimate",
+                    "link": null
+                  },
+                  {
+                    "id": "refine-more",
+                    "text": "Ask for other tickets to discuss or add",
+                    "link": null
+                  },
+                  {
+                    "id": "refine-ready",
+                    "text": "Set priorities; move ready tickets to Ready",
+                    "link": null
+                  }
+                ]
+              },
+              {
+                "id": "plan",
+                "title": "Sprint Planning",
+                "minutes": 30,
+                "steps": [
+                  {
+                    "id": "plan-direction",
+                    "text": "Recap the product goal and direction",
+                    "link": "planning"
+                  },
+                  {
+                    "id": "plan-close",
+                    "text": "Close the last sprint: rollovers and accomplishments",
+                    "link": "session"
+                  },
+                  {
+                    "id": "plan-goal",
+                    "text": "Set the sprint goal",
+                    "link": "planning"
+                  },
+                  {
+                    "id": "plan-capacity",
+                    "text": "Check capacity: part-time days, leave, events",
+                    "link": "planning"
+                  },
+                  {
+                    "id": "plan-pick",
+                    "text": "Review the proposed tickets; pick from Ready within capacity; balance the load",
+                    "link": "planning"
+                  },
+                  {
+                    "id": "plan-start",
+                    "text": "Estimate and assign each ticket, check the workload, start the sprint",
+                    "link": "planning"
+                  }
+                ]
+              }
+            ],
+            "description": "The parts, their times and steps, that a new session starts from"
+          }
+        },
+        "default": {
+          "agenda": [
+            {
+              "id": "review",
+              "title": "Sprint Review",
+              "minutes": 30,
+              "steps": [
+                {
+                  "id": "review-goal",
+                  "text": "Restate the sprint goal, and what was committed to",
+                  "link": "session"
+                },
+                {
+                  "id": "review-demo",
+                  "text": "Demo the Done tickets against their acceptance criteria; note any deviation from the requirements",
+                  "link": "session"
+                },
+                {
+                  "id": "review-incomplete",
+                  "text": "Present incomplete work and its blockers; decide each: close, move or back to the backlog",
+                  "link": "session"
+                },
+                {
+                  "id": "review-feedback",
+                  "text": "Take feedback as comments or new tickets",
+                  "link": "tickets"
+                },
+                {
+                  "id": "review-roadmap",
+                  "text": "Review the impact on the roadmap and priorities",
+                  "link": "roadmap"
+                },
+                {
+                  "id": "review-flag",
+                  "text": "Flag items for refinement or the next planning",
+                  "link": null
+                },
+                {
+                  "id": "review-followups",
+                  "text": "Confirm owners and timelines for follow-ups",
+                  "link": null
+                }
+              ]
+            },
+            {
+              "id": "retro",
+              "title": "Retro",
+              "minutes": 30,
+              "steps": [
+                {
+                  "id": "retro-actions",
+                  "text": "Check the last retro's actions were done",
+                  "link": "retro"
+                },
+                {
+                  "id": "retro-read",
+                  "text": "Read the notes written beforehand",
+                  "link": "retro"
+                },
+                {
+                  "id": "retro-vote",
+                  "text": "Group the notes and vote",
+                  "link": "retro"
+                },
+                {
+                  "id": "retro-discuss",
+                  "text": "Discuss the top few, a few minutes each",
+                  "link": null
+                },
+                {
+                  "id": "retro-act",
+                  "text": "Agree actions, each with an owner and a due date",
+                  "link": "retro"
+                }
+              ]
+            },
+            {
+              "id": "refine",
+              "title": "Backlog refinement",
+              "minutes": 20,
+              "steps": [
+                {
+                  "id": "refine-present",
+                  "text": "Present the tickets proposed for the next sprint",
+                  "link": "planning"
+                },
+                {
+                  "id": "refine-each",
+                  "text": "For each: why we're doing it, its link to the goal and roadmap, acceptance criteria, actions needed, an estimate",
+                  "link": null
+                },
+                {
+                  "id": "refine-more",
+                  "text": "Ask for other tickets to discuss or add",
+                  "link": null
+                },
+                {
+                  "id": "refine-ready",
+                  "text": "Set priorities; move ready tickets to Ready",
+                  "link": null
+                }
+              ]
+            },
+            {
+              "id": "plan",
+              "title": "Sprint Planning",
+              "minutes": 30,
+              "steps": [
+                {
+                  "id": "plan-direction",
+                  "text": "Recap the product goal and direction",
+                  "link": "planning"
+                },
+                {
+                  "id": "plan-close",
+                  "text": "Close the last sprint: rollovers and accomplishments",
+                  "link": "session"
+                },
+                {
+                  "id": "plan-goal",
+                  "text": "Set the sprint goal",
+                  "link": "planning"
+                },
+                {
+                  "id": "plan-capacity",
+                  "text": "Check capacity: part-time days, leave, events",
+                  "link": "planning"
+                },
+                {
+                  "id": "plan-pick",
+                  "text": "Review the proposed tickets; pick from Ready within capacity; balance the load",
+                  "link": "planning"
+                },
+                {
+                  "id": "plan-start",
+                  "text": "Estimate and assign each ticket, check the workload, start the sprint",
+                  "link": "planning"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "AgendaItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgendaStep"
+            },
+            "maxItems": 15,
+            "default": [],
+            "description": "The part's steps, in order (#235)"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "minutes"
+        ]
+      },
+      "AgendaStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "session",
+              "roadmap",
+              "retro",
+              "planning",
+              "tickets",
+              "health",
+              null
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "id",
+          "text"
         ]
       },
       "RagLevel": {
@@ -3039,6 +3453,21 @@
                 },
                 "maxItems": 20,
                 "description": "The checklist, in order; empty turns it off"
+              }
+            },
+            "additionalProperties": false
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "agenda": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgendaItem"
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "The parts, their times and steps, that a new session starts from"
               }
             },
             "additionalProperties": false
@@ -3712,6 +4141,14 @@
             },
             "description": "By ticket reference"
           },
+          "stepsDone": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The agenda steps ticked so far (#235), by step ID"
+          },
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
           },
@@ -3790,31 +4227,6 @@
           "goalNote",
           "lead",
           "canWrite"
-        ]
-      },
-      "AgendaItem": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 40
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "minutes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 240
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "minutes"
         ]
       },
       "TicketDecision": {
@@ -4018,6 +4430,28 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "step": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "done"
+            ],
+            "description": "Tick or untick one of the agenda's steps (#235)"
+          },
+          "saveAsTeamDefault": {
+            "type": "boolean",
+            "description": "Also make this agenda the team's default for sessions not yet changed (#235)"
           },
           "goalOutcome": {
             "$ref": "#/components/schemas/GoalOutcome"
@@ -4242,6 +4676,21 @@
                     null
                   ],
                   "description": "Where it's done in OpenRituals, if anywhere"
+                },
+                "part": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "review",
+                    "retro",
+                    "refine",
+                    "plan",
+                    null
+                  ],
+                  "default": null,
+                  "description": "Which part of the sprint session it prepares (#235)"
                 },
                 "done": {
                   "type": "boolean"

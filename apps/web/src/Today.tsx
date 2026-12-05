@@ -890,31 +890,59 @@ function PrepCard({
       setBusy(null);
     }
   };
+  // Grouped by the part of the session each prepares (#235), in the session's order.
+  const PARTS = [
+    ["review", "For the Sprint Review"],
+    ["retro", "For the Retro"],
+    ["refine", "For Backlog refinement"],
+    ["plan", "For Sprint Planning"],
+    [null, "For the whole session"],
+  ] as const;
+  const groups = PARTS.map(([part, title]) => ({
+    title,
+    items: prep.items.filter((i) => (i.part ?? null) === part),
+  })).filter((g) => g.items.length);
   const list = (
-    <ul className="flex flex-col">
-      {prep.items.map((i) => (
-        <li key={i.id} className="flex flex-wrap items-center gap-x-3">
-          <CheckRow checked={i.done} disabled={busy !== null} onChange={(v) => void tick(i.id, v)}>
-            {i.text}
-            {i.who === "leads" && <span className="text-muted-foreground"> (leads)</span>}
-          </CheckRow>
-          {i.link && (
-            <a
-              href={pageHref(PREP_PAGE[i.link].page, group)}
-              className="inline-flex min-h-11 items-center text-sm text-primary underline"
-              onClick={(e) => {
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                openPage(PREP_PAGE[i.link as PrepLink].page, group);
-              }}
-            >
-              Open {PREP_PAGE[i.link].name}
-            </a>
-          )}
-        </li>
+    <div className="flex flex-col gap-2">
+      {groups.map((g) => (
+        <div key={g.title} className="flex flex-col">
+          {groups.length > 1 && <h4 className="text-sm font-semibold text-ink-2">{g.title}</h4>}
+          {itemList(g.items)}
+        </div>
       ))}
-    </ul>
+    </div>
   );
+  function itemList(items: Prep["items"]) {
+    return (
+      <ul className="flex flex-col">
+        {items.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center gap-x-3">
+            <CheckRow
+              checked={i.done}
+              disabled={busy !== null}
+              onChange={(v) => void tick(i.id, v)}
+            >
+              {i.text}
+              {i.who === "leads" && <span className="text-muted-foreground"> (leads)</span>}
+            </CheckRow>
+            {i.link && (
+              <a
+                href={pageHref(PREP_PAGE[i.link].page, group)}
+                className="inline-flex min-h-11 items-center text-sm text-primary underline"
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openPage(PREP_PAGE[i.link as PrepLink].page, group);
+                }}
+              >
+                Open {PREP_PAGE[i.link].name}
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <section
       aria-labelledby={id}

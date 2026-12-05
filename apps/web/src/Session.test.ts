@@ -4,8 +4,8 @@ import { itemSecondsLeft, leftText } from "./Session.js";
 describe("session timer", () => {
   const s = {
     agenda: [
-      { id: "a", title: "Review", minutes: 10 },
-      { id: "b", title: "Retro", minutes: 5 },
+      { id: "a", title: "Review", minutes: 10, steps: [] },
+      { id: "b", title: "Retro", minutes: 5, steps: [] },
     ],
     current: 1,
     itemStartedAt: "2026-11-23T09:00:00.000Z",

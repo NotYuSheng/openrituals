@@ -1,4 +1,3 @@
-import { AgendaItemSchema, DEFAULT_AGENDA } from "./session.js";
 import { z } from "zod";
 import { availableDays } from "./availability.js";
 import {
@@ -11,6 +10,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
 import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
+import { AgendaItemSchema, DEFAULT_AGENDA } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,

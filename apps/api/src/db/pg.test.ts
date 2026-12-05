@@ -805,6 +805,18 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.teamLlm(24)).toBeNull();
   });
 
+  it("keeps a session's ticked steps (#235)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    await store.saveSession(
+      25,
+      "m1",
+      { stepChanges: { "review-goal": true, "retro-read": true } },
+      4,
+    );
+    await store.saveSession(25, "m1", { stepChanges: { "retro-read": false } }, 4);
+    expect((await store.getSession(25, "m1"))?.stepsDone).toEqual(["review-goal"]);
+  });
+
   it("pages notifications without skipping two in one millisecond (#207)", async () => {
     const store = new PgAvailabilityStore(sql);
     const base = {

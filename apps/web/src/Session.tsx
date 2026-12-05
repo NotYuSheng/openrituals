@@ -1,5 +1,6 @@
 import {
   type AgendaItem,
+  type AgendaStep,
   ApplyResultSchema,
   DECISION_NAMES,
   DECISIONS,
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
-import { useUrlRequest } from "./nav.js";
+import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint } from "./standupLayout.js";
@@ -298,7 +299,7 @@ export function SessionSection({ group }: { group: string }) {
       {!s && !sessionError && <p>Loading the session…</p>}
       {s && (
         <div className="flex flex-wrap items-start gap-4">
-          <Agenda s={s} busy={busy} present={present} now={now} onChange={change} />
+          <Agenda s={s} busy={busy} present={present} now={now} group={group} onChange={change} />
           <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
             <Delivery
               s={s}
@@ -340,21 +341,120 @@ function AgendaNumber({ n, state }: { n: number; state: "past" | "now" | "next" 
   );
 }
 
+/** Where a step is done (#235), as a page in OpenRituals. */
+const STEP_PAGE: Record<NonNullable<AgendaStep["link"]>, { page: Page; name: string } | null> = {
+  session: null, // this page
+  roadmap: { page: "roadmap", name: "the roadmap" },
+  retro: { page: "retro", name: "the retro" },
+  planning: { page: "planning", name: "Planning" },
+  tickets: { page: "roadmap", name: "the tickets" },
+  health: { page: "health", name: "Health" },
+};
+
+/** Step IDs from text, keeping the ID of a step whose text is unchanged (so its tick stays). */
+function stepsFrom(text: string, partId: string, before: AgendaStep[]): AgendaStep[] {
+  const base =
+    partId
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "-")
+      .replace(/^-+/, "")
+      .slice(0, 24) || "part";
+  const used = new Set<string>();
+  return text
+    .split("\n")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 15)
+    .map((t, i) => {
+      const same = before.find((b) => b.text === t && !used.has(b.id));
+      let id = same?.id ?? `${base}-${i + 1}`;
+      for (let n = 2; used.has(id); n++) id = `${base}-${i + 1}-${n}`;
+      used.add(id);
+      return { id, text: t.slice(0, 200), link: same?.link ?? null };
+    });
+}
+
+/**
+ * The current part's steps (#235), ticked as the team goes: leads tick them; everyone sees
+ * them, in present mode too. Each links to where it's done.
+ */
+function Steps({
+  part,
+  done,
+  lead,
+  busy,
+  group,
+  onChange,
+}: {
+  part: AgendaItem;
+  done: readonly string[];
+  lead: boolean;
+  busy: boolean;
+  group: string;
+  onChange: (body: unknown) => Promise<boolean>;
+}) {
+  if (!part.steps.length) return null;
+  return (
+    <div className="flex flex-col gap-1 border-t border-muted px-2.5 pt-2.5">
+      <h5 className="text-sm font-semibold">{part.title}: steps</h5>
+      <ul className="flex flex-col">
+        {part.steps.map((st) => {
+          const ticked = done.includes(st.id);
+          const where = st.link ? STEP_PAGE[st.link] : null;
+          return (
+            <li key={st.id} className="flex flex-col">
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={ticked}
+                  disabled={!lead || busy}
+                  onChange={(e) => void onChange({ step: { id: st.id, done: e.target.checked } })}
+                />
+                <span className={ticked ? "text-muted-foreground line-through" : undefined}>
+                  {st.text}
+                </span>
+              </label>
+              {where && (
+                <a
+                  href={pageHref(where.page, group)}
+                  className="-mt-2 ml-6 inline-flex min-h-11 items-center self-start text-xs text-primary underline"
+                  onClick={(e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    openPage(where.page, group);
+                  }}
+                >
+                  Open {where.name}
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function Agenda({
   s,
   busy,
   present,
   now,
+  group,
   onChange,
 }: {
   s: SessionState;
   busy: boolean;
   present: boolean;
   now: number;
+  group: string;
   onChange: (body: unknown) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<AgendaItem[]>(s.agenda);
+  const [stepText, setStepText] = useState<Record<string, string>>({});
+  const [asDefault, setAsDefault] = useState(false);
 
   const total = agendaMinutes(s);
   const item = s.agenda[s.current];
@@ -445,9 +545,32 @@ function Agenda({
               <Button variant="ghost" onClick={() => setDraft(draft.filter((x) => x.id !== a.id))}>
                 Remove<span className="sr-only"> {a.title}</span>
               </Button>
+              <div className="flex w-full flex-col gap-1">
+                <Label htmlFor={`ag-s-${a.id}`} className="text-xs text-muted-foreground">
+                  Steps of {a.title || `item ${i + 1}`}, one per line
+                </Label>
+                <textarea
+                  id={`ag-s-${a.id}`}
+                  rows={Math.min(8, Math.max(2, a.steps.length + 1))}
+                  className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+                  value={stepText[a.id] ?? a.steps.map((st) => st.text).join("\n")}
+                  onChange={(e) => setStepText({ ...stepText, [a.id]: e.target.value })}
+                />
+              </div>
             </li>
           ))}
         </ol>
+      )}
+      {/* The running part's steps; before it starts, the first part's. */}
+      {!editing && (item ?? s.agenda[0]) && (
+        <Steps
+          part={(item ?? s.agenda[0]) as AgendaItem}
+          done={s.stepsDone}
+          lead={s.lead}
+          busy={busy}
+          group={group}
+          onChange={onChange}
+        />
       )}
       <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-muted px-2.5 pt-2.5 pb-1 text-ink-2">
         {/* Only the item is announced; the clock ticking every second is not. */}
@@ -482,7 +605,10 @@ function Agenda({
               <Button
                 variant="outline"
                 onClick={() =>
-                  setDraft([...draft, { id: `item-${Date.now()}`, title: "New item", minutes: 10 }])
+                  setDraft([
+                    ...draft,
+                    { id: `item-${Date.now()}`, title: "New item", minutes: 10, steps: [] },
+                  ])
                 }
               >
                 Add item
@@ -490,11 +616,36 @@ function Agenda({
               <Button
                 disabled={busy}
                 onClick={async () => {
-                  if (await onChange({ agenda: draft, current: -1 })) setEditing(false);
+                  const agenda = draft.map((a) => ({
+                    ...a,
+                    steps:
+                      stepText[a.id] === undefined
+                        ? a.steps
+                        : stepsFrom(stepText[a.id] ?? "", a.id, a.steps),
+                  }));
+                  if (
+                    await onChange({
+                      agenda,
+                      current: -1,
+                      ...(asDefault && { saveAsTeamDefault: true }),
+                    })
+                  ) {
+                    setEditing(false);
+                    setStepText({});
+                    setAsDefault(false);
+                  }
                 }}
               >
                 Save agenda
               </Button>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={asDefault}
+                  onChange={(e) => setAsDefault(e.target.checked)}
+                />
+                Also make it the team's agenda for new sessions
+              </label>
               <Button variant="ghost" onClick={() => setEditing(false)}>
                 Cancel
               </Button>
