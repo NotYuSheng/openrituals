@@ -878,8 +878,19 @@ function PrepCard({
   const id = useId();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Parts already complete when the card appears start folded; ticking never folds or moves
+  // anything, so focus stays on the checkbox you used (#265).
+  const [foldedAtStart] = useState(
+    () =>
+      new Set(
+        prepGroups(prep.items)
+          .filter((g) => g.todo.length === 0)
+          .map((g) => g.title),
+      ),
+  );
   const ritual = prep.ritual;
-  if (!ritual) return null;
+  // No items: the checklist is off, nothing to show.
+  if (!ritual || prep.items.length === 0) return null;
   const total = prep.items.length;
   const done = prep.items.filter((i) => i.done).length;
   const all = done === total;
@@ -911,13 +922,14 @@ function PrepCard({
         <div className="min-w-0 flex-1">
           <CheckRow
             checked={i.done}
-            // Found done by its check (#254): nothing to tick, and nothing to untick.
-            disabled={busy !== null || (i.check?.state === "done" && !i.ticked)}
-            onChange={(v) => void tick(i.id, v)}
+            // Found done by its check (#254): nothing to tick, and nothing to untick. Not
+            // disabled while a tick saves (a disabled box drops keyboard focus): ignored instead.
+            disabled={i.check?.state === "done" && !i.ticked}
+            onChange={(v) => {
+              if (busy === null) void tick(i.id, v);
+            }}
           >
-            <span className={i.done ? "text-muted-foreground line-through" : "text-foreground"}>
-              {i.text}
-            </span>
+            <span className={i.done ? "text-muted-foreground" : "text-foreground"}>{i.text}</span>
             {i.who === "leads" && (
               <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-ink-2">
                 Leads
@@ -925,7 +937,7 @@ function PrepCard({
             )}
           </CheckRow>
         </div>
-        {i.link && !i.done && (
+        {i.link && (
           <a
             href={pageHref(PREP_PAGE[i.link].page, group)}
             className="inline-flex min-h-11 shrink-0 items-center gap-1 pl-7 text-sm whitespace-nowrap text-primary sm:pl-0"
@@ -940,40 +952,38 @@ function PrepCard({
           </a>
         )}
       </div>
-      {i.check && !i.done && <PrepFindings check={i.check} />}
+      {/* Always: what's still flagged after a tick, or why a check found it done. */}
+      {i.check && <PrepFindings check={i.check} />}
     </li>
   );
   const list = (
     <div className="flex flex-col gap-3">
-      {groups.map((g) => (
-        <section
-          key={g.title}
-          aria-label={`For the ${g.title}`}
-          className="flex flex-col rounded-lg border border-border px-3 py-1.5"
-        >
-          <h4 className="flex items-center justify-between pt-1 text-xs font-bold tracking-wider text-ink-2 uppercase">
-            <span>For the {g.title}</span>
-            <span className="font-semibold tabular-nums">
-              {g.done.length}/{g.total}
-              <span className="sr-only"> done</span>
-            </span>
-          </h4>
-          {g.todo.length > 0 && <ul className="flex flex-col">{g.todo.map(row)}</ul>}
-          {g.done.length > 0 && (
-            // Done items fold away (#265), still there to untick.
-            <details className="group">
-              <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-muted-foreground">
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 transition-transform group-open:rotate-90"
-                />
-                Done ({g.done.length})
-              </summary>
-              <ul className="flex flex-col">{g.done.map(row)}</ul>
-            </details>
-          )}
-        </section>
-      ))}
+      {groups.map((g) => {
+        const items = prep.items.filter((i) => g.todo.includes(i) || g.done.includes(i));
+        return (
+          // One list per part, in the checklist's order (done ones stay put, muted).
+          <details
+            key={g.title}
+            open={all || !foldedAtStart.has(g.title)}
+            className="group rounded-lg border border-border px-3 py-1"
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+              />
+              <h4 className="flex flex-1 items-center justify-between text-xs font-bold tracking-wider text-ink-2 uppercase">
+                <span>{g.title}</span>
+                <span className="font-semibold tabular-nums">
+                  {g.done.length}/{g.total}
+                  <span className="sr-only"> done</span>
+                </span>
+              </h4>
+            </summary>
+            <ul className="flex flex-col pb-1">{items.map(row)}</ul>
+          </details>
+        );
+      })}
     </div>
   );
   return (
@@ -1134,14 +1144,14 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
           href={t.url}
           target="_blank"
           rel="noreferrer noopener"
-          className="inline-flex min-h-11 items-center font-mono text-xs text-primary sm:min-h-8"
+          className="inline-flex min-h-11 items-center font-mono text-xs text-primary"
         >
           {t.ref}
         </a>
       ) : (
         <span className="font-mono text-xs text-ink-2">{t.ref}</span>
       )}
-      <span className="min-w-0 flex-1 truncate text-ink-2">{t.title}</span>
+      <span className="min-w-0 flex-1 text-ink-2">{t.title}</span>
       <span className="text-xs text-muted-foreground">{t.why}</span>
     </li>
   );
@@ -1154,7 +1164,7 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
       {first.length > 0 && <ul className="flex flex-col">{first.map(ticket)}</ul>}
       {rest.length > 0 && (
         <details>
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs text-primary sm:min-h-8">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs text-primary">
             and {rest.length} more
           </summary>
           <ul className="flex flex-col">{rest.map(ticket)}</ul>

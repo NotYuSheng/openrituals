@@ -444,11 +444,11 @@ export const overdueText = (days: number) =>
 
 /** The parts of the session a prep item can prepare, in the session's order (#235). */
 export const PREP_PARTS = [
-  ["review", "Sprint Review"],
-  ["retro", "Retro"],
-  ["refine", "Backlog refinement"],
-  ["plan", "Sprint Planning"],
-  [null, "The whole session"],
+  ["review", "For the Sprint Review"],
+  ["retro", "For the Retro"],
+  ["refine", "For Backlog refinement"],
+  ["plan", "For Sprint Planning"],
+  [null, "For the whole session"],
 ] as const;
 
 /** The checklist by part (#265): what's still to do, and what's done, with counts. */

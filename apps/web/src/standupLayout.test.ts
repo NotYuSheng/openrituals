@@ -672,6 +672,10 @@ describe("Today's cards (#265)", () => {
         (g) =>
           `${g.title}: ${g.todo.map((i) => i.id).join("")}|${g.done.map((i) => i.id).join("")} of ${g.total}`,
       ),
-    ).toEqual(["Sprint Review: b|d of 2", "Retro: |a of 1", "The whole session: c| of 1"]);
+    ).toEqual([
+      "For the Sprint Review: b|d of 2",
+      "For the Retro: |a of 1",
+      "For the whole session: c| of 1",
+    ]);
   });
 });
