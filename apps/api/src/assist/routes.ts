@@ -160,13 +160,23 @@ const RETRO_COLUMN_MEANING = {
   try: "Try: something new the team could do better next sprint",
 } as const;
 
-const CARD_COACH = `You help someone write one card for a sprint retrospective. Rewrite their note as a clear card:
-- ONE point; if the note has several, keep the main one;
-- say what happened and its effect on the team or the work (and for Try, what to do differently);
-- concrete and short: at most three sentences, plain words, no headings or bullet lists;
-- blameless: about the work and the process, never a person's fault;
-- keep the writer's meaning and voice; NEVER add facts, numbers, tickets, people or dates that aren't in the note;
-- keep every reference (#12, !34, core#5, my-team/core#5) and mention (@name) exactly as written.
+/**
+ * How a good retro card reads (#286): the What / So what / Now what debrief (W³, Liberating
+ * Structures). What is an observable fact, So what its effect on the team or the work, Now what
+ * the next step. Shared by Refine and Help me write my notes.
+ */
+export const W3_CARD = `Write the card in three short lines, exactly these labels:
+What: what happened, as an observable fact (specific, not "things were slow");
+So what: what it meant: its effect on the team, the work or the sprint;
+Now what: the next step (for Keep: what to keep doing; for Change: what to change; for Try: what to try).
+One point per card. Blameless: about the work and the process, never a person's fault. Plain words.`;
+
+const CARD_COACH = `You help someone write one card for a sprint retrospective. Rewrite their note as a clear card.
+${W3_CARD}
+- Use only what the note says, keeping the writer's meaning and voice. NEVER add facts, numbers, tickets, people or dates that aren't in the note.
+- If the note doesn't say a part, leave that line's text empty (e.g. "Now what: ") for the writer to fill in; never make it up.
+- If the note has several points, keep the main one.
+- Keep every reference (#12, !34, core#5, my-team/core#5) and mention (@name) exactly as written.
 Answer with JSON only.`;
 
 class AssistFailure extends Error {
@@ -951,7 +961,7 @@ export function registerAssistRoutes(
       ].join("\n");
       const answer = (await ask(
         llm,
-        `You help one developer draft their own notes for a sprint retrospective, from their own sprint. Write in the first person, short and concrete (one idea per note, under 200 characters), kind and honest. Use only what's in their standups and tickets: NEVER invent events, people or numbers. Keep ticket references (core#5, my-team/core#5) and names exactly as written. Three columns: keep (what went well), change (what went badly or got in the way), try (what we could do better next sprint). One to three notes each; fewer if there's little to go on. Answer with JSON only.`,
+        `You help one developer draft their own notes for a sprint retrospective, from their own sprint. Write in the first person, concrete, kind and honest, each note under 400 characters.\n${W3_CARD}\nUse only what's in their standups and tickets: NEVER invent events, people or numbers; if they don't show what something meant or what to do next, leave that line's text empty for them to fill in. Keep ticket references (core#5, my-team/core#5) and names exactly as written. Three columns: keep (what went well), change (what went badly or got in the way), try (what we could do better next sprint). One to three notes each; fewer if there's little to go on. Answer with JSON only.`,
         `${sent}\n\nReply as JSON: {"keep":["…"],"change":["…"],"try":["…"]}`,
         "keep",
       )) as Record<string, unknown>;

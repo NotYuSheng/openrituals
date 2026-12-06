@@ -3963,7 +3963,10 @@ describe("ritual assistance (#145)", () => {
     expect(body.sent).toContain("Change: something that went badly");
     expect(body.sent).toContain("core#5");
     expect(body.sent).not.toContain("@jordan");
-    expect(model.sent.at(-1)).toContain("blameless");
+    // Asked for What / So what / Now what, blameless, nothing made up (#286).
+    expect(model.sent.at(-1)).toMatch(/blameless/i);
+    expect(model.sent.at(-1)).toContain("So what:");
+    expect(model.sent.at(-1)).toContain("never make it up");
     // A changed reference: dropped. An empty or unreadable answer: an error.
     reply = '{"text":"Reviews of core#6 were slow."}';
     expect((await refine(note)).status).toBe(502);
@@ -4021,6 +4024,8 @@ describe("ritual assistance (#145)", () => {
     expect(body.sent).not.toContain("Alex's secret work");
     expect(body.sent).not.toContain("@jordan");
     expect(model.sent.at(-1)).toContain(body.sent);
+    // Drafted as What / So what / Now what (#286).
+    expect(model.sent.at(-1)).toContain("Now what:");
     // A retro that isn't there says so (the retro route's own answer).
     expect(
       (await as("sam").send("POST", "/api/v1/assist/retro/notes?group=my-team&retro=nope", {}))

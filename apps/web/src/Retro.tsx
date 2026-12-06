@@ -382,6 +382,8 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
         }
       />
       <p className="text-sm text-muted-foreground">
+        A good card says <strong>What</strong> happened, <strong>So what</strong> (what it meant)
+        and <strong>Now what</strong> (what to do next), one point per card.{" "}
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
         cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.

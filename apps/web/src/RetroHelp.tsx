@@ -148,7 +148,7 @@ function DraftRow({
       </Label>
       <textarea
         id={id}
-        rows={2}
+        rows={4}
         maxLength={500}
         className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
         value={d.text}

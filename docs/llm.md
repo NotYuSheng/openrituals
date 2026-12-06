@@ -53,8 +53,9 @@ whether people's names are sent; by default they're replaced (Person A, Person B
   and it's rated on an outcome not a feature list, one goal, measurable, months of work, and
   guiding sprint goals, with a clearer wording that fills the field (saved only with Save).
 - **Retros:** with the retro switch on, **Refine** (the sparkles icon beside a new card's add
-  icon) suggests a clearer card from what you typed (#277): one point, what happened and its
-  effect, blameless, nothing added. Only the card's text and its column are sent; use it or keep
+  icon) suggests a clearer card from what you typed (#277), as What / So what / Now what (#286; see
+  [writing a good card](rituals/retro.md#writing-a-good-card)): one point, blameless, nothing
+  added, and a part the note doesn't say left empty for you. Only the card's text and its column are sent; use it or keep
   yours, and it's added only when you add it. A suggestion that changes a reference or mention
   is dropped. The same switch gives **Help me write my retro notes** (#237).
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and

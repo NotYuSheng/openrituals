@@ -46,6 +46,24 @@ or stop it; its length can be changed while it runs, keeping the time already us
 :alt: The retro board with Keep, Change and Try columns, votes, and actions with owners
 ```
 
+## Writing a good card
+
+A useful card says what happened, what it meant, and what to do about it: the **What / So
+what / Now what** debrief from [Liberating Structures](https://www.liberatingstructures.com/what-so-what-now-what/).
+
+- **What:** an observable fact, specific enough that others recognise it. "Reviews of the
+  parser waited two days", not "reviews were slow".
+- **So what:** its effect on the team, the work or the sprint. "So the parser slipped to the
+  next sprint."
+- **Now what:** the next step. For Keep, what to keep doing; for Change, what to change; for
+  Try, what to try. "Book review time at Planning."
+- **One point per card**, so cards can be grouped and voted on.
+- **Blameless:** about the work and the process, never a person's fault.
+
+OpenRituals frames cards this way: a card started from the sprint's data fills in What, and
+with assistance on, **Refine** and **Help me write my notes** write all three from what you
+gave them, leaving a part empty rather than making it up.
+
 ## What good looks like
 
 - **Two or three actions**, not ten, each with an owner and a date.
