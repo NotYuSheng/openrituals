@@ -5,6 +5,8 @@ import {
   placeOf,
   planChanges,
   planChecks,
+  planTicket,
+  sortingSettingsProblem,
   sortLabelChange,
 } from "./planning.js";
 
@@ -156,6 +158,48 @@ describe("planning advice", () => {
 });
 
 describe("sorting issues into the backlog (#335)", () => {
+  it("refuses sorting labels that contradict each other, or Health", () => {
+    const blocked = ["status::blocked", "blocked"];
+    const ok = {
+      backlogLabel: "status::In Refinement",
+      unsortedLabels: ["status::New"],
+      blockedLabel: "status::Blocked",
+    };
+    expect(sortingSettingsProblem(ok, blocked)).toBeNull();
+    expect(
+      sortingSettingsProblem({ ...ok, unsortedLabels: ["status::in refinement"] }, blocked),
+    ).toMatch(/not sorted/);
+    expect(sortingSettingsProblem({ ...ok, backlogLabel: "Blocked" }, blocked)).toMatch(/blocked/);
+    expect(sortingSettingsProblem({ ...ok, blockedLabel: "on-hold" }, blocked)).toMatch(
+      /Add on-hold/,
+    );
+  });
+  it("puts sprint and carried-over tickets in the backlog, labelled or not", () => {
+    const item = {
+      ref: "a#3",
+      workItemId: null,
+      title: "x",
+      webUrl: "",
+      type: "Issue",
+      labels: [] as string[],
+      state: "open" as const,
+      assignees: [],
+      startDate: null,
+      dueDate: null,
+      timeEstimate: 0,
+      timeSpent: 0,
+      closedAt: null,
+      iid: 3,
+      projectPath: "a",
+    };
+    expect(planTicket(item as never, true, false, [], S).place).toBe("backlog");
+    expect(planTicket(item as never, false, true, [], S).place).toBe("backlog");
+    expect(planTicket(item as never, false, false, [], S).place).toBe("unsorted");
+    expect(planTicket({ ...item, labels: ["blocked"] } as never, true, false, [], S).place).toBe(
+      "blocked",
+    );
+  });
+
   const S = {
     backlog: "status::In Refinement",
     blocked: "status::Blocked",
@@ -189,8 +233,18 @@ describe("sorting issues into the backlog (#335)", () => {
       remove: [],
     });
     expect(sortLabelChange(["status::In Refinement", "blocked"], "unsorted", S)).toEqual({
-      add: [],
+      add: ["status::New"],
       remove: ["blocked", "status::In Refinement"],
+    });
+    // Back to Unsorted takes off what sorted it, Ready included, so GitLab agrees (review).
+    expect(sortLabelChange(["status::Ready"], "unsorted", S)).toEqual({
+      add: ["status::New"],
+      remove: ["status::Ready"],
+    });
+    // Nothing to add for Blocked without a blocked label: the move can't be shown.
+    expect(sortLabelChange([], "blocked", { ...S, blocked: null })).toEqual({
+      add: [],
+      remove: [],
     });
   });
   it("lists sorting as label changes, never for planned tickets", () => {

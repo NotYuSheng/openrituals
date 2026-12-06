@@ -2619,6 +2619,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       },
       { id: "my-team/core#12", change: { labels: { add: ["status::Blocked"], remove: [] } } },
     ]);
+    // Written: the sorting is cleared, so GitLab's labels say where each issue is from now on.
+    expect((await (await as("jordan").get(url)).json()).sorting).toEqual([]);
+    // Contradictory labels are refused.
+    const bad = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { blockedLabel: "on-hold" },
+    });
+    expect(bad.status).toBe(400);
   });
 
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {

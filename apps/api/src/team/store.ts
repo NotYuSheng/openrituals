@@ -1176,7 +1176,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
   ) {
     const [row] = await this.sql<PlanRow[]>`
       update plans set status = 'committed', override_reason = ${overrideReason},
-        committed_by = ${by}, committed_at = now()
+        committed_by = ${by}, committed_at = now(),
+        -- Written: GitLab's labels say where each issue is now (#335).
+        sorting = '[]'
       where group_id = ${groupId} and milestone_id = ${milestoneId}
         and updated_at::text = ${version}
       returning updated_at::text as version, goal, items, sorting, status, override_reason, committed_at`;
@@ -2341,6 +2343,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       status: "committed",
       overrideReason,
       committedAt: new Date().toISOString(),
+      // Written: GitLab's labels say where each issue is now (#335).
+      sorting: [],
     });
     return structuredClone(p);
   }

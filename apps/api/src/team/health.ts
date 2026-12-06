@@ -7,6 +7,7 @@ import {
   RagReportSchema,
   readTeamSettings,
   rolesOf,
+  sortingSettingsProblem,
   sprintHealth,
   type TeamAccount,
   TeamAccountSchema,
@@ -378,6 +379,12 @@ export function registerHealthRoutes(
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
       }
+      // Sorting labels that contradict each other, or Health (#335), are refused.
+      const sortProblem = sortingSettingsProblem(
+        merged.data.planning,
+        merged.data.statusLabels.blocked,
+      );
+      if (sortProblem) return c.json({ error: "invalid_request", message: sortProblem }, 400);
       // A draft opened before a rewording still has the old shipped text: stored in today's (#275).
       const settings = {
         ...merged.data,

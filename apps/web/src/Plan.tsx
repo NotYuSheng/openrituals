@@ -14,6 +14,7 @@ import {
   type PlanTicket,
   planChanges,
   planChecks,
+  sortLabelChange,
 } from "@openrituals/shared";
 import { Ellipsis } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -358,6 +359,12 @@ export function PlanView({ group }: { group: string }) {
   const setSort = (ref: string, to: Place) => {
     const t = tickets.get(ref);
     if (!t || !sortLabels) return;
+    // A move GitLab's labels can't show (no blocked label, say) isn't made, so none looks done.
+    const change = sortLabelChange(t.labels, to, sortLabels);
+    if (t.place !== to && !change.add.length && !change.remove.length) {
+      setStatus(`${ref} can't be moved there: no label says so. Check Settings → Sprints.`);
+      return;
+    }
     if (planned.has(ref)) takeOut(ref);
     const next = sorting.filter((x) => x.ref !== ref);
     if (t.place !== to) next.push({ ref, to });
@@ -370,6 +377,8 @@ export function PlanView({ group }: { group: string }) {
       e.preventDefault();
       e.stopPropagation();
       setOverArea(to);
+      // Inside the Backlog, but not it: its own highlight goes.
+      setOverBacklog(false);
     },
     onDragLeave: (e: React.DragEvent<HTMLElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverArea(null);
@@ -378,6 +387,7 @@ export function PlanView({ group }: { group: string }) {
       e.preventDefault();
       e.stopPropagation();
       setOverArea(null);
+      setOverBacklog(false);
       const [ref = ""] = e.dataTransfer.getData("text/plain").split("\n");
       if (lead && ref) setSort(ref, to);
     },
@@ -614,7 +624,7 @@ export function PlanView({ group }: { group: string }) {
                 </h4>
                 {overBacklog && (
                   <p className="mb-2 text-sm font-semibold text-primary">
-                    Drop here to take it out
+                    {sortLabels ? "Drop here to put it in the backlog" : "Drop here to take it out"}
                   </p>
                 )}
                 {removed && (
@@ -640,7 +650,9 @@ export function PlanView({ group }: { group: string }) {
                   <p className="text-sm text-muted-foreground">
                     {notReady.length || unrefined.length
                       ? "None marked ready yet: mark them in the sprint session's backlog refinement."
-                      : "Nothing left to plan."}
+                      : unsorted.length || blocked.length
+                        ? "Nothing in the backlog yet: sort some issues into it."
+                        : "Nothing left to plan."}
                   </p>
                 )}
                 <ul className="mt-2 flex flex-col gap-2">

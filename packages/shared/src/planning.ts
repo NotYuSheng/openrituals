@@ -30,6 +30,33 @@ export type SortLabels = z.infer<typeof SortLabelsSchema>;
 
 const lower = (xs: readonly string[]) => new Set(xs.map((x) => x.toLowerCase()));
 
+/**
+ * What's wrong with a team's sorting labels (#335), or null: the backlog, "not sorted yet" and
+ * blocked labels must differ, and the blocked label must be one of the blocked status labels so
+ * Health counts what Planning parks.
+ */
+export function sortingSettingsProblem(
+  planning: {
+    backlogLabel: string | null;
+    unsortedLabels: readonly string[];
+    blockedLabel: string | null;
+  },
+  blockedStatus: readonly string[],
+): string | null {
+  const low = (x: string) => x.toLowerCase();
+  const unsorted = new Set(planning.unsortedLabels.map(low));
+  const blockedAll = new Set(blockedStatus.map(low));
+  const backlog = planning.backlogLabel ? low(planning.backlogLabel) : null;
+  const blocked = planning.blockedLabel ? low(planning.blockedLabel) : null;
+  if (backlog && unsorted.has(backlog)) return "The backlog label can't also mean not sorted yet";
+  if (backlog && (backlog === blocked || blockedAll.has(backlog)))
+    return "The backlog label can't also mean blocked";
+  if (blocked && unsorted.has(blocked)) return "The blocked label can't also mean not sorted yet";
+  if (blocked && !blockedAll.has(blocked))
+    return `Add ${planning.blockedLabel} to the blocked status labels too, so Health counts it`;
+  return null;
+}
+
 /** Where an issue's labels put it (#335). */
 export function placeOf(labels: readonly string[], s: SortLabels): Place {
   const mine = lower(labels);
@@ -65,7 +92,12 @@ export function sortLabelChange(
       remove: [...blocked, ...own(s.unsorted)],
     };
   }
-  return { add: [], remove: [...blocked, ...own([s.backlog])] };
+  // Unsorted: off with what sorted it (backlog, Ready, status), on with "not sorted yet".
+  const first = s.unsorted[0];
+  return {
+    add: first && !mine.has(first.toLowerCase()) ? [first] : [],
+    remove: [...blocked, ...own([s.backlog, ...s.sorted])],
+  };
 }
 
 const PLACE_NAME: Record<Place, string> = {
@@ -322,10 +354,10 @@ export function planTicket(
     dueDate: i.dueDate,
     remaining: Math.max(0, i.timeEstimate - i.timeSpent),
     ready: i.labels.some((l) => ready.has(l.toLowerCase())),
-    // In the sprint, or carried over: sorted already, wherever its labels say (#335).
+    // In the sprint, or carried over: sorted already, so the backlog unless blocked (#335).
     place: sortLabels
       ? inSprint || carryOver
-        ? placeOf(i.labels, { ...sortLabels, sorted: [...sortLabels.sorted, ...i.labels] })
+        ? placeOf(i.labels, { ...sortLabels, backlog: null })
         : placeOf(i.labels, sortLabels)
       : "backlog",
   };

@@ -248,7 +248,10 @@ async function loadPlanning(
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
   // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
   // a long backlog never drops them from the plan.
-  const missing = (saved?.items ?? []).map((i) => i.ref).filter((ref) => !tickets.has(ref));
+  // Sorted ones too (#335), so a sort isn't lost to the cap either.
+  const missing = [
+    ...new Set([...(saved?.items ?? []), ...(saved?.sorting ?? [])].map((i) => i.ref)),
+  ].filter((ref) => !tickets.has(ref));
   if (missing.length) {
     for (const i of await sprints.workItemsByRef(session, missing)) {
       if (i.state === "open") add(i, false);
@@ -294,8 +297,16 @@ async function loadPlanning(
       }
     }
   }
-  // The saved sorting, for tickets still there.
-  const sorting = sortLabels ? (saved?.sorting ?? []).filter((s) => tickets.has(s.ref)) : [];
+  // The saved sorting, for tickets still there that it would still change: where the labels
+  // already say (someone changed them in GitLab since), or with nothing to change, it's dropped.
+  const sorting = sortLabels
+    ? (saved?.sorting ?? []).filter((s) => {
+        const t = tickets.get(s.ref);
+        if (!t || t.place === s.to) return false;
+        const c = sortLabelChange(t.labels, s.to, sortLabels);
+        return c.add.length + c.remove.length > 0;
+      })
+    : [];
   const checks = planChecks({
     items,
     tickets,
@@ -546,7 +557,9 @@ async function writePlan(
   const results: { ref: string; ok: boolean; error: string | null }[] = [];
   for (const [ref, kinds] of byRef) {
     const t = p.tickets.get(ref);
-    if (!t?.workItemId) {
+    // Labels alone (#335) go by the ref; anything else needs the work item.
+    const onlyLabels = [...kinds].every((k) => k === "label");
+    if (!t || (!t.workItemId && !onlyLabels)) {
       results.push({
         ref,
         ok: false,
@@ -572,7 +585,9 @@ async function writePlan(
       change.dates = { startDate: item.startDate, dueDate: item.dueDate };
     }
     try {
-      if (Object.keys(change).length) await sprints.updateWorkItem(session, t.workItemId, change);
+      if (Object.keys(change).length && t.workItemId) {
+        await sprints.updateWorkItem(session, t.workItemId, change);
+      }
       // Sorting (#335): its labels, by name.
       const sort = p.sorting.find((s) => s.ref === ref);
       if (kinds.has("label") && sort && p.sortLabels) {
