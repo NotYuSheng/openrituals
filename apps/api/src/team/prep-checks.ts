@@ -276,8 +276,13 @@ export async function prepChecks(
   if (me.lead && next) {
     const plan = await stored(availability.store.getPlan(team.group.id, next.id));
     out["goal-draft"] = plan?.goal?.trim()
-      ? { state: "done", summary: `${next.title}'s goal: ${plan.goal.trim()}`, items: [] }
-      : { state: "todo", summary: `${next.title} has no goal yet`, items: [] };
+      ? { state: "done", summary: `Draft goal for ${next.title}: ${plan.goal.trim()}`, items: [] }
+      : {
+          // A draft in the plan counts (#297); Planning sets the final goal.
+          state: "todo",
+          summary: `No draft goal in ${next.title}'s plan yet (Planning sets the final one)`,
+          items: [],
+        };
   }
   return out;
 }

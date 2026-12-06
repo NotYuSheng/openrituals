@@ -24,10 +24,11 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
   what's left; retro notes written and your last retro actions checked; the technical tickets
   you know the next sprint needs added; next sprint's likely tickets commented and roughly
   estimated; availability updated for the next sprint.
-- **Leads:** first, the next sprint's likely tickets put in order; the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
-  summary planned; the backlog refined (background, acceptance criteria, priority, in order);
-  a draft sprint goal (Planning sets it) checked against the product goal; capacity looked over.
-  See [Roles and the order of things](roles.md) for who does what, and in what order.
+- **Leads:** first, the next sprint's likely tickets put in order; the review prepared (delivery
+  numbers, roadmap impact) and stakeholders invited or a summary planned; the backlog refined
+  (background, acceptance criteria, priority, in order); a draft sprint goal (Planning sets it)
+  checked against the product goal; capacity looked over. See [Roles and the order of
+things](roles.md) for who does what, and in what order.
 
 ```{image} ../screenshots/guide-prep.png
 :alt: Today's checklist to get ready for the retro, with each item linking to where it's done
@@ -41,8 +42,8 @@ The Rituals pages are grouped by when they happen (#293), following your team's 
 - **Before the session:** **Get ready** (everything to do beforehand, by the part it prepares;
   you can tick items off as soon as the next session is set), **Refinement** (the next sprint's
   proposed tickets, checked for what makes them ready, with hints for tickets too big to finish
-  in a few days, spikes over their timebox or without a question, and near-identical tickets) and the **Retro**, when your agenda doesn't
-  hold them.
+  in a few days, spikes over their timebox or without a question, and near-identical tickets) and
+  the **Retro**, when your agenda doesn't hold them.
 - **In the session:** the session itself (agenda, timers, notes), then its parts in your agenda's
   order: **Review** (open to stakeholders), and Retro, Refinement and **Planning** as your agenda
   has them.

@@ -14,6 +14,7 @@ import {
   PrepSettingsChangeSchema,
   PrepSettingsSchema,
   withCurrentWording,
+  withNewBuiltIns,
 } from "./prep.js";
 import { DEFAULT_READY, ReadySettingsSchema, readyField } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
@@ -633,7 +634,10 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     dropped,
   );
   const savedPrep = lenient(PrepSettingsSchema, DEFAULT_PREP, section("prep"), "prep", dropped);
-  const prep = { ...savedPrep, items: withCurrentWording(savedPrep.items) };
+  // A saved checklist gets newer built-in items once (#297), in today's wording.
+  const savedSection = section("prep");
+  const withNew = "items" in savedSection ? withNewBuiltIns(savedPrep, savedSection) : savedPrep;
+  const prep = { ...withNew, items: withCurrentWording(withNew.items) };
   const session = lenient(
     SessionSettingsSchema,
     DEFAULT_SESSION,
