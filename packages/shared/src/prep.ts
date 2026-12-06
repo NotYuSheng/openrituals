@@ -77,7 +77,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "retro-actions",
     "retro",
     "everyone",
-    "Check the actions you took on at the last retro are done",
+    "Make sure the actions you agreed to at the last retro are done",
     "retro",
   ),
   item(
@@ -207,3 +207,22 @@ export const PrepTickSchema = z
     done: z.boolean(),
   })
   .meta({ id: "PrepTick" });
+
+/**
+ * Built-in items' earlier shipped wording, by id (#275). A saved checklist that still has one
+ * is read with today's wording, so it reads as shipped and its check keeps running; text a
+ * team wrote itself is never touched.
+ */
+export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
+  "retro-actions": ["Check the actions you took on at the last retro are done"],
+};
+
+/** Saved items with a built-in's former wording, in today's wording. */
+export function withCurrentWording<T extends { id: string; text: string }>(
+  items: readonly T[],
+): T[] {
+  return items.map((i) => {
+    const now = DEFAULT_PREP_ITEMS.find((d) => d.id === i.id);
+    return now && FORMER_PREP_TEXTS[i.id]?.includes(i.text) ? { ...i, text: now.text } : i;
+  });
+}

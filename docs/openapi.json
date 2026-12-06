@@ -2352,7 +2352,7 @@
                 "id": "retro-actions",
                 "part": "retro",
                 "who": "everyone",
-                "text": "Check the actions you took on at the last retro are done",
+                "text": "Make sure the actions you agreed to at the last retro are done",
                 "link": "retro"
               },
               {
@@ -2429,7 +2429,7 @@
               "id": "retro-actions",
               "part": "retro",
               "who": "everyone",
-              "text": "Check the actions you took on at the last retro are done",
+              "text": "Make sure the actions you agreed to at the last retro are done",
               "link": "retro"
             },
             {

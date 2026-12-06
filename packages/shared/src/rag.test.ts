@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TeamMember, TimeOff } from "./availability.js";
+import { DEFAULT_PREP_ITEMS } from "./prep.js";
 import { DEFAULT_RAG, RagSettingsSchema, readTeamSettings, sprintHealth, worst } from "./rag.js";
 import type { SprintItem } from "./sprints.js";
 import { DEFAULT_STATUS_LABELS, type StatusLabels } from "./status.js";
@@ -299,6 +300,36 @@ describe("sprintHealth", () => {
       "blocked",
       "status_conflict",
     ]);
+  });
+
+  it("reads a saved checklist item's former shipped wording as today's, not a team's own (#275)", () => {
+    const saved = readTeamSettings({
+      prep: {
+        items: [
+          {
+            id: "retro-actions",
+            text: "Check the actions you took on at the last retro are done",
+            who: "everyone",
+            link: "retro",
+            part: "retro",
+          },
+          {
+            id: "notes",
+            text: "Check the actions you took on at the last retro are done",
+            who: "everyone",
+            link: null,
+          },
+          { id: "retro-actions-2", text: "Our own wording", who: "everyone", link: null },
+        ],
+      },
+    }).settings.prep.items;
+    expect(saved.map((i) => i.text)).toEqual([
+      "Make sure the actions you agreed to at the last retro are done",
+      // Another item with that text is the team's own: left alone.
+      "Check the actions you took on at the last retro are done",
+      "Our own wording",
+    ]);
+    expect(saved[0]?.text).toBe(DEFAULT_PREP_ITEMS.find((d) => d.id === "retro-actions")?.text);
   });
 
   it("gives teams from before #273 a Waiting status that keeps their own labels", () => {
