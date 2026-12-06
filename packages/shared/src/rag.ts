@@ -256,7 +256,10 @@ const standupField = {
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
     .nullable()
-    .meta({ description: "The usual standup time, HH:MM, in timeZone; null for any time" }),
+    .meta({
+      description:
+        "When the team usually stands up, HH:MM in timeZone (a meeting's time); shown, never makes anyone late; null for any time",
+    }),
   postBy: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -272,6 +275,10 @@ const standupField = {
   lateToLeads: z
     .boolean()
     .meta({ description: "Whether the team's leads are told who is late, once a day (#183)" }),
+  flagPostedLate: z.boolean().meta({
+    description:
+      "Whether an update posted after the deadline is marked late (#261). Off: once someone posts, they aren't flagged; before that they're still late",
+  }),
   timeZone: z
     .string()
     .min(1)
@@ -331,6 +338,7 @@ export const StandupSettingsSchema = z
     postBy: standupField.postBy.default(null),
     postByFrom: standupField.postByFrom.default(null),
     lateToLeads: standupField.lateToLeads.default(false),
+    flagPostedLate: standupField.flagPostedLate.default(true),
     days: standupField.days.default(WEEKDAY_STANDUPS),
     time: standupField.time.default(null),
     timeZone: standupField.timeZone.default(null),

@@ -637,11 +637,14 @@ export function latenessOf(input: {
   timeZone: string | null;
   /** The day the deadline took effect: earlier days aren't judged. */
   from?: string | null;
+  /** Whether an update posted after the deadline counts as late (#261); default yes. */
+  flagPosted?: boolean;
   now: Date;
 }): Lateness {
   const { date, mark, postedAt, postBy, timeZone, now } = input;
   if (!postBy || !timeZone) return null;
   if (input.from && date < input.from) return null;
+  if (mark === "posted" && input.flagPosted === false) return null;
   if (mark === "posted" && postedAt) {
     const at = zonedNow(timeZone, new Date(postedAt));
     return at.date > date || (at.date === date && at.time >= postBy) ? "posted_late" : null;

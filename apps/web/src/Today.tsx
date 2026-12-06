@@ -68,6 +68,7 @@ import {
   asksFor,
   currentSprint,
   dayLabel,
+  lateReminder,
   offReason,
   openAsks,
   overdueFor,
@@ -459,6 +460,23 @@ export function TodayPage({
     weekday: weekdayIndex(today),
     off: offToday,
   });
+  // Your update still due past the team's deadline (#261): said so above the form, from the
+  // minute it passes (checked each minute, not only when the page loads).
+  const [clockNow, setClockNow] = useState(() => new Date());
+  const watchDeadline = standupState === "due" && Boolean(context?.standup.postBy);
+  useEffect(() => {
+    if (!watchDeadline) return;
+    const t = window.setInterval(() => setClockNow(new Date()), 30_000);
+    return () => window.clearInterval(t);
+  }, [watchDeadline]);
+  const late = lateReminder({
+    due: standupState === "due",
+    today,
+    postBy: context?.standup.postBy ?? null,
+    timeZone: context?.standup.timeZone ?? null,
+    from: context?.standup.postByFrom ?? null,
+    now: clockNow,
+  });
   const aheadDays = feed?.me.aheadDays ?? [];
   const aheads = feed?.me.aheads ?? [];
   // Kept while you write, even if it stops being one of your days (time off added, say):
@@ -672,6 +690,14 @@ export function TodayPage({
               >
                 Cancel{standupState === "posted" ? " editing" : ""}
               </Button>
+            )}
+            {late && day === today && !editingStandup && (
+              <p
+                role="status"
+                className="rounded-xl border border-amber-ink/30 bg-amber-soft px-4 py-3 font-semibold text-amber-ink"
+              >
+                Your standup is late: it was due by {late.postBy} ({late.timeZone}). Post it now.
+              </p>
             )}
             {/* Always mounted: shown on the Standup page for today, and on Today when it's due
                 or being edited; hidden otherwise, so a draft is kept. */}
