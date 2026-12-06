@@ -15,13 +15,26 @@ describe("sprint goal (#309)", () => {
     // Not a goal line: none.
     expect(goalFromDescription("Kickoff (planning only): Mon, 1:30 PM")).toBeNull();
     expect(goalFromDescription("Goalkeeper: Sam")).toBeNull();
+    // Only a bracketed note may sit between "Goal" and the colon.
+    expect(goalFromDescription("Goal-setting workshop: Tue 10:00")).toBeNull();
+    expect(goalFromDescription("Goal is to ship by 10:00 Friday")).toBeNull();
+    // Windows line endings.
+    expect(goalFromDescription("**Goal:** ship it\r\nCapacity: 8")).toBe("ship it");
+    // The summary OpenRituals writes back isn't read as the goal.
+    expect(
+      goalFromDescription(
+        "Notes\n<!-- openrituals:session -->\n## Sprint 2: sprint session\n\nSprint goal: X: **Met**\n<!-- /openrituals:session -->",
+      ),
+    ).toBeNull();
     expect(goalFromDescription("")).toBeNull();
     expect(goalFromDescription(null)).toBeNull();
   });
 
   it("is the plan's goal, committed or not, else the milestone's", () => {
     expect(sprintGoal("From the plan", { goal: "From GitLab" })).toBe("From the plan");
-    expect(sprintGoal("  ", { goal: "From GitLab" })).toBe("From GitLab");
+    // A saved plan's goal stands, even cleared on purpose; no plan saved: the milestone's.
+    expect(sprintGoal("  ", { goal: "From GitLab" })).toBeNull();
+    expect(sprintGoal(undefined, { goal: "From GitLab" })).toBe("From GitLab");
     expect(sprintGoal(null, { goal: null })).toBeNull();
     expect(sprintGoal(undefined, undefined)).toBeNull();
   });

@@ -314,7 +314,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     group,
     milestone: p.sprint.milestone,
     // A plan not saved yet starts from the goal in the milestone's description (#309).
-    goal: p.saved?.goal ?? p.sprint.milestone.goal ?? "",
+    goal: sprintGoal(p.saved?.goal, p.sprint.milestone) ?? "",
     items: p.items,
     candidates: [...p.tickets.values()],
     checks: p.checks,

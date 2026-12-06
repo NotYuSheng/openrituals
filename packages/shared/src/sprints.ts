@@ -23,19 +23,35 @@ export const MilestoneSchema = z
  */
 export function goalFromDescription(description: string | null | undefined): string | null {
   if (!description) return null;
-  for (const line of description.split("\n")) {
-    const m = /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\b[^:\n]*:\s*\**\s*(.+)$/i.exec(line);
+  // The session summary OpenRituals writes into the description (between its markers) says
+  // "Sprint goal: …: Met": never read back as the goal.
+  const own = description.replace(
+    /<!-- openrituals:session -->[\s\S]*?<!-- \/openrituals:session -->/g,
+    "",
+  );
+  for (const line of own.split(/\r?\n/)) {
+    // "Goal", or "Sprint goal", then only an optional note in brackets before the colon.
+    const m =
+      /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\s*(?:\([^)]*\))?\s*\**\s*:\s*\**\s*(.+)$/i.exec(
+        line,
+      );
     const text = m?.[1]?.replace(/\*\*/g, "").trim();
     if (text) return text;
   }
   return null;
 }
 
-/** A sprint's goal (#309): its plan's, committed or not, else its milestone's. */
+/**
+ * A sprint's goal (#309): a saved plan's, committed or not (even cleared on purpose), else its
+ * milestone's. `planGoal` is undefined when no plan has been saved.
+ */
 export const sprintGoal = (
   planGoal: string | null | undefined,
   milestone: Pick<Milestone, "goal"> | null | undefined,
-): string | null => planGoal?.trim() || milestone?.goal?.trim() || null;
+): string | null =>
+  planGoal !== undefined && planGoal !== null
+    ? planGoal.trim() || null
+    : milestone?.goal?.trim() || null;
 export type Milestone = z.infer<typeof MilestoneSchema>;
 
 export const PersonSchema = z

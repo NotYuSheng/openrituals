@@ -4,6 +4,7 @@ import {
   type PrepCheck,
   quietDays,
   type SprintItem,
+  sprintGoal,
   type TeamSettings,
   taskList,
   ticketStatus,
@@ -277,8 +278,10 @@ export async function prepChecks(
   // The goal needs only the plan, not the sprint's tickets.
   if (ownsBacklog && next) {
     const plan = await stored(availability.store.getPlan(team.group.id, next.id));
-    out["goal-draft"] = plan?.goal?.trim()
-      ? { state: "done", summary: `Draft goal for ${next.title}: ${plan.goal.trim()}`, items: [] }
+    // The plan's goal, else a Goal: line in the milestone (#309), as Planning shows it.
+    const goal = sprintGoal(plan?.goal, next);
+    out["goal-draft"] = goal
+      ? { state: "done", summary: `Draft goal for ${next.title}: ${goal}`, items: [] }
       : {
           // A draft in the plan counts (#297); Planning sets the final goal.
           state: "todo",
