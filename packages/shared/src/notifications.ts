@@ -17,6 +17,9 @@ export const NOTIFICATION_KINDS = [
   // A standup deadline passed (#183): yours isn't posted, or (for leads) whose aren't.
   "late",
   "team_late",
+  // The team conversation (#323): you were mentioned, or someone answered your message.
+  "team_mention",
+  "team_reply",
 ] as const;
 export const NotificationKindSchema = z.enum(NOTIFICATION_KINDS).meta({ id: "NotificationKind" });
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
@@ -43,6 +46,10 @@ export const NotificationSchema = z
         date: z.iso.date(),
       })
       .meta({ description: "The standup update it's about" }),
+    message: z.string().nullable().default(null).meta({
+      description:
+        "The team conversation message it's about (#323); `update` then names its author and day",
+    }),
     onReply: z.boolean().meta({ description: "A reaction to your reply, not to your update" }),
     inReply: z.boolean().meta({ description: "A mention in a reply, not in the update itself" }),
     text: z.string().meta({ description: "The reply (shortened) or the emoji; empty for help" }),
@@ -171,6 +178,10 @@ export function notificationSentence(n: Notification, me: number): string {
       return `your standup isn't posted yet (${n.text.toLowerCase()})`;
     case "team_late":
       return `not posted yet: ${n.text}`;
+    case "team_mention":
+      return "mentioned you in the team conversation";
+    case "team_reply":
+      return "replied to your message in the team conversation";
   }
 }
 
@@ -178,9 +189,13 @@ export function notificationSentence(n: Notification, me: number): string {
  * Where a notification leads (#173): the update's page, or for a late notice, Today (to post)
  * or the team's standups.
  */
-export function notificationUrl(n: Pick<Notification, "kind" | "group" | "update">): string {
+export function notificationUrl(
+  n: Pick<Notification, "kind" | "group" | "update"> & { message?: string | null },
+): string {
   const group = encodeURIComponent(n.group);
   if (n.kind === "late") return `/today?group=${group}`;
   if (n.kind === "team_late") return `/rituals/standup?group=${group}`;
+  // The team conversation, at the message (#323).
+  if (n.message) return `/rituals/standup?group=${group}&message=${n.message}`;
   return `/rituals/standup/update?group=${group}&person=${encodeURIComponent(n.update.username)}&date=${n.update.date}`;
 }

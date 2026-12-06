@@ -22,12 +22,24 @@ import {
   type StandupAhead,
   type StandupResponse,
   type TeamEventInput,
+  type TeamMessage,
   type TimeOff,
   type TimeOffType,
   type WorkingPattern,
   withPattern,
 } from "@openrituals/shared";
 import type { Sql } from "postgres";
+
+/** A team message imported as it was (#323): its own ID, time and reactions. */
+export interface ImportedMessage {
+  id: string;
+  author: number;
+  milestone: string | null;
+  text: string;
+  replyTo: string | null;
+  createdAt: string;
+  reactions: { author: number; emoji: string; createdAt: string }[];
+}
 
 /** A standup imported as it was (#322), with its own posted time. */
 export type ImportedStandup = Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string };
@@ -71,6 +83,33 @@ async function importResponseOn(sql: Sql, groupId: number, r: Omit<StandupRespon
       returning 1`;
   return rows.length > 0;
 }
+
+/** A team message as read (#323), its reactions gathered by emoji. */
+interface TeamMessageRow {
+  id: string;
+  author_id: string;
+  milestone_id: string | null;
+  text: string;
+  reply_to: string | null;
+  created_at: Date;
+  edited_at: Date | null;
+  reactions: { emoji: string; authors: (string | number)[] }[] | null;
+}
+const TEAM_MESSAGE_COLUMNS = `m.id, m.author_id, m.milestone_id, m.text, m.reply_to, m.created_at,
+  m.edited_at, (select json_agg(json_build_object('emoji', g.emoji, 'authors', g.authors)
+    order by g.first) from (select emoji, json_agg(author_id order by created_at) as authors,
+    min(created_at) as first from team_message_reactions where message_id = m.id
+    group by emoji) g) as reactions`;
+const fromTeamMessageRow = (r: TeamMessageRow): TeamMessage => ({
+  id: r.id,
+  author: Number(r.author_id),
+  milestone: r.milestone_id,
+  text: r.text,
+  replyTo: r.reply_to,
+  reactions: (r.reactions ?? []).map((x) => ({ emoji: x.emoji, authors: x.authors.map(Number) })),
+  createdAt: r.created_at.toISOString(),
+  editedAt: r.edited_at?.toISOString() ?? null,
+});
 
 /** How "from the start" is kept in working_patterns.from_date (#315). */
 const PATTERN_START = "0001-01-01";
@@ -176,6 +215,8 @@ export interface NewNotification {
   date: string;
   /** The response it's about; null for a mention in the update itself. */
   responseId: string | null;
+  /** The team conversation message it's about (#323); `owner` is then its author. */
+  messageId?: string | null;
   onReply: boolean;
   text: string;
 }
@@ -375,6 +416,38 @@ export interface AvailabilityStore {
   dropReplyMentions(responseId: string, keep: readonly number[]): Promise<void>;
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
+  /**
+   * A team's conversation (#323), oldest first: a sprint's messages, or those written from–to
+   * (inclusive dates, UTC), or all.
+   */
+  teamMessages(
+    groupId: number,
+    which: { milestone?: string | null; from?: string; to?: string },
+  ): Promise<TeamMessage[]>;
+  teamMessage(groupId: number, id: string): Promise<TeamMessage | null>;
+  /** Adds a message; an import (#322, #323) gives its own ID and time. */
+  addTeamMessage(
+    groupId: number,
+    m: {
+      author: number;
+      milestone: string | null;
+      text: string;
+      replyTo: string | null;
+      id?: string;
+      createdAt?: string;
+    },
+  ): Promise<TeamMessage | null>;
+  editTeamMessage(groupId: number, id: string, text: string): Promise<TeamMessage | null>;
+  deleteTeamMessage(groupId: number, id: string): Promise<boolean>;
+  /** Adds (on) or takes back a reaction; true when something changed. */
+  reactTeamMessage(
+    groupId: number,
+    id: string,
+    author: number,
+    emoji: string,
+    on: boolean,
+    createdAt?: string,
+  ): Promise<boolean>;
   /** Saves (or replaces) someone's standup for a day. */
   saveStandup(
     groupId: number,
@@ -404,7 +477,12 @@ export interface AvailabilityStore {
     standups: readonly ImportedStandup[],
     responses: readonly Omit<StandupResponse, "editedAt">[],
     replace: boolean,
-  ): Promise<{ standups: ("imported" | "replaced" | "exists")[]; responses: boolean[] }>;
+    messages?: readonly ImportedMessage[],
+  ): Promise<{
+    standups: ("imported" | "replaced" | "exists")[];
+    responses: boolean[];
+    messages: boolean[];
+  }>;
   /** A person's calendar feeds in a group, newest first. */
   feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
   createFeed(
@@ -588,6 +666,7 @@ interface NotificationRow {
   owner_name: string;
   date: string;
   response_id: string | null;
+  message_id: string | null;
   on_reply: boolean;
   text: string;
   created_at: Date;
@@ -609,6 +688,7 @@ const fromNotificationRow = (r: NotificationRow): Notification => ({
     name: r.owner_name,
     date: r.date,
   },
+  message: r.message_id,
   onReply: r.on_reply,
   inReply: r.response_id !== null,
   text: r.text,
@@ -1299,12 +1379,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
       // A response deleted meanwhile takes its notifications with it, so none to add.
       const [row] = await this.sql<{ id: string; created_at: Date }[]>`
         insert into notifications (group_id, group_path, recipient_id, kind, actor_id, actor_name,
-          actor_avatar_url, owner_id, owner_username, owner_name, date, response_id, on_reply, text)
+          actor_avatar_url, owner_id, owner_username, owner_name, date, response_id, message_id,
+          on_reply, text)
         select ${n.groupId}, ${n.groupPath}, ${n.recipient}, ${n.kind}, ${n.actor.gitlabUserId},
           ${n.actor.name}, ${n.actor.avatarUrl ?? null}, ${n.owner.gitlabUserId}, ${n.owner.username}, ${n.owner.name},
-          ${n.date}::date, ${n.responseId}::uuid, ${n.onReply}, ${n.text}
-        where ${n.responseId}::uuid is null
-          or exists (select 1 from standup_responses where id = ${n.responseId}::uuid)
+          ${n.date}::date, ${n.responseId}::uuid, ${n.messageId ?? null}::uuid, ${n.onReply}, ${n.text}
+        where (${n.responseId}::uuid is null
+            or exists (select 1 from standup_responses where id = ${n.responseId}::uuid))
+          and (${n.messageId ?? null}::uuid is null
+            or exists (select 1 from team_messages where id = ${n.messageId ?? null}::uuid))
         on conflict do nothing
         returning id, created_at`;
       if (row) added.push({ ...n, id: row.id, createdAt: row.created_at.toISOString() });
@@ -1336,8 +1419,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
       : this.sql``;
     const rows = await this.sql<NotificationRow[]>`
       select id, group_path, kind, actor_id, actor_name, actor_avatar_url, owner_id,
-        owner_username, owner_name, date::text as date, response_id, on_reply, text, created_at,
-        read_at
+        owner_username, owner_name, date::text as date, response_id, message_id, on_reply, text,
+        created_at, read_at
       from notifications where recipient_id = ${recipient} ${after}
       order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
@@ -1364,9 +1447,95 @@ export class PgAvailabilityStore implements AvailabilityStore {
           : await this.sql`
               update notifications set read_at = now()
               where recipient_id = ${recipient} and read_at is null and kind <> 'team_late'
-                and group_id = ${which.update.groupId}
+                and message_id is null and group_id = ${which.update.groupId}
                 and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
     return res.count;
+  }
+
+  async teamMessages(
+    groupId: number,
+    which: { milestone?: string | null; from?: string; to?: string },
+  ) {
+    const by =
+      which.milestone !== undefined && which.milestone !== null
+        ? this.sql`and m.milestone_id = ${which.milestone}`
+        : which.from && which.to
+          ? this
+              .sql`and m.created_at >= ${which.from}::date and m.created_at < ${which.to}::date + 1`
+          : this.sql``;
+    const rows = await this.sql<TeamMessageRow[]>`
+      select ${this.sql.unsafe(TEAM_MESSAGE_COLUMNS)} from team_messages m
+      where m.group_id = ${groupId} ${by}
+      order by m.created_at, m.id`;
+    return rows.map(fromTeamMessageRow);
+  }
+
+  async teamMessage(groupId: number, id: string) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<TeamMessageRow[]>`
+      select ${this.sql.unsafe(TEAM_MESSAGE_COLUMNS)} from team_messages m
+      where m.group_id = ${groupId} and m.id = ${id}::uuid`;
+    return row ? fromTeamMessageRow(row) : null;
+  }
+
+  async addTeamMessage(
+    groupId: number,
+    m: {
+      author: number;
+      milestone: string | null;
+      text: string;
+      replyTo: string | null;
+      id?: string;
+      createdAt?: string;
+    },
+  ) {
+    const [row] = await this.sql<{ id: string }[]>`
+      insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, created_at)
+      values (coalesce(${m.id ?? null}::uuid, gen_random_uuid()), ${groupId}, ${m.milestone},
+        ${m.author}, ${m.text},
+        (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
+        coalesce(${m.createdAt ?? null}::timestamptz, now()))
+      on conflict (id) do nothing
+      returning id`;
+    return row ? this.teamMessage(groupId, row.id) : null;
+  }
+
+  async editTeamMessage(groupId: number, id: string, text: string) {
+    if (!UUID.test(id)) return null;
+    const rows = await this.sql`
+      update team_messages set text = ${text}, edited_at = now()
+      where group_id = ${groupId} and id = ${id}::uuid returning id`;
+    return rows.length ? this.teamMessage(groupId, id) : null;
+  }
+
+  async deleteTeamMessage(groupId: number, id: string) {
+    if (!UUID.test(id)) return false;
+    const rows = await this.sql`
+      delete from team_messages where group_id = ${groupId} and id = ${id}::uuid returning id`;
+    return rows.length > 0;
+  }
+
+  async reactTeamMessage(
+    groupId: number,
+    id: string,
+    author: number,
+    emoji: string,
+    on: boolean,
+    createdAt?: string,
+  ) {
+    if (!UUID.test(id)) return false;
+    const rows = on
+      ? await this.sql`
+          insert into team_message_reactions (message_id, author_id, emoji, created_at)
+          select id, ${author}, ${emoji}, coalesce(${createdAt ?? null}::timestamptz, now())
+          from team_messages where group_id = ${groupId} and id = ${id}::uuid
+          on conflict do nothing returning 1`
+      : await this.sql`
+          delete from team_message_reactions r using team_messages m
+          where r.message_id = m.id and m.group_id = ${groupId} and m.id = ${id}::uuid
+            and r.author_id = ${author} and r.emoji = ${emoji}
+          returning 1`;
+    return rows.length > 0;
   }
 
   async teamLlm(groupId: number) {
@@ -1546,15 +1715,33 @@ export class PgAvailabilityStore implements AvailabilityStore {
     standups: readonly ImportedStandup[],
     responses: readonly Omit<StandupResponse, "editedAt">[],
     replace: boolean,
+    messages: readonly ImportedMessage[] = [],
   ) {
     return this.sql.begin(async (tx) => {
       const q = tx as unknown as Sql;
       const out = {
         standups: [] as ("imported" | "replaced" | "exists")[],
         responses: [] as boolean[],
+        messages: [] as boolean[],
       };
       for (const st of standups) out.standups.push(await importStandupOn(q, groupId, st, replace));
       for (const r of responses) out.responses.push(await importResponseOn(q, groupId, r));
+      // A message before what answers it; its reactions after it (#323).
+      for (const m of messages) {
+        const rows = await q`
+          insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, created_at)
+          values (${m.id}::uuid, ${groupId}, ${m.milestone}, ${m.author}, ${m.text},
+            (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
+            ${m.createdAt}::timestamptz)
+          on conflict (id) do nothing returning 1`;
+        out.messages.push(rows.length > 0);
+        for (const x of m.reactions) {
+          await q`
+            insert into team_message_reactions (message_id, author_id, emoji, created_at)
+            values (${m.id}::uuid, ${x.author}, ${x.emoji}, ${x.createdAt}::timestamptz)
+            on conflict do nothing`;
+        }
+      }
       return out;
     });
   }
@@ -2170,6 +2357,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
 
   readonly #responses: (StandupResponse & { groupId: number })[] = [];
+  readonly #teamMessages: (Omit<TeamMessage, "reactions"> & { groupId: number })[] = [];
+  readonly #teamReactions: {
+    messageId: string;
+    author: number;
+    emoji: string;
+    createdAt: string;
+  }[] = [];
   async standupResponses(groupId: number, from: string, to: string) {
     return this.#responses
       .filter((r) => r.groupId === groupId && r.date >= from && r.date <= to)
@@ -2253,16 +2447,20 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const added: AddedNotification[] = [];
     for (const n of list) {
       if (n.responseId && !this.#responses.some((r) => r.id === n.responseId)) continue;
+      if (n.messageId && !this.#teamMessages.some((m) => m.id === n.messageId)) continue;
       const dupe = this.#notifications.some(
         (x) =>
           x.recipient === n.recipient &&
-          (n.responseId
-            ? x.responseId === n.responseId
-            : x.responseId === null &&
-              x.kind === n.kind &&
-              x.groupId === n.groupId &&
-              x.owner.gitlabUserId === n.owner.gitlabUserId &&
-              x.date === n.date),
+          (n.messageId
+            ? x.messageId === n.messageId
+            : n.responseId
+              ? x.responseId === n.responseId
+              : x.responseId === null &&
+                !x.messageId &&
+                x.kind === n.kind &&
+                x.groupId === n.groupId &&
+                x.owner.gitlabUserId === n.owner.gitlabUserId &&
+                x.date === n.date),
       );
       if (dupe) continue;
       // Strictly increasing, so newest-first is stable within one millisecond.
@@ -2291,6 +2489,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           group: n.groupPath,
           actor: { ...n.actor, avatarUrl: n.actor.avatarUrl ?? null },
           update: { ...n.owner, date: n.date },
+          message: n.messageId ?? null,
           onReply: n.onReply,
           inReply: n.responseId !== null,
           text: n.text,
@@ -2326,6 +2525,114 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async unreadNotifications(recipient: number) {
     return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
   }
+  #withReactions(m: Omit<TeamMessage, "reactions"> & { groupId: number }): TeamMessage {
+    const { groupId: _, ...rest } = m;
+    const mine = this.#teamReactions.filter((r) => r.messageId === m.id);
+    const emojis = [...new Set(mine.map((r) => r.emoji))];
+    return {
+      ...rest,
+      reactions: emojis.map((emoji) => ({
+        emoji,
+        authors: mine.filter((r) => r.emoji === emoji).map((r) => r.author),
+      })),
+    };
+  }
+  async teamMessages(
+    groupId: number,
+    which: { milestone?: string | null; from?: string; to?: string },
+  ) {
+    return this.#teamMessages
+      .filter(
+        (m) =>
+          m.groupId === groupId &&
+          (which.milestone !== undefined && which.milestone !== null
+            ? m.milestone === which.milestone
+            : which.from && which.to
+              ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
+              : true),
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((m) => this.#withReactions(m));
+  }
+  async teamMessage(groupId: number, id: string) {
+    const m = this.#teamMessages.find((x) => x.groupId === groupId && x.id === id);
+    return m ? this.#withReactions(m) : null;
+  }
+  async addTeamMessage(
+    groupId: number,
+    m: {
+      author: number;
+      milestone: string | null;
+      text: string;
+      replyTo: string | null;
+      id?: string;
+      createdAt?: string;
+    },
+  ) {
+    const id = m.id ?? crypto.randomUUID();
+    if (this.#teamMessages.some((x) => x.id === id)) return null;
+    const replyTo =
+      m.replyTo && this.#teamMessages.some((x) => x.groupId === groupId && x.id === m.replyTo)
+        ? m.replyTo
+        : null;
+    this.#teamMessages.push({
+      id,
+      groupId,
+      author: m.author,
+      milestone: m.milestone,
+      text: m.text,
+      replyTo,
+      createdAt: m.createdAt ?? new Date().toISOString(),
+      editedAt: null,
+    });
+    return this.teamMessage(groupId, id);
+  }
+  async editTeamMessage(groupId: number, id: string, text: string) {
+    const m = this.#teamMessages.find((x) => x.groupId === groupId && x.id === id);
+    if (!m) return null;
+    m.text = text;
+    m.editedAt = new Date().toISOString();
+    return this.teamMessage(groupId, id);
+  }
+  async deleteTeamMessage(groupId: number, id: string) {
+    const i = this.#teamMessages.findIndex((x) => x.groupId === groupId && x.id === id);
+    if (i < 0) return false;
+    this.#teamMessages.splice(i, 1);
+    for (const m of this.#teamMessages) if (m.replyTo === id) m.replyTo = null;
+    for (let j = this.#teamReactions.length - 1; j >= 0; j--) {
+      if (this.#teamReactions[j]?.messageId === id) this.#teamReactions.splice(j, 1);
+    }
+    for (let j = this.#notifications.length - 1; j >= 0; j--) {
+      if (this.#notifications[j]?.messageId === id) this.#notifications.splice(j, 1);
+    }
+    return true;
+  }
+  async reactTeamMessage(
+    groupId: number,
+    id: string,
+    author: number,
+    emoji: string,
+    on: boolean,
+    createdAt?: string,
+  ) {
+    if (!this.#teamMessages.some((x) => x.groupId === groupId && x.id === id)) return false;
+    const i = this.#teamReactions.findIndex(
+      (r) => r.messageId === id && r.author === author && r.emoji === emoji,
+    );
+    if (on) {
+      if (i >= 0) return false;
+      this.#teamReactions.push({
+        messageId: id,
+        author,
+        emoji,
+        createdAt: createdAt ?? new Date().toISOString(),
+      });
+      return true;
+    }
+    if (i < 0) return false;
+    this.#teamReactions.splice(i, 1);
+    return true;
+  }
   async readNotifications(recipient: number, which: NotificationsWhich) {
     let count = 0;
     for (const n of this.#notifications) {
@@ -2336,6 +2643,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           : "all" in which
             ? true
             : n.kind !== "team_late" &&
+              !n.messageId &&
               n.groupId === which.update.groupId &&
               n.owner.gitlabUserId === which.update.owner &&
               n.date === which.update.date;
@@ -2527,13 +2835,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     standups: readonly ImportedStandup[],
     responses: readonly Omit<StandupResponse, "editedAt">[],
     replace: boolean,
+    messages: readonly ImportedMessage[] = [],
   ) {
     const out = {
       standups: [] as ("imported" | "replaced" | "exists")[],
       responses: [] as boolean[],
+      messages: [] as boolean[],
     };
     for (const st of standups) out.standups.push(await this.importStandup(groupId, st, replace));
     for (const r of responses) out.responses.push(await this.importResponse(groupId, r));
+    for (const m of messages) {
+      out.messages.push(Boolean(await this.addTeamMessage(groupId, m)));
+      for (const x of m.reactions) {
+        await this.reactTeamMessage(groupId, m.id, x.author, x.emoji, true, x.createdAt);
+      }
+    }
     return out;
   }
   async importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">) {
