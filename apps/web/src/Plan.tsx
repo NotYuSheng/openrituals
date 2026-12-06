@@ -494,7 +494,7 @@ export function PlanView({ group }: { group: string }) {
                     ? "border-border bg-card text-ink-2"
                     : i === current
                       ? "border-primary bg-accent font-semibold text-accent-foreground"
-                      : "border-dashed border-[#b9c0ca] text-muted-foreground",
+                      : "border-dashed border-line-strong text-muted-foreground",
                 )}
                 aria-current={i === current ? "step" : undefined}
               >
@@ -503,9 +503,9 @@ export function PlanView({ group }: { group: string }) {
                   className={cn(
                     "inline-grid size-[26px] place-items-center rounded-full text-[13px]",
                     x.done
-                      ? "bg-ok text-white"
+                      ? "bg-ok text-background"
                       : i === current
-                        ? "bg-primary text-white"
+                        ? "bg-primary text-primary-foreground"
                         : "bg-muted text-ink-2",
                   )}
                 >
@@ -517,7 +517,7 @@ export function PlanView({ group }: { group: string }) {
             ))}
           </ol>
           {data.status === "committed" && (
-            <p className="rounded-lg bg-[#dce6fc] px-3 py-2.5 text-sm text-accent-foreground">
+            <p className="rounded-lg bg-primary-soft px-3 py-2.5 text-sm text-accent-foreground">
               Written to GitLab {data.committedAt?.slice(0, 10)}
               {data.overrideReason ? `, going ahead because: ${data.overrideReason}` : ""}. Changes
               from here are a new draft.
@@ -964,7 +964,7 @@ export function PlanView({ group }: { group: string }) {
                   </p>
                 ) : (
                   <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
-                    <table className="w-full border-collapse text-sm [&_td]:border-b [&_td]:border-[#eef0f3] [&_td]:px-3 [&_td]:py-2.5 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:border-[#eef0f3] [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-left [&_th]:align-top [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:text-muted-foreground">
+                    <table className="w-full border-collapse text-sm [&_td]:border-b [&_td]:border-line-soft [&_td]:px-3 [&_td]:py-2.5 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:border-line-soft [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-left [&_th]:align-top [&_thead_th]:text-xs [&_thead_th]:font-semibold [&_thead_th]:text-muted-foreground">
                       <thead>
                         <tr>
                           <th scope="col">Ticket</th>
@@ -1002,7 +1002,7 @@ export function PlanView({ group }: { group: string }) {
                 {!reviewing ? (
                   <button
                     type="button"
-                    className="!border-primary !bg-primary !text-white"
+                    className="!border-primary !bg-primary !text-primary-foreground"
                     onClick={() => setReviewing(true)}
                     disabled={busy || changes.length === 0}
                   >
@@ -1012,7 +1012,7 @@ export function PlanView({ group }: { group: string }) {
                 ) : (
                   <button
                     type="button"
-                    className="!border-primary !bg-primary !text-white"
+                    className="!border-primary !bg-primary !text-primary-foreground"
                     onClick={write}
                     disabled={
                       busy ||
@@ -1061,11 +1061,11 @@ const CHANGE_NAME = {
 /** Planned work against available days, with a mark at the limit. */
 function LoadBar({ load, limit }: { load: number | null; limit: number }) {
   if (load === null)
-    return <span className="relative block h-3 rounded-md bg-[#eef0f3]" aria-hidden="true" />;
+    return <span className="relative block h-3 rounded-md bg-muted" aria-hidden="true" />;
   // The bar shows up to 150%; the limit mark sits at its share of that.
   const scale = 1.5;
   return (
-    <span className="relative block h-3 rounded-md bg-[#eef0f3]" aria-hidden="true">
+    <span className="relative block h-3 rounded-md bg-muted" aria-hidden="true">
       <span
         className={cn(
           "block h-full rounded-md",
@@ -1366,7 +1366,7 @@ function PlannedCard({
       )}
       <div className="flex flex-wrap gap-1">
         {item.dropFirst && (
-          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-background">
             Drop first
           </span>
         )}
@@ -1449,12 +1449,12 @@ function PlanRow({
     .map((u) => people.find((p) => p.username === u)?.name ?? `${u} (outside the group)`)
     .join(" and ");
   return (
-    <li className="border-b border-[#eef0f3] py-2">
+    <li className="border-b border-line-soft py-2">
       <div className="flex flex-wrap items-center gap-1.5 text-sm">
         <strong>{item.ref}</strong> <span>{ticket?.title}</span>
         <span className="text-sm text-muted-foreground"> · {names || "nobody"}</span>
         {item.dropFirst && (
-          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-background">
             Drop first
           </span>
         )}

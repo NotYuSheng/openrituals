@@ -244,7 +244,7 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               , then call the API with it. Writes that reach people or GitLab come back here as
               drafts.
             </p>
-            <pre className="overflow-x-auto rounded-lg bg-foreground p-3 font-mono text-xs leading-relaxed text-white">
+            <pre className="overflow-x-auto rounded-lg bg-foreground p-3 font-mono text-xs leading-relaxed text-background">
               {`curl -H "Authorization: Bearer $TOKEN" \\\n  ${window.location.origin}/api/v1/me`}
             </pre>
             <a

@@ -151,7 +151,7 @@ export function SignInCard({
         {problem && (
           <p
             role="alert"
-            className="rounded-lg border border-[#e7a57f] bg-warn-soft p-3 text-sm text-warn-ink"
+            className="rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink"
           >
             {problem}
           </p>

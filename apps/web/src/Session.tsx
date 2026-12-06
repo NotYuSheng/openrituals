@@ -444,7 +444,7 @@ function AgendaNumber({ n, state }: { n: number; state: "past" | "now" | "next" 
       className={cn(
         "flex size-[22px] flex-none items-center justify-center rounded-full text-xs font-bold",
         state === "past" && "bg-ok-soft text-ok-ink",
-        state === "now" && "bg-primary text-white",
+        state === "now" && "bg-primary text-primary-foreground",
         state === "next" && "bg-muted text-ink-2",
       )}
     >
@@ -1243,7 +1243,7 @@ function decisionLabel(
 /** The goal banner takes the outcome's colour: green met, amber partly, orange not met. */
 const GOAL_LOOK: Record<GoalOutcome | "none", string> = {
   met: "border-ok bg-ok-soft text-ok-ink",
-  partly: "border-[#e0b44c] bg-[#fff8e6] text-amber-ink",
+  partly: "border-amber-line bg-amber-faint text-amber-ink",
   not_met: "border-warn bg-warn-soft text-warn-ink",
   none: "border-border bg-muted text-foreground",
 };

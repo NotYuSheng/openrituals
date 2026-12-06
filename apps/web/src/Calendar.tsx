@@ -77,19 +77,20 @@ const asEntry = (e: CalendarEvent): DayEntry => ({
   ref: e.ref,
   timeOffType: e.timeOffType ?? null,
 });
-const PEOPLE_COLOURS = ["#0F766E", "#7C3AED", "#B45309", "#2557D6", "#BE185D", "#3B4350"];
+// Theme colours (#353): lighter in the dark theme, so each still stands out.
+const PEOPLE_COLOURS = [1, 2, 3, 4, 5, 6].map((n) => `var(--person-${n})`);
 
 /** Each kind's look from the draft; each also has its own mark or wording. */
 const STYLE = {
   start: "bg-accent text-accent-foreground",
-  ticket: "border border-[#9db6f2] bg-accent text-accent-foreground",
-  due: "border border-[#9db6f2] bg-card text-accent-foreground",
-  late: "border border-[#e7a57f] bg-warn-soft font-semibold text-warn-ink",
+  ticket: "border border-primary-line bg-accent text-accent-foreground",
+  due: "border border-primary-line bg-card text-accent-foreground",
+  late: "border border-warn-line bg-warn-soft font-semibold text-warn-ink",
   time_off:
-    "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
-  holiday: "border border-[#e0b44c] bg-amber-soft text-amber-ink",
-  event: "border border-[#5fb3a3] bg-[#e6f4f1] font-medium text-[#0b5c4f]",
-  sprint: "bg-foreground font-semibold text-white",
+    "border border-line-strong bg-[repeating-linear-gradient(135deg,var(--hatch-a)_0_5px,var(--hatch-b)_5px_10px)] text-ink-2",
+  holiday: "border border-amber-line bg-amber-soft text-amber-ink",
+  event: "border border-teal-line bg-teal-soft font-medium text-teal-ink",
+  sprint: "bg-foreground font-semibold text-background",
 } as const;
 
 /** "core#46" from "my-team/core#46". */
@@ -283,7 +284,7 @@ export function CalendarView({
 
   const colour = (username: string | undefined) => {
     const i = people.findIndex((p) => p.username === username);
-    return i < 0 ? "#8a94a3" : (PEOPLE_COLOURS[i % PEOPLE_COLOURS.length] as string);
+    return i < 0 ? "var(--person-none)" : (PEOPLE_COLOURS[i % PEOPLE_COLOURS.length] as string);
   };
   const ready = data && data.from === from && data.to === to;
   // Dates only: the bars and the agenda work from the events themselves.
@@ -575,7 +576,7 @@ export function CalendarView({
                     key={dates[0]}
                     role="group"
                     aria-label={`Week of ${dateRange(dates[0] ?? "", dates[0] ?? "")}`}
-                    className="relative grid border-b border-[#eef0f3]"
+                    className="relative grid border-b border-line-soft"
                     style={{
                       ...COLS,
                       // Row 1 holds the day numbers (drawn in the cells behind), so it needs its own height.
@@ -593,8 +594,8 @@ export function CalendarView({
                           key={d.date}
                           {...(d.isToday && { "aria-current": "date" as const })}
                           className={cn(
-                            "border-r border-[#eef0f3] px-1 pt-1",
-                            i >= 5 ? "bg-[#f6f7f9]" : outside && "bg-[#fbfbfc]",
+                            "border-r border-line-soft px-1 pt-1",
+                            i >= 5 ? "bg-background" : outside && "bg-surface-faint",
                           )}
                           style={{
                             gridColumn: i + 1,
@@ -619,7 +620,8 @@ export function CalendarView({
                             <span
                               className={cn(
                                 "whitespace-nowrap",
-                                d.isToday && "rounded-full bg-primary px-[7px] py-px text-white",
+                                d.isToday &&
+                                  "rounded-full bg-primary px-[7px] py-px text-primary-foreground",
                               )}
                             >
                               <span aria-hidden="true">

@@ -30,8 +30,8 @@ type Ctx = ReturnType<typeof refContext>;
 
 const RAG = {
   green: { name: "Green", tone: "bg-ok-soft text-ok-ink" },
-  amber: { name: "Amber", tone: "bg-[#fff8e6] text-amber-ink" },
-  red: { name: "Red", tone: "bg-[#fdecea] text-destructive" },
+  amber: { name: "Amber", tone: "bg-amber-faint text-amber-ink" },
+  red: { name: "Red", tone: "bg-danger-soft text-destructive" },
 } as const;
 
 /** "10:56", or "Mon 7 Dec, 10:56" when it isn't on the update's own day. */

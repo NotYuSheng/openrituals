@@ -35,25 +35,25 @@ const LABEL_W = 300;
 
 /** Bar and chip colours from the draft; each status also differs in lightness or line. */
 const BAR: Record<Status, string> = {
-  review: "border border-[#9db6f2] bg-[#dce6fc] text-accent-foreground",
-  in_progress: "bg-primary text-white",
-  not_started: "border-[1.5px] border-dashed border-[#8a94a3] bg-card text-ink-2",
+  review: "border border-primary-line bg-primary-soft text-accent-foreground",
+  in_progress: "bg-primary text-primary-foreground",
+  not_started: "border-[1.5px] border-dashed border-line-stronger bg-card text-ink-2",
   blocked: "border border-warn bg-warn-soft text-warn-ink",
   // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
-  waiting: "border border-dotted border-amber-ink bg-[#f3c969] text-amber-ink",
+  waiting: "border border-dotted border-amber-ink bg-amber-fill text-amber-ink",
   done: "bg-muted text-muted-foreground",
 };
 const CHIP: Record<Status, string> = {
-  review: "bg-[#dce6fc] text-accent-foreground",
-  in_progress: "bg-primary text-white",
-  not_started: "border border-dashed border-[#8a94a3] bg-muted text-ink-2",
+  review: "bg-primary-soft text-accent-foreground",
+  in_progress: "bg-primary text-primary-foreground",
+  not_started: "border border-dashed border-line-stronger bg-muted text-ink-2",
   blocked: "bg-warn-soft text-warn-ink",
   waiting: "bg-amber-soft text-amber-ink",
   done: "bg-ok-soft text-ok-ink",
 };
 
 const TAIL =
-  "bg-[repeating-linear-gradient(135deg,#fbd9c4_0_6px,#fdf1ea_6px_12px)] border border-[#e7a57f]";
+  "bg-[repeating-linear-gradient(135deg,var(--warn-hatch)_0_6px,var(--warn-soft)_6px_12px)] border border-warn-line";
 
 /** Time off drawn on a lane: 1-based grid columns [startCol, endCol). */
 export interface LaneOff {
@@ -109,7 +109,7 @@ export function barText(bar: Bar, hoursPerDay = 8): string {
 const ESTIMATED_START = {
   borderLeftWidth: 3,
   borderLeftStyle: "dotted",
-  borderLeftColor: "#173a8f",
+  borderLeftColor: "var(--accent-foreground)",
 } as const;
 
 const cols = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });
@@ -175,7 +175,7 @@ export function Roadmap({
               key={d.date}
               className={cn(
                 // Weekends shade the days; a long range (weekly labels) is clearer without.
-                d.weekend && !weekly && "bg-[#f1f3f6]",
+                d.weekend && !weekly && "bg-surface-sunk",
                 r.unit === "day" && r.todayCol === i + 1 && "border-l-2 border-primary",
                 r.unit === "day" && r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
               )}
@@ -268,7 +268,7 @@ export function Roadmap({
           </div>
           {r.todayCol !== null && (
             <span
-              className="absolute top-0 -translate-x-1/2 rounded-b-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white"
+              className="absolute top-0 -translate-x-1/2 rounded-b-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground"
               style={{ left: edge(r.todayAt ?? r.todayCol - 1) }}
             >
               TODAY
@@ -276,7 +276,7 @@ export function Roadmap({
           )}
           {r.sprintEndCol !== null && (
             <span
-              className="absolute top-0 -translate-x-full rounded-bl-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold text-white"
+              className="absolute top-0 -translate-x-full rounded-bl-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold text-background"
               style={{ left: edge(r.sprintEndAt ?? r.sprintEndCol) }}
             >
               SPRINT END
@@ -291,7 +291,7 @@ export function Roadmap({
           const cap = capacityByLane?.get(lane.key);
           return (
             <section key={lane.key || "unassigned"} aria-label={lane.title} className="relative">
-              <div className="flex border-b border-[#eef0f3] bg-[#f6f7f9]/70">
+              <div className="flex border-b border-line-soft bg-background/70">
                 <h3
                   className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2 text-sm"
                   style={{ width: LABEL_W }}
@@ -347,7 +347,7 @@ export function Roadmap({
                   const meta = barMeta(bar);
                   const text = barText(bar);
                   return (
-                    <li key={bar.item.ref} className="flex border-b border-[#eef0f3]">
+                    <li key={bar.item.ref} className="flex border-b border-line-soft">
                       <div
                         className="flex shrink-0 flex-col gap-0.5 px-4 py-2"
                         style={{ width: LABEL_W }}
@@ -500,7 +500,7 @@ export function FilterChips({
               on
                 ? "border-primary bg-accent text-accent-foreground"
                 : late
-                  ? "border-[#e7a57f] bg-warn-soft text-warn-ink"
+                  ? "border-warn-line bg-warn-soft text-warn-ink"
                   : "border-input bg-card text-ink-2",
             )}
           >
@@ -603,7 +603,7 @@ function TrayGroup({
         {items.map(({ item, missing }) => (
           <li
             key={item.ref}
-            className="flex flex-col gap-1 rounded-lg border border-dashed border-input bg-[#fbfbfc] p-3"
+            className="flex flex-col gap-1 rounded-lg border border-dashed border-input bg-surface-faint p-3"
           >
             <span className="ml-auto text-xs text-muted-foreground">
               {item.assignees.map((a) => a.name).join(", ") || "Unassigned"}

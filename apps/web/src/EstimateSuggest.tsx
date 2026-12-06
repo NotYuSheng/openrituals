@@ -146,7 +146,7 @@ export function EstimateSuggest({
       {rows && rows.length > 0 && (
         <>
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-sm [&_td]:border-t [&_td]:border-[#eef0f3] [&_td]:px-2 [&_td]:py-2 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left">
+            <table className="w-full min-w-[560px] border-collapse text-sm [&_td]:border-t [&_td]:border-line-soft [&_td]:px-2 [&_td]:py-2 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left">
               <thead>
                 <tr className="text-xs text-muted-foreground uppercase">
                   <th scope="col">Keep</th>

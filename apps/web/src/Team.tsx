@@ -71,9 +71,9 @@ type Editing = { kind: "pattern"; person: TeamMember };
 
 /** Looks for cells that aren't time off; time off takes its type's look (typeStyle). */
 const CELL = {
-  work: "bg-[#dce6fc] text-accent-foreground",
-  none: "border border-dashed border-input bg-[#f6f7f9] text-muted-foreground",
-  holiday: "bg-ink-2 text-white",
+  work: "bg-primary-soft text-accent-foreground",
+  none: "border border-dashed border-input bg-background text-muted-foreground",
+  holiday: "bg-ink-2 text-background",
 };
 
 /** A cell's class and, for time off, its type's inline style. */
@@ -496,7 +496,7 @@ function AvailabilityGrid({
         <tbody>
           {grid.rows.map((row) => (
             <tr key={row.person.gitlabUserId}>
-              <th scope="row" className="border-t border-[#eef0f3] px-3.5 py-2.5 text-left">
+              <th scope="row" className="border-t border-line-soft px-3.5 py-2.5 text-left">
                 <span className="flex items-center gap-2 font-bold">
                   <Avatar name={row.person.name} url={row.person.avatarUrl} size={28} />
                   {row.person.name}
@@ -527,7 +527,7 @@ function AvailabilityGrid({
                   <td
                     key={cell.date}
                     className={cn(
-                      "border-t border-[#eef0f3] px-[1.5px] py-2",
+                      "border-t border-line-soft px-[1.5px] py-2",
                       weekStart(i) && "pl-1.5",
                     )}
                   >
@@ -556,7 +556,7 @@ function AvailabilityGrid({
                   </td>
                 );
               })}
-              <td className="border-t border-[#eef0f3] px-3.5 text-right">
+              <td className="border-t border-line-soft px-3.5 text-right">
                 <strong className="text-lg">{row.available} d</strong>
                 <span className="block text-xs text-muted-foreground">of {row.usual}</span>
               </td>
@@ -664,7 +664,7 @@ function Patterns({
               // Today's, with any change set ahead (#315).
               const now = patternNow(r.person, today);
               return (
-                <tr key={r.person.gitlabUserId} className="border-t border-[#eef0f3]">
+                <tr key={r.person.gitlabUserId} className="border-t border-line-soft">
                   <th scope="row" className="px-2 py-2 text-left font-semibold">
                     <span className="flex items-center gap-2">
                       <Avatar name={r.person.name} url={r.person.avatarUrl} size={28} />

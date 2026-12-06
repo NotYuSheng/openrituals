@@ -56,18 +56,18 @@ function usePicked(): [string | null, (username: string) => void] {
 
 const RAG_TONE = {
   green: "bg-ok-soft text-ok-ink",
-  amber: "bg-[#fff8e6] text-amber-ink",
-  red: "bg-[#fdecea] text-destructive",
+  amber: "bg-amber-faint text-amber-ink",
+  red: "bg-danger-soft text-destructive",
 } as const;
 const RAG_NAME = { green: "Green", amber: "Amber", red: "Red" } as const;
 
 /** The record's marks as small squares (words for screen readers). */
 const DOT: Record<StandupMark, string> = {
   posted: "bg-primary",
-  missed: "border-[1.5px] border-[#8a94a3]",
+  missed: "border-[1.5px] border-line-stronger",
   not_working: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
   off: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
-  due: "border-[1.5px] border-dashed border-[#8a94a3]",
+  due: "border-[1.5px] border-dashed border-line-stronger",
   upcoming: "bg-muted",
 };
 

@@ -47,6 +47,107 @@
   --amber-soft: #fff1d6;
   --amber-ink: #6b4a00;
   --ink-2: #3b4350;
+
+  /* Further tokens (#353), so no screen draws a colour that only works on white. */
+  --line-soft: #eef0f3; /* rows and dividers inside a card */
+  --line-strong: #b9c0ca; /* dashed outlines, hatched cells */
+  --line-stronger: #8a94a3; /* dashed borders that must show */
+  --surface-faint: #fbfbfc; /* days outside the month, add-boxes */
+  --surface-sunk: #f1f3f6; /* weekends, empty tracks */
+  --primary-soft: #dce6fc; /* working days, in review */
+  --primary-line: #9db6f2;
+  --primary-line-soft: #c9d8fb;
+  --amber: #bf7f00; /* amber health: lines and marks, 3:1 on white and its own ground */
+  --amber-text: #8f5f00;
+  --amber-faint: #fff8e6;
+  --amber-line: #e0b44c;
+  --amber-fill: #f3c969;
+  --danger-soft: #fdecea;
+  --warn-line: #e7a57f;
+  --warn-hatch: #fbd9c4;
+  --teal-soft: #e6f4f1;
+  --teal-line: #5fb3a3;
+  --teal-ink: #0b5c4f;
+  --ok-mark: #1f8a4c;
+  --bar-muted: #9aa1ab;
+  --bar-strong: #3b4350;
+  --hatch-a: #e6e9ee;
+  --hatch-b: #f4f5f7;
+  --person-1: #0f766e;
+  --person-2: #7c3aed;
+  --person-3: #b45309;
+  --person-4: #2557d6;
+  --person-5: #be185d;
+  --person-6: #3b4350;
+  --person-none: #8a94a3;
+  color-scheme: light;
+}
+
+/*
+ * Dark (#353): on when the person picks it, or follows the system (public/theme.js sets the
+ * class before the first paint). Same names, so every screen follows. Text keeps 4.5:1 and
+ * focus rings 3:1 against the grounds it sits on (tested in theme.test.ts).
+ */
+.dark {
+  --background: #0f1216;
+  --foreground: #e7eaee;
+  --card: #171b21;
+  --card-foreground: #e7eaee;
+  --popover: #1c2129;
+  --popover-foreground: #e7eaee;
+  --primary: #7ea2ff;
+  --primary-foreground: #0b1430;
+  --secondary: #1f242c;
+  --secondary-foreground: #c7ced8;
+  --muted: #232932;
+  --muted-foreground: #a7b0bc;
+  --accent: #1d2a47;
+  --accent-foreground: #c3d3ff;
+  --destructive: #ff8a80;
+  --border: #2c333d;
+  --input: #3d4551;
+  --ring: #7ea2ff;
+  --ok: #4cc27a;
+  --ok-soft: #12291c;
+  --ok-ink: #8fe0ae;
+  --warn: #ff9b5c;
+  --warn-soft: #2e1b10;
+  --warn-ink: #ffbf94;
+  --amber-soft: #2c2310;
+  --amber-ink: #f3cd7a;
+  --ink-2: #c3cad4;
+  --line-soft: #242a33;
+  --line-strong: #4a5360;
+  --line-stronger: #6b7583;
+  --surface-faint: #13171c;
+  --surface-sunk: #1b2027;
+  --primary-soft: #1f2e52;
+  --primary-line: #3f5ea8;
+  --primary-line-soft: #2f4683;
+  --amber: #e0a020;
+  --amber-text: #f3cd7a;
+  --amber-faint: #2a210c;
+  --amber-line: #8a6a1f;
+  --amber-fill: #5c4512;
+  --danger-soft: #331716;
+  --warn-line: #8a4a2a;
+  --warn-hatch: #4a2716;
+  --teal-soft: #0f2a26;
+  --teal-line: #2f8a7a;
+  --teal-ink: #8fe0d0;
+  --ok-mark: #4cc27a;
+  --bar-muted: #5b6470;
+  --bar-strong: #c3cad4;
+  --hatch-a: #232932;
+  --hatch-b: #1a1f26;
+  --person-1: #2dd4bf;
+  --person-2: #b794ff;
+  --person-3: #f5a54a;
+  --person-4: #7ea2ff;
+  --person-5: #f472b6;
+  --person-6: #c3cad4;
+  --person-none: #6b7583;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -85,6 +186,28 @@
   --color-amber-soft: var(--amber-soft);
   --color-amber-ink: var(--amber-ink);
   --color-ink-2: var(--ink-2);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-line-stronger: var(--line-stronger);
+  --color-surface-faint: var(--surface-faint);
+  --color-surface-sunk: var(--surface-sunk);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-line: var(--primary-line);
+  --color-primary-line-soft: var(--primary-line-soft);
+  --color-amber: var(--amber);
+  --color-amber-text: var(--amber-text);
+  --color-amber-faint: var(--amber-faint);
+  --color-amber-line: var(--amber-line);
+  --color-amber-fill: var(--amber-fill);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn-line: var(--warn-line);
+  --color-warn-hatch: var(--warn-hatch);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal-line: var(--teal-line);
+  --color-teal-ink: var(--teal-ink);
+  --color-ok-mark: var(--ok-mark);
+  --color-bar-muted: var(--bar-muted);
+  --color-bar-strong: var(--bar-strong);
 }
 
 @layer base {
