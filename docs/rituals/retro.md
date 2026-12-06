@@ -40,6 +40,12 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    fact) / So what / Now what, for you to finish.
 3. **Vote.** Each person has three votes for the cards that matter most. Meanwhile the lead
    groups cards that say the same thing.
+
+   Or, for a team in one room (Settings → Retros & sessions → **Decide together**, #345), the
+   step is **Decide**: someone presents each card, the team talks it through, and the facilitator
+   presses **Agree** or **Disagree** for what the team decided. Everyone sees it at once, and the
+   agreed cards come first when agreeing actions.
+
 4. **Actions.** Turn the top cards into actions, each with an owner and a due date. A lead can
    approve them as GitLab issues, so they're followed up like any other work (with the `api`
    scope).

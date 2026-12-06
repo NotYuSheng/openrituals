@@ -14,6 +14,7 @@ const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
   groupedUnder: null,
   votes: null,
   myVotes: 0,
+  decision: null,
   ...over,
 });
 

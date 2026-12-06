@@ -5583,6 +5583,45 @@ describe("retro API", () => {
       retro: { phase: string; timerEndsAt: string | null };
     };
 
+  it("lets the team decide each card, a lead recording it (#345)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { retroVoting: "decide" },
+    });
+    const { retro } = await open(as);
+    const id = retro.id;
+    expect(retro.voting).toBe("decide");
+    await phase(as, id, "write");
+    await as("sam").send("POST", `/api/v1/retros/${id}/cards?${G}`, {
+      column: "change",
+      text: "What: standups ran long",
+    });
+    await as("alex").send("POST", `/api/v1/retros/${id}/cards?${G}`, {
+      column: "try",
+      text: "What: async standups",
+    });
+    const decide = (who: Who, cardId: string, decision: string | null) =>
+      as(who).send("PATCH", `/api/v1/retros/${id}/cards/${cardId}?${G}`, { decision });
+    const [first, second] = (await get(as, "sam", id)).cards.map((c) => c.id) as [string, string];
+    // Not while writing; only a lead.
+    expect((await decide("jordan", first, "agree")).status).toBe(400);
+    await phase(as, id, "vote");
+    expect((await decide("sam", first, "agree")).status).toBe(403);
+    expect((await decide("jordan", first, "agree")).status).toBe(200);
+    expect((await decide("jordan", second, "disagree")).status).toBe(200);
+    // Everyone sees it at once.
+    const seen = (await get(as, "alex", id)).cards.map((c) => [c.text, c.decision]);
+    expect(seen).toEqual([
+      ["What: standups ran long", "agree"],
+      ["What: async standups", "disagree"],
+    ]);
+    // Cleared, and still decidable while agreeing actions.
+    expect((await decide("jordan", second, null)).status).toBe(200);
+    await phase(as, id, "actions");
+    expect((await decide("jordan", second, "agree")).status).toBe(200);
+    expect((await get(as, "sam", id)).cards.every((c) => c.decision === "agree")).toBe(true);
+  });
+
   it("runs the phases: anonymous cards hidden while writing, three votes, totals after", async () => {
     const { as } = await setup();
     expect(

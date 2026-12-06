@@ -354,6 +354,8 @@ export function registerRetroRoutes(
         votes: counted
           ? votes.filter((v) => v.cardId === c.id).reduce((t, v) => t + v.votes, 0)
           : null,
+        // Decided in the open, so shown as soon as it's recorded (#345).
+        decision: c.decision ?? null,
         myVotes: votes.find((v) => v.cardId === c.id && v.userId === me.gitlabUserId)?.votes ?? 0,
       };
     });
@@ -403,6 +405,7 @@ export function registerRetroRoutes(
         timerPausedLeft: r.timerPausedLeft,
         timerTotal: r.timerTotal,
         hideAuthors: r.hideAuthors,
+        voting: (await retroVotingOf(d, team)).voting,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -464,6 +467,7 @@ export function registerRetroRoutes(
     try {
       const { team } = await d.availability.directory.team(session, group);
       const rows = await stored(d.retros.list(team.group.id));
+      const { voting } = await retroVotingOf(d, team);
       return c.json(
         {
           retros: rows.map((r) => ({
@@ -475,6 +479,7 @@ export function registerRetroRoutes(
             timerPausedLeft: r.timerPausedLeft,
             timerTotal: r.timerTotal,
             hideAuthors: r.hideAuthors,
+            voting,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -654,6 +659,24 @@ export function registerRetroRoutes(
             throw new Refusal(403, "forbidden", "You can only edit your own cards");
           }
         }
+        if (body.decision !== undefined) {
+          // The facilitator records what the team decided, face to face (#345).
+          leadOnly(me, team);
+          if (r.phase !== "vote" && r.phase !== "actions") {
+            throw new Refusal(
+              400,
+              "wrong_phase",
+              "The team decides cards once everyone can see them",
+            );
+          }
+          if (card.groupedUnder) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              "Decide on the card this one is grouped with",
+            );
+          }
+        }
         if (body.groupedUnder !== undefined) {
           leadOnly(me, team);
           if (phaseAt(r.phase) < phaseAt("vote")) {
@@ -679,6 +702,7 @@ export function registerRetroRoutes(
           d.retros.updateCard(r.id, cardId, {
             ...(body.text !== undefined && { text: body.text }),
             ...(body.groupedUnder !== undefined && { groupedUnder: body.groupedUnder }),
+            ...(body.decision !== undefined && { decision: body.decision }),
           }),
         );
         // Votes go with the card to the group's head, so nobody's votes are stuck.
@@ -926,4 +950,12 @@ export function registerRetroRoutes(
       return c.json(f.body, f.status);
     }
   }) as never);
+}
+
+/** How the team's retro votes (#345): dot votes, or the team deciding each card. */
+async function retroVotingOf(d: { availability: AvailabilityDeps }, team: Team) {
+  const { settings } = readTeamSettings(
+    await stored(d.availability.store.getSettings(team.group.id)),
+  );
+  return { voting: settings.cadence.retroVoting };
 }

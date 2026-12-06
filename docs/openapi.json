@@ -2368,6 +2368,15 @@
             "type": "boolean",
             "default": false,
             "description": "New retros hide who wrote each card (#279); the lead can still change it during a retro"
+          },
+          "retroVoting": {
+            "type": "string",
+            "enum": [
+              "dots",
+              "decide"
+            ],
+            "default": "dots",
+            "description": "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)"
           }
         },
         "default": {
@@ -2375,7 +2384,8 @@
           "retroDay": "last",
           "sessionEvery": 1,
           "sessionDay": "last",
-          "retroAnonymous": false
+          "retroAnonymous": false,
+          "retroVoting": "dots"
         }
       },
       "RitualDay": {
@@ -3974,6 +3984,14 @@
               "retroAnonymous": {
                 "type": "boolean",
                 "description": "New retros hide who wrote each card (#279); the lead can still change it during a retro"
+              },
+              "retroVoting": {
+                "type": "string",
+                "enum": [
+                  "dots",
+                  "decide"
+                ],
+                "description": "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)"
               }
             },
             "additionalProperties": false
@@ -7035,6 +7053,15 @@
             "type": "boolean",
             "description": "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)"
           },
+          "voting": {
+            "type": "string",
+            "enum": [
+              "dots",
+              "decide"
+            ],
+            "default": "dots",
+            "description": "How the vote step goes (#345), from the team's cadence.retroVoting"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -7200,6 +7227,19 @@
           },
           "myVotes": {
             "type": "integer"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agree",
+              "disagree",
+              null
+            ],
+            "default": null,
+            "description": "The team's decision on it (#345), recorded by a lead when the team decides each card; null until decided"
           }
         },
         "required": [
@@ -7430,6 +7470,18 @@
               "null"
             ],
             "description": "Leads only"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agree",
+              "disagree",
+              null
+            ],
+            "description": "The team's decision on it (#345), when it decides each card; null clears it. Leads only, while voting or agreeing actions"
           }
         }
       },

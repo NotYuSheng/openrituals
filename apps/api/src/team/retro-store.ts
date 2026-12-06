@@ -27,6 +27,8 @@ export interface CardRow {
   /** Written while authors were shown. */
   named: boolean;
   groupedUnder: string | null;
+  /** The team's decision on it (#345), recorded by a lead. */
+  decision?: "agree" | "disagree" | null;
 }
 
 export interface VoteRow {
@@ -79,7 +81,7 @@ export interface RetroStore {
   updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ): Promise<boolean>;
   deleteCard(retroId: string, cardId: string): Promise<boolean>;
   votes(retroId: string): Promise<VoteRow[]>;
@@ -243,9 +245,10 @@ export class PgRetroStore implements RetroStore {
         fact: boolean;
         named: boolean;
         grouped_under: string | null;
+        decision: "agree" | "disagree" | null;
       }[]
     >`
-      select id, column_name, text, author_id, fact, named, grouped_under from retro_cards
+      select id, column_name, text, author_id, fact, named, grouped_under, decision from retro_cards
       where retro_id = ${retroId}::uuid order by created_at`;
     return rows.map((r) => ({
       id: r.id,
@@ -255,6 +258,7 @@ export class PgRetroStore implements RetroStore {
       fact: r.fact,
       named: r.named,
       groupedUnder: r.grouped_under,
+      decision: r.decision,
     }));
   }
 
@@ -269,14 +273,16 @@ export class PgRetroStore implements RetroStore {
   async updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ) {
     if (!UUID.test(cardId)) return false;
     const res = await this.sql`
       update retro_cards set
         text = coalesce(${change.text ?? null}, text),
         grouped_under = case when ${change.groupedUnder !== undefined}
-          then ${change.groupedUnder ?? null}::uuid else grouped_under end
+          then ${change.groupedUnder ?? null}::uuid else grouped_under end,
+        decision = case when ${change.decision !== undefined}
+          then ${change.decision ?? null} else decision end
       where id = ${cardId}::uuid and retro_id = ${retroId}::uuid`;
     return res.count > 0;
   }
@@ -511,12 +517,13 @@ export class MemoryRetroStore implements RetroStore {
   async updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ) {
     const c = this.#cards.get(cardId);
     if (!c || c.retroId !== retroId) return false;
     if (change.text !== undefined) c.text = change.text;
     if (change.groupedUnder !== undefined) c.groupedUnder = change.groupedUnder;
+    if (change.decision !== undefined) c.decision = change.decision;
     return true;
   }
   async deleteCard(retroId: string, cardId: string) {

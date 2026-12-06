@@ -256,8 +256,14 @@ function Board({ group, id }: { group: string; id: string }) {
     <RetroGroup.Provider value={{ group, projects, people }}>
       <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
         {/* The steps in order (#289); a lead moves by pressing one. */}
-        <RetroSteps phase={s.retro.phase} lead={s.lead} busy={busy} onGo={go} />
-        <StepGuide phase={s.retro.phase} />
+        <RetroSteps
+          phase={s.retro.phase}
+          lead={s.lead}
+          busy={busy}
+          onGo={go}
+          voting={s.retro.voting}
+        />
+        <StepGuide phase={s.retro.phase} voting={s.retro.voting} />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
           retro={s.retro}
@@ -708,12 +714,33 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
 }
 
 function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
-  const voting = s.retro.phase === "vote";
+  // The team decides each card (#345), or votes with dots.
+  const deciding = s.retro.voting === "decide";
+  const voting = s.retro.phase === "vote" && !deciding;
+  const grouping = s.retro.phase === "vote";
+  const decideNow = deciding && (s.retro.phase === "vote" || s.retro.phase === "actions");
+  // Once decided, agreed cards first (not while deciding, so cards don't jump about).
+  const RANK = { agree: 0, undefined: 1, null: 1, disagree: 2 } as Record<string, number>;
+  const order = (list: ReturnType<typeof grouped>) =>
+    deciding && s.retro.phase !== "vote"
+      ? [...list].sort(
+          (a, b) => (RANK[String(a.head.decision)] ?? 1) - (RANK[String(b.head.decision)] ?? 1),
+        )
+      : list;
   return (
     <>
       {voting && (
         <p className="text-sm text-muted-foreground">
           {s.votesLeft} of 3 votes left. Totals show when voting ends.
+        </p>
+      )}
+      {deciding && s.retro.phase === "vote" && (
+        <p className="text-sm text-muted-foreground">
+          {s.lead
+            ? "Present each card; press Agree or Disagree for what the team decides (press again to clear)."
+            : "The facilitator records what the team decides on each card."}{" "}
+          {s.cards.filter((c) => !c.groupedUnder && c.decision).length} of{" "}
+          {s.cards.filter((c) => !c.groupedUnder).length} decided.
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
@@ -725,7 +752,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
           >
             <ColumnHead id={`vcol-${col}`} col={col} />
             <ul className="mt-2 grid gap-2">
-              {grouped(s.cards, col).map(({ head, children, votes }) => (
+              {order(grouped(s.cards, col)).map(({ head, children, votes }) => (
                 <li
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
@@ -749,7 +776,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                               {c.author}
                             </span>
                           )}
-                          {s.lead && voting && (
+                          {s.lead && grouping && (
                             <button
                               type="button"
                               className="!min-h-11 !border-0 !bg-transparent !p-0 text-sm text-primary underline"
@@ -763,10 +790,18 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                     </ul>
                   )}
                   <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
-                    {votes !== null && (
+                    {votes !== null && !deciding && (
                       <strong>
                         {votes} vote{votes === 1 ? "" : "s"}
                       </strong>
+                    )}
+                    {deciding && (
+                      <Decision
+                        card={head}
+                        lead={s.lead && decideNow}
+                        busy={busy}
+                        onDecide={(decision) => act("PATCH", `/cards/${head.id}`, { decision })}
+                      />
                     )}
                     {voting && (
                       <>
@@ -1210,5 +1245,63 @@ function CardWriter({
         {children}
       </WritePreview>
     </div>
+  );
+}
+
+/**
+ * The team's decision on a card (#345): a lead presses Agree or Disagree for what the team said
+ * (again to clear); everyone else sees it. Told apart by word and mark, not colour alone.
+ */
+function Decision({
+  card,
+  lead,
+  busy,
+  onDecide,
+}: {
+  card: RetroCard;
+  lead: boolean;
+  busy: boolean;
+  onDecide: (decision: "agree" | "disagree" | null) => void;
+}) {
+  const what = cardPlain(card.text);
+  if (!lead) {
+    if (!card.decision) {
+      return <span className="text-xs text-muted-foreground">Not decided yet</span>;
+    }
+    return (
+      <strong
+        className={cn(
+          "rounded px-1.5 text-xs",
+          card.decision === "agree" ? "bg-ok-soft text-ok-ink" : "bg-muted text-ink-2",
+        )}
+      >
+        {card.decision === "agree" ? "✓ Agreed" : "✗ Disagreed"}
+      </strong>
+    );
+  }
+  return (
+    <>
+      {(["agree", "disagree"] as const).map((d) => {
+        const on = card.decision === d;
+        return (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={on}
+            disabled={busy}
+            aria-label={`${d === "agree" ? "The team agrees" : "The team disagrees"}: ${what}`}
+            className={cn(
+              on &&
+                (d === "agree"
+                  ? "!border-ok-ink !bg-ok-soft !text-ok-ink"
+                  : "!border-foreground !bg-muted"),
+            )}
+            onClick={() => onDecide(on ? null : d)}
+          >
+            {d === "agree" ? "✓ Agree" : "✗ Disagree"}
+          </button>
+        );
+      })}
+    </>
   );
 }
