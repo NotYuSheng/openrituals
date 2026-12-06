@@ -7,9 +7,10 @@ import {
 } from "@openrituals/shared";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
-import { moved, whatsNext } from "./whatsNext.js";
+import { moved, nextSummary, whatsNext } from "./whatsNext.js";
 
 /**
  * Review → What's next (#305): the product goal, the next sprint's proposed tickets in priority
@@ -242,6 +243,40 @@ export function WhatsNext({
                 </li>
               ))}
             </ol>
+          )}
+          {!present && next && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => {
+                  const text = nextSummary({
+                    next: next.title,
+                    productGoal: goal,
+                    rows: view.rows,
+                    capacity: view.capacity,
+                    shortRef: (r) => shortRef(r, group),
+                    order: view.order,
+                  });
+                  // Over plain http (not localhost) there's no clipboard: say so, don't fail.
+                  if (!navigator.clipboard?.writeText) {
+                    setStatus("Couldn't copy: the clipboard needs a secure (https) address.");
+                    return;
+                  }
+                  navigator.clipboard
+                    .writeText(text)
+                    .then(() =>
+                      setStatus(
+                        "Copied: send it to stakeholders who couldn't come, for their say.",
+                      ),
+                    )
+                    .catch(() => setStatus("Couldn't copy; your browser blocked the clipboard."));
+                }}
+              >
+                Copy what's next for stakeholders
+              </Button>
+            </div>
           )}
           {view.order === "milestone" && view.rows.length > 0 && (
             <p className="text-xs text-muted-foreground">

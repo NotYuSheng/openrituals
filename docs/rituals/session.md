@@ -71,6 +71,12 @@ proposed tickets in priority order, each with its estimate and whether it's Read
 team's capacity (people's available days at the load limit), with a line where they stop fitting.
 Stakeholders say what matters most; a lead moves tickets up or down, and that order becomes the
 next sprint's plan order, which Refinement and Planning follow. Nothing changes in GitLab.
+**Copy what's next for stakeholders** puts it as text, with a line asking what matters most to
+them, for those who couldn't come (#307).
+
+Each part of the agenda says who it's for (#307): **Team and stakeholders** for the review, **Team
+only** for the rest by default, so the lead knows when to bring stakeholders in and when to ask
+them to leave. A lead changes it when editing the agenda.
 
 1. Restate the sprint goal, and what was committed to (the delivery numbers and the goal are
    on the page).

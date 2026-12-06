@@ -36,9 +36,22 @@ export const AgendaItemSchema = z
     steps: z.array(AgendaStepSchema).max(15).default([]).meta({
       description: "The part's steps, in order (#235)",
     }),
+    audience: z.enum(["team", "stakeholders"]).optional().meta({
+      description:
+        "Who it's for (#307): the team only, or the team and stakeholders; left out, the review is for both and the rest for the team",
+    }),
   })
   .meta({ id: "AgendaItem" });
 export type AgendaItem = z.infer<typeof AgendaItemSchema>;
+
+/** Who an agenda part is for (#307): as set, else the review for both, the rest the team. */
+export const audienceOf = (item: Pick<AgendaItem, "id" | "audience">): "team" | "stakeholders" =>
+  item.audience ?? (item.id === "review" ? "stakeholders" : "team");
+
+export const AUDIENCE_NAMES = {
+  team: "Team only",
+  stakeholders: "Team and stakeholders",
+} as const;
 
 const step = (id: string, text: string, link: AgendaStep["link"] = null): AgendaStep => ({
   id,

@@ -62,3 +62,44 @@ export function moved<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
   out.splice(to, 0, it as T);
   return out;
 }
+
+/**
+ * What's next as text for stakeholders who couldn't come (#307): the product goal, the proposed
+ * tickets in priority order with their sizes and what fits, and a line asking what matters most.
+ */
+export function nextSummary(input: {
+  next: string;
+  productGoal: string | null;
+  rows: readonly NextRow[];
+  capacity: number | null;
+  shortRef: (ref: string) => string;
+  /** Ranked by a lead (the plan), or just the milestone's order, not yet prioritised. */
+  order: "plan" | "milestone";
+}): string {
+  const how =
+    input.order === "plan"
+      ? "Proposed, in priority order:"
+      : "Proposed, in the milestone's order (not yet prioritised):";
+  const lines = [`## What's next: ${input.next}`, ""];
+  if (input.productGoal?.trim()) lines.push(`Product goal: ${input.productGoal.trim()}`, "");
+  if (input.capacity !== null) {
+    lines.push(`About ${input.capacity} days of work fit ${input.next}. ${how}`);
+  } else {
+    lines.push(how);
+  }
+  lines.push("");
+  let lineDrawn = false;
+  input.rows.forEach((r, i) => {
+    if (!r.fits && !lineDrawn) {
+      lines.push("", "_Below here doesn't fit:_", "");
+      lineDrawn = true;
+    }
+    const size = r.estimated ? `${r.days} d` : "no estimate";
+    lines.push(
+      `${i + 1}. ${input.shortRef(r.ref)} ${r.title} (${size}${r.ready ? ", ready" : ""})`,
+    );
+  });
+  if (!input.rows.length) lines.push("Nothing proposed yet.");
+  lines.push("", "What matters most to you? Reply with anything you'd move up or down, and why.");
+  return lines.join("\n");
+}
