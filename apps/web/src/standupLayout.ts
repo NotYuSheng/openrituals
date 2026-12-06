@@ -278,6 +278,24 @@ export function unreadToShow<
   return { list, count: Math.max(0, total - (unread.length - list.length)) };
 }
 
+/**
+ * Who's off, grouped by why (#257): each reason once (any case), in the order first met,
+ * capitalised. Null when no reason is known (another day than today): just "Off".
+ */
+export function offByReason(
+  rows: readonly RosterRow[],
+): { reason: string | null; rows: RosterRow[] }[] {
+  const out: { reason: string | null; rows: RosterRow[] }[] = [];
+  for (const r of rows) {
+    const known = r.summary.trim() && r.summary.toLowerCase() !== "off";
+    const reason = known ? r.summary.charAt(0).toUpperCase() + r.summary.slice(1) : null;
+    const group = out.find((g) => (g.reason ?? "").toLowerCase() === (reason ?? "").toLowerCase());
+    if (group) group.rows.push(r);
+    else out.push({ reason, rows: [r] });
+  }
+  return out;
+}
+
 /** A person in Team today's roster (#199). */
 export interface RosterRow {
   gitlabUserId: number;

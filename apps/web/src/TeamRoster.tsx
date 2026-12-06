@@ -5,7 +5,14 @@ import { Avatar } from "./Avatar.js";
 import { pageOf } from "./nav.js";
 import { UpdateThread } from "./StandupThread.js";
 import { entryContext, UpdateLink, useUpdateEntry } from "./StandupUpdate.js";
-import { dayLabel, MARK, type RosterRow, rosterGroups, weekdayShort } from "./standupLayout.js";
+import {
+  dayLabel,
+  MARK,
+  offByReason,
+  type RosterRow,
+  rosterGroups,
+  weekdayShort,
+} from "./standupLayout.js";
 
 /** Wide enough for the roster and the reading pane side by side; narrower, the roster alone. */
 const WIDE = "(min-width: 900px)";
@@ -121,6 +128,8 @@ export function TeamRoster({
   const wide = useWide();
   const groups = rosterGroups(feed, day, offReasonFor);
   const all = [...groups.help, ...groups.posted, ...groups.notPosted];
+  // Everyone off (a weekend, a holiday): said so, not as a count (#257).
+  const nobody = all.length === 0 && groups.off.length > 0;
   const [who, pick] = usePicked();
   // To start: the first person asking for help, else the first who posted.
   const picked =
@@ -213,14 +222,16 @@ export function TeamRoster({
           Team {isToday ? "today" : `on ${dayLabel(day)}`}
         </h3>
         <p className="text-sm text-muted-foreground">
-          {[
-            groups.help.length && `${groups.help.length} asking for help`,
-            groups.posted.length && `${groups.posted.length} posted`,
-            groups.notPosted.length && `${groups.notPosted.length} not posted yet`,
-            groups.off.length && `${groups.off.length} off`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {nobody
+            ? `Nobody's working ${isToday ? "today" : "that day"}`
+            : [
+                groups.help.length && `${groups.help.length} asking for help`,
+                groups.posted.length && `${groups.posted.length} posted`,
+                groups.notPosted.length && `${groups.notPosted.length} not posted yet`,
+                groups.off.length && `${groups.off.length} off`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
         </p>
       </div>
       {header}
@@ -235,11 +246,42 @@ export function TeamRoster({
             {section("not", "Not posted yet", "text-destructive", groups.notPosted)}
           </ul>
           {groups.off.length > 0 && (
-            // Off: one line, not a row each.
-            <p className="px-2.5 py-2 text-sm text-muted-foreground">
-              <span className="font-semibold">Off: </span>
-              {groups.off.map((r) => `${r.name} (${r.summary.toLowerCase()})`).join(", ")}
-            </p>
+            // Off (#257): grouped by why, each reason once; nothing to open, so not links.
+            <section
+              aria-labelledby={`${id}-off`}
+              className="flex flex-col gap-1.5 px-2.5 pt-2 pb-1"
+            >
+              <h4
+                id={`${id}-off`}
+                className="text-xs font-bold tracking-wider text-muted-foreground uppercase"
+              >
+                Off
+              </h4>
+              <ul aria-labelledby={`${id}-off`} className="flex flex-col gap-2">
+                {offByReason(groups.off).map((g) => (
+                  <li key={g.reason ?? ""} className="flex flex-col gap-1">
+                    {/* No reason known (another day): the heading says enough. */}
+                    {g.reason && <span className="text-[13px] text-ink-2">{g.reason}</span>}
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
+                      {g.rows.map((r) => (
+                        <li
+                          key={r.gitlabUserId}
+                          className="inline-flex items-center gap-1.5 text-sm"
+                        >
+                          <Avatar name={r.name} url={r.avatarUrl} size={22} />
+                          <span>
+                            {r.name}
+                            {r.gitlabUserId === feed.me.gitlabUserId && (
+                              <span className="text-muted-foreground"> (you)</span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </nav>
         {wide && (
@@ -248,7 +290,13 @@ export function TeamRoster({
             <p aria-live="polite" className="sr-only">
               {picked ? `Showing ${picked.name}` : ""}
             </p>
-            {!picked && <p className="text-muted-foreground">Nobody to show for this day.</p>}
+            {!picked && (
+              <p className="text-muted-foreground">
+                {nobody
+                  ? `Nobody's working ${isToday ? "today" : "that day"}, so there are no updates to read.`
+                  : "Nobody to show for this day."}
+              </p>
+            )}
             {picked && person && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h4 className="text-base font-bold">{picked.name}</h4>
