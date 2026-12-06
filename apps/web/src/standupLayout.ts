@@ -279,6 +279,20 @@ export function unreadToShow<
 }
 
 /** A person in Team today's roster (#199). */
+/**
+ * Who's off, grouped by why (#257): each reason once, in the order first met, capitalised.
+ */
+export function offByReason(rows: readonly RosterRow[]): { reason: string; rows: RosterRow[] }[] {
+  const out: { reason: string; rows: RosterRow[] }[] = [];
+  for (const r of rows) {
+    const reason = r.summary.charAt(0).toUpperCase() + r.summary.slice(1);
+    const group = out.find((g) => g.reason === reason);
+    if (group) group.rows.push(r);
+    else out.push({ reason, rows: [r] });
+  }
+  return out;
+}
+
 export interface RosterRow {
   gitlabUserId: number;
   username: string;

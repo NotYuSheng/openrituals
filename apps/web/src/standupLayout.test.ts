@@ -593,6 +593,17 @@ describe("Team today's roster (#199)", () => {
         (r) => `${r.name}: ${r.summary}`,
       ),
     ).toEqual(["Alex: Exam (morning)"]);
+    // Grouped by why (#257): each reason once, capitalised, in the order first met.
+    const { offByReason } = await import("./standupLayout.js");
+    const row = (name: string, summary: string) =>
+      ({ name, summary }) as unknown as Parameters<typeof offByReason>[0][number];
+    expect(
+      offByReason([
+        row("Alex", "not a working day"),
+        row("Sam", "annual leave"),
+        row("Jordan", "not a working day"),
+      ]).map((g) => `${g.reason}: ${g.rows.map((r) => r.name).join(", ")}`),
+    ).toEqual(["Not a working day: Alex, Jordan", "Annual leave: Sam"]);
     // New to you: Sam's (never opened); never your own.
     expect(g.help[0]?.fresh).toBe("new");
     expect(g.posted[0]?.fresh).toBeNull();
