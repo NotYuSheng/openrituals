@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   FetchIcsError,
   fetchIcs,
+  isLinkLocalAddress,
   isPrivateAddress,
   postWebhook,
   WebhookError,
@@ -199,6 +200,24 @@ describe("parseIcs", () => {
       ),
     );
     expect(r.holidays).toEqual([{ date: "2026-11-18", name: "Public holiday" }]);
+  });
+});
+
+describe("isLinkLocalAddress (#266)", () => {
+  it("catches link-local and metadata addresses, in any form, and nothing else", () => {
+    for (const a of [
+      "169.254.169.254",
+      "169.254.0.1",
+      "::ffff:169.254.169.254",
+      "::ffff:a9fe:a9fe",
+      "fe80::1",
+      "fd00:ec2::254",
+    ]) {
+      expect(isLinkLocalAddress(a), a).toBe(true);
+    }
+    for (const a of ["10.0.0.5", "192.168.1.10", "127.0.0.1", "::1", "fd00::1", "8.8.8.8"]) {
+      expect(isLinkLocalAddress(a), a).toBe(false);
+    }
   });
 });
 

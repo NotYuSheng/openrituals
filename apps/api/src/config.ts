@@ -51,7 +51,11 @@ const ConfigSchema = z
     HOLIDAY_FETCH_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
     /** Let teams post standups to chat webhooks on private network addresses (self-hosted chat). */
     CHAT_WEBHOOK_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
-    /** Teams' own LLM endpoints (#202) on private networks (and plain http): off by default. */
+    /**
+     * Teams' own LLM endpoints (#202) on private networks and plain http: on by default (#266),
+     * for a model on the local network; "false" allows only https:// on the public internet.
+     * Link-local and cloud metadata addresses are refused either way.
+     */
     LLM_ALLOW_PRIVATE: z.enum(["true", "false"]).default("true"),
     /** Web Push keys (npx web-push generate-vapid-keys); reminders are off without them. */
     VAPID_PUBLIC_KEY: z.string().min(20).optional(),

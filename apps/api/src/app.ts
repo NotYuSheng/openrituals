@@ -346,7 +346,8 @@ export function createApp(deps: AppDeps) {
     availability: deps.availability ?? null,
     llm: deps.llm ?? null,
     sealer: deps.auth?.sealer ?? null,
-    allowPrivate: deps.llmAllowPrivate ?? false,
+    // As the config's default (#266).
+    allowPrivate: deps.llmAllowPrivate ?? true,
   };
   registerAssistRoutes(app, llmDeps);
   registerLlmConnectionRoutes(app, llmDeps);
