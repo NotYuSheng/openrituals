@@ -475,6 +475,13 @@
               "string",
               "null"
             ]
+          },
+          "goal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Goal: line in the milestone's description (#309); absent in data cached before it"
           }
         },
         "required": [

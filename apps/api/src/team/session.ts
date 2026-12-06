@@ -32,6 +32,7 @@ import {
   type SprintItem,
   type StatusLabels,
   sessionSummary,
+  sprintGoal,
   suggestReviewMinutes,
   taskList,
   ticketOutcome,
@@ -396,8 +397,8 @@ export function registerSessionRoutes(
       slotMinutes: saved?.slotMinutes ?? null,
       presenters,
       suggestedReview: suggestReviewMinutes(presenters, saved?.stakeholders ?? false),
-      // Only a committed plan's goal is the sprint goal; a draft's isn't.
-      goal: basis === "plan" && plan?.goal?.trim() ? plan.goal : null,
+      // The sprint's goal (#309): its plan's, committed or not, else its milestone's description.
+      goal: sprintGoal(plan?.goal, m),
       goalOutcome: saved?.goalOutcome ?? null,
       goalNote: saved?.goalNote ?? "",
       lead: me.lead,

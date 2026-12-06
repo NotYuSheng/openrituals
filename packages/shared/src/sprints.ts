@@ -9,8 +9,33 @@ export const MilestoneSchema = z
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
     webUrl: z.string().nullable(),
+    goal: z.string().nullable().optional().meta({
+      description:
+        "A Goal: line in the milestone's description (#309); absent in data cached before it",
+    }),
   })
   .meta({ id: "Milestone" });
+
+/**
+ * A sprint goal written in a milestone's description (#309): the text after a "Goal:" (or
+ * "Sprint goal:") line's colon, markdown bold allowed, any case; a note in brackets before the
+ * colon, such as "(draft)", is left out. Null when there's none.
+ */
+export function goalFromDescription(description: string | null | undefined): string | null {
+  if (!description) return null;
+  for (const line of description.split("\n")) {
+    const m = /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\b[^:\n]*:\s*\**\s*(.+)$/i.exec(line);
+    const text = m?.[1]?.replace(/\*\*/g, "").trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+/** A sprint's goal (#309): its plan's, committed or not, else its milestone's. */
+export const sprintGoal = (
+  planGoal: string | null | undefined,
+  milestone: Pick<Milestone, "goal"> | null | undefined,
+): string | null => planGoal?.trim() || milestone?.goal?.trim() || null;
 export type Milestone = z.infer<typeof MilestoneSchema>;
 
 export const PersonSchema = z
