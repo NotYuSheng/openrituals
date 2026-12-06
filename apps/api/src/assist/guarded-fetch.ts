@@ -1,7 +1,7 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { guardedLookup, isPrivateAddress } from "../team/fetch-ics.js";
+import { guardedLookup, isLinkLocalAddress, isPrivateAddress } from "../team/fetch-ics.js";
 
 /** Biggest answer read from a team's model endpoint (a model list, a reply). */
 const MAX_BYTES = 5_000_000;
@@ -28,6 +28,9 @@ export function checkEndpoint(raw: string, allowPrivate: boolean): URL {
     );
   }
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && isLinkLocalAddress(host)) {
+    throw new EndpointError(`${url.hostname} is a link-local or metadata address`);
+  }
   if (isIP(host) && !allowPrivate && isPrivateAddress(host)) {
     throw new EndpointError(`${url.hostname} is a private network address`);
   }
@@ -37,7 +40,8 @@ export function checkEndpoint(raw: string, allowPrivate: boolean): URL {
 /**
  * A fetch for an endpoint a team sets (#202): https only, and never to a private network address
  * (checked as the socket connects, so DNS can't be used to get round it) unless the instance
- * allows it, in which case plain http is allowed too (a model on the local network). No
+ * allows it (the default, #266), in which case plain http is allowed too (a model on the local
+ * network). Link-local and cloud metadata addresses are refused either way. No
  * redirects are followed; the caller's signal bounds the time.
  */
 export function guardedFetch(allowPrivate: boolean): typeof fetch {

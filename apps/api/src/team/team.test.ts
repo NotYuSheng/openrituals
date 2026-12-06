@@ -372,7 +372,8 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
   );
   const app = createApp({
     ...(opts.llm && { llm: opts.llm }),
-    ...(opts.llmAllowPrivate && { llmAllowPrivate: true }),
+    // Restricted unless a test asks: the refusals are what most tests check.
+    llmAllowPrivate: opts.llmAllowPrivate ?? false,
     version: "1",
     gitlabUrl: GITLAB,
     now: () => new Date("2026-11-23T09:00:00Z"),
@@ -3918,6 +3919,14 @@ describe("a team's own LLM connection (#202)", () => {
       ).json();
       expect(bad).toMatchObject({ ok: false, models: [] });
       expect(bad.message).toMatch(/refused the key/);
+      // Private addresses allowed, but never link-local or metadata ones (#266).
+      const meta = await as("jordan").send("POST", T, {
+        provider: "openai",
+        baseUrl: "http://169.254.169.254/latest",
+        apiKey: "no",
+      });
+      const said = await meta.json();
+      expect(JSON.stringify(said)).toMatch(/link-local or metadata address/);
       const good = await (
         await as("jordan").send("POST", T, {
           provider: "openai",

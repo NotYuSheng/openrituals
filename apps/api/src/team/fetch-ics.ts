@@ -76,7 +76,30 @@ export function isPrivateAddress(address: string): boolean {
   );
 }
 
-/** dns.lookup that refuses private addresses, used by the socket as it connects. */
+/**
+ * Link-local addresses (169.254.0.0/16 and fe80::/10), where cloud metadata services live, and
+ * AWS's IPv6 metadata address: never a real service to call, so refused even where private
+ * addresses are allowed (#266).
+ */
+export function isLinkLocalAddress(address: string): boolean {
+  if (isIP(address) === 4) return address.startsWith("169.254.");
+  if (isIP(address) !== 6) return false;
+  const g = ipv6Groups(address);
+  if (!g) return false;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0) {
+    if ((g4 === 0 && g5 === 0xffff) || (g4 === 0xffff && g5 === 0) || (g4 === 0 && g5 === 0)) {
+      return v4From(g6, g7).startsWith("169.254.");
+    }
+  }
+  if ((g0 & 0xffc0) === 0xfe80) return true;
+  return g0 === 0xfd00 && g1 === 0xec2 && !g2 && !g3 && !g4 && !g5 && !g6 && g7 === 0x254;
+}
+
+/**
+ * dns.lookup that refuses private addresses (unless allowed) and link-local and metadata ones
+ * (always), used by the socket as it connects.
+ */
 export function guardedLookup(allowPrivate: boolean): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
@@ -84,6 +107,13 @@ export function guardedLookup(allowPrivate: boolean): LookupFunction {
       const list = addresses as LookupAddress[];
       if (!list.length) {
         return callback(new FetchIcsError(`${hostname} resolves to no addresses`), "", 4);
+      }
+      if (list.some((a) => isLinkLocalAddress(a.address))) {
+        return callback(
+          new FetchIcsError(`${hostname} points to a link-local or metadata address`),
+          "",
+          4,
+        );
       }
       if (!allowPrivate && list.some((a) => isPrivateAddress(a.address))) {
         return callback(

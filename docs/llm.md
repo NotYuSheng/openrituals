@@ -25,9 +25,12 @@ whether one is set); it can be replaced or removed. Saving without typing a key 
 stored one, and a stored key is only ever sent to the endpoint it was given for. **Use the
 instance's instead** clears the team's connection.
 
-Team endpoints must be `https://` and not on a private network address (checked as each
-connection is made), unless the instance sets `LLM_ALLOW_PRIVATE=true`, which also allows plain
-`http://` for a model on the local network. Requests time out after the connection's timeout.
+By default (`LLM_ALLOW_PRIVATE=true`, #266) a team's endpoint may be plain `http://` or on the
+instance's own network, for a model run alongside it (Ollama, vLLM, LM Studio). Over `http://`
+the key travels unencrypted, and anyone who can change team settings can make the server call
+addresses on its network; an instance that doesn't want that sets `LLM_ALLOW_PRIVATE=false`, and
+then team endpoints must be `https://` and not on a private network address (checked as each
+connection is made). Settings → Assistance says which applies. Requests time out after the connection's timeout.
 Changes are in the audit log, never the key.
 
 ## Turn it on for a team

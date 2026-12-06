@@ -27,6 +27,15 @@ once safely. The GitLab cache table can always be emptied: it is rebuilt from Gi
 
 Rolling back to an older image after a migration isn't supported. Restore the backup instead.
 
+### Changed defaults
+
+- **`LLM_ALLOW_PRIVATE` is now `true` (#266).** Teams' own LLM connections may use plain
+  `http://` and addresses on the instance's network, for a model run alongside it. Anyone who
+  can change a team's settings (on GitLab Free, anyone who can create a group) can then make
+  the server call addresses on its network; link-local and cloud metadata addresses are refused
+  either way. If you relied on the old https-only default, set `LLM_ALLOW_PRIVATE=false`
+  before upgrading.
+
 ## Releasing
 
 Maintainers: bump `appVersion` (and `version`) in `deploy/helm/openrituals/Chart.yaml` and
