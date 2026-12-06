@@ -1028,6 +1028,7 @@ export function registerStandupRoutes(
                 postBy: settings.standup.postBy,
                 timeZone: settings.standup.timeZone,
                 from: settings.standup.postByFrom,
+                flagPosted: settings.standup.flagPostedLate,
                 now: clock(),
               });
             }),

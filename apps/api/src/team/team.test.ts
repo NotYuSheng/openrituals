@@ -3064,6 +3064,26 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (p) => p.username === "alex",
     );
     expect(alex?.late.at(-1)).toBe("late");
+    // Sam posts at 09:00, after the deadline: posted late, unless the team doesn't flag that
+    // (#261), when Sam isn't flagged but Alex, who hasn't posted, still is.
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Parser",
+      next: "Tests",
+      rag: "green",
+    });
+    const lateOf = async (who: string) =>
+      (
+        (await (await as("jordan").get("/api/v1/standups?group=my-team&today=2026-11-23")).json())
+          .people as { username: string; late: (string | null)[] }[]
+      )
+        .find((p) => p.username === who)
+        ?.late.at(-1);
+    expect(await lateOf("sam")).toBe("posted_late");
+    expect(
+      (await as("jordan").send("PATCH", S, { standup: { flagPostedLate: false } })).status,
+    ).toBe(200);
+    expect(await lateOf("sam")).toBeNull();
+    expect(await lateOf("alex")).toBe("late");
     // The deadline counts from the day it was set.
     const saved = await (await as("jordan").get(S)).json();
     expect(saved.settings.standup.postByFrom).toBe("2026-11-23");

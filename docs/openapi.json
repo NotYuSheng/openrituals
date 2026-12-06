@@ -2047,6 +2047,11 @@
             "default": false,
             "description": "Whether the team's leads are told who is late, once a day (#183)"
           },
+          "flagPostedLate": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether an update posted after the deadline is marked late (#261). Off: once someone posts, they aren't flagged; before that they're still late"
+          },
           "days": {
             "$ref": "#/components/schemas/StandupDays"
           },
@@ -2057,7 +2062,7 @@
             ],
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "default": null,
-            "description": "The usual standup time, HH:MM, in timeZone; null for any time"
+            "description": "When the team usually stands up, HH:MM in timeZone (a meeting's time); shown, never makes anyone late; null for any time"
           },
           "timeZone": {
             "type": [
@@ -2127,6 +2132,7 @@
           "postBy": null,
           "postByFrom": null,
           "lateToLeads": false,
+          "flagPostedLate": true,
           "days": [
             true,
             true,
@@ -3476,7 +3482,7 @@
                   "null"
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                "description": "The usual standup time, HH:MM, in timeZone; null for any time"
+                "description": "When the team usually stands up, HH:MM in timeZone (a meeting's time); shown, never makes anyone late; null for any time"
               },
               "postBy": {
                 "type": [
@@ -3497,6 +3503,10 @@
               "lateToLeads": {
                 "type": "boolean",
                 "description": "Whether the team's leads are told who is late, once a day (#183)"
+              },
+              "flagPostedLate": {
+                "type": "boolean",
+                "description": "Whether an update posted after the deadline is marked late (#261). Off: once someone posts, they aren't flagged; before that they're still late"
               },
               "timeZone": {
                 "type": [

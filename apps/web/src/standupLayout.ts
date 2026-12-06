@@ -2,6 +2,7 @@ import {
   type AvailabilityResponse,
   dayAvailability,
   type Lateness,
+  latenessOf,
   mentionsIn,
   type Standup,
   type StandupFeed,
@@ -399,4 +400,30 @@ export function rosterGroups(
   }
   out.help.sort((a, b) => (a.entry?.rag === "red" ? 0 : 1) - (b.entry?.rag === "red" ? 0 : 1));
   return out;
+}
+
+/**
+ * Your own update, still due past the team's deadline (#261): when it was due, for Today's
+ * reminder; null when it isn't late (or there's no deadline).
+ */
+export function lateReminder(input: {
+  due: boolean;
+  today: string;
+  postBy: string | null;
+  timeZone: string | null;
+  from: string | null;
+  now: Date;
+}): { postBy: string; timeZone: string } | null {
+  const { due, today, postBy, timeZone, from, now } = input;
+  if (!due || !postBy || !timeZone) return null;
+  const late = latenessOf({
+    date: today,
+    mark: "due",
+    postedAt: null,
+    postBy,
+    timeZone,
+    from,
+    now,
+  });
+  return late === "late" ? { postBy, timeZone } : null;
 }

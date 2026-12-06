@@ -315,6 +315,19 @@ describe("lateness against a deadline (#183)", () => {
       "posted_late",
     );
     expect(latenessOf({ ...base, postBy: null, mark: "due", postedAt: null, now })).toBeNull();
+    // A team that doesn't flag late posts (#261): posted is posted; not posted is still late.
+    expect(
+      latenessOf({
+        ...base,
+        mark: "posted",
+        postedAt: "2026-11-23T02:00:00Z",
+        flagPosted: false,
+        now,
+      }),
+    ).toBeNull();
+    expect(latenessOf({ ...base, mark: "due", postedAt: null, flagPosted: false, now })).toBe(
+      "late",
+    );
     // Not before the deadline took effect.
     expect(
       latenessOf({ ...base, from: "2026-11-24", mark: "missed", postedAt: null, now }),

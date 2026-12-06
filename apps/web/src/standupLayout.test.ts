@@ -620,3 +620,25 @@ describe("one-line summaries (#199)", () => {
     expect(firstLine("\n\n## Plan\nmore")).toBe("Plan");
   });
 });
+
+describe("Today's late reminder (#261)", () => {
+  it("says so once the deadline passes with your update still due", async () => {
+    const { lateReminder } = await import("./standupLayout.js");
+    const base = {
+      due: true,
+      today: "2026-11-23",
+      postBy: "09:30",
+      timeZone: "Asia/Singapore",
+      from: null,
+      // 09:29 and 09:30 in Singapore.
+      now: new Date("2026-11-23T01:29:00Z"),
+    };
+    expect(lateReminder(base)).toBeNull();
+    const at930 = { ...base, now: new Date("2026-11-23T01:30:00Z") };
+    expect(lateReminder(at930)).toEqual({ postBy: "09:30", timeZone: "Asia/Singapore" });
+    // Posted (not due), no deadline, or before the deadline took effect: nothing.
+    expect(lateReminder({ ...at930, due: false })).toBeNull();
+    expect(lateReminder({ ...at930, postBy: null })).toBeNull();
+    expect(lateReminder({ ...at930, from: "2026-11-24" })).toBeNull();
+  });
+});

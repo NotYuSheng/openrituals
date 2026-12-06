@@ -198,6 +198,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     mode: s.mode,
     postBy: s.postBy ?? "",
     lateToLeads: s.lateToLeads,
+    flagPostedLate: s.flagPostedLate,
     requireDoneNext: s.requireDoneNext,
     requireHelpOnRed: s.requireHelpOnRed,
     amberPrompt: s.amberPrompt,
@@ -251,7 +252,10 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               </select>
             )}
           </Field>
-          <Field label="Usual standup time" hint="Blank: any time.">
+          <Field
+            label="Usual standup time"
+            hint="When the team stands up (a meeting's time), shown on Today. It never makes anyone late. Blank: any time."
+          >
             {(id, hint) => (
               <Input
                 id={id}
@@ -262,7 +266,10 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               />
             )}
           </Field>
-          <Field label="Post by" hint="A deadline for the day's update. Blank: none.">
+          <Field
+            label="Post by"
+            hint="The deadline for the day's update. After it, anyone who hasn't posted is late: Today tells them, and a notice goes out just after the deadline. Blank: none."
+          >
             {(id, hint) => (
               <Input
                 id={id}
@@ -275,11 +282,21 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           </Field>
         </div>
         {draft.postBy && (
-          <Check
-            label="Tell the team's leads who is late, once a day"
-            checked={draft.lateToLeads}
-            onChange={(v) => set({ lateToLeads: v })}
-          />
+          <>
+            <Check
+              label="Mark updates posted after the deadline as late"
+              hint={
+                "Off: once someone posts, they aren't flagged (\"Posted late\"); until then they're still late."
+              }
+              checked={draft.flagPostedLate}
+              onChange={(v) => set({ flagPostedLate: v })}
+            />
+            <Check
+              label="Tell the team's leads who is late, once a day"
+              checked={draft.lateToLeads}
+              onChange={(v) => set({ lateToLeads: v })}
+            />
+          </>
         )}
       </Group>
       <Group
