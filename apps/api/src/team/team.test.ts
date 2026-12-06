@@ -4333,6 +4333,20 @@ describe("planning API", () => {
     ],
   });
 
+  it("starts from the goal in the milestone's description when the plan has none (#309)", async () => {
+    const { as, milestones } = await setup();
+    (milestones[0] as { goal?: string }).goal = "Imports customers can trust";
+    const body = await (await as("jordan").get(plans)).json();
+    expect(body.goal).toBe("Imports customers can trust");
+    // The session shows it as the sprint goal too.
+    const session = await (
+      await as("sam").get(
+        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+      )
+    ).json();
+    expect(session.goal).toBe("Imports customers can trust");
+  });
+
   it("says whether a plan has been saved (#305)", async () => {
     const { as } = await setup();
     expect((await (await as("jordan").get(plans)).json()).saved).toBe(false);
@@ -5989,7 +6003,7 @@ describe("sprint session API", () => {
     );
   });
 
-  it("leaves a ticket closed after its decision alone, and shows only a committed goal", async () => {
+  it("leaves a ticket closed after its decision alone, and shows the plan's goal", async () => {
     const { as, writes, planning, milestones, clock, store } = await setup();
     milestones.push({
       ...milestones[0],
@@ -6008,9 +6022,11 @@ describe("sprint session API", () => {
     ).json();
     expect(applied.results).toEqual([]);
     expect(writes).toEqual([]);
-    // A draft plan's goal isn't the sprint goal.
-    await store.savePlan(5, "gid://gitlab/Milestone/1", { goal: "Draft goal", items: [] }, 4);
+    // With no plan goal, the milestone's own goal (#309); none written there either: none.
     expect((await (await as("sam").get(S)).json()).goal).toBeNull();
+    // A plan's goal is the sprint goal whether it's committed or not (#309).
+    await store.savePlan(5, "gid://gitlab/Milestone/1", { goal: "Draft goal", items: [] }, 4);
+    expect((await (await as("sam").get(S)).json()).goal).toBe("Draft goal");
   });
 
   it("dates 'past due' in the team's time zone", async () => {

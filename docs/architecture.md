@@ -500,7 +500,8 @@ once; assignees outside the team aren't. The lead takes it with **Use** (sent wi
 `ifNotStarted`, so it's refused if the session has started meanwhile) or leaves the agenda as
 it is. Tiles
 show committed tickets done, time logged against estimates, tickets moving to the next
-sprint and tickets that went past due; the committed plan's goal gets an outcome (met,
+sprint and tickets that went past due; the sprint's goal (its plan's, committed or not, else a **Goal:** line in its milestone's
+description, #309) gets an outcome (met,
 partly, not met) and a note. A table lists each committed ticket with its owner, estimate
 and time logged, and an outcome: done (closed), partly (open with time logged or a status
 label) or not started. Every ticket still in the milestone gets a decision (close, move to

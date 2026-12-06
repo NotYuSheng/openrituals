@@ -18,6 +18,7 @@ import {
   readTeamSettings,
   type SprintItem,
   sprintCapacity,
+  sprintGoal,
   timeOffType,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -160,7 +161,8 @@ async function carriedOver(
     }
     last = {
       milestone: { id: previous.id, title: previous.title },
-      goal: plan?.status === "committed" ? plan.goal : "",
+      // Its plan's goal, committed or not, else its milestone's description (#309).
+      goal: sprintGoal(plan?.goal, previous) ?? "",
       goalOutcome: s?.goalOutcome ?? null,
       goalNote: s?.goalNote ?? "",
       ...out,
@@ -311,7 +313,8 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
   return {
     group,
     milestone: p.sprint.milestone,
-    goal: p.saved?.goal ?? "",
+    // A plan not saved yet starts from the goal in the milestone's description (#309).
+    goal: sprintGoal(p.saved?.goal, p.sprint.milestone) ?? "",
     items: p.items,
     candidates: [...p.tickets.values()],
     checks: p.checks,

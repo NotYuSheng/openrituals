@@ -9,8 +9,50 @@ export const MilestoneSchema = z
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
     webUrl: z.string().nullable(),
+    goal: z.string().nullable().optional().meta({
+      description:
+        "A Goal: line in the milestone's description (#309); absent in data cached before it",
+    }),
   })
   .meta({ id: "Milestone" });
+
+/**
+ * A sprint goal written in a milestone's description (#309): the text after a "Goal:" (or
+ * "Sprint goal:") line's colon, markdown bold allowed, any case; a note in brackets before the
+ * colon, such as "(draft)", is left out. Null when there's none.
+ */
+export function goalFromDescription(description: string | null | undefined): string | null {
+  if (!description) return null;
+  // The session summary OpenRituals writes into the description (between its markers) says
+  // "Sprint goal: …: Met": never read back as the goal.
+  const own = description.replace(
+    /<!-- openrituals:session -->[\s\S]*?<!-- \/openrituals:session -->/g,
+    "",
+  );
+  for (const line of own.split(/\r?\n/)) {
+    // "Goal", or "Sprint goal", then only an optional note in brackets before the colon.
+    const m =
+      /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\s*\**\s*(?:\([^)]*\))?\s*\**\s*:\s*\**\s*(.+)$/i.exec(
+        line,
+      );
+    // At most what Planning can save (1000 characters).
+    const text = m?.[1]?.replace(/\*\*/g, "").trim().slice(0, 1000);
+    if (text) return text;
+  }
+  return null;
+}
+
+/**
+ * A sprint's goal (#309): a saved plan's, committed or not (even cleared on purpose), else its
+ * milestone's. `planGoal` is undefined when no plan has been saved.
+ */
+export const sprintGoal = (
+  planGoal: string | null | undefined,
+  milestone: Pick<Milestone, "goal"> | null | undefined,
+): string | null =>
+  planGoal !== undefined && planGoal !== null
+    ? planGoal.trim() || null
+    : milestone?.goal?.trim() || null;
 export type Milestone = z.infer<typeof MilestoneSchema>;
 
 export const PersonSchema = z

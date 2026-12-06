@@ -1,4 +1,10 @@
-import type { Milestone, Person, Sprint, SprintItem } from "@openrituals/shared";
+import {
+  goalFromDescription,
+  type Milestone,
+  type Person,
+  type Sprint,
+  type SprintItem,
+} from "@openrituals/shared";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { graphql } from "../gitlab/graphql.js";
@@ -14,7 +20,7 @@ const MILESTONES = `query Milestones($group: ID!, $after: String) {
   group(fullPath: $group) {
     milestones(includeAncestors: true, first: 100, after: $after, sort: DUE_DATE_DESC) {
       pageInfo { hasNextPage endCursor }
-      nodes { id title state startDate dueDate webPath }
+      nodes { id title state startDate dueDate webPath description }
     }
   }
 }`;
@@ -91,6 +97,7 @@ interface MilestoneNode {
   startDate: string | null;
   dueDate: string | null;
   webPath: string | null;
+  description?: string | null;
 }
 
 interface Widget {
@@ -361,6 +368,8 @@ export class GitLabSprintSource {
       startDate: m.startDate,
       dueDate: m.dueDate,
       webUrl: m.webPath ? this.#absolute(m.webPath) : null,
+      // A sprint goal written in the description (#309).
+      ...(m.description !== undefined && { goal: goalFromDescription(m.description) }),
     };
   }
 
