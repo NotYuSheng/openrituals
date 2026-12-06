@@ -73,7 +73,7 @@ export function RetroTimer({
             step={1}
             value={minutes}
             onChange={(e) => setMinutes(Number(e.target.value))}
-            aria-valuetext={`${minutes} minutes`}
+            aria-valuetext={minutes === 1 ? "1 minute" : `${minutes} minutes`}
             className="h-11 w-40 accent-primary"
           />
           <span className="w-14 text-sm font-semibold tabular-nums" aria-hidden="true">
@@ -101,15 +101,8 @@ export function RetroTimer({
                 <span className="text-sm font-semibold text-ink-2">Paused</span>
               )}
             </div>
-            <div
-              role="progressbar"
-              aria-label="Time left"
-              aria-valuemin={0}
-              aria-valuemax={total}
-              aria-valuenow={left ?? 0}
-              aria-valuetext={state === "up" ? "Time's up" : `${clockText(left ?? 0)} left`}
-              className="h-2 overflow-hidden rounded-full bg-muted"
-            >
+            {/* How far along, to see at a glance; the time above is what's read out. */}
+            <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
               <div
                 className={cn(
                   "h-full rounded-full transition-[width] duration-1000 ease-linear",

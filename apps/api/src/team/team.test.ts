@@ -5094,6 +5094,14 @@ describe("retro API", () => {
       timerPausedLeft: null,
     });
     expect((await timer("jordan", { timerAdjustSeconds: 601 })).status).toBe(400);
+    // A pause sent with a phase change doesn't carry the timer into the new phase.
+    expect((await timer("jordan", { phase: "vote", timer: "pause" })).status).toBe(200);
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      phase: "vote",
+      timerEndsAt: null,
+      timerPausedLeft: null,
+    });
+    await timer("jordan", { phase: "write", timerMinutes: 5 });
     // Another phase stops it, paused or not.
     await timer("jordan", { timer: "pause" });
     await phase(as, retro.id, "vote");

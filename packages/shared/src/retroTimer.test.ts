@@ -40,5 +40,8 @@ describe("retro timer (#281)", () => {
     expect(timerAfter(NO_TIMER, { adjustSeconds: 5 }, T0)).toEqual(NO_TIMER);
     const paused = timerAfter(timerAfter(NO_TIMER, { minutes: 2 }, T0), { action: "pause" }, T0);
     expect(timerAfter(paused, { action: "pause" }, s(30))).toEqual(paused);
+    // A timer that has run out stays "Time's up": it doesn't pause at 0.
+    const out = timerAfter(NO_TIMER, { minutes: 1 }, T0);
+    expect(timerAfter(out, { action: "pause" }, s(90))).toEqual(out);
   });
 });

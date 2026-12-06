@@ -1234,6 +1234,10 @@ describe.skipIf(!url)("Postgres", () => {
     expect(
       (await store.update(r.id, { timerPausedLeft: null, timerTotal: null })).timerTotal,
     ).toBeNull();
+    // Only if nobody changed it meanwhile (#281).
+    const now = (await store.get(r.id))?.version ?? 0;
+    expect(await store.updateIf(r.id, now - 1, { timerTotal: 60 })).toBeNull();
+    expect((await store.updateIf(r.id, now, { timerTotal: 60 }))?.timerTotal).toBe(60);
     const hidden = await store.open(5, { ...m1, id: "gid://gitlab/Milestone/9" }, 4, true);
     expect(hidden.hideAuthors).toBe(true);
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);

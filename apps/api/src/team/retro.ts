@@ -4,6 +4,7 @@ import {
   ApproveActionSchema,
   CardChangeSchema,
   DraftSchema,
+  ErrorSchema,
   NewActionSchema,
   NewCardSchema,
   NO_TIMER,
@@ -34,6 +35,12 @@ import type { RetroBus } from "./retro-bus.js";
 import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 
+/** A retro's errors, and a change two leads made at once that couldn't be applied (#281). */
+const retroErrors = {
+  ...errors,
+  409: json(ErrorSchema, "Someone changed the retro at the same moment; try again"),
+};
+
 export interface RetroDeps {
   availability: AvailabilityDeps | null;
   sprints: SprintService | null;
@@ -51,7 +58,7 @@ const listRoute = createRoute({
   tags: ["rituals"],
   summary: "The team's recent retros",
   request: { query: groupQuery },
-  responses: { 200: json(RetroListSchema, "Retros"), ...errors },
+  responses: { 200: json(RetroListSchema, "Retros"), ...retroErrors },
 });
 
 const openRoute = createRoute({
@@ -66,7 +73,7 @@ const openRoute = createRoute({
       content: { "application/json": { schema: z.object({ milestone: z.string().min(1) }) } },
     },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const stateRoute = createRoute({
@@ -75,20 +82,21 @@ const stateRoute = createRoute({
   tags: ["rituals"],
   summary: "A retro as you see it: cards (anonymous), your votes, actions, last retro's actions",
   request: { params: idParam, query: groupQuery },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const changeRoute = createRoute({
   method: "patch",
   path: "/api/v1/retros/{id}",
   tags: ["rituals"],
-  summary: "Move to another phase or start a timer (Maintainers and Owners)",
+  summary:
+    "Move to another phase, run the timer (start, pause, resume, stop, nudge) or show or hide authors (Maintainers and Owners)",
   request: {
     params: idParam,
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: RetroChangeSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const addCardRoute = createRoute({
@@ -101,7 +109,7 @@ const addCardRoute = createRoute({
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: NewCardSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const cardParam = z.object({ id: z.string().min(1), cardId: z.string().min(1) });
@@ -116,7 +124,7 @@ const changeCardRoute = createRoute({
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: CardChangeSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const deleteCardRoute = createRoute({
@@ -125,7 +133,7 @@ const deleteCardRoute = createRoute({
   tags: ["rituals"],
   summary: "Remove your own card while writing",
   request: { params: cardParam, query: groupQuery },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const voteRoute = createRoute({
@@ -145,7 +153,7 @@ const voteRoute = createRoute({
       },
     },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const addActionRoute = createRoute({
@@ -158,7 +166,7 @@ const addActionRoute = createRoute({
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: NewActionSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const actionParam = z.object({ id: z.string().min(1), actionId: z.string().min(1) });
@@ -179,7 +187,7 @@ const approveRoute = createRoute({
       "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
     ),
     200: json(RetroStateSchema, "The retro"),
-    ...errors,
+    ...retroErrors,
   },
 });
 
@@ -193,7 +201,7 @@ const changeActionRoute = createRoute({
     query: groupQuery,
     body: { required: true, content: { "application/json": { schema: ActionChangeSchema } } },
   },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const deleteActionRoute = createRoute({
@@ -202,7 +210,7 @@ const deleteActionRoute = createRoute({
   tags: ["rituals"],
   summary: "Drop a proposed action (Maintainers and Owners)",
   request: { params: actionParam, query: groupQuery },
-  responses: { 200: json(RetroStateSchema, "The retro"), ...errors },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
 const eventsRoute = createRoute({
@@ -219,13 +227,13 @@ const eventsRoute = createRoute({
       description: "An event stream",
       content: { "text/event-stream": { schema: z.string() } },
     },
-    ...errors,
+    ...retroErrors,
   },
 });
 
 class Refusal extends Error {
   constructor(
-    readonly status: 400 | 403 | 404,
+    readonly status: 400 | 403 | 404 | 409,
     readonly error: string,
     message: string,
   ) {
@@ -529,33 +537,31 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
-        // The timer after this change (#281); a new phase stops it unless one is set with it.
+        // The timer after this change (#281). A new phase stops it, unless the same change
+        // starts a fresh one; a pause or nudge with it doesn't keep the old one going.
+        const phaseMoves = Boolean(body.phase && body.phase !== r.phase);
         const touched =
           body.timerMinutes !== undefined ||
           body.timer !== undefined ||
           body.timerAdjustSeconds !== undefined;
-        const now: RetroTimer = {
-          endsAt: r.timerEndsAt,
-          pausedLeft: r.timerPausedLeft,
-          total: r.timerTotal,
+        const timerOf = (x: RetroRow): RetroTimer | null => {
+          if (phaseMoves && body.timerMinutes === undefined) return NO_TIMER;
+          if (!touched) return null;
+          return timerAfter(
+            { endsAt: x.timerEndsAt, pausedLeft: x.timerPausedLeft, total: x.timerTotal },
+            {
+              ...(body.timerMinutes !== undefined && { minutes: body.timerMinutes }),
+              ...(body.timer && { action: body.timer }),
+              ...(body.timerAdjustSeconds !== undefined && {
+                adjustSeconds: body.timerAdjustSeconds,
+              }),
+            },
+            clock().getTime(),
+          );
         };
-        const timer = touched
-          ? timerAfter(
-              now,
-              {
-                ...(body.timerMinutes !== undefined && { minutes: body.timerMinutes }),
-                ...(body.timer && { action: body.timer }),
-                ...(body.timerAdjustSeconds !== undefined && {
-                  adjustSeconds: body.timerAdjustSeconds,
-                }),
-              },
-              clock().getTime(),
-            )
-          : body.phase && body.phase !== r.phase
-            ? NO_TIMER
-            : null;
-        await stored(
-          d.retros.update(r.id, {
+        const update = (x: RetroRow) => {
+          const timer = timerOf(x);
+          return {
             ...(body.phase && { phase: body.phase }),
             ...(body.hideAuthors !== undefined && { hideAuthors: body.hideAuthors }),
             ...(timer && {
@@ -563,8 +569,26 @@ export function registerRetroRoutes(
               timerPausedLeft: timer.pausedLeft,
               timerTotal: timer.total,
             }),
-          }),
-        );
+          };
+        };
+        if (!touched) {
+          await stored(d.retros.update(r.id, update(r)));
+        } else {
+          // Worked out from the timer as read, and written only if nobody changed it meanwhile
+          // (two leads pressing at once): otherwise read it again and redo it.
+          let current: RetroRow | null = r;
+          for (let tries = 0; ; tries++) {
+            if (!current) throw new Refusal(404, "not_found", "No such retro");
+            const done = await stored(
+              d.retros.updateIf(current.id, current.version, update(current)),
+            );
+            if (done) break;
+            if (tries === 4) {
+              throw new Refusal(409, "conflict", "The timer kept changing; try again");
+            }
+            current = await stored(d.retros.get(r.id));
+          }
+        }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {

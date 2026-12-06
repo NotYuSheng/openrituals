@@ -251,7 +251,8 @@ export function timerAfter(
           };
   }
   if (change.action === "stop") next = { ...NO_TIMER };
-  if (change.action === "pause" && next.endsAt) {
+  // Only a timer with time left pauses: one that has run out stays "Time's up".
+  if (change.action === "pause" && next.endsAt && (timerLeft(next, now) ?? 0) > 0) {
     next = { ...next, endsAt: null, pausedLeft: timerLeft(next, now) ?? 0 };
   }
   if (change.action === "resume" && next.pausedLeft !== null) {

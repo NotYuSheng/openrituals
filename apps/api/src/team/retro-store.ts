@@ -67,6 +67,11 @@ export interface RetroStore {
   /** The team's retro for the sprint before this one (by milestone due date). */
   previous(groupId: number, before: RetroRow): Promise<RetroRow | null>;
   update(id: string, change: RetroUpdate): Promise<RetroRow>;
+  /**
+   * The same, only if the retro is still at `version`; null when someone changed it meanwhile,
+   * so a change worked out from what was read never overwrites a newer one (#281).
+   */
+  updateIf(id: string, version: number, change: RetroUpdate): Promise<RetroRow | null>;
   /** Bumps the version after a change to cards, votes or actions. */
   touch(id: string): Promise<RetroRow>;
   cards(retroId: string): Promise<CardRow[]>;
@@ -200,6 +205,14 @@ export class PgRetroStore implements RetroStore {
   }
 
   async update(id: string, change: RetroUpdate) {
+    return (await this.#update(id, change, null)) as RetroRow;
+  }
+
+  async updateIf(id: string, version: number, change: RetroUpdate) {
+    return this.#update(id, change, version);
+  }
+
+  async #update(id: string, change: RetroUpdate, ifVersion: number | null) {
     const [row] = await this.sql<RetroDbRow[]>`
       update retros set
         phase = coalesce(${change.phase ?? null}, phase),
@@ -211,9 +224,9 @@ export class PgRetroStore implements RetroStore {
           then ${change.timerTotal ?? null}::integer else timer_total end,
         hide_authors = coalesce(${change.hideAuthors ?? null}::boolean, hide_authors),
         version = version + 1
-      where id = ${id}::uuid
+      where id = ${id}::uuid and (${ifVersion}::integer is null or version = ${ifVersion})
       returning ${this.sql.unsafe(RETRO)}`;
-    return fromRetro(row as RetroDbRow);
+    return row ? fromRetro(row) : null;
   }
 
   async touch(id: string) {
@@ -476,6 +489,11 @@ export class MemoryRetroStore implements RetroStore {
     if (change.hideAuthors !== undefined) r.hideAuthors = change.hideAuthors;
     r.version++;
     return { ...r };
+  }
+  async updateIf(id: string, version: number, change: RetroUpdate) {
+    const r = this.#retros.get(id);
+    if (!r || r.version !== version) return null;
+    return this.update(id, change);
   }
   async touch(id: string) {
     return this.update(id, {});

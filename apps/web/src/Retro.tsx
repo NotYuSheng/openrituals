@@ -30,12 +30,6 @@ import { RetroHelp } from "./RetroHelp.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { COLUMN_LOOK } from "./retroLook.js";
 
-/** Seconds left on a timer, or null when there's none. */
-export function secondsLeft(endsAt: string | null, now: number): number | null {
-  if (!endsAt) return null;
-  return Math.max(0, Math.round((Date.parse(endsAt) - now) / 1000));
-}
-
 export { clockText } from "./RetroTimer.js";
 
 /** Group heads with the cards grouped under them, most votes first once they're counted. */
@@ -260,14 +254,15 @@ function Board({ group, id }: { group: string; id: string }) {
           );
         })}
       </ol>
+      {/* Outside the toolbar, so its round icon buttons keep their own look. */}
+      <RetroTimer
+        retro={s.retro}
+        lead={s.lead}
+        busy={busy}
+        now={now}
+        onChange={(body) => void act("PATCH", "", body)}
+      />
       <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
-        <RetroTimer
-          retro={s.retro}
-          lead={s.lead}
-          busy={busy}
-          now={now}
-          onChange={(body) => void act("PATCH", "", body)}
-        />
         {s.lead && (
           <span className="flex flex-wrap gap-2">
             <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm [&_input]:size-5">
