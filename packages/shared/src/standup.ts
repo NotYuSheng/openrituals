@@ -849,3 +849,145 @@ export function standupHistoryOf(input: {
   }
   return out;
 }
+
+// ---------- Importing standups (#322) ----------
+
+const importUser = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .meta({ description: "A GitLab username in the team" });
+const importKey = z.string().trim().min(1).max(100);
+
+export const StandupImportReplySchema = z
+  .object({
+    key: importKey.optional().meta({
+      description:
+        "Your own name for this reply, unique within its standup, for `replyTo` and reactions' `on`; importing again with the same keys adds nothing twice",
+    }),
+    author: importUser,
+    // As a reply posted here may be (#322 review).
+    text: z.string().trim().min(1).max(1000),
+    createdAt: z.iso.datetime({ offset: true }).optional().meta({
+      description: "When it was written; without, the standup's time",
+    }),
+    replyTo: importKey.optional().meta({ description: "The `key` of the reply it answers" }),
+  })
+  .meta({ id: "StandupImportReply" });
+
+export const StandupImportReactionSchema = z
+  .object({
+    author: importUser,
+    emoji: z.string().trim().min(1).max(32).refine(isOneEmoji, "One emoji"),
+    on: importKey.optional().meta({
+      description: "The `key` of the reply it reacts to; without, the standup",
+    }),
+    createdAt: z.iso.datetime({ offset: true }).optional(),
+  })
+  .meta({ id: "StandupImportReaction" });
+
+export const StandupImportItemSchema = z
+  .object({
+    person: importUser,
+    date: z.iso.date().meta({ description: "The standup's day" }),
+    postedAt: z.iso.datetime({ offset: true }).optional().meta({
+      description: "When it was posted (for lateness); without, midnight UTC that day",
+    }),
+    milestone: z.string().min(1).max(200).nullable().default(null).meta({
+      description: "Its sprint (milestone global ID)",
+    }),
+    tickets: z.array(z.string().min(1).max(300)).max(50).default([]),
+    done: text("What got done"),
+    next: text("What's next"),
+    blockers: text("Blockers"),
+    notes: notes(),
+    rag: RagLevelSchema.nullable().default(null),
+    notWorking: z.boolean().default(false),
+    replies: z.array(StandupImportReplySchema).max(50).default([]),
+    reactions: z.array(StandupImportReactionSchema).max(100).default([]),
+  })
+  // As a posted standup: a working day says how it's going.
+  .refine((s) => s.notWorking || s.rag !== null, {
+    message: "A RAG is needed unless it's marked not working",
+    path: ["rag"],
+  })
+  .superRefine((s, ctx) => {
+    const keys = s.replies.flatMap((r) => (r.key ? [r.key] : []));
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Each reply key once per standup",
+        path: ["replies"],
+      });
+    }
+    const known = new Set(keys);
+    s.replies.forEach((r, i) => {
+      if (r.replyTo && !known.has(r.replyTo)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `No reply with key ${r.replyTo}`,
+          path: ["replies", i, "replyTo"],
+        });
+      }
+    });
+    s.reactions.forEach((x, i) => {
+      if (x.on && !known.has(x.on)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `No reply with key ${x.on}`,
+          path: ["reactions", i, "on"],
+        });
+      }
+    });
+  })
+  .meta({ id: "StandupImportItem" });
+export type StandupImportItem = z.infer<typeof StandupImportItemSchema>;
+
+export const StandupImportSchema = z
+  .object({
+    // At most this many a request; send more in several (each is all or nothing).
+    standups: z.array(StandupImportItemSchema).min(1).max(500),
+    existing: z.enum(["skip", "replace"]).default("skip").meta({
+      description:
+        "A standup already there for the same person and day: left alone (default), or replaced (its text, RAG and time; its replies stay)",
+    }),
+    dryRun: z.boolean().default(false).meta({
+      description: "Say what would happen, and change nothing",
+    }),
+  })
+  .meta({ id: "StandupImport" });
+export type StandupImport = z.infer<typeof StandupImportSchema>;
+
+export const StandupImportResultSchema = z
+  .object({
+    dryRun: z.boolean(),
+    imported: z.number().int().meta({ description: "Standups added" }),
+    replaced: z.number().int().meta({ description: "Standups replaced" }),
+    skipped: z
+      .array(
+        z.object({
+          person: z.string(),
+          date: z.iso.date(),
+          reason: z.enum(["exists", "not_in_team", "duplicate"]),
+        }),
+      )
+      .meta({ description: "Standups not imported, and why" }),
+    replies: z
+      .number()
+      .int()
+      .meta({ description: "Replies added, not counting ones already there" }),
+    reactions: z
+      .number()
+      .int()
+      .meta({ description: "Reactions added, not counting ones already there" }),
+    left: z.number().int().meta({
+      description:
+        "Replies and reactions left out: by someone not in the team, or on a reply that was left out",
+    }),
+    unknownPeople: z.array(z.string()).meta({
+      description: "Usernames not in the team (their standups, replies or reactions were left out)",
+    }),
+  })
+  .meta({ id: "StandupImportResult" });
+export type StandupImportResult = z.infer<typeof StandupImportResultSchema>;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   type AuditOutcome,
@@ -25,6 +26,9 @@ import {
   StandupEntrySchema,
   StandupFeedSchema,
   StandupHistorySchema,
+  type StandupImportResult,
+  StandupImportResultSchema,
+  StandupImportSchema,
   StandupInputSchema,
   StandupPostedSchema,
   StandupReferencesSchema,
@@ -67,7 +71,7 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
-import type { ReportChange, Roster, StoredAhead } from "./store.js";
+import type { ImportedStandup, ReportChange, Roster, StoredAhead } from "./store.js";
 
 const today = z.iso.date().optional().meta({
   description: "Today in your time zone. Defaults to the server's UTC date",
@@ -108,6 +112,20 @@ const historyRoute = createRoute({
     }),
   },
   responses: { 200: json(StandupHistorySchema, "Each person's standups"), ...errors },
+});
+
+const importRoute = createRoute({
+  method: "post",
+  path: "/api/v1/standups/import",
+  tags: ["rituals"],
+  summary: "Import standups from elsewhere, back-dated, with replies and reactions (leads, #322)",
+  description:
+    "For a team moving to OpenRituals: each standup for one of the team's people, on its own day and time. Nothing is notified, pushed, posted to chat or commented on tickets. A standup already there for that person and day is left alone (or replaced, with `existing: replace`); either way its imported replies and reactions are added. Give replies a `key` so importing again adds nothing twice. `dryRun` says what would happen and changes nothing.",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: { required: true, content: { "application/json": { schema: StandupImportSchema } } },
+  },
+  responses: { 200: json(StandupImportResultSchema, "What was imported"), ...errors },
 });
 
 const postRoute = createRoute({
@@ -1076,6 +1094,190 @@ export function registerStandupRoutes(
         },
         200,
       );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(importRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      if (!me.lead) {
+        return c.json(
+          { error: "forbidden", message: "Only Maintainers and Owners can import standups" },
+          403,
+        );
+      }
+      const byName = new Map(team.everyone.map((m) => [m.username.toLowerCase(), m]));
+      const unknown = new Set<string>();
+      const who = (username: string) => {
+        const m = byName.get(username.toLowerCase());
+        if (!m) unknown.add(username);
+        return m;
+      };
+      const result: StandupImportResult = {
+        dryRun: body.dryRun,
+        imported: 0,
+        replaced: 0,
+        skipped: [],
+        replies: 0,
+        reactions: 0,
+        left: 0,
+        unknownPeople: [],
+      };
+      const dates = body.standups.map((s) => s.date).sort();
+      const [first = "", last = ""] = [dates[0], dates.at(-1)];
+      // What's there already: standups, replies by ID, reactions by who, what and on what.
+      const [haveStandups, haveResponses] = await Promise.all([
+        stored(availability.store.standups(team.group.id, first, last)),
+        stored(availability.store.standupResponses(team.group.id, first, last)),
+      ]);
+      const haveStandup = new Set(haveStandups.map((x) => `${x.gitlabUserId}:${x.date}`));
+      const haveId = new Set(haveResponses.map((r) => r.id));
+      const reactionKey = (r: {
+        owner: number;
+        date: string;
+        author: number;
+        on: string | null;
+        text: string;
+      }) => `${r.owner}:${r.date}:${r.author}:${r.on ?? ""}:${r.text}`;
+      const haveReaction = new Set(
+        haveResponses.filter((r) => r.kind === "reaction").map(reactionKey),
+      );
+      // The plan: standups, then replies and reactions in order, each checked before writing.
+      const standups: ImportedStandup[] = [];
+      const outcomes: ("imported" | "replaced" | "exists")[] = [];
+      const responses: Omit<StandupResponse, "editedAt">[] = [];
+      const seen = new Set<string>();
+      for (const item of body.standups) {
+        const person = who(item.person);
+        if (!person) {
+          result.skipped.push({ person: item.person, date: item.date, reason: "not_in_team" });
+          continue;
+        }
+        const k = `${person.gitlabUserId}:${item.date}`;
+        if (seen.has(k)) {
+          result.skipped.push({ person: item.person, date: item.date, reason: "duplicate" });
+          continue;
+        }
+        seen.add(k);
+        const postedAt = item.postedAt ?? `${item.date}T00:00:00Z`;
+        standups.push({
+          gitlabUserId: person.gitlabUserId,
+          date: item.date,
+          milestone: item.milestone,
+          tickets: item.tickets,
+          done: item.done,
+          next: item.next,
+          blockers: item.blockers,
+          notes: item.notes,
+          rag: item.rag,
+          notWorking: item.notWorking,
+          postedAt,
+        });
+        outcomes.push(
+          haveStandup.has(k) ? (body.existing === "replace" ? "replaced" : "exists") : "imported",
+        );
+        // Every reply has an ID that's the same each time it's imported: from its key, else from
+        // where it is and what it says, so importing again adds nothing twice.
+        const idOf = (seed: string) => stableId(`${team.group.id}:${k}:${seed}`);
+        const replyId = new Map<string, string>();
+        const usable = new Set<string>();
+        item.replies.forEach((r, i) => {
+          const id = idOf(
+            r.key ? `key:${r.key}` : `#${i}:${r.author}:${r.createdAt ?? ""}:${r.text}`,
+          );
+          if (r.key) replyId.set(r.key, id);
+          const author = who(r.author);
+          if (!author) {
+            result.left++;
+            return;
+          }
+          usable.add(id);
+          const answers = r.replyTo ? replyId.get(r.replyTo) : undefined;
+          if (haveId.has(id)) return;
+          haveId.add(id);
+          responses.push({
+            id,
+            owner: person.gitlabUserId,
+            date: item.date,
+            author: author.gitlabUserId,
+            kind: "reply",
+            text: r.text,
+            on: null,
+            // A reply to one that was left out answers the standup.
+            replyTo: answers && usable.has(answers) ? answers : null,
+            createdAt: r.createdAt ?? postedAt,
+          });
+          result.replies++;
+        });
+        for (const x of item.reactions) {
+          const author = who(x.author);
+          const on = x.on ? (replyId.get(x.on) ?? null) : null;
+          // Not by someone in the team, or on a reply that was left out.
+          if (!author || (on && !usable.has(on))) {
+            result.left++;
+            continue;
+          }
+          const r = {
+            id: crypto.randomUUID(),
+            owner: person.gitlabUserId,
+            date: item.date,
+            author: author.gitlabUserId,
+            kind: "reaction" as const,
+            text: x.emoji,
+            on,
+            replyTo: null,
+            createdAt: x.createdAt ?? postedAt,
+          };
+          if (haveReaction.has(reactionKey(r))) continue;
+          haveReaction.add(reactionKey(r));
+          responses.push(r);
+          result.reactions++;
+        }
+      }
+      // All or nothing: a failure partway leaves nothing half done.
+      const written = body.dryRun
+        ? { standups: outcomes, responses: responses.map(() => true) }
+        : await stored(
+            availability.store.importBatch(
+              team.group.id,
+              standups,
+              responses,
+              body.existing === "replace",
+            ),
+          );
+      written.standups.forEach((o, i) => {
+        const st = standups[i] as ImportedStandup;
+        if (o === "imported") result.imported++;
+        else if (o === "replaced") result.replaced++;
+        else {
+          const name = team.everyone.find((m) => m.gitlabUserId === st.gitlabUserId)?.username;
+          result.skipped.push({
+            person: name ?? String(st.gitlabUserId),
+            date: st.date,
+            reason: "exists",
+          });
+        }
+      });
+      if (!body.dryRun) {
+        // What was actually added, should anything have changed since it was read.
+        const added = responses.filter((_, i) => written.responses[i]);
+        result.replies = added.filter((r) => r.kind === "reply").length;
+        result.reactions = added.filter((r) => r.kind === "reaction").length;
+      }
+      result.unknownPeople = [...unknown];
+      c.set(
+        "auditDetail",
+        `${body.dryRun ? "dry run: " : ""}imported ${result.imported}, replaced ${result.replaced}, skipped ${result.skipped.length}, ${result.replies} replies, ${result.reactions} reactions`,
+      );
+      return c.json(result, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -2165,4 +2367,16 @@ async function keepRoster(availability: AvailabilityDeps, team: Team, scope: str
       kept.delete(team.group.id);
       console.warn("Keeping the team's people failed:", String(err));
     });
+}
+
+/**
+ * A UUID that's always the same for the same seed (#322: an imported reply's key), so importing
+ * again finds it already there. Shaped as a version 5 UUID.
+ */
+function stableId(seed: string): string {
+  const h = createHash("sha1").update(`openrituals-import:${seed}`).digest();
+  h[6] = ((h[6] ?? 0) & 0x0f) | 0x50;
+  h[8] = ((h[8] ?? 0) & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }
