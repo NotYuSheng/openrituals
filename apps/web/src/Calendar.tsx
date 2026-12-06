@@ -1,4 +1,5 @@
 import {
+  type AvailabilityResponse,
   AvailabilityResponseSchema,
   type CalendarEvent,
   type CalendarFeed,
@@ -7,9 +8,10 @@ import {
   CreatedCalendarFeedSchema,
   type TeamEvent,
   type TeamMember,
+  type TimeOff,
   type TimeOffType,
 } from "@openrituals/shared";
-import { CalendarPlus, ChevronLeft, ChevronRight, Palmtree, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Palmtree, Plus, Users } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -18,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
+import { usualOn, whoIsOut } from "./availabilityLayout.js";
 import {
   type DayEntry,
   dateRange,
@@ -47,8 +50,9 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
-import { openPage, pageHref } from "./nav.js";
+import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
+import { TimeOffDialog } from "./Team.js";
 import { TeamEventDialog } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
 
@@ -122,7 +126,7 @@ export function entryView(
 }
 
 /** The Calendar page: the team for the people chips, then the month. */
-export function CalendarPage({ group, myId = null }: { group: string; myId?: number | null }) {
+export function CalendarPage({ group }: { group: string }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
   useEffect(() => {
     let live = true;
@@ -139,7 +143,7 @@ export function CalendarPage({ group, myId = null }: { group: string; myId?: num
   }, [group]);
   return (
     <>
-      <CalendarView group={group} people={people} myId={myId} />
+      <CalendarView group={group} people={people} />
       {/* Holidays count in capacity (#141); they're managed in Settings (#258). */}
       <HolidaySummary group={group} />
     </>
@@ -150,18 +154,14 @@ export function CalendarView({
   group,
   people,
   refresh = 0,
-  myId = null,
 }: {
   group: string;
   people: TeamMember[];
-  /** You, so the time-off link shows only to someone in the team (#222). */
-  myId?: number | null;
   /** Changes when something shown (holidays) changed elsewhere on the page. */
   refresh?: number;
 }) {
   const today = localToday();
   const [month, setMonth] = useState(today.slice(0, 7));
-  const awayWeek = month === today.slice(0, 7) ? undefined : { week: `${month}-01` };
   const [person, setPerson] = useState("");
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -172,8 +172,15 @@ export function CalendarView({
   );
   /** The time off or holiday whose details are open (#136). */
   const [detail, setDetail] = useState<CalendarEvent | null>(null);
-  /** The day whose "+N more" is open. */
+  /** The day whose details are open: "+N more", or its date (#264). */
   const [dayOpen, setDayOpen] = useState<string | null>(null);
+  /** Choosing what to add (#264): a team event, or time off for people. */
+  const [adding, setAdding] = useState<string | null>(null);
+  /** Time off being added (entry null) or changed, from the Calendar (#264). */
+  const [offDialog, setOffDialog] = useState<{ entry: TimeOff | null; date: string } | null>(null);
+  /** The month's availability (#264): patterns, time off and holidays, for who's out. */
+  const [availLoaded, setAvail] = useState<AvailabilityResponse | null>(null);
+  const [availFailed, setAvailFailed] = useState(false);
   /** Kinds this viewer hides, remembered in this browser. */
   const [hidden, setHidden] = useState<Set<FilterKind>>(() => {
     try {
@@ -235,6 +242,43 @@ export function CalendarView({
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group, from, to, person, reload, refresh]);
+  // Availability for the month (#264); optional: the calendar works without it.
+  useEffect(() => {
+    let live = true;
+    fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
+      AvailabilityResponseSchema.parse(v),
+    )
+      .then((v) => {
+        if (!live) return;
+        setAvail(v);
+        setAvailFailed(false);
+      })
+      .catch(() => live && setAvailFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [group, from, to, reload, refresh]);
+  // A link to a day (?day=, from Team availability) opens its month and its details; with
+  // &add=time-off, the time off form for that day (#264).
+  const [wantedDay, dayDone] = useUrlRequest("day", "calendar");
+  const [wantedAdd, addDone] = useUrlRequest("add", "calendar");
+  useEffect(() => {
+    if (!wantedDay || !/^\d{4}-\d{2}-\d{2}$/.test(wantedDay)) return;
+    setMonth(wantedDay.slice(0, 7));
+    if (wantedAdd === "time-off") setOffDialog({ entry: null, date: wantedDay });
+    else setDayOpen(wantedDay);
+    dayDone();
+    addDone();
+  }, [wantedDay, wantedAdd, dayDone, addDone]);
+  // Only the month in view's: never the last month's while the new one loads.
+  const avail =
+    availLoaded && availLoaded.from === from && availLoaded.to === to ? availLoaded : null;
+  const meInTeam = avail?.people.find((p) => p.gitlabUserId === avail.me.gitlabUserId) ?? null;
+  // Who you may add time off for: yourself, and anyone if you're a lead (as in Availability).
+  const canAddOff = Boolean(avail && (avail.me.lead || meInTeam));
+  const canChange = (who: number | undefined) =>
+    Boolean(avail && who !== undefined && (avail.me.lead || who === avail.me.gitlabUserId));
+  const chosenPerson = person ? (avail?.people.find((p) => p.username === person) ?? null) : null;
 
   const colour = (username: string | undefined) => {
     const i = people.findIndex((p) => p.username === username);
@@ -429,41 +473,16 @@ export function CalendarView({
         <Button
           ref={addButton}
           variant="outline"
-          onClick={() =>
-            setEventDialog({
-              event: null,
-              // Today in this month, else the month's first day.
-              date: today.slice(0, 7) === month ? today : `${month}-01`,
-            })
-          }
+          // Today in this month, else the month's first day.
+          onClick={() => setAdding(today.slice(0, 7) === month ? today : `${month}-01`)}
         >
           <Plus aria-hidden="true" />
-          Add event
+          Add
         </Button>
         <Button variant="outline" onClick={() => setSubscribing(true)}>
           <CalendarPlus aria-hidden="true" />
           Subscribe (.ics)
         </Button>
-        {/* Time off is entered in Availability; the calendar only shows it (#222). For the
-            team's people, on the month in view (another month opens on its first week). It
-            wraps on a narrow phone rather than running off the screen. */}
-        {people.some((p) => p.gitlabUserId === myId) && (
-          <a
-            href={pageHref("availability", group, awayWeek)}
-            className={cn(
-              buttonVariants({ variant: "outline" }),
-              "h-auto min-h-11 py-2 text-left whitespace-normal",
-            )}
-            onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              openPage("availability", group, awayWeek);
-            }}
-          >
-            <Palmtree aria-hidden="true" />
-            Away? Add time off in Availability
-          </a>
-        )}
         {people.length > 0 && (
           <div role="group" aria-label="People" className="flex flex-wrap gap-1.5 sm:ml-auto">
             {[{ username: "", name: "Everyone" }, ...people].map((p) => {
@@ -565,35 +584,66 @@ export function CalendarView({
                   >
                     {week.map((d, i) => {
                       const outside = !inSprint(d.date);
+                      // The chosen person's usual day (#264): shaded when they don't work it,
+                      // marked when only half.
+                      const usual = chosenPerson ? usualOn(chosenPerson.pattern, d.date) : 1;
                       return (
                         <div
                           key={d.date}
                           {...(d.isToday && { "aria-current": "date" as const })}
                           className={cn(
-                            "border-r border-[#eef0f3] px-2 pt-2",
+                            "border-r border-[#eef0f3] px-1 pt-1",
                             i >= 5 ? "bg-[#f6f7f9]" : outside && "bg-[#fbfbfc]",
                           )}
-                          style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
+                          style={{
+                            gridColumn: i + 1,
+                            gridRow: "1 / -1",
+                            ...(usual === 0 && {
+                              backgroundImage:
+                                "repeating-linear-gradient(135deg, transparent 0 6px, rgba(100,110,130,0.13) 6px 8px)",
+                            }),
+                          }}
                         >
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => setDayOpen(d.date)}
                             className={cn(
-                              "inline-block text-xs font-semibold",
-                              d.isToday
-                                ? "rounded-full bg-primary px-[7px] py-px text-white"
-                                : d.inMonth && !outside
-                                  ? "text-foreground"
-                                  : "text-muted-foreground",
+                              // 44px to tap (AGENTS.md) without moving the bars: the hit area reaches past the text.
+                              "relative inline-flex min-h-6 flex-wrap items-center gap-x-1 rounded px-1 text-left text-xs font-semibold before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] hover:bg-muted",
+                              d.inMonth && !outside ? "text-foreground" : "text-muted-foreground",
                             )}
                           >
                             {/* The weekday for screen readers (the header row is visual). */}
                             <span className="sr-only">{dateRange(d.date, d.date)}</span>
-                            <span aria-hidden="true">
-                              {d.dayOfMonth === 1
-                                ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
-                                : d.dayOfMonth}
+                            <span
+                              className={cn(
+                                "whitespace-nowrap",
+                                d.isToday && "rounded-full bg-primary px-[7px] py-px text-white",
+                              )}
+                            >
+                              <span aria-hidden="true">
+                                {d.dayOfMonth === 1
+                                  ? `1 ${monthTitle(d.date.slice(0, 7)).slice(0, 3)}`
+                                  : d.dayOfMonth}
+                              </span>
+                              {d.isToday && " · Today"}
                             </span>
-                            {d.isToday && " · Today"}
-                          </span>
+                            {/* Beside the date, not in today's pill: it keeps its own colour. */}
+                            {chosenPerson && usual === 0 && (
+                              <span className="font-normal text-ink-2">
+                                off
+                                <span className="sr-only">
+                                  : {chosenPerson.name} doesn't usually work
+                                </span>
+                              </span>
+                            )}
+                            {chosenPerson && usual === 0.5 && (
+                              <span className="font-normal text-ink-2">
+                                ½<span className="sr-only">: {chosenPerson.name} works half</span>
+                              </span>
+                            )}
+                            <span className="sr-only">. Open the day</span>
+                          </button>
                         </div>
                       );
                     })}
@@ -699,27 +749,27 @@ export function CalendarView({
                 </dl>
               )}
               <DialogDescription className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
-                {detail?.kind === "holiday" ? (
-                  "It counts as a day off for everyone. Leads manage holiday calendars below the month."
-                ) : (
-                  <>
-                    It counts in capacity.{" "}
-                    <a
-                      // Opens Availability on the week the time off starts in.
-                      href={pageHref("availability", group, { week: detail?.start ?? "" })}
-                      onClick={(ev) => {
-                        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)
-                          return;
-                        ev.preventDefault();
+                {detail?.kind === "holiday"
+                  ? "It counts as a day off for everyone. Leads manage holiday calendars in Settings."
+                  : "It counts in capacity."}
+              </DialogDescription>
+              {/* Changed here (#264): your own, or anyone's if you're a lead. */}
+              {detail?.kind === "time_off" &&
+                (() => {
+                  const found = avail?.timeOff.find((t) => `time_off:${t.id}` === detail.id);
+                  return found && canChange(found.gitlabUserId) ? (
+                    <Button
+                      variant="outline"
+                      className="self-start"
+                      onClick={() => {
+                        setOffDialog({ entry: found, date: found.startDate });
                         setDetail(null);
-                        openPage("availability", group, { week: detail?.start ?? "" });
                       }}
                     >
-                      See it on Availability
-                    </a>
-                  </>
-                )}
-              </DialogDescription>
+                      Change or remove
+                    </Button>
+                  ) : null;
+                })()}
             </DialogContent>
           </Dialog>
 
@@ -735,6 +785,52 @@ export function CalendarView({
                     // A ticket is late by its own due date, not the day opened.
                     .map((e) => entry(asEntry(e), e.kind === "ticket" ? e.end : dayOpen))}
               </ul>
+              {dayOpen && avail && (
+                // Who isn't working, and why (#264): pattern, holiday or time off.
+                <section aria-labelledby="day-out-h" className="flex flex-col gap-1">
+                  <h3 id="day-out-h" className="text-sm font-semibold">
+                    Not working
+                  </h3>
+                  {whoIsOut(avail, dayOpen).length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Everyone's working.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-0.5 text-sm">
+                      {whoIsOut(avail, dayOpen).map((o) => (
+                        <li key={o.person.gitlabUserId}>
+                          <strong className="font-semibold">{o.person.name}</strong>
+                          <span className="text-ink-2"> · {o.why}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+              {dayOpen && (
+                <div className="flex flex-wrap gap-2">
+                  {canAddOff && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setOffDialog({ entry: null, date: dayOpen });
+                        setDayOpen(null);
+                      }}
+                    >
+                      <Palmtree aria-hidden="true" />
+                      Add time off
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setEventDialog({ event: null, date: dayOpen });
+                      setDayOpen(null);
+                    }}
+                  >
+                    <Users aria-hidden="true" />
+                    Add a team event
+                  </Button>
+                </div>
+              )}
             </DialogContent>
           </Dialog>
 
@@ -760,6 +856,86 @@ export function CalendarView({
         </>
       )}
       {subscribing && <Feeds group={group} onClose={() => setSubscribing(false)} />}
+      <Dialog open={adding !== null} onOpenChange={(o) => !o && setAdding(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add to the calendar</DialogTitle>
+            <DialogDescription>Who is it for?</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              variant="outline"
+              className="h-auto min-h-16 flex-col items-start gap-0.5 py-3 text-left whitespace-normal"
+              onClick={() => {
+                setEventDialog({ event: null, date: adding ?? today });
+                setAdding(null);
+              }}
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <Users aria-hidden="true" />
+                The whole team
+              </span>
+              <span className="text-sm font-normal text-ink-2">
+                A team event: a demo, an offsite, a release
+              </span>
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!canAddOff}
+              className="h-auto min-h-16 flex-col items-start gap-0.5 py-3 text-left whitespace-normal"
+              onClick={() => {
+                setOffDialog({ entry: null, date: adding ?? today });
+                setAdding(null);
+              }}
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <Palmtree aria-hidden="true" />
+                Particular people
+              </span>
+              <span className="text-sm font-normal text-ink-2">
+                {avail?.me.lead
+                  ? "Time off: leave, sick days, training… for one or more people"
+                  : "Your time off: leave, sick days, training…"}
+              </span>
+            </Button>
+          </div>
+          {!avail && (
+            <p className="text-sm text-muted-foreground">
+              {availFailed
+                ? "Who's in the team couldn't be loaded, so time off can't be added just now. Try again in a moment."
+                : "Loading who's in the team…"}
+            </p>
+          )}
+          {avail && !canAddOff && (
+            <p className="text-sm text-muted-foreground">
+              Time off can be added by the team's people for themselves, and by its leads.
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
+      {offDialog && avail && (meInTeam || avail.people[0]) && (
+        <TimeOffDialog
+          data={avail}
+          group={group}
+          person={
+            (offDialog.entry &&
+              avail.people.find((p) => p.gitlabUserId === offDialog.entry?.gitlabUserId)) ||
+            meInTeam ||
+            (avail.people[0] as TeamMember)
+          }
+          entry={offDialog.entry}
+          date={offDialog.date}
+          multi={avail.me.lead}
+          // A lead who isn't one of the team's people: nobody ticked to start.
+          startEmpty={!offDialog.entry && !meInTeam}
+          onClose={(changed) => {
+            setOffDialog(null);
+            if (changed) setReload((n) => n + 1);
+            addButton.current?.focus();
+          }}
+          onSwitch={(entry) => setOffDialog({ ...offDialog, entry })}
+        />
+      )}
       {eventDialog && (
         <TeamEventDialog
           group={group}

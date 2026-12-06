@@ -40,7 +40,7 @@ import {
   startOfWeek,
 } from "./availabilityLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
-import { useUrlRequest } from "./nav.js";
+import { openPage, pageHref, useUrlRequest } from "./nav.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
 import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
@@ -60,9 +60,8 @@ type Load<T> =
 /** How many weeks the grid shows at once. */
 const WEEKS = 4;
 
-type Editing =
-  | { kind: "time-off"; person: TeamMember; entry: TimeOff | null; date: string }
-  | { kind: "pattern"; person: TeamMember };
+/** Team availability edits working patterns; time off is added in the Calendar (#264). */
+type Editing = { kind: "pattern"; person: TeamMember };
 
 /** Looks for cells that aren't time off; time off takes its type's look (typeStyle). */
 const CELL = {
@@ -202,18 +201,26 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             </Button>
           )}
           {me && (
-            <Button
-              onClick={() =>
-                setEditing({
-                  kind: "time-off",
-                  person: me,
-                  entry: null,
-                  date: today < from ? from : today,
-                })
-              }
-            >
-              <Plus aria-hidden="true" />
-              Add time off
+            // Time off is added and changed in the Calendar (#264), alongside everything else
+            // that's on.
+            <Button asChild>
+              <a
+                href={pageHref("calendar", group, {
+                  day: today < from ? from : today,
+                  add: "time-off",
+                })}
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openPage("calendar", group, {
+                    day: today < from ? from : today,
+                    add: "time-off",
+                  });
+                }}
+              >
+                <Plus aria-hidden="true" />
+                Add time off in the Calendar
+              </a>
             </Button>
           )}
         </div>
@@ -229,24 +236,22 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       {d && (
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-[999_1_720px] flex-col gap-4">
-            <AvailabilityGrid
-              data={d}
-              today={today}
-              onCell={(row, cell) =>
-                setEditing({
-                  kind: "time-off",
-                  person: row.person,
-                  entry: cell.entries[0] ?? null,
-                  date: cell.date,
-                })
-              }
-            />
-            <Legend types={d.types} />
+            {/* Working patterns first: they're this page's job (#264). */}
             <Patterns
               data={d}
               today={today}
               onEdit={(person) => setEditing({ kind: "pattern", person })}
             />
+            <h3 className="-mb-2 text-base font-bold">Who's in</h3>
+            <p className="-mt-2 text-sm text-ink-2">
+              Read only: a day opens in the Calendar, where time off is added and changed.
+            </p>
+            <AvailabilityGrid
+              data={d}
+              today={today}
+              onCell={(_row, cell) => openPage("calendar", group, { day: cell.date })}
+            />
+            <Legend types={d.types} />
           </div>
           <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
             <section
@@ -278,23 +283,6 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       )}
       {d && <HolidaySummary group={group} />}
 
-      {editing?.kind === "time-off" && d && (
-        <TimeOffDialog
-          data={d}
-          group={group}
-          person={editing.person}
-          entry={editing.entry}
-          date={editing.date}
-          onClose={(changed) => {
-            setEditing(null);
-            if (changed) {
-              load();
-              loadUpcoming();
-            }
-          }}
-          onSwitch={(entry) => setEditing({ ...editing, entry })}
-        />
-      )}
       {editing?.kind === "pattern" && (
         <PatternDialog
           group={group}
@@ -409,7 +397,7 @@ function AvailabilityGrid({
                       <button
                         type="button"
                         title={cell.label}
-                        aria-label={cell.label}
+                        aria-label={`${cell.label}. Open the day in the Calendar`}
                         onClick={() => onCell(row, cell)}
                         className={cn(look, "cursor-pointer")}
                         style={style}
@@ -509,7 +497,9 @@ function Patterns({
         <h3 id="pat-h" className="text-base font-bold">
           Working patterns
         </h3>
-        <span className="text-muted-foreground">The usual week. Time off is entered on top.</span>
+        <span className="text-muted-foreground">
+          The usual week. Time off is added in the Calendar, on top of it.
+        </span>
       </div>
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[560px] border-collapse">
@@ -575,7 +565,7 @@ function Patterns({
 
 const SELECT = "h-11 rounded-md border border-input bg-card px-3";
 
-function TimeOffDialog({
+export function TimeOffDialog({
   data,
   group,
   person: initialPerson,
@@ -583,6 +573,8 @@ function TimeOffDialog({
   date,
   onClose,
   onSwitch,
+  multi = false,
+  startEmpty = false,
 }: {
   data: AvailabilityResponse;
   group: string;
@@ -591,9 +583,18 @@ function TimeOffDialog({
   date: string;
   onClose: (changed: boolean) => void;
   onSwitch: (entry: TimeOff | null) => void;
+  /** New time off for several people at once (the Calendar's Add, #264); leads only. */
+  multi?: boolean;
+  /** Nobody chosen to start (a lead who isn't one of the team's people, #264). */
+  startEmpty?: boolean;
 }) {
   const id = useId();
   const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
+  // For several people: who's chosen (the first is the one whose capacity is previewed).
+  const firstChosen = () => (startEmpty ? [] : [initialPerson.gitlabUserId]);
+  const [chosen, setChosen] = useState<number[]>(firstChosen);
+  // Some people's time off was added though others' failed: closing still reloads (#264).
+  const [addedAny, setAddedAny] = useState(false);
   const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? data.types[0]?.id ?? "leave");
   const [startDate, setStart] = useState(entry?.startDate ?? date);
   const [endDate, setEnd] = useState(entry?.endDate ?? date);
@@ -606,19 +607,22 @@ function TimeOffDialog({
   // Re-seed the form when switching between entries on the same day.
   useEffect(() => {
     setPersonId(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
-    setKind(entry?.kind ?? "leave");
+    setKind(entry?.kind ?? data.types[0]?.id ?? "leave");
+    setChosen(startEmpty ? [] : [initialPerson.gitlabUserId]);
     setStart(entry?.startDate ?? date);
     setEnd(entry?.endDate ?? date);
     setPortion(entry?.portion ?? "full");
     setReachable(entry?.reachable ?? false);
     setNote(entry?.note ?? "");
     setError(null);
-  }, [entry, date, initialPerson]);
+  }, [entry, date, initialPerson, data.types, startEmpty]);
 
   const editable = data.people.filter(
     (p) => data.me.lead || p.gitlabUserId === data.me.gitlabUserId,
   );
-  const person = data.people.find((p) => p.gitlabUserId === personId) ?? initialPerson;
+  const many = multi && !entry && editable.length > 1;
+  const previewId = many ? (chosen[0] ?? personId) : personId;
+  const person = data.people.find((p) => p.gitlabUserId === previewId) ?? initialPerson;
   // The grid only loaded time off for the weeks on screen. When the draft reaches past them,
   // fetch the draft's own dates so "takes N days" counts bookings outside the grid too.
   const outside =
@@ -668,14 +672,43 @@ function TimeOffDialog({
     setError(null);
     const body = { gitlabUserId: personId, kind, startDate, endDate, portion, reachable, note };
     const g = encodeURIComponent(group);
-    try {
-      if (entry) await send("PUT", `/api/v1/availability/time-off/${entry.id}?group=${g}`, body);
-      else await send("POST", `/api/v1/availability/time-off?group=${g}`, body);
-      onClose(true);
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
+    if (entry) {
+      try {
+        await send("PUT", `/api/v1/availability/time-off/${entry.id}?group=${g}`, body);
+        onClose(true);
+      } catch (err) {
+        setError((err as Error).message);
+        setBusy(false);
+      }
+      return;
     }
+    // One entry per person; those that fail are said by name, the rest are kept.
+    const ids = many ? chosen : [personId];
+    const failed: { who: number; message: string }[] = [];
+    for (const who of ids) {
+      try {
+        await send("POST", `/api/v1/availability/time-off?group=${g}`, {
+          ...body,
+          gitlabUserId: who,
+        });
+      } catch (err) {
+        failed.push({ who, message: (err as Error).message });
+      }
+    }
+    if (!failed.length) {
+      onClose(true);
+      return;
+    }
+    const added = ids.length - failed.length;
+    if (added) setAddedAny(true);
+    // Added for some: only the others stay chosen, so trying again doesn't add anyone twice.
+    if (added) setChosen(failed.map((f) => f.who));
+    const name = (who: number) =>
+      data.people.find((p) => p.gitlabUserId === who)?.name ?? String(who);
+    setError(
+      `${added ? `Added for ${added}. ` : ""}Not added: ${failed.map((f) => `${name(f.who)}: ${f.message}`).join("; ")}`,
+    );
+    setBusy(false);
   };
 
   const remove = async () => {
@@ -695,7 +728,7 @@ function TimeOffDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(addedAny)}>
       <DialogContent
         aria-describedby={undefined}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
@@ -736,24 +769,54 @@ function TimeOffDialog({
             </div>
           )}
 
-          <Field label="Who">
-            {(fid) => (
-              <select
-                id={fid}
-                value={personId}
-                onChange={(e) => setPersonId(Number(e.target.value))}
-                disabled={editable.length < 2}
-                className={SELECT}
-              >
+          {many ? (
+            <fieldset className="flex flex-col">
+              <legend className="mb-1 font-semibold">Who</legend>
+              <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
                 {editable.map((p) => (
-                  <option key={p.gitlabUserId} value={p.gitlabUserId}>
-                    {p.name}
-                    {p.gitlabUserId === data.me.gitlabUserId ? " (me)" : ""}
-                  </option>
+                  <li key={p.gitlabUserId} className="flex min-h-11 items-center gap-2">
+                    <Checkbox
+                      id={`${id}-who-${p.gitlabUserId}`}
+                      checked={chosen.includes(p.gitlabUserId)}
+                      onCheckedChange={(v) =>
+                        setChosen((c) =>
+                          v === true
+                            ? [...c, p.gitlabUserId]
+                            : c.filter((x) => x !== p.gitlabUserId),
+                        )
+                      }
+                    />
+                    <Label
+                      htmlFor={`${id}-who-${p.gitlabUserId}`}
+                      className="flex min-h-11 flex-1 cursor-pointer items-center font-normal"
+                    >
+                      {p.name}
+                      {p.gitlabUserId === data.me.gitlabUserId ? " (me)" : ""}
+                    </Label>
+                  </li>
                 ))}
-              </select>
-            )}
-          </Field>
+              </ul>
+            </fieldset>
+          ) : (
+            <Field label="Who">
+              {(fid) => (
+                <select
+                  id={fid}
+                  value={personId}
+                  onChange={(e) => setPersonId(Number(e.target.value))}
+                  disabled={editable.length < 2}
+                  className={SELECT}
+                >
+                  {editable.map((p) => (
+                    <option key={p.gitlabUserId} value={p.gitlabUserId}>
+                      {p.name}
+                      {p.gitlabUserId === data.me.gitlabUserId ? " (me)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
 
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1.5 font-semibold">Type</legend>
@@ -867,7 +930,7 @@ function TimeOffDialog({
             className="rounded-lg bg-secondary px-3 py-2.5 text-[13px] text-ink-2"
           >
             {impact
-              ? `${impactText(impact, range)}${checking ? " Checking dates outside these weeks…" : ""}`
+              ? `${many && chosen.length > 1 ? `For ${person.name}: ` : ""}${impactText(impact, range)}${checking ? " Checking dates outside these weeks…" : ""}`
               : "Choose a valid date range to see the effect on capacity."}
           </p>
 
@@ -889,11 +952,22 @@ function TimeOffDialog({
                 Remove
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onClose(addedAny)}
+              disabled={busy}
+            >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !impact}>
-              {busy ? "Saving…" : entry ? "Save" : "Add"}
+            <Button type="submit" disabled={busy || !impact || (many && chosen.length === 0)}>
+              {busy
+                ? "Saving…"
+                : entry
+                  ? "Save"
+                  : many && chosen.length > 1
+                    ? `Add for ${chosen.length} people`
+                    : "Add"}
             </Button>
           </DialogFooter>
         </form>

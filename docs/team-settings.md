@@ -22,4 +22,4 @@ from a signed-in browser, never from an API token.
 | Your standups       | Your reminders and the days you post a standup (a lead can set someone else's).                                                                                                                                                                                                                                                                                                                                   |
 | GitLab & about      | The GitLab instance, its edition and version, and what each edition adds.                                                                                                                                                                                                                                                                                                                                         |
 
-Each person also sets their own working pattern and time off in Availability.
+Each person also sets their own working pattern in Availability, and adds time off in the Calendar.

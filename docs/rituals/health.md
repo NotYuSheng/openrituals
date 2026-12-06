@@ -37,11 +37,11 @@ there's still time to act.
 
 ## Common pitfalls
 
-| Pitfall                                  | What helps in OpenRituals                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------- |
-| Using the colours to blame people        | The computed colour comes with its reasons, so the talk is about the work |
-| Tickets without dates or estimates       | They're listed as can't-be-placed on the Roadmap and in Planning's checks |
-| Time off not entered, so load looks fine | Capacity comes from Availability: working patterns, time off and holidays |
-| Thresholds that don't fit the team       | Leads set them in Settings → Health signals                               |
+| Pitfall                                  | What helps in OpenRituals                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| Using the colours to blame people        | The computed colour comes with its reasons, so the talk is about the work             |
+| Tickets without dates or estimates       | They're listed as can't-be-placed on the Roadmap and in Planning's checks             |
+| Time off not entered, so load looks fine | Capacity comes from working patterns (Availability), time off (Calendar) and holidays |
+| Thresholds that don't fit the team       | Leads set them in Settings → Health signals                                           |
 
 See also: [Computed RAG](../architecture.md#computed-rag).
