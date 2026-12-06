@@ -18,6 +18,7 @@ import {
   type RetroState,
   RetroStateSchema,
   shortRef,
+  withoutEmptyParts,
 } from "@openrituals/shared";
 import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -382,6 +383,8 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
         }
       />
       <p className="text-sm text-muted-foreground">
+        A good card says <strong>What</strong> happened, <strong>So what</strong> (what it meant)
+        and <strong>Now what</strong> (what to do next), one point per card.{" "}
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
         cards appear when voting starts; {s.writers}{" "}
         {s.writers === 1 ? "person has" : "people have"} added some so far.
@@ -552,7 +555,10 @@ function NewCard({
           e.preventDefault();
           if (!text.trim()) return;
           const unchanged = seeded.current !== null && text.trim() === seeded.current.trim();
-          if (await onAdd(text.trim(), unchanged)) {
+          // An empty So what or Now what isn't added as a bare label (#286).
+          const card = withoutEmptyParts(text);
+          if (!card) return;
+          if (await onAdd(card, unchanged)) {
             seeded.current = null;
             setText("");
             startOver();

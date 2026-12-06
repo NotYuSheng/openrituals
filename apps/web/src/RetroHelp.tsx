@@ -6,6 +6,7 @@ import {
   type RetroColumn,
   type RetroNotes,
   RetroNotesSchema,
+  withoutEmptyParts,
 } from "@openrituals/shared";
 import { Sparkles } from "lucide-react";
 import { useId, useState } from "react";
@@ -113,7 +114,9 @@ export function RetroHelp({
                 setDrafts((x) => x.map((y) => (y.id === d.id ? { ...y, text } : y)))
               }
               onAdd={async () => {
-                if (await onAdd(d.column, d.text.trim())) drop(d);
+                // An empty So what or Now what isn't added as a bare label (#286).
+                const card = withoutEmptyParts(d.text);
+                if (card && (await onAdd(d.column, card))) drop(d);
               }}
               onDiscard={() => drop(d)}
             />
@@ -148,7 +151,7 @@ function DraftRow({
       </Label>
       <textarea
         id={id}
-        rows={2}
+        rows={4}
         maxLength={500}
         className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
         value={d.text}
