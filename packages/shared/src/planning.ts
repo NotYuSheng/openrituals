@@ -171,6 +171,10 @@ export const PlanningResponseSchema = z
     }),
     checks: PlanChecksSchema,
     changes: z.array(PlanChangeSchema).meta({ description: "What writing the plan would change" }),
+    saved: z.boolean().default(false).meta({
+      description:
+        "A plan has been saved for this milestone (#305); otherwise `items` is the milestone's open tickets as they are",
+    }),
     status: z.enum(["draft", "committed"]),
     committedAt: z.iso.datetime({ offset: true }).nullable(),
     overrideReason: z.string().nullable(),

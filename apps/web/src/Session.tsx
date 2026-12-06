@@ -65,23 +65,11 @@ export function scheduleText(scheduledAt: string | null, minutes: number, timeZo
 }
 
 /**
- * The sprint after the one in session (#305): the one its decisions move tickets to, else the
- * first milestone starting after it ends.
+ * What What's next follows (#305): the next sprint, and the tickets' state, so carrying out
+ * decisions (tickets moved into the next sprint) reloads it.
  */
-export function nextSprintOf(
-  s: Pick<SessionState, "nextMilestone" | "milestone">,
-  milestones: readonly Milestone[],
-): Milestone | null {
-  const chosen = s.nextMilestone ? milestones.find((m) => m.id === s.nextMilestone) : undefined;
-  if (chosen) return chosen;
-  const end = milestones.find((m) => m.id === s.milestone.id)?.dueDate;
-  if (!end) return null;
-  return (
-    [...milestones]
-      .filter((m) => m.startDate && m.startDate > end && m.id !== s.milestone.id)
-      .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))[0] ?? null
-  );
-}
+const whatsNextKey = (s: SessionState) =>
+  `${s.upcoming?.id ?? ""}|${s.tickets.map((t) => `${t.ref}:${t.state}:${t.inMilestone}`).join(",")}`;
 
 /** A page's title before its sprint loads (#293). */
 const PART_TITLE = {
@@ -379,9 +367,10 @@ export function SessionSection({
           <ReviewPanel s={s} q={q} busy={busy} present={present} onChange={change} onPost={post} />
           <WhatsNext
             group={group}
-            next={nextSprintOf(s, milestones)}
+            next={s.upcoming}
             lead={s.lead}
             present={present}
+            reloadKey={whatsNextKey(s)}
           />
         </div>
       )}
@@ -416,9 +405,10 @@ export function SessionSection({
             {/* What's next (#305), right after the look back. */}
             <WhatsNext
               group={group}
-              next={nextSprintOf(s, milestones)}
+              next={s.upcoming}
               lead={s.lead}
               present={present}
+              reloadKey={whatsNextKey(s)}
             />
             <RefinePanel
               q={q}

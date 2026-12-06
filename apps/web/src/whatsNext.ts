@@ -5,8 +5,10 @@ export interface NextRow {
   ref: string;
   title: string;
   webUrl: string;
-  /** Remaining estimate, in days. */
+  /** Remaining estimate, in days (rounded to a tenth). */
   days: number;
+  /** It has any estimate left (a small one rounds to 0 days). */
+  estimated: boolean;
   ready: boolean;
   /** Days of this and every ticket above it. */
   total: number;
@@ -20,12 +22,14 @@ export interface NextRow {
  * whether it fits the team's capacity (people's available days at the team's load limit).
  */
 export function whatsNext(
-  plan: Pick<PlanningResponse, "items" | "candidates" | "checks" | "hoursPerDay">,
+  plan: Pick<PlanningResponse, "items" | "candidates" | "checks" | "hoursPerDay" | "saved">,
 ): { rows: NextRow[]; capacity: number | null; order: "plan" | "milestone" } {
   const byRef = new Map(plan.candidates.map((c) => [c.ref, c]));
-  const fromPlan = plan.items.map((i) => byRef.get(i.ref)).filter((c) => c !== undefined);
-  const order = fromPlan.length ? "plan" : "milestone";
-  const tickets = fromPlan.length ? fromPlan : plan.candidates.filter((c) => c.inSprint);
+  // A saved plan's order, even an empty one; without one, the milestone's open tickets.
+  const order = plan.saved ? "plan" : "milestone";
+  const tickets = plan.saved
+    ? plan.items.map((i) => byRef.get(i.ref)).filter((c) => c !== undefined)
+    : plan.candidates.filter((c) => c.inSprint);
   const known = plan.checks.people.filter((p) => p.availableDays !== null);
   const capacity = known.length
     ? Math.round(known.reduce((t, p) => t + (p.availableDays ?? 0), 0) * plan.checks.limit * 10) /
@@ -40,6 +44,7 @@ export function whatsNext(
       title: c.title,
       webUrl: c.webUrl,
       days,
+      estimated: c.remaining > 0,
       ready: c.ready,
       total,
       fits: capacity === null || total <= capacity,

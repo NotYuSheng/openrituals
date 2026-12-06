@@ -378,6 +378,10 @@ export function registerSessionRoutes(
       itemStartedAt: saved?.itemStartedAt ?? null,
       notes: saved?.notes ?? "",
       nextMilestone: saved?.nextMilestone ?? null,
+      // The next sprint, as Refinement finds it (#305); unknown if the milestones can't be read.
+      upcoming: await nextSprint(d, session, team, m)
+        .then((n) => (n ? { id: n.id, title: n.title } : null))
+        .catch(() => null),
       decisions,
       delivery: delivery(tickets, basis),
       tickets,

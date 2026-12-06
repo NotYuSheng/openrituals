@@ -6,7 +6,7 @@ import {
   TeamSettingsSchema,
 } from "@openrituals/shared";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { moved, whatsNext } from "./whatsNext.js";
@@ -22,12 +22,15 @@ export function WhatsNext({
   next,
   lead,
   present,
+  reloadKey,
 }: {
   group: string;
-  /** The sprint after the one reviewed; null when there isn't one yet. */
+  /** The sprint after the one reviewed (the server's, as Refinement's); null when there's none. */
   next: Pick<Milestone, "id" | "title"> | null;
   lead: boolean;
   present: boolean;
+  /** Changes when the next sprint's tickets may have (decisions carried out). */
+  reloadKey: string;
 }) {
   const id = useId();
   const [plan, setPlan] = useState<PlanningResponse | null>(null);
@@ -37,16 +40,18 @@ export function WhatsNext({
   const [status, setStatus] = useState("");
   const g = encodeURIComponent(group);
   const q = next ? `group=${g}&milestone=${encodeURIComponent(next.id)}` : "";
+  // Only the latest load counts: another sprint's slower answer never shows under this one.
+  const seq = useRef(0);
   const load = useCallback(() => {
-    if (!next) return;
+    const n = ++seq.current;
+    setPlan(null);
+    setError(null);
+    if (!q) return;
     fetchParsed(`/api/v1/plans?${q}`, (v) => PlanningResponseSchema.parse(v))
-      .then((v) => {
-        setPlan(v);
-        setError(null);
-      })
-      .catch((err: Error) => setError(err.message));
-  }, [next, q]);
-  useEffect(load, [load]);
+      .then((v) => n === seq.current && setPlan(v))
+      .catch((err: Error) => n === seq.current && setError(err.message));
+  }, [q]);
+  useEffect(load, [load, reloadKey]);
   useEffect(() => {
     fetchParsed(`/api/v1/team-settings?group=${g}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
@@ -57,32 +62,53 @@ export function WhatsNext({
 
   const view = plan ? whatsNext(plan) : null;
   const move = async (from: number, by: -1 | 1) => {
-    if (!plan || !view) return;
+    if (!plan || !view || busy) return;
+    // A committed plan goes back to draft when its order changes: say so first.
+    if (
+      plan.status === "committed" &&
+      !window.confirm(
+        `${next?.title}'s plan is committed. Changing its order puts it back to draft until it's committed again in Planning. Go ahead?`,
+      )
+    ) {
+      return;
+    }
     const order = moved(
       view.rows.map((r) => r.ref),
       from,
       by,
     );
-    // The plan's items, in the new order; tickets not yet in the plan join it as they are.
-    const byRef = new Map(plan.items.map((i) => [i.ref, i]));
-    const items = order.map((ref) => {
-      const saved = byRef.get(ref);
-      if (saved) return saved;
-      const c = plan.candidates.find((x) => x.ref === ref);
-      return {
-        ref,
-        assignees: c?.assignees.map((a) => a.username) ?? [],
-        startDate: c?.startDate ?? null,
-        dueDate: c?.dueDate ?? null,
-        dropFirst: false,
-      };
-    });
     setBusy(true);
     setStatus("");
     try {
+      // Only the order changes: read the plan as it is now, so changes made in Planning
+      // meanwhile (assignees, dates, tickets added) stand.
+      const fresh = await fetchParsed(`/api/v1/plans?${q}`, (v) => PlanningResponseSchema.parse(v));
+      const byRef = new Map(fresh.items.map((i) => [i.ref, i]));
+      const ranked = order.flatMap((ref) => {
+        const saved = byRef.get(ref);
+        if (saved) return [saved];
+        // Not in the plan yet (the milestone's order): it joins as it is.
+        const c = fresh.candidates.find((x) => x.ref === ref && x.inSprint);
+        return c
+          ? [
+              {
+                ref,
+                assignees: c.assignees.map((a) => a.username),
+                startDate: c.startDate,
+                dueDate: c.dueDate,
+                dropFirst: false,
+              },
+            ]
+          : [];
+      });
+      // Anything planned meanwhile that this list didn't have keeps its place at the end.
+      const rest = fresh.items.filter((i) => !order.includes(i.ref));
       setPlan(
         PlanningResponseSchema.parse(
-          await send("PUT", `/api/v1/plans?${q}`, { goal: plan.goal, items }),
+          await send("PUT", `/api/v1/plans?${q}`, {
+            goal: fresh.goal,
+            items: [...ranked, ...rest],
+          }),
         ),
       );
       const moving = view.rows[from];
@@ -131,6 +157,11 @@ export function WhatsNext({
       {next && !plan && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
       {view && plan && (
         <>
+          {plan.status === "committed" && (
+            <p className="text-sm text-ink-2">
+              {next?.title}'s plan is committed; reordering puts it back to draft.
+            </p>
+          )}
           {plan.goal && (
             <p className="text-sm">
               <strong>Draft goal for {next?.title}:</strong> {plan.goal}
@@ -178,7 +209,7 @@ export function WhatsNext({
                     </a>
                     <span className="min-w-0 flex-1 basis-40">{r.title}</span>
                     <span className="text-xs tabular-nums">
-                      {r.days ? `${r.days} d` : "no estimate"} · {r.total} d so far
+                      {r.estimated ? `${r.days} d` : "no estimate"} · {r.total} d so far
                     </span>
                     <span
                       className={
@@ -192,16 +223,17 @@ export function WhatsNext({
                     {r.fits ? null : <span className="sr-only">: doesn't fit</span>}
                     {lead && !present && (
                       <span className="flex">
+                        {/* Still focusable when unavailable, so focus stays with the row. */}
                         <IconAction
                           icon={ArrowUp}
                           label={`Move ${shortRef(r.ref, group)} up`}
-                          disabled={busy || i === 0}
+                          softDisabled={busy || i === 0}
                           onClick={() => void move(i, -1)}
                         />
                         <IconAction
                           icon={ArrowDown}
                           label={`Move ${shortRef(r.ref, group)} down`}
-                          disabled={busy || i === view.rows.length - 1}
+                          softDisabled={busy || i === view.rows.length - 1}
                           onClick={() => void move(i, 1)}
                         />
                       </span>

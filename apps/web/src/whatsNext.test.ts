@@ -33,6 +33,7 @@ const person = (availableDays: number | null) => ({
 const plan = (over: Record<string, unknown> = {}) =>
   ({
     items: [],
+    saved: false,
     candidates: [
       ticket("a#1", 4, { ready: true }),
       ticket("a#2", 5),
@@ -60,6 +61,7 @@ describe("what's next (#305)", () => {
   it("follows the saved plan's order, and marks what falls below the line", () => {
     const r = whatsNext(
       plan({
+        saved: true,
         items: [{ ref: "a#2" }, { ref: "a#3" }, { ref: "a#1" }, { ref: "b#9" }],
         checks: { limit: 1, people: [person(10)] },
       }),
@@ -73,6 +75,17 @@ describe("what's next (#305)", () => {
     ]);
   });
 
+  it("keeps a saved plan's order even when it's empty, and knows a tiny estimate from none", () => {
+    expect(whatsNext(plan({ saved: true, items: [] })).rows).toEqual([]);
+    const small = whatsNext(plan({ candidates: [ticket("a#1", 0.02), ticket("a#2", 0)] })).rows.map(
+      (r) => [r.days, r.estimated],
+    );
+    expect(small).toEqual([
+      [0, true],
+      [0, false],
+    ]);
+  });
+
   it("has no capacity line when nobody's days are known", () => {
     const r = whatsNext(plan({ checks: { limit: 0.8, people: [person(null)] } }));
     expect(r.capacity).toBeNull();
@@ -83,24 +96,5 @@ describe("what's next (#305)", () => {
     expect(moved(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
     expect(moved(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
     expect(moved(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
-  });
-});
-
-describe("the next sprint (#305)", () => {
-  it("is the one the session moves tickets to, else the first starting after this one", async () => {
-    const { nextSprintOf } = await import("./Session.js");
-    const m = (id: string, startDate: string | null, dueDate: string | null) =>
-      ({ id, title: id, state: "active", startDate, dueDate, webUrl: null }) as never;
-    const ms = [
-      m("s1", "2026-10-26", "2026-11-06"),
-      m("s3", "2026-12-08", "2026-12-31"),
-      m("s2", "2026-11-11", "2026-12-07"),
-    ];
-    const at = (id: string, next: string | null = null) =>
-      ({ milestone: { id, title: id, webUrl: null }, nextMilestone: next }) as never;
-    expect(nextSprintOf(at("s1"), ms)?.id).toBe("s2");
-    expect(nextSprintOf(at("s2"), ms)?.id).toBe("s3");
-    expect(nextSprintOf(at("s3"), ms)).toBeNull();
-    expect(nextSprintOf(at("s1", "s3"), ms)?.id).toBe("s3");
   });
 });
