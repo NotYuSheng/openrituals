@@ -32,6 +32,7 @@ import { localToday } from "./Roadmap.js";
 import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
+import { WhatsNext } from "./WhatsNext.js";
 
 /** Seconds left in the running agenda item; negative once it overruns. */
 export function itemSecondsLeft(
@@ -61,6 +62,25 @@ export function scheduleText(scheduledAt: string | null, minutes: number, timeZo
   });
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", ...opts });
   return `${day}, ${time} · ${length}`;
+}
+
+/**
+ * The sprint after the one in session (#305): the one its decisions move tickets to, else the
+ * first milestone starting after it ends.
+ */
+export function nextSprintOf(
+  s: Pick<SessionState, "nextMilestone" | "milestone">,
+  milestones: readonly Milestone[],
+): Milestone | null {
+  const chosen = s.nextMilestone ? milestones.find((m) => m.id === s.nextMilestone) : undefined;
+  if (chosen) return chosen;
+  const end = milestones.find((m) => m.id === s.milestone.id)?.dueDate;
+  if (!end) return null;
+  return (
+    [...milestones]
+      .filter((m) => m.startDate && m.startDate > end && m.id !== s.milestone.id)
+      .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))[0] ?? null
+  );
 }
 
 /** A page's title before its sprint loads (#293). */
@@ -357,6 +377,12 @@ export function SessionSection({
             onApply={apply}
           />
           <ReviewPanel s={s} q={q} busy={busy} present={present} onChange={change} onPost={post} />
+          <WhatsNext
+            group={group}
+            next={nextSprintOf(s, milestones)}
+            lead={s.lead}
+            present={present}
+          />
         </div>
       )}
       {s && part === "refine" && (
@@ -386,6 +412,13 @@ export function SessionSection({
               present={present}
               onChange={change}
               onPost={post}
+            />
+            {/* What's next (#305), right after the look back. */}
+            <WhatsNext
+              group={group}
+              next={nextSprintOf(s, milestones)}
+              lead={s.lead}
+              present={present}
             />
             <RefinePanel
               q={q}
