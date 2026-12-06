@@ -144,9 +144,12 @@ export function LlmConnectionCard({ group, className }: { group: string; classNa
               A new endpoint needs the API key again: the stored one is only sent to its own.
             </span>
           )}
-          {view && !view.allowPrivate && (
+          {/* What this instance allows (#266): its LLM_ALLOW_PRIVATE setting. */}
+          {view && (
             <span className="text-xs text-muted-foreground">
-              https:// only, and not on a private network (this instance doesn't allow it).
+              {view.allowPrivate
+                ? "This instance allows http:// and addresses on its own network, for a model you run yourself (Ollama, vLLM, LM Studio…). Over http the API key travels unencrypted, so prefer https:// when you can. Anyone who can change team settings can point the server at the instance's network; whoever runs it can set LLM_ALLOW_PRIVATE=false to allow only https:// on the public internet."
+                : "https:// on the public internet only: this instance doesn't allow http:// or addresses on its own network (LLM_ALLOW_PRIVATE=false)."}
             </span>
           )}
         </div>

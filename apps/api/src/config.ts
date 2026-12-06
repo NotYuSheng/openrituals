@@ -52,7 +52,7 @@ const ConfigSchema = z
     /** Let teams post standups to chat webhooks on private network addresses (self-hosted chat). */
     CHAT_WEBHOOK_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
     /** Teams' own LLM endpoints (#202) on private networks (and plain http): off by default. */
-    LLM_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
+    LLM_ALLOW_PRIVATE: z.enum(["true", "false"]).default("true"),
     /** Web Push keys (npx web-push generate-vapid-keys); reminders are off without them. */
     VAPID_PUBLIC_KEY: z.string().min(20).optional(),
     VAPID_PRIVATE_KEY: z.string().min(20).optional(),
