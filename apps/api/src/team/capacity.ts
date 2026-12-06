@@ -96,6 +96,9 @@ export async function loadSprintInput(
     timeOff,
     holidays: new Set(holidays.map((h) => h.date)),
     today: q.today,
+    excluded: team.everyone
+      .filter((m) => !team.members.some((x) => x.gitlabUserId === m.gitlabUserId))
+      .map((m) => m.username),
   };
   return { team, me, sprint, sync, input };
 }

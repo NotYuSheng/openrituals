@@ -82,6 +82,11 @@ export interface CapacityInput {
   timeOff: readonly TimeOff[];
   holidays: HolidayDates;
   today: string;
+  /**
+   * Usernames in the group that aren't the team's people (stakeholders, accounts that aren't
+   * people, #298): their tickets still count, but they aren't listed as outside assignees.
+   */
+  excluded?: readonly string[];
 }
 
 /**
@@ -118,6 +123,7 @@ export function sprintCapacity(input: CapacityInput) {
   // What the pattern alone gives: no time off, no holidays.
   const usual = (p: TeamMember, from: string, to: string) => availableDays(p.pattern, [], from, to);
 
+  for (const u of input.excluded ?? []) outsiders.delete(u);
   const members: CapacityPerson[] = input.people.map((p) => {
     outsiders.delete(p.username);
     const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);

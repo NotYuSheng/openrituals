@@ -553,7 +553,21 @@ export const TeamSettingsChangeSchema = z
         draftExpiryDays: agentsField.draftExpiryDays.optional(),
       })
       .optional(),
-    members: z.strictObject(membersField).partial().optional(),
+    members: z
+      .strictObject({
+        ...membersField,
+        // A change names only the people it changes (#298), so two leads' edits both stand; [] puts
+        // someone back to the roles their GitLab role gives.
+        roles: z
+          .record(username, z.array(TeamRoleSchema).max(TEAM_ROLES.length))
+          .refine((r) => Object.keys(r).length <= 200, "At most 200 people")
+          .meta({
+            description:
+              "People whose roles change, by username: their roles, or [] for the ones their GitLab role gives",
+          }),
+      })
+      .partial()
+      .optional(),
     standup: z.strictObject(standupField).partial().optional(),
     cadence: z.strictObject(cadenceField).partial().optional(),
     assist: z.strictObject(assistField).partial().optional(),

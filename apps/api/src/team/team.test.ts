@@ -489,8 +489,8 @@ describe("availability API", () => {
     const listed = (
       await (await as("jordan").get("/api/v1/team-settings/accounts?group=my-team")).json()
     ).accounts as { username: string; notPerson: boolean }[];
-    // Leads only.
-    expect((await as("sam").get("/api/v1/team-settings/accounts?group=my-team")).status).toBe(403);
+    // Everyone in the team can see it (#298); only leads change it.
+    expect((await as("sam").get("/api/v1/team-settings/accounts?group=my-team")).status).toBe(200);
     expect(listed.find((a) => a.username === "alex")).toMatchObject({ notPerson: true });
     expect(listed.find((a) => a.username === "sam")).toMatchObject({ notPerson: false });
     // At once, for everyone (cached teams are dropped), any case.
@@ -560,6 +560,24 @@ describe("availability API", () => {
     expect((await as("alex").get(`/api/v1/availability?${RANGE}`)).status).toBe(200);
     // A role that isn't one is refused.
     expect((await patch("jordan", { sam: ["boss"] })).status).toBe(400);
+    // A change names only the people it changes: another's stand; [] goes back to GitLab's.
+    expect((await patch("jordan", { Sam: [] })).status).toBe(200);
+    const merged = await accounts();
+    expect(merged.find((a) => a.username === "sam")).toMatchObject({
+      roles: ["developer"],
+      rolesFrom: "gitlab",
+    });
+    expect(merged.find((a) => a.username === "alex")?.roles).toEqual(["stakeholder"]);
+    // A stakeholder with tickets (Sam has two) isn't listed in capacity as an outside assignee,
+    // and their tickets still count.
+    await patch("jordan", { sam: ["stakeholder"] });
+    const cap = await (
+      await as("jordan").get(
+        "/api/v1/capacity?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+      )
+    ).json();
+    expect(cap.people.map((p: { username: string }) => p.username)).not.toContain("sam");
+    expect(cap.totals.items).toBe(3);
   });
 
   it("lists the group's people with default patterns, leaving out bots and blocked users", async () => {

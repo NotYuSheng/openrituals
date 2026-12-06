@@ -87,7 +87,7 @@ export class TeamDirectory {
     > = async () => ({
       notPeople: [],
       roles: {},
-      reportersAreStakeholders: true,
+      reportersAreStakeholders: false,
     }),
   ) {}
 

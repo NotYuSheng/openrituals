@@ -79,7 +79,14 @@ export interface Roster {
   groupPath: string;
   /** Where its people's patterns and time off live. */
   scope: string;
-  members: { gitlabUserId: number; username: string; name: string; lead: boolean }[];
+  members: {
+    gitlabUserId: number;
+    username: string;
+    name: string;
+    lead: boolean;
+    /** GitLab access level (#298), for roles; absent in rosters kept before it. */
+    accessLevel?: number;
+  }[];
   /** When it was last seen (set by the store). */
   updatedAt?: string;
 }

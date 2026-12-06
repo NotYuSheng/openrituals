@@ -3675,16 +3675,9 @@
                   "items": {
                     "$ref": "#/components/schemas/TeamRole"
                   },
-                  "minItems": 1,
                   "maxItems": 4
                 },
-                "description": "Roles a lead set for people, by username (#298); anyone not listed has the roles their GitLab role gives",
-                "example": {
-                  "sam": [
-                    "developer",
-                    "facilitator"
-                  ]
-                }
+                "description": "People whose roles change, by username: their roles, or [] for the ones their GitLab role gives"
               },
               "reportersAreStakeholders": {
                 "type": "boolean",
@@ -11944,7 +11937,7 @@
         "tags": [
           "team"
         ],
-        "summary": "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+        "summary": "The group's accounts (#68), people and those listed as not people, with bot suggestions and each one's roles (#298): for leads choosing, and for everyone to see",
         "parameters": [
           {
             "schema": {
