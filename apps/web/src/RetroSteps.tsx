@@ -19,62 +19,59 @@ export function RetroSteps({
 }) {
   const at = RETRO_PHASES.indexOf(phase);
   return (
-    <nav aria-label="Retro steps">
-      <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm">
-        {RETRO_PHASES.map((p, i) => {
-          const current = i === at;
-          const done = i < at;
-          const look = cn(
-            "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
-            current
-              ? "border-primary bg-primary font-bold text-primary-foreground"
-              : done
-                ? "border-border bg-card text-foreground"
-                : "border-border bg-card text-muted-foreground",
-          );
-          const content = (
-            <>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "grid size-5 place-items-center rounded-full text-xs font-bold",
-                  current ? "bg-primary-foreground text-primary" : "bg-muted text-ink-2",
-                )}
+    <ol aria-label="Retro steps" className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm">
+      {RETRO_PHASES.map((p, i) => {
+        const current = i === at;
+        const done = i < at;
+        const look = cn(
+          "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
+          current
+            ? "border-primary bg-primary font-bold text-primary-foreground"
+            : done
+              ? "border-border bg-card text-foreground"
+              : "border-border bg-card text-muted-foreground",
+        );
+        const content = (
+          <>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "grid size-5 place-items-center rounded-full text-xs font-bold",
+                current
+                  ? "bg-primary-foreground text-primary"
+                  : "border border-border bg-card text-ink-2",
+              )}
+            >
+              {done ? <Check className="size-3.5" /> : i + 1}
+            </span>
+            {PHASE_NAMES[p]}
+            {done && <span className="sr-only"> (done)</span>}
+          </>
+        );
+        return (
+          <li key={p} className="flex items-center gap-1">
+            {i > 0 && (
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            {lead && !current ? (
+              <button
+                type="button"
+                className={cn(look, "hover:bg-muted")}
+                disabled={busy}
+                onClick={() => onGo(p)}
               >
-                {done ? <Check className="size-3.5" /> : i + 1}
+                {content}
+                <span className="sr-only">: go to this step</span>
+              </button>
+            ) : (
+              <span className={look} aria-current={current ? "step" : undefined}>
+                {content}
               </span>
-              {PHASE_NAMES[p]}
-              {done && <span className="sr-only"> (done)</span>}
-            </>
-          );
-          return (
-            <li key={p} className="flex items-center gap-1">
-              {i > 0 && (
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              )}
-              {lead && !current ? (
-                <button
-                  type="button"
-                  className={cn(look, "hover:bg-muted")}
-                  disabled={busy}
-                  onClick={() => onGo(p)}
-                >
-                  {content}
-                  <span className="sr-only">: go to this step</span>
-                </button>
-              ) : (
-                <span className={look} aria-current={current ? "step" : undefined}>
-                  {content}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

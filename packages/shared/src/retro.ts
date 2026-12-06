@@ -456,9 +456,9 @@ export const PHASE_GUIDE: Record<
     minutes: 7,
   },
   vote: {
-    what: "Everyone reads all the cards and gives three votes.",
+    what: `Everyone reads all the cards and gives ${VOTES_EACH} votes.`,
     why: "To pick the few things worth acting on, rather than trying to fix everything.",
-    everyone: "Read the cards, then put your three votes on what matters most to you.",
+    everyone: `Read the cards, then put your ${VOTES_EACH} votes on what matters most to you.`,
     lead: "Group cards that say the same thing; move to Actions when the votes are in.",
     minutes: 3,
   },

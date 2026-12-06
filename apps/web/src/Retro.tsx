@@ -6,7 +6,6 @@ import {
   MilestonesResponseSchema,
   PHASE_NAMES,
   RETRO_COLUMNS,
-  RETRO_PHASES,
   type Retro,
   type RetroCard,
   type RetroCardRefine,
@@ -23,7 +22,6 @@ import {
 import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
@@ -220,7 +218,6 @@ function Board({ group, id }: { group: string; id: string }) {
   };
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
-  const phaseIndex = RETRO_PHASES.indexOf(s.retro.phase);
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (

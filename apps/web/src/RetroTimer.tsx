@@ -105,7 +105,7 @@ export function RetroTimer({
       {text}
     </Button>
   );
-  // Nothing to timebox once the retro is done, unless a timer is still running.
+  // Nothing to timebox once the retro is done (the API stops a timer when the step changes).
   if (state === "idle" && (!lead || suggested === null)) return null;
   return (
     <section
