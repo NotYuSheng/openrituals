@@ -418,7 +418,8 @@ function People({
   myId: number;
   onReport: (p: HealthPerson) => void;
 }) {
-  const people = health.people.filter((p) => p.inGroup);
+  // Someone whose days aren't counted (#313) only with work, as Capacity lists them (#326).
+  const people = health.people.filter((p) => p.inGroup && (p.counted || p.items > 0));
   // One scale for every bar, so lengths compare across people.
   const scale = Math.max(
     1,

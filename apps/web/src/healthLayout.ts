@@ -81,7 +81,8 @@ export function healthSummary(h: HealthResponse): string {
   lines.push(`${h.milestone.title} health, ${shortDate(h.today)}: ${LEVEL_LABEL[h.team.level]}`);
   for (const r of h.team.reasons) lines.push(`- ${r.message}`);
 
-  const people = h.people.filter((p) => p.inGroup);
+  // As Health lists them (#326): someone whose days aren't counted only with work.
+  const people = h.people.filter((p) => p.inGroup && (p.counted || p.items > 0));
   if (people.length) {
     lines.push("", "People");
     for (const p of people) {

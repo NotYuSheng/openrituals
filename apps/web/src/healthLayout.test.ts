@@ -100,6 +100,17 @@ describe("healthSummary", () => {
           ],
           reported: { level: "green", note: "", updatedAt: "2026-11-23T09:00:00Z" },
         },
+        // In the group, days not counted (#313), no work: not listed (#326).
+        {
+          ...person,
+          username: "lead",
+          name: "Lead",
+          counted: false,
+          items: 0,
+          level: "green",
+          reasons: [],
+          reported: null,
+        },
         {
           ...person,
           username: "x",
