@@ -1,6 +1,7 @@
 import {
   type AvailabilityResponse,
   dayAvailability,
+  daysBetween,
   type Lateness,
   latenessOf,
   mentionsIn,
@@ -426,4 +427,41 @@ export function lateReminder(input: {
     now,
   });
   return late === "late" ? { postBy, timeZone } : null;
+}
+
+/** Your overdue tickets (#265), most overdue first, each with how many days it's overdue. */
+export function overdueRows<T extends { dueDate: string | null }>(
+  items: readonly T[],
+  today: string,
+): (T & { daysOver: number })[] {
+  return items
+    .flatMap((i) => (i.dueDate ? [{ ...i, daysOver: daysBetween(i.dueDate, today) }] : []))
+    .sort((a, b) => b.daysOver - a.daysOver);
+}
+
+export const overdueText = (days: number) =>
+  days === 1 ? "1 day overdue" : `${days} days overdue`;
+
+/** The parts of the session a prep item can prepare, in the session's order (#235). */
+export const PREP_PARTS = [
+  ["review", "For the Sprint Review"],
+  ["retro", "For the Retro"],
+  ["refine", "For Backlog refinement"],
+  ["plan", "For Sprint Planning"],
+  [null, "For the whole session"],
+] as const;
+
+/** The checklist by part (#265): what's still to do, and what's done, with counts. */
+export function prepGroups<I extends { part?: string | null; done: boolean }>(
+  items: readonly I[],
+): { title: string; todo: I[]; done: I[]; total: number }[] {
+  return PREP_PARTS.map(([part, title]) => {
+    const all = items.filter((i) => (i.part ?? null) === part);
+    return {
+      title,
+      todo: all.filter((i) => !i.done),
+      done: all.filter((i) => i.done),
+      total: all.length,
+    };
+  }).filter((g) => g.total > 0);
 }

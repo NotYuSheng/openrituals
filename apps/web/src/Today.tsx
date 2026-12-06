@@ -37,7 +37,17 @@ import {
   TeamSettingsSchema,
   weekdayIndex,
 } from "@openrituals/shared";
-import { ChevronLeft, ChevronRight, ExternalLink, Info, Pencil, Trash2 } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Info,
+  ListChecks,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -72,6 +82,9 @@ import {
   offReason,
   openAsks,
   overdueFor,
+  overdueRows,
+  overdueText,
+  prepGroups,
   standupTodo,
   TICKET_CHOICES_SHOWN,
   ticketChoices,
@@ -786,28 +799,7 @@ export function TodayPage({
               </TodoCard>
             )}
             {todo && overdue.length > 0 && (
-              <TodoCard
-                title={`${overdue.length} of your tickets ${overdue.length === 1 ? "is" : "are"} overdue`}
-                to="health"
-                group={group}
-                action="See the sprint's health"
-              >
-                <ul className="flex flex-col gap-1 text-sm">
-                  {overdue.map((i) => (
-                    <li key={i.ref}>
-                      <a
-                        href={i.webUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="inline-flex min-h-11 items-center text-primary underline"
-                      >
-                        {shortRef(i.ref, group)}
-                      </a>{" "}
-                      {i.title} · due {longDay(i.dueDate ?? "")}
-                    </li>
-                  ))}
-                </ul>
-              </TodoCard>
+              <OverdueCard items={overdue} group={group} today={today} />
             )}
             {todo && extras.prep?.shown && (
               <PrepCard
@@ -886,11 +878,26 @@ function PrepCard({
   const id = useId();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Parts already complete when the card appears start folded; ticking never folds or moves
+  // anything, so focus stays on the checkbox you used (#265).
+  const [foldedAtStart] = useState(
+    () =>
+      new Set(
+        prepGroups(prep.items)
+          .filter((g) => g.todo.length === 0)
+          .map((g) => g.title),
+      ),
+  );
+  // Likewise the whole checklist: folded only if it was all done when the card appeared, so the
+  // last tick (or an untick) never swaps the layout under you.
+  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
   const ritual = prep.ritual;
-  if (!ritual) return null;
+  // No items: the checklist is off, nothing to show.
+  if (!ritual || prep.items.length === 0) return null;
+  const total = prep.items.length;
   const done = prep.items.filter((i) => i.done).length;
-  const all = done === prep.items.length;
-  const when = ritual.date === today ? "today" : `on ${longDay(ritual.date)}`;
+  const all = done === total;
+  const when = ritual.date === today ? "Today" : longDay(ritual.date);
   const tick = async (item: string, value: boolean) => {
     setBusy(item);
     setError(null);
@@ -910,88 +917,137 @@ function PrepCard({
       setBusy(null);
     }
   };
-  // Grouped by the part of the session each prepares (#235), in the session's order.
-  const PARTS = [
-    ["review", "For the Sprint Review"],
-    ["retro", "For the Retro"],
-    ["refine", "For Backlog refinement"],
-    ["plan", "For Sprint Planning"],
-    [null, "For the whole session"],
-  ] as const;
-  const groups = PARTS.map(([part, title]) => ({
-    title,
-    items: prep.items.filter((i) => (i.part ?? null) === part),
-  })).filter((g) => g.items.length);
-  const list = (
-    <div className="flex flex-col gap-2">
-      {groups.map((g) => (
-        <div key={g.title} className="flex flex-col">
-          {groups.length > 1 && <h4 className="text-sm font-semibold text-ink-2">{g.title}</h4>}
-          {itemList(g.items)}
+  const groups = prepGroups(prep.items);
+  const row = (i: Prep["items"][number]) => (
+    <li key={i.id} className="flex flex-col">
+      {/* The link stays on the item's line on a wide screen, and under it (indented) on a phone. */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+        <div className="min-w-0 flex-1">
+          <CheckRow
+            checked={i.done}
+            // Found done by its check (#254): nothing to tick, and nothing to untick. Not
+            // disabled while a tick saves (a disabled box drops keyboard focus): ignored instead.
+            disabled={i.check?.state === "done" && !i.ticked}
+            onChange={(v) => {
+              if (busy === null) void tick(i.id, v);
+            }}
+          >
+            <span className={i.done ? "text-muted-foreground" : "text-foreground"}>{i.text}</span>
+            {i.who === "leads" && (
+              <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-ink-2">
+                Leads
+              </span>
+            )}
+          </CheckRow>
         </div>
-      ))}
+        {i.link && (
+          <a
+            href={pageHref(PREP_PAGE[i.link].page, group)}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 pl-7 text-sm whitespace-nowrap text-primary sm:pl-0"
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage(PREP_PAGE[i.link as PrepLink].page, group);
+            }}
+          >
+            Open {PREP_PAGE[i.link].name}
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </a>
+        )}
+      </div>
+      {/* Always: what's still flagged after a tick, or why a check found it done. */}
+      {i.check && <PrepFindings check={i.check} />}
+    </li>
+  );
+  const list = (
+    <div className="flex flex-col gap-3">
+      {groups.map((g) => {
+        const items = prep.items.filter((i) => g.todo.includes(i) || g.done.includes(i));
+        return (
+          // One list per part, in the checklist's order (done ones stay put, muted).
+          <details
+            key={g.title}
+            open={allAtStart || !foldedAtStart.has(g.title)}
+            className="group rounded-lg border border-border px-3 py-1"
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+              />
+              <h4 className="flex flex-1 items-center justify-between text-xs font-bold tracking-wider text-ink-2 uppercase">
+                <span>{g.title}</span>
+                <span className="font-semibold tabular-nums">
+                  {g.done.length}/{g.total}
+                  <span className="sr-only"> done</span>
+                </span>
+              </h4>
+            </summary>
+            <ul className="flex flex-col pb-1">{items.map(row)}</ul>
+          </details>
+        );
+      })}
     </div>
   );
-  function itemList(items: Prep["items"]) {
-    return (
-      <ul className="flex flex-col">
-        {items.map((i) => (
-          <li key={i.id} className="flex flex-wrap items-center gap-x-3">
-            <CheckRow
-              checked={i.done}
-              // Found done by its check (#254): nothing to tick, and nothing to untick.
-              disabled={busy !== null || (i.check?.state === "done" && !i.ticked)}
-              onChange={(v) => void tick(i.id, v)}
-            >
-              {i.text}
-              {i.who === "leads" && <span className="text-muted-foreground"> (leads)</span>}
-            </CheckRow>
-            {i.link && (
-              <a
-                href={pageHref(PREP_PAGE[i.link].page, group)}
-                className="inline-flex min-h-11 items-center text-sm text-primary underline"
-                onClick={(e) => {
-                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  openPage(PREP_PAGE[i.link as PrepLink].page, group);
-                }}
-              >
-                Open {PREP_PAGE[i.link].name}
-              </a>
-            )}
-            {i.check && <PrepFindings check={i.check} />}
-          </li>
-        ))}
-      </ul>
-    );
-  }
   return (
     <section
       aria-labelledby={id}
-      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3.5"
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5"
     >
-      <h3 id={id} className="font-bold">
-        {all ? (
-          <>
-            <span aria-hidden="true">✓ </span>Ready for the {ritual.name.toLowerCase()} {when}
-          </>
-        ) : (
-          `Get ready for the ${ritual.name.toLowerCase()} ${when} (${ritual.milestone.title})`
-        )}
-      </h3>
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        {done} of {prep.items.length} done
-        {all ? "." : ": prep done on your own beforehand keeps the session short."}
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-9 shrink-0 place-items-center rounded-full",
+            all ? "bg-ok-soft text-ok-ink" : "bg-accent text-primary",
+          )}
+        >
+          {all ? <Check className="size-5" /> : <ListChecks className="size-5" />}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 id={id} className="font-bold">
+            {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            {when} · {ritual.milestone.title}
+            {all ? "" : " · prep done beforehand keeps the session short"}
+          </p>
+        </div>
+        <span className="pt-0.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">
+          {done}/{total}
+          <span className="sr-only"> done</span>
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Prep done"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        aria-valuetext={`${done} of ${total} done`}
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className={cn("h-full rounded-full", all ? "bg-ok" : "bg-primary")}
+          style={{ width: `${total ? (done / total) * 100 : 0}%` }}
+        />
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {done} of {total} done
       </p>
-      {all ? (
-        <details>
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
+      {allAtStart ? (
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-primary">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 transition-transform group-open:rotate-90"
+            />
             Show the checklist
           </summary>
-          <div className="max-w-[75ch]">{list}</div>
+          {list}
         </details>
       ) : (
-        <div className="max-w-[75ch]">{list}</div>
+        list
       )}
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
@@ -1002,7 +1058,79 @@ function PrepCard({
   );
 }
 
-/** What an item's check found (#254): a line, and what's left, linked. */
+/** Your overdue tickets (#265): a row each, most overdue first, linked to GitLab. */
+function OverdueCard({
+  items,
+  group,
+  today,
+}: {
+  items: readonly SprintItem[];
+  group: string;
+  today: string;
+}) {
+  const id = useId();
+  const rows = overdueRows(items, today);
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-soft text-amber-ink"
+        >
+          <CalendarClock className="size-5" />
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <h3 id={id} className="font-bold">
+            {rows.length} of your tickets {rows.length === 1 ? "is" : "are"} overdue
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Finish {rows.length === 1 ? "it" : "them"}, move the due date in GitLab, or say what's
+            in the way in your standup.
+          </p>
+        </div>
+      </div>
+      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+        {rows.map((i) => (
+          <li key={i.ref}>
+            <a
+              href={i.webUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-foreground no-underline hover:bg-muted"
+            >
+              <span className="font-mono text-xs text-ink-2">{shortRef(i.ref, group)}</span>
+              <span className="min-w-0 flex-1 basis-40">{i.title}</span>
+              <span className="rounded-full bg-amber-soft px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-ink">
+                {overdueText(i.daysOver)}
+              </span>
+              <span className="sr-only">
+                , due {longDay(i.dueDate ?? "")} (opens GitLab in a new tab)
+              </span>
+              <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            </a>
+          </li>
+        ))}
+      </ul>
+      <a
+        href={pageHref("health", group)}
+        className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-primary"
+        onClick={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openPage("health", group);
+        }}
+      >
+        See the sprint's health
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </a>
+    </section>
+  );
+}
+
+/** What an item's check found (#254): a line, and what's left as compact rows, linked. */
 function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["check"]> }) {
   const tone =
     check.state === "done"
@@ -1010,36 +1138,40 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
       : check.state === "todo"
         ? "text-warn-ink"
         : "text-muted-foreground";
-  const shown = check.items.slice(0, 8);
+  const first = check.items.slice(0, 4);
+  const rest = check.items.slice(4);
+  const ticket = (t: (typeof check.items)[number]) => (
+    <li key={`${t.ref}-${t.why}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      {t.url ? (
+        <a
+          href={t.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-flex min-h-11 items-center font-mono text-xs text-primary"
+        >
+          {t.ref}
+        </a>
+      ) : (
+        <span className="font-mono text-xs text-ink-2">{t.ref}</span>
+      )}
+      <span className="min-w-0 flex-1 text-ink-2">{t.title}</span>
+      <span className="text-xs text-muted-foreground">{t.why}</span>
+    </li>
+  );
   return (
-    <div className="basis-full pb-1 pl-8 text-sm">
-      <p className={tone}>
+    <div className="mb-1.5 ml-7 flex flex-col gap-1 rounded-md bg-muted/60 px-3 py-2 text-sm">
+      <p className={cn("font-medium", tone)}>
         {check.state === "done" && <span aria-hidden="true">✓ </span>}
         {check.summary}
       </p>
-      {shown.length > 0 && (
-        <ul className="flex flex-col">
-          {shown.map((t) => (
-            <li key={`${t.ref}-${t.why}`} className="text-ink-2">
-              {t.url ? (
-                <a
-                  href={t.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex min-h-11 items-center text-primary underline"
-                >
-                  {t.ref}
-                </a>
-              ) : (
-                t.ref
-              )}{" "}
-              {t.title}: <span className="text-muted-foreground">{t.why}</span>
-            </li>
-          ))}
-          {check.items.length > shown.length && (
-            <li className="text-muted-foreground">and {check.items.length - shown.length} more</li>
-          )}
-        </ul>
+      {first.length > 0 && <ul className="flex flex-col">{first.map(ticket)}</ul>}
+      {rest.length > 0 && (
+        <details>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs text-primary">
+            and {rest.length} more
+          </summary>
+          <ul className="flex flex-col">{rest.map(ticket)}</ul>
+        </details>
       )}
     </div>
   );
