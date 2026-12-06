@@ -1,4 +1,5 @@
 import {
+  COLUMN_NAMES,
   followUpDue,
   followUpText,
   type PrepCheck,
@@ -177,9 +178,20 @@ export async function prepChecks(
     if (retro) {
       const cards = (await stored(deps.retros.cards(retro.id))).filter(
         (c) => c.authorId === me.gitlabUserId && !c.fact,
-      ).length;
-      out["retro-notes"] = cards
-        ? { state: "done", summary: `You've written ${plural(cards, "card")}`, items: [] }
+      );
+      // Your cards, listed; only you can say there's nothing more to add (#351), so never
+      // done by itself.
+      out["retro-notes"] = cards.length
+        ? {
+            state: "info",
+            summary: `You've written ${plural(cards.length, "card")}: tick this when you've nothing more to add`,
+            items: cards.map((c) => ({
+              ref: COLUMN_NAMES[c.column],
+              title: firstLine(c.text),
+              url: "",
+              why: "",
+            })),
+          }
         : { state: "todo", summary: "No cards of yours in the retro yet", items: [] };
     } else {
       out["retro-notes"] = {
@@ -338,4 +350,33 @@ async function issueState(
   );
   if (!res.ok) throw new Error(`GitLab answered ${res.status}`);
   return ((await res.json()) as { state?: string }).state ?? null;
+}
+
+/** A card's first line as plain words (#351): Markdown marks and links' addresses left out. */
+export function firstLine(text: string, max = 80): string {
+  let fenced = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    // Code blocks and rules say nothing as a title.
+    if (/^(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || /^([-*_])(\s*\1){2,}$/.test(line)) continue;
+    const plain = line
+      .replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1") // images: their alt text
+      .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1") // links: their words
+      .replace(/^(#{1,6}\s+|>\s*)+/, "") // a heading's or quote's marker
+      .replace(/^([-+*]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "") // a list item's
+      .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2") // bold
+      .replace(/(^|[^\w*])\*(?=\S)(.+?)(?<=\S)\*(?!\w)/g, "$1$2") // italics
+      .replace(/`([^`]+)`/g, "$1") // code
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!plain) continue;
+    // By character, never splitting an emoji.
+    const chars = Array.from(plain);
+    return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : plain;
+  }
+  return "";
 }

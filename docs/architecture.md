@@ -784,8 +784,8 @@ The built-in items are also checked from the sprint's data (#254, `check` on eac
 `GET /api/v1/prep`), read as the person while the checklist shows, and list what's left with
 links: your tickets in the sprint open past their due date, open with no status label, or
 estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
-all ticked, or that have none; your unfinished tickets, to comment on; whether you've written
-a card in the sprint's retro; your actions from the last retro whose issues are still open;
+all ticked, or that have none; your unfinished tickets, to comment on; the cards you've written
+in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); your actions from the last retro whose issues are still open;
 your tickets in the next sprint with no estimate; whether your working pattern is entered, and
 your time off in the next sprint; and for leads, the next sprint's tickets not marked Ready and
 whether its plan has a goal. A check that finds nothing left counts the item as done by itself
