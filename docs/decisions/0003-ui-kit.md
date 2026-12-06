@@ -35,3 +35,9 @@ dialogs and date pickers by hand).
   components in `src/components/ui`.
 - After `shadcn add`, check `package.json`: the CLI may add an npm package named `cn`
   instead of using `@/lib/utils`.
+- Dark mode (#353): every colour is a token in `src/index.css`, with a `.dark` value for each.
+  Components use token classes (`bg-primary-soft`, `border-line-soft`, `text-primary-foreground`
+  on `bg-primary`), never a hex or `text-white`, so both themes follow. `public/theme.js` sets
+  the class before the first paint, from the person's choice (account menu: System, Light,
+  Dark, kept on the device) or the system. `theme.test.ts` checks the contrast of both palettes.
+  Time-off types keep their own tested palette in both themes.

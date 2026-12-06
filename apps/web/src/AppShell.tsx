@@ -29,6 +29,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -57,6 +59,7 @@ import {
   sectionOf,
 } from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
+import { THEME_CHOICES, THEME_NAMES, type ThemeChoice, useThemeChoice } from "./theme.js";
 
 /**
  * The app shell (#69, on shadcn/ui since #78, sidebar since #88): a left sidebar with every
@@ -614,6 +617,7 @@ function AvatarMenu({
   onSignOut: () => void;
   wide?: boolean;
 }) {
+  const [theme, setTheme] = useThemeChoice();
   // Decorative: the button around it is named (Signed in as …).
   const avatar = <Avatar name={me.name} url={me.avatarUrl} size={44} />;
   return (
@@ -651,6 +655,22 @@ function AvatarMenu({
           <span className="block font-semibold">{me.name}</span>
           <span className="block text-xs font-normal text-muted-foreground">@{me.username}</span>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {/* Light or dark (#353), on this device. */}
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+          Theme
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          aria-label="Theme"
+          value={theme}
+          onValueChange={(v) => setTheme(v as ThemeChoice)}
+        >
+          {THEME_CHOICES.map((c) => (
+            <DropdownMenuRadioItem key={c} value={c} className="min-h-11">
+              {THEME_NAMES[c]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onSignOut}>
           <LogOut aria-hidden="true" />

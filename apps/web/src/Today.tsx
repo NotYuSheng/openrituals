@@ -161,14 +161,14 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
   amber: {
     name: "Amber",
     hint: "One will slip, or I'm unsure",
-    ink: "text-[#8f5f00]",
-    on: "border border-[#d08a00] outline outline-[#d08a00] bg-[#fff8e6]",
+    ink: "text-amber-text",
+    on: "border border-amber outline outline-amber bg-amber-faint",
   },
   red: {
     name: "Red",
     hint: "A commitment won't make it",
     ink: "text-destructive",
-    on: "border border-destructive outline outline-destructive bg-[#fdecea]",
+    on: "border border-destructive outline outline-destructive bg-danger-soft",
   },
 };
 
@@ -1980,7 +1980,7 @@ function StandupForm({
               />
             )}
           </div>
-          <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-[#eef0f3] xl:pl-6">
+          <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-line-soft xl:pl-6">
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 font-semibold">
                 Tickets you touched{" "}
@@ -2170,7 +2170,7 @@ function StandupForm({
               </div>
             )}
             {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
-            <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-[#eef0f3] md:bg-transparent md:px-0 md:pt-4 md:pb-0">
+            <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-line-soft md:bg-transparent md:px-0 md:pt-4 md:pb-0">
               <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
                 Also post to team chat
                 {!chatReady && (
@@ -2344,7 +2344,7 @@ function TeamToday({
       offReasonFor={offReasonFor}
       header={
         lead && unhelped.length > 0 ? (
-          <p className="rounded-lg border border-[#d08a00] bg-[#fff8e6] px-3 py-2 text-sm text-amber-ink">
+          <p className="rounded-lg border border-amber bg-amber-faint px-3 py-2 text-sm text-amber-ink">
             {unhelped.length === 1 ? "1 ask has" : `${unhelped.length} asks have`} nobody helping
             yet:{" "}
             {unhelped
@@ -2383,7 +2383,7 @@ function AsksForYou({
   return (
     <section
       aria-labelledby={`${id}-h`}
-      className="flex flex-col gap-2 rounded-xl border border-[#d08a00] bg-[#fff8e6] px-4 py-3.5"
+      className="flex flex-col gap-2 rounded-xl border border-amber bg-amber-faint px-4 py-3.5"
     >
       <h3 id={`${id}-h`} className="font-bold text-amber-ink">
         {asks.length === 1

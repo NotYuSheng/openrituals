@@ -89,7 +89,7 @@ export function StandupHistoryCard({
       )}
       {data && people.length > 0 && (
         <div className="relative overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-[13px] [&_td]:border-t [&_td]:border-[#eef0f3] [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-top [&_th[scope=row]]:border-t [&_th[scope=row]]:border-[#eef0f3] [&_th[scope=row]]:px-5 [&_th[scope=row]]:py-2.5">
+          <table className="w-full min-w-[640px] border-collapse text-[13px] [&_td]:border-t [&_td]:border-line-soft [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-top [&_th[scope=row]]:border-t [&_th[scope=row]]:border-line-soft [&_th[scope=row]]:px-5 [&_th[scope=row]]:py-2.5">
             <thead>
               <tr className="text-left text-xs tracking-wide text-muted-foreground uppercase">
                 <th scope="col" className="px-5 py-2.5 font-semibold">

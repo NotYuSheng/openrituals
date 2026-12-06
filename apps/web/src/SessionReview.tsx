@@ -265,7 +265,7 @@ export function ReviewPanel({
                 </a>
                 <span>{x.title}</span>
                 {x.blocked && (
-                  <span className="rounded bg-[#fdecea] px-1.5 text-xs font-semibold text-destructive">
+                  <span className="rounded bg-danger-soft px-1.5 text-xs font-semibold text-destructive">
                     blocked
                   </span>
                 )}

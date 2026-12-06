@@ -343,7 +343,7 @@ export function App() {
                 // A failed sign-in while an older session still holds (e.g. switching accounts).
                 <div
                   role="alert"
-                  className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#e7a57f] bg-warn-soft px-3 text-sm text-warn-ink"
+                  className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-warn-line bg-warn-soft px-3 text-sm text-warn-ink"
                 >
                   <span className="py-2">
                     {signInErrorText(signinError)} You're still signed in as {signedIn.name}.

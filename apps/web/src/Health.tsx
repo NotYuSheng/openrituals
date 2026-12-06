@@ -69,20 +69,20 @@ const LEVEL: Record<RagLevel, { ink: string; box: string; mark: React.ReactNode 
   green: {
     ink: "text-ok",
     box: "border border-border",
-    mark: <span aria-hidden="true" className="size-3.5 rounded-full bg-[#1f8a4c]" />,
+    mark: <span aria-hidden="true" className="size-3.5 rounded-full bg-ok-mark" />,
   },
   amber: {
-    ink: "text-[#8f5f00]",
-    box: "border-2 border-[#d08a00] bg-[#fff8e6]",
+    ink: "text-amber-text",
+    box: "border-2 border-amber bg-amber-faint",
     mark: (
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3 22 20H2z" fill="#D08A00" />
+        <path d="M12 3 22 20H2z" fill="var(--amber)" />
       </svg>
     ),
   },
   red: {
     ink: "text-destructive",
-    box: "border-2 border-destructive bg-[#fdecea]",
+    box: "border-2 border-destructive bg-danger-soft",
     mark: <span aria-hidden="true" className="size-3.5 rotate-45 bg-destructive" />,
   },
 };
@@ -550,7 +550,7 @@ function People({
                     label="Estimated work"
                     days={toDays(p.estimate)}
                     scale={scale}
-                    colour="bg-[#9aa1ab]"
+                    colour="bg-bar-muted"
                   />
                   {p.daysLeft !== null && (
                     // What the overload rule weighs: work left against the days left.
@@ -558,7 +558,7 @@ function People({
                       label="Work left"
                       days={toDays(p.remaining)}
                       scale={scale}
-                      colour={toDays(p.remaining) > p.daysLeft ? "bg-warn" : "bg-[#3b4350]"}
+                      colour={toDays(p.remaining) > p.daysLeft ? "bg-warn" : "bg-bar-strong"}
                       over={toDays(p.remaining) > p.daysLeft}
                     />
                   )}
@@ -600,10 +600,10 @@ function People({
                         className={cn(
                           "flex flex-col gap-0.5 rounded-lg px-1.5 py-2 text-center text-xs",
                           last && day === "Work"
-                            ? "bg-foreground text-white"
+                            ? "bg-foreground text-background"
                             : day === "Work"
-                              ? "border border-[#c9d8fb] bg-accent text-accent-foreground"
-                              : "border border-[#b9c0ca] bg-[repeating-linear-gradient(135deg,#e6e9ee_0_5px,#f4f5f7_5px_10px)] text-ink-2",
+                              ? "border border-primary-line-soft bg-accent text-accent-foreground"
+                              : "border border-line-strong bg-[repeating-linear-gradient(135deg,var(--hatch-a)_0_5px,var(--hatch-b)_5px_10px)] text-ink-2",
                         )}
                       >
                         <span className="font-bold">
@@ -641,7 +641,7 @@ function Bar({
   return (
     <>
       <span className="text-ink-2">{label}</span>
-      <span aria-hidden="true" className="h-3 rounded-md bg-[#f1f3f6]">
+      <span aria-hidden="true" className="h-3 rounded-md bg-surface-sunk">
         <span
           className={cn("block h-3 rounded-md", colour)}
           style={{ width: `${Math.min(100, (days / scale) * 100)}%` }}
@@ -694,7 +694,7 @@ function NeedsAttention({ health }: { health: HealthResponse }) {
               {health.tickets.map((t) => {
                 const tag = problemTag(t);
                 return (
-                  <tr key={t.ref} className="border-t border-[#eef0f3] align-top">
+                  <tr key={t.ref} className="border-t border-line-soft align-top">
                     <th scope="row" className="px-5 py-2.5 text-left font-normal">
                       {/* Ref and title are one link, so the target is 44 px tall. */}
                       <a
@@ -764,7 +764,7 @@ function Rules({
   return (
     <section
       aria-labelledby="rules-h"
-      className="flex flex-col gap-2 rounded-xl border border-dashed border-[#b9c0ca] px-5 py-4 text-ink-2"
+      className="flex flex-col gap-2 rounded-xl border border-dashed border-line-strong px-5 py-4 text-ink-2"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="rules-h" className="text-sm font-bold text-foreground">
@@ -786,7 +786,7 @@ function Rules({
           <strong className="text-ok">Green</strong>: none of the below.
         </span>
         <span>
-          <strong className="text-[#8f5f00]">Amber</strong>: {orList(amberRules(r))}.
+          <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r))}.
         </span>
         <span>
           <strong className="text-destructive">Red</strong>: {orList(redRules(r))}.

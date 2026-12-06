@@ -8,12 +8,14 @@
  *   it was saved. Sign-in, writes, event streams and calendar feeds are never cached.
  * - Push messages show a notification; tapping it opens the page it names.
  */
-const SHELL = "or-shell-v3";
+const SHELL = "or-shell-v4";
 const API = "or-api-v1";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icons/icon-192.png"])),
+    caches
+      .open(SHELL)
+      .then((c) => c.addAll(["/", "/theme.js", "/manifest.webmanifest", "/icons/icon-192.png"])),
   );
   self.skipWaiting();
 });
