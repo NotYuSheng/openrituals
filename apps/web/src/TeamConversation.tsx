@@ -221,7 +221,7 @@ export function TeamConversationPanel({
           choices={refTeam.myChoices}
           people={refTeam.peopleChoices}
           groupPath={group}
-          maxLength={5000}
+          maxLength={TEAM_MESSAGE_MAX}
           placeholder="A note for everyone: Markdown works, @name tells them"
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -288,6 +288,19 @@ function Message({
       setBusy(false);
     }
   };
+  // As the standup thread (#223): editing focuses the box; done, focus goes back to Edit.
+  const card = useRef<HTMLDivElement>(null);
+  const was = useRef(mode);
+  useEffect(() => {
+    const el = card.current;
+    if (mode === "edit") requestAnimationFrame(() => el?.querySelector("textarea")?.focus());
+    else if (was.current === "edit") {
+      requestAnimationFrame(() =>
+        el?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(m.id)}"]`)?.focus(),
+      );
+    }
+    was.current = mode;
+  }, [mode, m.id]);
   const name = author?.name ?? "Someone who's left";
   const what = `${mine ? "your" : `${name}'s`} message`;
   // As a standup thread's reactions (#331): grouped by emoji, yours to take back.
@@ -298,10 +311,13 @@ function Message({
   }));
   const react = (emoji: string, on: boolean) =>
     void act(() => send("PUT", `${base}/reactions${q}`, { emoji, on }));
+  // Reactions turned off: the ones there still show, read only (#331 review).
+  const off = reactions.length === 0;
   const reactionRow = (inline: boolean) => (
     <Reactions
       groups={groups}
-      choices={reactions}
+      choices={off ? groups.map((g) => g.emoji) : reactions}
+      readOnly={off}
       nameOf={(u) => personOf(u)?.name ?? "someone"}
       what={what}
       busy={busy}
@@ -311,11 +327,17 @@ function Message({
     />
   );
   return (
-    <div className={cn("rounded-lg", marked && "ring-2 ring-primary/40 ring-offset-2")}>
+    <div
+      ref={card}
+      className={cn(
+        "rounded-lg",
+        marked && "ring-2 ring-primary/40 ring-offset-2 ring-offset-card",
+      )}
+    >
       <ThreadCard
         domId={`msg-${m.id}`}
         person={{ gitlabUserId: m.author, name, avatarUrl: author?.avatarUrl ?? null }}
-        label={`${mine ? "Your" : `${name}'s`} message`}
+        label={`${mine ? "Your" : `${name}'s`} message, ${when(m.createdAt)}`}
         meta={
           <>
             <span title={new Date(m.createdAt).toLocaleString("en-GB")}>{when(m.createdAt)}</span>
@@ -338,6 +360,7 @@ function Message({
                 <IconAction
                   icon={Pencil}
                   label="Edit your message"
+                  editFor={m.id}
                   onClick={() => {
                     setText(m.text);
                     setMode("edit");
@@ -438,11 +461,10 @@ function Message({
             </div>
           </form>
         )}
-        {status && (
-          <p aria-live="polite" className="mt-2 text-sm text-warn-ink">
-            {status}
-          </p>
-        )}
+        {/* Always there, so a screen reader reads what's put in it. */}
+        <p aria-live="polite" className={cn("text-sm text-warn-ink", status && "mt-2")}>
+          {status}
+        </p>
       </ThreadCard>
     </div>
   );

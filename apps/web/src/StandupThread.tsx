@@ -134,8 +134,10 @@ function ReplyQuote({
   );
 }
 
-/** A post in the thread: the author's avatar beside a card with a header bar, like an issue. */
-/** A card in a conversation: the standup thread's, and the team conversation's (#331). */
+/**
+ * A post in a conversation: the author's avatar beside a card with a header bar, like an issue.
+ * The standup thread's, and the team conversation's (#331).
+ */
 export function ThreadCard({
   domId,
   person,
