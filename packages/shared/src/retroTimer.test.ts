@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { NO_TIMER, timerAfter, timerLeft } from "./retro.js";
+
+const T0 = Date.parse("2026-12-07T10:00:00Z");
+const s = (n: number) => T0 + n * 1000;
+
+describe("retro timer (#281)", () => {
+  it("starts, pauses keeping the time left, resumes from it, and stops", () => {
+    const started = timerAfter(NO_TIMER, { minutes: 5 }, T0);
+    expect(started).toEqual({ endsAt: "2026-12-07T10:05:00.000Z", pausedLeft: null, total: 300 });
+    expect(timerLeft(started, s(60))).toBe(240);
+    const paused = timerAfter(started, { action: "pause" }, s(60));
+    expect(paused).toEqual({ endsAt: null, pausedLeft: 240, total: 300 });
+    // Paused, time doesn't pass.
+    expect(timerLeft(paused, s(600))).toBe(240);
+    const resumed = timerAfter(paused, { action: "resume" }, s(600));
+    expect(resumed).toEqual({ endsAt: "2026-12-07T10:14:00.000Z", pausedLeft: null, total: 300 });
+    expect(timerAfter(resumed, { action: "stop" }, s(700))).toEqual(NO_TIMER);
+    expect(timerAfter(resumed, { minutes: 0 }, s(700))).toEqual(NO_TIMER);
+  });
+
+  it("nudges the time left by seconds, never below zero, growing the length past it", () => {
+    const started = timerAfter(NO_TIMER, { minutes: 1 }, T0);
+    expect(timerLeft(timerAfter(started, { adjustSeconds: -5 }, T0), T0)).toBe(55);
+    const longer = timerAfter(started, { adjustSeconds: 5 }, T0);
+    expect(timerLeft(longer, T0)).toBe(65);
+    expect(longer.total).toBe(65);
+    expect(timerLeft(timerAfter(started, { adjustSeconds: -600 }, T0), T0)).toBe(0);
+    const paused = timerAfter(started, { action: "pause" }, s(10));
+    expect(timerAfter(paused, { adjustSeconds: 5 }, s(20))).toEqual({
+      endsAt: null,
+      pausedLeft: 55,
+      total: 60,
+    });
+  });
+
+  it("leaves a timer alone when a change doesn't apply", () => {
+    expect(timerAfter(NO_TIMER, { action: "pause" }, T0)).toEqual(NO_TIMER);
+    expect(timerAfter(NO_TIMER, { action: "resume" }, T0)).toEqual(NO_TIMER);
+    expect(timerAfter(NO_TIMER, { adjustSeconds: 5 }, T0)).toEqual(NO_TIMER);
+    const paused = timerAfter(timerAfter(NO_TIMER, { minutes: 2 }, T0), { action: "pause" }, T0);
+    expect(timerAfter(paused, { action: "pause" }, s(30))).toEqual(paused);
+    // A timer that has run out stays "Time's up": it doesn't pause at 0.
+    const out = timerAfter(NO_TIMER, { minutes: 1 }, T0);
+    expect(timerAfter(out, { action: "pause" }, s(90))).toEqual(out);
+  });
+});

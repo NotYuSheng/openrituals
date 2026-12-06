@@ -5071,6 +5071,44 @@ describe("retro API", () => {
     expect((await get(as, "sam", retro.id)).retro).toMatchObject({
       phase: "write",
       timerEndsAt: "2026-11-23T09:05:00.000Z",
+      timerPausedLeft: null,
+      timerTotal: 300,
+    });
+    // Pause, nudge, resume and stop (#281); everyone sees the same; leads only.
+    const timer = (who: Who, body: Record<string, unknown>) =>
+      as(who).send("PATCH", `/api/v1/retros/${retro.id}?${G}`, body);
+    expect((await timer("sam", { timer: "pause" })).status).toBe(403);
+    await timer("jordan", { timer: "pause" });
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      timerEndsAt: null,
+      timerPausedLeft: 300,
+    });
+    await timer("jordan", { timerAdjustSeconds: 5 });
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      timerPausedLeft: 305,
+      timerTotal: 305,
+    });
+    await timer("jordan", { timer: "resume" });
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      timerEndsAt: "2026-11-23T09:05:05.000Z",
+      timerPausedLeft: null,
+    });
+    expect((await timer("jordan", { timerAdjustSeconds: 601 })).status).toBe(400);
+    // A pause sent with a phase change doesn't carry the timer into the new phase.
+    expect((await timer("jordan", { phase: "vote", timer: "pause" })).status).toBe(200);
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      phase: "vote",
+      timerEndsAt: null,
+      timerPausedLeft: null,
+    });
+    await timer("jordan", { phase: "write", timerMinutes: 5 });
+    // Another phase stops it, paused or not.
+    await timer("jordan", { timer: "pause" });
+    await phase(as, retro.id, "vote");
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      timerEndsAt: null,
+      timerPausedLeft: null,
+      timerTotal: null,
     });
     expect((await as("mallory").get(`/api/v1/retros/${retro.id}?group=mallory-grp`)).status).toBe(
       404,

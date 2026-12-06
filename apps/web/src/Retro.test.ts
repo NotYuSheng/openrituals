@@ -1,6 +1,7 @@
 import type { RetroCard } from "@openrituals/shared";
+import { timerLeft } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { clockText, grouped, secondsLeft } from "./Retro.js";
+import { clockText, grouped } from "./Retro.js";
 
 const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
   id,
@@ -18,9 +19,11 @@ const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
 
 describe("retro helpers", () => {
   it("counts a timer down and formats it", () => {
-    expect(secondsLeft(null, 0)).toBeNull();
-    expect(secondsLeft("2026-11-23T09:05:00.000Z", Date.parse("2026-11-23T09:03:30Z"))).toBe(90);
-    expect(secondsLeft("2026-11-23T09:05:00.000Z", Date.parse("2026-11-23T09:06:00Z"))).toBe(0);
+    const running = { endsAt: "2026-11-23T09:05:00.000Z", pausedLeft: null, total: 300 };
+    expect(timerLeft({ endsAt: null, pausedLeft: null, total: null }, 0)).toBeNull();
+    expect(timerLeft(running, Date.parse("2026-11-23T09:03:30Z"))).toBe(90);
+    expect(timerLeft(running, Date.parse("2026-11-23T09:06:00Z"))).toBe(0);
+    expect(timerLeft({ endsAt: null, pausedLeft: 42, total: 300 }, 0)).toBe(42);
     expect(clockText(90)).toBe("1:30");
   });
 
@@ -49,5 +52,16 @@ describe("action due dates", () => {
     expect(overdue("2026-12-14", "2026-12-14")).toBe(false);
     expect(overdue("2026-12-14", "2026-12-15")).toBe(true);
     expect(overdue(null, "2026-12-15")).toBe(false);
+  });
+});
+
+describe("retro timer controls (#281)", () => {
+  it("knows whether the timer is idle, running, paused or up", async () => {
+    const { timerState } = await import("./RetroTimer.js");
+    expect(timerState(null, false)).toBe("idle");
+    expect(timerState(90, false)).toBe("running");
+    expect(timerState(90, true)).toBe("paused");
+    expect(timerState(0, false)).toBe("up");
+    expect(timerState(0, true)).toBe("paused");
   });
 });

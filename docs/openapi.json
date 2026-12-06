@@ -6410,7 +6410,24 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When a running timer ends; null when paused or not set"
+          },
+          "timerPausedLeft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Seconds left on a paused timer (#281); null when it isn't paused"
+          },
+          "timerTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "The timer's length in seconds, for its progress (#281); null with no timer"
           },
           "hideAuthors": {
             "type": "boolean",
@@ -6687,6 +6704,21 @@
             "minimum": 0,
             "maximum": 120,
             "description": "Start a timer for this many minutes; 0 stops it"
+          },
+          "timer": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "resume",
+              "stop"
+            ],
+            "description": "Pause a running timer, resume a paused one, or stop it (#281)"
+          },
+          "timerAdjustSeconds": {
+            "type": "integer",
+            "minimum": -600,
+            "maximum": 600,
+            "description": "Add (or, negative, take away) seconds on a running or paused timer (#281)"
           },
           "hideAuthors": {
             "type": "boolean",
@@ -15233,6 +15265,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -15354,6 +15396,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -15467,6 +15519,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -15503,7 +15565,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Move to another phase or start a timer (Maintainers and Owners)",
+        "summary": "Move to another phase, run the timer (start, pause, resume, stop, nudge) or show or hide authors (Maintainers and Owners)",
         "parameters": [
           {
             "schema": {
@@ -15580,6 +15642,16 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -15703,6 +15775,16 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -15843,6 +15925,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -15955,6 +16047,16 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -16105,6 +16207,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -16220,6 +16332,16 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -16370,6 +16492,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -16502,6 +16634,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -16622,6 +16764,16 @@
               }
             }
           },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "GitLab rate limit reached",
             "content": {
@@ -16728,6 +16880,16 @@
           },
           "404": {
             "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
             "content": {
               "application/json": {
                 "schema": {
