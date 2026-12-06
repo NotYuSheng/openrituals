@@ -34,6 +34,23 @@ describe("retro timer (#281)", () => {
     });
   });
 
+  it("changes a running or paused timer's length, keeping the time used (#283)", () => {
+    const started = timerAfter(NO_TIMER, { minutes: 5 }, T0);
+    // 2 minutes used, then made 10 minutes long: 8 left.
+    const longer = timerAfter(started, { totalMinutes: 10 }, s(120));
+    expect(longer.total).toBe(600);
+    expect(timerLeft(longer, s(120))).toBe(480);
+    // Shorter than what's used: none left.
+    expect(timerLeft(timerAfter(started, { totalMinutes: 1 }, s(120)), s(120))).toBe(0);
+    const paused = timerAfter(started, { action: "pause" }, s(60));
+    expect(timerAfter(paused, { totalMinutes: 3 }, s(500))).toEqual({
+      endsAt: null,
+      pausedLeft: 120,
+      total: 180,
+    });
+    expect(timerAfter(NO_TIMER, { totalMinutes: 3 }, T0)).toEqual(NO_TIMER);
+  });
+
   it("leaves a timer alone when a change doesn't apply", () => {
     expect(timerAfter(NO_TIMER, { action: "pause" }, T0)).toEqual(NO_TIMER);
     expect(timerAfter(NO_TIMER, { action: "resume" }, T0)).toEqual(NO_TIMER);

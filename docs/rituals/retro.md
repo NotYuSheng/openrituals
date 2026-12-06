@@ -24,7 +24,7 @@ edit, add or discard each one.
 
 The lead moves the retro through its steps by pressing each one's name, and can run a shared
 timer: set its length with the slider and start it, then pause, resume, add or take five seconds,
-or stop it. Everyone sees the time left:
+or stop it; its length can be changed while it runs, keeping the time already used (#283). Everyone sees the time left:
 
 1. **Last retro's actions.** What was agreed last time, with whether each action's GitLab issue
    is done now. Talk about the ones that aren't.

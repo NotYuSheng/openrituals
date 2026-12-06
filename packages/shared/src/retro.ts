@@ -133,6 +133,10 @@ export const RetroChangeSchema = z
     timer: z.enum(["pause", "resume", "stop"]).optional().meta({
       description: "Pause a running timer, resume a paused one, or stop it (#281)",
     }),
+    timerTotalMinutes: z.number().int().min(1).max(120).optional().meta({
+      description:
+        "Change a running or paused timer's length (#283); the time used still counts, so the time left becomes the new length less it",
+    }),
     timerAdjustSeconds: z.number().int().min(-600).max(600).optional().meta({
       description: "Add (or, negative, take away) seconds on a running or paused timer (#281)",
     }),
@@ -235,6 +239,8 @@ export function timerAfter(
     minutes?: number;
     action?: "pause" | "resume" | "stop";
     adjustSeconds?: number;
+    /** A new length for a running or paused timer (#283). */
+    totalMinutes?: number;
   },
   now: number,
 ): RetroTimer {
@@ -257,6 +263,19 @@ export function timerAfter(
   }
   if (change.action === "resume" && next.pausedLeft !== null) {
     next = { ...next, endsAt: at(next.pausedLeft), pausedLeft: null };
+  }
+  if (change.totalMinutes !== undefined) {
+    const left = timerLeft(next, now);
+    if (left !== null) {
+      const total = change.totalMinutes * 60;
+      const used = Math.max(0, (next.total ?? left) - left);
+      const moved = Math.max(0, total - used);
+      next = {
+        ...next,
+        ...(next.pausedLeft !== null ? { pausedLeft: moved } : { endsAt: at(moved) }),
+        total,
+      };
+    }
   }
   if (change.adjustSeconds) {
     const left = timerLeft(next, now);

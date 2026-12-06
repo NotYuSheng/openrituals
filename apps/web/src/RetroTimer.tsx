@@ -1,6 +1,6 @@
 import { type Retro, timerLeft } from "@openrituals/shared";
 import { Pause, Play, Square } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { IconAction } from "./IconAction.js";
@@ -34,6 +34,38 @@ export function RetroTimer({
 }) {
   const id = useId();
   const [minutes, setMinutes] = useState(5);
+  // The length while it runs (#283): moved freely, sent when let go.
+  const totalMinutes = Math.max(1, Math.round((retro.timerTotal ?? 0) / 60));
+  const [length, setLength] = useState<number | null>(null);
+  const shownLength = length ?? totalMinutes;
+  const sent = useRef<number | null>(null);
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitLength = () => {
+    if (wait.current) clearTimeout(wait.current);
+    wait.current = null;
+    if (length !== null && length !== totalMinutes && length !== sent.current) {
+      sent.current = length;
+      onChange({ timerTotalMinutes: length });
+    }
+  };
+  // Arrow keys: sent once they pause, so several presses make one change.
+  const commitSoon = () => {
+    if (wait.current) clearTimeout(wait.current);
+    wait.current = setTimeout(commitLength, 600);
+  };
+  // The slider shows what was chosen until the timer has it.
+  useEffect(() => {
+    if (length !== null && length === totalMinutes) {
+      setLength(null);
+      sent.current = null;
+    }
+  }, [length, totalMinutes]);
+  useEffect(
+    () => () => {
+      if (wait.current) clearTimeout(wait.current);
+    },
+    [],
+  );
   const left = timerLeft(
     { endsAt: retro.timerEndsAt, pausedLeft: retro.timerPausedLeft, total: retro.timerTotal },
     now,
@@ -112,6 +144,31 @@ export function RetroTimer({
               />
             </div>
           </div>
+          {lead && (
+            <div className="flex items-center gap-2">
+              <label htmlFor={`${id}-length`} className="text-sm text-ink-2">
+                Length
+              </label>
+              <input
+                id={`${id}-length`}
+                type="range"
+                min={1}
+                max={Math.max(30, totalMinutes)}
+                step={1}
+                value={shownLength}
+                disabled={busy}
+                onChange={(e) => setLength(Number(e.target.value))}
+                onPointerUp={commitLength}
+                onKeyUp={commitSoon}
+                onBlur={commitLength}
+                aria-valuetext={shownLength === 1 ? "1 minute" : `${shownLength} minutes`}
+                className="h-11 w-28 accent-primary"
+              />
+              <span className="w-12 text-sm font-semibold tabular-nums" aria-hidden="true">
+                {shownLength} min
+              </span>
+            </div>
+          )}
           {lead && (
             <div className="flex items-center gap-0.5">
               {nudge(-5, "5 seconds less", "−5s")}

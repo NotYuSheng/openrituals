@@ -543,6 +543,7 @@ export function registerRetroRoutes(
         const touched =
           body.timerMinutes !== undefined ||
           body.timer !== undefined ||
+          body.timerTotalMinutes !== undefined ||
           body.timerAdjustSeconds !== undefined;
         const timerOf = (x: RetroRow): RetroTimer | null => {
           if (phaseMoves && body.timerMinutes === undefined) return NO_TIMER;
@@ -554,6 +555,9 @@ export function registerRetroRoutes(
               ...(body.timer && { action: body.timer }),
               ...(body.timerAdjustSeconds !== undefined && {
                 adjustSeconds: body.timerAdjustSeconds,
+              }),
+              ...(body.timerTotalMinutes !== undefined && {
+                totalMinutes: body.timerTotalMinutes,
               }),
             },
             clock().getTime(),
