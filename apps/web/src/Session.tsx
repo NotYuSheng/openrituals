@@ -630,9 +630,11 @@ function Agenda({
                   <span
                     className={cn(
                       "rounded px-1.5 py-0.5 text-[11px] font-medium",
+                      // A border and the card's own fill, so it stands out on the running or
+                      // hovered row too.
                       audienceOf(a) === "stakeholders"
-                        ? "bg-accent text-accent-foreground"
-                        : "bg-muted text-ink-2",
+                        ? "border border-primary/50 bg-card text-primary"
+                        : "border border-border bg-card text-ink-2",
                     )}
                   >
                     {AUDIENCE_NAMES[audienceOf(a)]}
@@ -661,7 +663,7 @@ function Agenda({
                     className={cn(row, "hover:bg-muted disabled:opacity-50")}
                     disabled={busy}
                     onClick={() => onChange({ current: i })}
-                    aria-label={`Start ${a.title}`}
+                    aria-label={`Start ${a.title}, ${AUDIENCE_NAMES[audienceOf(a)].toLowerCase()}`}
                   >
                     {inner}
                   </button>

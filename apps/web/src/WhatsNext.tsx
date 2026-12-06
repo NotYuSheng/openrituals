@@ -257,7 +257,13 @@ export function WhatsNext({
                     rows: view.rows,
                     capacity: view.capacity,
                     shortRef: (r) => shortRef(r, group),
+                    order: view.order,
                   });
+                  // Over plain http (not localhost) there's no clipboard: say so, don't fail.
+                  if (!navigator.clipboard?.writeText) {
+                    setStatus("Couldn't copy: the clipboard needs a secure (https) address.");
+                    return;
+                  }
                   navigator.clipboard
                     .writeText(text)
                     .then(() =>

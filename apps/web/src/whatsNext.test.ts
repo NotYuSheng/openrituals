@@ -122,6 +122,7 @@ describe("what's next for stakeholders (#307)", () => {
       ],
       capacity: 8,
       shortRef: (r) => r.split("/").at(-1) ?? r,
+      order: "plan",
     });
     expect(text).toContain("## What's next: Sprint 3");
     expect(text).toContain("Product goal: Imports customers can trust");
@@ -130,5 +131,16 @@ describe("what's next for stakeholders (#307)", () => {
     expect(text).toContain("2. core#2 T my-team/core#2 (no estimate)");
     expect(text.indexOf("doesn't fit")).toBeLessThan(text.indexOf("3. core#3"));
     expect(text).toContain("What matters most to you?");
+    // Not ranked yet: it says so.
+    const unranked = nextSummary({
+      next: "Sprint 3",
+      productGoal: null,
+      rows: [],
+      capacity: null,
+      shortRef: (r) => r,
+      order: "milestone",
+    });
+    expect(unranked).toContain("in the milestone's order (not yet prioritised)");
+    expect(unranked).not.toContain("priority order");
   });
 });

@@ -535,6 +535,11 @@ function CopySummary({ s }: { s: SessionState }) {
         className="min-h-11"
         onClick={() => {
           const text = sessionSummary({ ...s, hoursPerDay: 8 });
+          // Over plain http (not localhost) there's no clipboard: say so, don't fail.
+          if (!navigator.clipboard?.writeText) {
+            setSaid("Couldn't copy: the clipboard needs a secure (https) address.");
+            return;
+          }
           navigator.clipboard
             .writeText(text)
             .then(() => setSaid("Summary copied: paste it for stakeholders who weren't there."))

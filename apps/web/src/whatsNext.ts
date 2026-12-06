@@ -73,15 +73,19 @@ export function nextSummary(input: {
   rows: readonly NextRow[];
   capacity: number | null;
   shortRef: (ref: string) => string;
+  /** Ranked by a lead (the plan), or just the milestone's order, not yet prioritised. */
+  order: "plan" | "milestone";
 }): string {
+  const how =
+    input.order === "plan"
+      ? "Proposed, in priority order:"
+      : "Proposed, in the milestone's order (not yet prioritised):";
   const lines = [`## What's next: ${input.next}`, ""];
   if (input.productGoal?.trim()) lines.push(`Product goal: ${input.productGoal.trim()}`, "");
   if (input.capacity !== null) {
-    lines.push(
-      `About ${input.capacity} days of work fit ${input.next}. Proposed, in priority order:`,
-    );
+    lines.push(`About ${input.capacity} days of work fit ${input.next}. ${how}`);
   } else {
-    lines.push("Proposed, in priority order:");
+    lines.push(how);
   }
   lines.push("");
   let lineDrawn = false;
