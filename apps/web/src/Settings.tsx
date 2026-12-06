@@ -19,7 +19,7 @@ import { LlmConnectionCard } from "./LlmConnection.js";
 import { openPage, pageOf, setLeaveGuard, settingsChanged } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
-import { CARD, DirtyContext, type SectionProps } from "./SettingsFields.js";
+import { CARD, DirtyContext, patchSettings, type SectionProps } from "./SettingsFields.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import {
   inSetup,
@@ -95,6 +95,8 @@ export function SettingsPage({
   const go = useCallback((s: SettingsSection) => {
     const url = new URL(window.location.href);
     url.searchParams.set("section", s);
+    // A section setup doesn't cover leaves setup (#299); Run setup brings it back.
+    if (!SETUP_STEPS.includes(s)) url.searchParams.delete("setup");
     window.history.pushState(null, "", url);
     here.current = url.href;
     setSection(s);
@@ -203,7 +205,7 @@ export function SettingsPage({
           Settings
         </h2>
         {/* First-time setup (#299), to walk through the main sections again. */}
-        {settings?.editable && !setup && (
+        {settings?.editable && !(setup && SETUP_STEPS.includes(section)) && (
           <a
             href={`?${new URLSearchParams({ ...(group && { group }), section: SETUP_STEPS[0] ?? "team", setup: "1" })}`}
             className="inline-flex min-h-11 items-center text-sm text-primary underline"
@@ -293,10 +295,25 @@ export function SettingsPage({
           {setup && SETUP_STEPS.includes(section) && (
             <SetupSteps
               section={section}
-              editable={settings?.editable ?? false}
+              editable={settings ? settings.editable : null}
               onGo={choose}
-              onFinish={() => {
+              onSkip={(next) => {
+                // Skipping drops this step's unsaved changes without asking.
+                discard();
+                setNotice("");
+                go(next);
+              }}
+              onFinish={async () => {
                 if (!confirmLeave()) return;
+                // Set up, even with every step skipped: the defaults are the team's choice.
+                if (settings?.editable) {
+                  try {
+                    await patchSettings(group, { setup: { done: true } });
+                  } catch (err) {
+                    setError((err as Error).message);
+                    return;
+                  }
+                }
                 const url = new URL(window.location.href);
                 url.searchParams.delete("setup");
                 window.history.replaceState(null, "", url);
@@ -522,7 +539,8 @@ function About({ group, meta }: { group: string; meta: Meta }) {
 }
 
 /**
- * First-time setup's steps (#299): where you are, what this step is for, and Back, Skip or Next.
+ * First-time setup's steps (#299): where you are, what this step is for, and Back, Skip (drop this
+ * step's unsaved changes and move on) or Next.
  * Each step is the Settings section itself, saved with its own Save; moving on with unsaved
  * changes asks first.
  */
@@ -530,11 +548,14 @@ function SetupSteps({
   section,
   editable,
   onGo,
+  onSkip,
   onFinish,
 }: {
   section: SettingsSection;
-  editable: boolean;
+  /** Null while settings load: neither message shows yet. */
+  editable: boolean | null;
   onGo: (s: SettingsSection) => void;
+  onSkip: (s: SettingsSection) => void;
   onFinish: () => void;
 }) {
   const at = SETUP_STEPS.indexOf(section);
@@ -561,12 +582,13 @@ function SetupSteps({
         ))}
       </ol>
       <p className="text-sm">{SETUP_STEP_HINT[section]}</p>
-      {editable ? (
+      {editable === true && (
         <p className="text-sm text-ink-2">
-          Change what you want and press <strong>Save</strong> below; anything you leave keeps its
-          default. You can come back to any step from Settings.
+          Change what you want and press <strong>Save</strong> below, or <strong>Skip</strong> to
+          keep the defaults. You can come back to any step with Run setup in Settings.
         </p>
-      ) : (
+      )}
+      {editable === false && (
         <p className="text-sm text-ink-2">
           Only a lead (a GitLab Maintainer or Owner) can change these; here's how they're set.
         </p>
@@ -575,6 +597,11 @@ function SetupSteps({
         {prev && (
           <Button type="button" variant="outline" className="min-h-11" onClick={() => onGo(prev)}>
             Back
+          </Button>
+        )}
+        {next && (
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => onSkip(next)}>
+            Skip<span className="sr-only"> {settingsSectionInfo(section).name}</span>
           </Button>
         )}
         {next ? (

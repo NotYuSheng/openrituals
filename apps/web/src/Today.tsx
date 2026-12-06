@@ -372,6 +372,7 @@ export function TodayPage({
     const n = ++seq.current;
     // Another team: nothing of the last one's may show. The same team again: keep it meanwhile.
     if (contextGroup.current !== group || !settingsStamp) setContext(null);
+    if (contextGroup.current !== group) setSetupState("done");
     contextGroup.current = group;
     setError(null);
     // What the form needs: the sprint, your tickets in it, what the tickets say, and who is
@@ -384,7 +385,7 @@ export function TodayPage({
         ).catch(() => null);
         const milestone = currentSprint(milestones?.milestones ?? [], today);
         const q = milestone && new URLSearchParams({ group, milestone: milestone.id, today });
-        const [sprint, health, availability, integrations, mrs, settings] = await Promise.all([
+        const [sprint, health, availability, integrations, mrs, teamSettings] = await Promise.all([
           q
             ? fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v)).catch(
                 () => null,
@@ -406,13 +407,21 @@ export function TodayPage({
             StandupReferencesSchema.parse(v),
           ).catch(() => null),
           fetchParsed(`/api/v1/team-settings?group=${g}`, (v) => {
-            // Whether the team has been set up yet (#299), with the settings.
             const r = v as { settings: unknown; configured?: boolean; editable?: boolean };
-            setSetupState(r.configured === false ? (r.editable ? "offer" : "ask-a-lead") : "done");
-            return TeamSettingsSchema.parse(r.settings);
+            return {
+              settings: TeamSettingsSchema.parse(r.settings),
+              // Whether the team has been set up yet (#299).
+              setup: (r.configured === false ? (r.editable ? "offer" : "ask-a-lead") : "done") as
+                | "done"
+                | "offer"
+                | "ask-a-lead",
+            };
           }).catch(() => null),
         ]);
         if (n !== seq.current) return;
+        // Only this team's answer counts; none (it failed) offers nothing.
+        setSetupState(teamSettings?.setup ?? "done");
+        const settings = teamSettings?.settings ?? null;
         setContext({
           milestone,
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],

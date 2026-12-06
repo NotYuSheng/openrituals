@@ -517,6 +517,7 @@ describe("availability API", () => {
   });
 
   it("says whether a team has been set up yet (#299)", async () => {
+    // (Saving a setting setup covers also sets it up: see readTeamSettings' tests.)
     const { as } = await setup();
     const read = async (who: Who) =>
       (await (await as(who).get("/api/v1/team-settings?group=my-team")).json()) as {
@@ -526,11 +527,23 @@ describe("availability API", () => {
     // On the defaults: a lead is offered setup, others see it isn't set up.
     expect(await read("jordan")).toMatchObject({ configured: false, editable: true });
     expect(await read("sam")).toMatchObject({ configured: false, editable: false });
-    // Once a lead saves anything, it's set up.
-    const saved = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
-      standup: { timeZone: "Asia/Singapore" },
+    // A session agenda saved from a sprint session doesn't set the team up.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      session: { agenda: [{ id: "review", title: "Review", minutes: 30, steps: [] }] },
     });
-    expect((await saved.json()).configured).toBe(true);
+    expect((await read("jordan")).configured).toBe(false);
+    // Finishing setup does, even with every step skipped; only leads.
+    expect(
+      (
+        await as("sam").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          setup: { done: true },
+        })
+      ).status,
+    ).toBe(403);
+    const done = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      setup: { done: true },
+    });
+    expect((await done.json()).configured).toBe(true);
     expect((await read("sam")).configured).toBe(true);
   });
 
