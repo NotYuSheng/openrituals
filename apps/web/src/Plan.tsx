@@ -12,7 +12,20 @@ import {
   planChanges,
   planChecks,
 } from "@openrituals/shared";
+import { Ellipsis } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { GoalCoach, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
@@ -463,6 +476,13 @@ export function PlanView({ group }: { group: string }) {
             <section
               className="rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold"
               aria-labelledby="plan-ready-h"
+              // A planned ticket dragged back here leaves the plan (#319).
+              onDragOver={(e) => lead && e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const t = tickets.get(e.dataTransfer.getData("text/plain"));
+                if (lead && t && planned.has(t.ref)) toggle(t, false);
+              }}
             >
               <h4 id="plan-ready-h">
                 Ready{" "}
@@ -616,6 +636,7 @@ export function PlanView({ group }: { group: string }) {
                             people={people}
                             lead={lead}
                             onChange={(patch) => update(item.ref, patch)}
+                            onAssign={(u) => assign(item.ref, u)}
                             onRemove={() => t && toggle(t, false)}
                           />
                         );
@@ -943,7 +964,10 @@ function BacklogCard({
   );
 }
 
-/** A planned ticket in someone's column: badges, dates, drop-first mark. */
+/**
+ * A planned ticket in someone's column: badges, dates, drop-first mark. A lead drags it to
+ * someone else or back to the backlog (#319); its menu does the same without dragging.
+ */
 function PlannedCard({
   item,
   ticket,
@@ -954,6 +978,7 @@ function PlannedCard({
   people,
   lead,
   onChange,
+  onAssign,
   onRemove,
 }: {
   item: PlanItemInput;
@@ -965,6 +990,7 @@ function PlannedCard({
   people: readonly { username: string; name: string }[];
   lead: boolean;
   onChange: (patch: Partial<PlanItemInput>) => void;
+  onAssign: (username: string | null) => void;
   onRemove: () => void;
 }) {
   const id = useId();
@@ -974,13 +1000,78 @@ function PlannedCard({
       className={cn(
         "flex flex-col gap-1 rounded-[10px] bg-card p-2.5 text-sm",
         undated ? "border-[1.5px] border-dashed border-warn bg-warn-soft" : "border border-input",
+        lead && "cursor-grab",
       )}
+      draggable={lead}
+      onDragStart={(e) => e.dataTransfer.setData("text/plain", item.ref)}
     >
-      <div className="flex justify-between gap-2 text-[13px]">
+      <div className="flex items-center justify-between gap-2 text-[13px]">
         <strong>{item.ref}</strong>
-        <span className="font-semibold">{est}</span>
+        <span className="ml-auto font-semibold">{est}</span>
+        {lead && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-11 shrink-0">
+                <Ellipsis aria-hidden="true" />
+                <span className="sr-only">Change {item.ref}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Plan for</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={
+                  item.assignees.length === 1
+                    ? (item.assignees[0] ?? "")
+                    : item.assignees.length
+                      ? "-"
+                      : ""
+                }
+                onValueChange={(v) => v !== "-" && onAssign(v || null)}
+              >
+                {people.map((p) => (
+                  <DropdownMenuRadioItem key={p.username} value={p.username} className="min-h-11">
+                    {p.name}
+                  </DropdownMenuRadioItem>
+                ))}
+                <DropdownMenuRadioItem value="" className="min-h-11">
+                  Nobody yet
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={item.dropFirst}
+                onCheckedChange={(v) => onChange({ dropFirst: v === true })}
+                className="min-h-11"
+              >
+                Drop first{!item.dropFirst && suggestDropFirst ? " (suggested)" : ""}
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuItem onSelect={onRemove} className="min-h-11">
+                Take out of the plan
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
-      <span>{ticket?.title}</span>
+      {ticket?.webUrl ? (
+        <a
+          href={ticket.webUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="flex min-h-11 items-center text-primary underline underline-offset-2"
+        >
+          {ticket.title}
+        </a>
+      ) : (
+        <span>{ticket?.title}</span>
+      )}
+      {item.assignees.length > 1 && (
+        <span className="text-[13px] text-muted-foreground">
+          With{" "}
+          {item.assignees
+            .map((u) => people.find((p) => p.username === u)?.name ?? `${u} (outside the group)`)
+            .join(" and ")}
+        </span>
+      )}
       <div className="flex flex-wrap gap-1">
         {item.dropFirst && (
           <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
@@ -1035,47 +1126,6 @@ function PlannedCard({
           />
         </div>
       </div>
-      {lead && (
-        <div className="mt-1 flex flex-wrap gap-1.5 [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-2.5 [&_button]:text-sm [&_button[aria-pressed=true]]:border-foreground [&_button[aria-pressed=true]]:bg-foreground [&_button[aria-pressed=true]]:text-white">
-          <label htmlFor={`${id}-who`} className="sr-only">
-            Assignee of {item.ref}
-          </label>
-          <select
-            id={`${id}-who`}
-            value={item.assignees.length === 1 ? item.assignees[0] : "-"}
-            onChange={(e) => {
-              if (e.target.value !== "-")
-                onChange({ assignees: e.target.value ? [e.target.value] : [] });
-            }}
-          >
-            {item.assignees.length > 1 && <option value="-">{item.assignees.join(" and ")}</option>}
-            {item.assignees.length === 1 &&
-              !people.some((p) => p.username === item.assignees[0]) && (
-                <option value={item.assignees[0]}>{item.assignees[0]} (outside the group)</option>
-              )}
-            <option value="">Nobody</option>
-            {people.map((p) => (
-              <option key={p.username} value={p.username}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            aria-pressed={item.dropFirst}
-            className={cn(
-              !item.dropFirst && suggestDropFirst && "!border-dashed !border-foreground",
-            )}
-            onClick={() => onChange({ dropFirst: !item.dropFirst })}
-          >
-            {item.dropFirst ? "Drop first ✓" : "Drop first"}
-            <span className="sr-only"> {item.ref}</span>
-          </button>
-          <button type="button" onClick={onRemove}>
-            Take out<span className="sr-only"> {item.ref}</span>
-          </button>
-        </div>
-      )}
     </li>
   );
 }

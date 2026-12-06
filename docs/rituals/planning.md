@@ -39,7 +39,10 @@ time off and holidays is a wish.
    them; the **goal check** rates the one you wrote.
 4. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
    first; estimated tickets not marked ready are listed under **Not ready**, and ones with no
-   estimate are folded away. Assign them. Each person's load (planned days against
+   estimate are folded away. Assign them: drag a ticket onto a person, then on to someone else
+   or back to the list to take it out (#319); each planned ticket's **⋯** menu does the same
+   without dragging (on a phone, or by keyboard) and marks it **Drop first**. Assigning here
+   only changes the plan, not GitLab (see step 7). Each person's load (planned days against
    available days) shows as you go; the team's **load limit** keeps a margin for the unexpected.
 5. **Set a drop order**: if the sprint runs short, what goes first.
 6. **Check "Before closing planning"**: availability entered for everyone, every planned ticket

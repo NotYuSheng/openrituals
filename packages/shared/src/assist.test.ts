@@ -9,3 +9,12 @@ describe("keepsTokens (#277)", () => {
     expect(keepsTokens("no refs", "still none")).toBe(true);
   });
 });
+
+describe("goal coach answers (#319)", () => {
+  it("take some context, up to a limit", async () => {
+    const { GoalAnswerSchema, GOAL_ANSWER_MAX } = await import("./assist.js");
+    const answer = (n: number) => ({ id: "product", question: "Q?", answer: "x".repeat(n) });
+    expect(GoalAnswerSchema.safeParse(answer(1500)).success).toBe(true);
+    expect(GoalAnswerSchema.safeParse(answer(GOAL_ANSWER_MAX + 1)).success).toBe(false);
+  });
+});

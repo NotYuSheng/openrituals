@@ -1,6 +1,7 @@
 import {
   type AssistStatus,
   AssistStatusSchema,
+  GOAL_ANSWER_MAX,
   GOAL_CRITERION_NAME,
   type GoalAnswer,
   type GoalCheck,
@@ -190,11 +191,17 @@ export function GoalCoach({
               <label className="sr-only" htmlFor={`${id}-${x.id}`}>
                 {x.question}
               </label>
-              <input
+              {/* Wraps and grows (#319): room for some context, not one line. */}
+              <textarea
                 id={`${id}-${x.id}`}
-                className="h-11 rounded-md border border-input bg-card px-3"
-                placeholder={x.choices.length ? "Or say it in your words" : "In a sentence"}
-                maxLength={500}
+                rows={3}
+                className="min-h-24 resize-y rounded-md border border-input bg-card px-3 py-2 [field-sizing:content]"
+                placeholder={
+                  x.choices.length
+                    ? "Or say it in your words: as much context as helps"
+                    : "As much context as helps"
+                }
+                maxLength={GOAL_ANSWER_MAX}
                 value={draft[x.id] ?? ""}
                 onChange={(e) => setDraft({ ...draft, [x.id]: e.target.value })}
               />
