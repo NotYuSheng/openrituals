@@ -743,6 +743,8 @@ describe.skipIf(!url)("Postgres", () => {
     };
     await store.saveStandup(G, update);
     await store.saveStandup(G, { ...update, date: "2026-11-24" }); // another day stays
+    // Each person's first standup day here (#321).
+    expect((await store.firstStandups(G)).get(31)).toBe(day < "2026-11-24" ? day : "2026-11-24");
     const r = { owner: 31, date: day, author: 41, text: "", on: null };
     const reply = await store.addStandupResponse(G, { ...r, kind: "reply", text: "On it" });
     await store.addStandupResponse(G, {

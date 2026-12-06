@@ -38,6 +38,12 @@ export const MCP_TOOLS: ToolDef[] = [
   { name: "team_availability", method: "get", path: "/api/v1/availability" },
   { name: "sprint_capacity", method: "get", path: "/api/v1/capacity" },
   { name: "team_standups", method: "get", path: "/api/v1/standups" },
+  {
+    name: "standup_history",
+    method: "get",
+    path: "/api/v1/standups/history",
+    hint: "A sprint's standups per person: expected, posted, late, missed (which days); with entries=true, what they wrote and the replies, to read back and advise on.",
+  },
   { name: "my_merge_requests", method: "get", path: "/api/v1/standups/references" },
   { name: "team_calendar", method: "get", path: "/api/v1/calendar" },
   { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },

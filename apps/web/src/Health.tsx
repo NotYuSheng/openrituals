@@ -2,10 +2,12 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  daysBetween,
   type HealthPerson,
   type HealthResponse,
   HealthResponseSchema,
   type HealthTicket,
+  MAX_RANGE_DAYS,
   type Milestone,
   MilestonesResponseSchema,
   type RagLevel,
@@ -45,6 +47,7 @@ import {
 import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
+import { StandupHistoryCard } from "./StandupHistory.js";
 import { openingSprint } from "./standupLayout.js";
 import { longDay } from "./Today.js";
 
@@ -331,6 +334,16 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
             onReport={setReporting}
           />
           <NeedsAttention health={h} />
+          <StandupHistoryCard
+            group={group}
+            milestone={h.milestone.id}
+            dated={Boolean(
+              h.milestone.startDate &&
+                h.milestone.dueDate &&
+                h.milestone.dueDate >= h.milestone.startDate &&
+                daysBetween(h.milestone.startDate, h.milestone.dueDate) < MAX_RANGE_DAYS,
+            )}
+          />
           <Rules health={h} group={canEdit ? group : null} />
         </>
       )}

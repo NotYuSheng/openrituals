@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TimeOff } from "./availability.js";
+import type { TimeOff, WorkingPattern } from "./availability.js";
 import {
   chatSafe,
   commentSafe,
@@ -10,6 +10,7 @@ import {
   StandupInputSchema,
   standupComment,
   standupDigest,
+  standupHistoryOf,
   standupMarks,
 } from "./standup.js";
 
@@ -332,5 +333,117 @@ describe("lateness against a deadline (#183)", () => {
     expect(
       latenessOf({ ...base, from: "2026-11-24", mark: "missed", postedAt: null, now }),
     ).toBeNull();
+  });
+});
+
+describe("standupHistoryOf (#321)", () => {
+  const WEEK = [1, 1, 1, 1, 1, 0, 0] as WorkingPattern;
+  const MON_FRI = [true, true, true, true, true, false, false];
+  const posted = (gitlabUserId: number, date: string, over: Record<string, unknown> = {}) => ({
+    gitlabUserId,
+    date,
+    notWorking: false,
+    rag: "green" as const,
+    postedAt: `${date}T01:00:00Z`,
+    updatedAt: `${date}T01:00:00Z`,
+    ...over,
+  });
+  const base = {
+    people: [{ gitlabUserId: 7, pattern: WEEK, standupDays: MON_FRI }],
+    timeOff: [],
+    holidays: new Set<string>(),
+    // Mon 16 – Fri 27 Nov; today Wed 25.
+    from: "2026-11-16",
+    to: "2026-11-27",
+    today: "2026-11-25",
+    firstStandups: new Map([[7, "2026-11-16"]]),
+    deadline: { postBy: "09:30", timeZone: "Asia/Singapore" },
+    now: new Date("2026-11-25T03:00:00Z"),
+  };
+  it("counts expected, posted, late, missed and not working days, up to today", () => {
+    const r = standupHistoryOf({
+      ...base,
+      entries: [
+        posted(7, "2026-11-16"),
+        // 10:00 in Singapore: after the 09:30 deadline.
+        posted(7, "2026-11-17", { postedAt: "2026-11-17T02:00:00Z", rag: "amber" }),
+        posted(7, "2026-11-18", { notWorking: true, rag: null }),
+        posted(7, "2026-11-20"),
+        posted(7, "2026-11-23"),
+        posted(7, "2026-11-24"),
+        // Saturday: not a standup day, posted anyway (late in the day, but nothing was due).
+        posted(7, "2026-11-21", { postedAt: "2026-11-21T06:00:00Z" }),
+      ],
+    }).get(7);
+    // Mon 16 – Tue 24 is 7 weekdays; Wed 18 not working; today (25) still to come.
+    expect(r).toMatchObject({
+      expected: 6,
+      posted: 5,
+      extra: 1,
+      postedLate: 1,
+      lateDays: ["2026-11-17"],
+      missed: 1,
+      missedDays: ["2026-11-19"],
+      notWorking: 1,
+      rag: { green: 5, amber: 1, red: 0 },
+      firstStandup: "2026-11-16",
+    });
+  });
+
+  it("counts from the team's first standup, for everyone, unless asked", () => {
+    const people = [...base.people, { gitlabUserId: 8, pattern: WEEK, standupDays: MON_FRI }];
+    // The team started on the 23rd; 8 has never posted.
+    const later = {
+      ...base,
+      people,
+      entries: [posted(7, "2026-11-23")],
+      firstStandups: new Map([[7, "2026-11-23"]]),
+    };
+    const r = standupHistoryOf(later);
+    expect(r.get(7)).toMatchObject({ expected: 2, missed: 1, missedDays: ["2026-11-24"] });
+    // Never posted: still missed from the team's start (the 23rd), not left out.
+    expect(r.get(8)).toMatchObject({ expected: 2, missed: 2, firstStandup: null });
+    expect(standupHistoryOf({ ...later, countBeforeFirst: true }).get(8)?.missed).toBe(7);
+    // Nobody has posted yet: nothing counted.
+    expect(
+      standupHistoryOf({ ...later, entries: [], firstStandups: new Map() }).get(8)?.expected,
+    ).toBe(0);
+  });
+
+  it("judges each day with the pattern in effect then, and skips days off", () => {
+    const r = standupHistoryOf({
+      ...base,
+      people: [
+        {
+          gitlabUserId: 7,
+          pattern: WEEK,
+          // Mon–Wed only from the 23rd (#315).
+          changes: [
+            { from: null, days: WEEK },
+            { from: "2026-11-23", days: [1, 1, 1, 0, 0, 0, 0] as WorkingPattern },
+          ],
+          standupDays: MON_FRI,
+        },
+      ],
+      timeOff: [
+        {
+          id: "t",
+          gitlabUserId: 7,
+          kind: "leave",
+          startDate: "2026-11-19",
+          endDate: "2026-11-20",
+          portion: "full",
+          reachable: false,
+          note: "",
+          createdBy: 7,
+          updatedAt: "2026-11-01T00:00:00Z",
+        },
+      ] as TimeOff[],
+      entries: [posted(7, "2026-11-16")],
+      today: "2026-11-28",
+      now: new Date("2026-11-28T03:00:00Z"),
+    }).get(7);
+    // 16, 17, 18 (19–20 leave), 23, 24, 25 (26–27 no longer worked): 6 expected, 1 posted.
+    expect(r).toMatchObject({ expected: 6, posted: 1, missed: 5 });
   });
 });

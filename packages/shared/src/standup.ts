@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  addDays,
   dayAvailability,
   type HolidayDates,
   patternsOf,
@@ -667,4 +668,184 @@ export function latenessOf(input: {
   if (mark !== "due" && mark !== "missed") return null;
   const here = zonedNow(timeZone, now);
   return here.date > date || (here.date === date && here.time >= postBy) ? "late" : null;
+}
+
+// ---------- Standup history (#321) ----------
+
+const count = (description: string) => z.number().int().min(0).meta({ description });
+
+export const StandupHistoryPersonSchema = z
+  .object({
+    gitlabUserId: z.number().int(),
+    username: z.string(),
+    name: z.string(),
+    avatarUrl: z.string().nullable(),
+    expected: count(
+      "Their standup days in the range, up to today, that they were working (pattern, time off, holidays), from their first standup on unless asked otherwise",
+    ),
+    posted: count("Standups posted on days they were expected (or any day: see `extra`)"),
+    extra: count("Standups posted on days they weren't expected (a day off, not a standup day)"),
+    postedLate: count("Posted after the team's deadline"),
+    missed: count("Expected days, before today, with nothing posted and not marked not working"),
+    notWorking: count("Days they marked themselves not working"),
+    rag: z
+      .object({ green: count("Green"), amber: count("Amber"), red: count("Red") })
+      .meta({ description: "Their posted standups by RAG" }),
+    missedDays: z.array(z.iso.date()).meta({ description: "The days counted as missed" }),
+    lateDays: z.array(z.iso.date()).meta({ description: "The days posted late" }),
+    firstStandup: z.iso.date().nullable().meta({
+      description: "Their first standup in this team, if they've posted one",
+    }),
+  })
+  .meta({ id: "StandupHistoryPerson" });
+export type StandupHistoryPerson = z.infer<typeof StandupHistoryPersonSchema>;
+
+export const StandupHistorySchema = z
+  .object({
+    group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
+    milestone: z
+      .object({ id: z.string(), title: z.string() })
+      .nullable()
+      .meta({ description: "The sprint asked for, if one was" }),
+    from: z.iso.date(),
+    to: z.iso.date(),
+    today: z.iso.date(),
+    countedFrom: z.iso.date().nullable().meta({
+      description:
+        "The team's first standup in OpenRituals: earlier days aren't counted (unless `countBeforeFirst`); null before anyone has posted",
+    }),
+    people: z.array(StandupHistoryPersonSchema),
+    entries: z
+      .array(z.lazy(() => StandupSchema))
+      .optional()
+      .meta({ description: "With `entries=true`: the team's people's standups, oldest first" }),
+    responses: z
+      .array(z.lazy(() => StandupResponseSchema))
+      .optional()
+      .meta({ description: "With `entries=true`: replies and reactions on them, oldest first" }),
+  })
+  .meta({ id: "StandupHistory" });
+export type StandupHistory = z.infer<typeof StandupHistorySchema>;
+
+/** The team's first standup day in OpenRituals (#321): where counting starts; null before any. */
+export const teamStart = (firsts: ReadonlyMap<number, string>): string | null =>
+  [...firsts.values()].sort()[0] ?? null;
+
+/**
+ * Each person's standups over a range (#321): the days they were expected (their standup days
+ * they were working, each judged with that day's pattern), posted, late, missed, not working.
+ * Days after today don't count, and today is never missed (it's still due). Days before
+ * the team's first standup aren't counted unless `countBeforeFirst`, so a team that starts using
+ * OpenRituals mid-sprint isn't marked as missing the days before; from then on everyone counts,
+ * whether or not they've ever posted.
+ */
+export function standupHistoryOf(input: {
+  people: readonly (Pick<TeamMember, "gitlabUserId" | "pattern" | "changes"> & {
+    standupDays: readonly boolean[];
+  })[];
+  timeOff: readonly TimeOff[];
+  holidays: HolidayDates;
+  entries: readonly Pick<
+    Standup,
+    "gitlabUserId" | "date" | "notWorking" | "rag" | "postedAt" | "updatedAt"
+  >[];
+  from: string;
+  to: string;
+  today: string;
+  firstStandups: ReadonlyMap<number, string>;
+  countBeforeFirst?: boolean;
+  deadline: {
+    postBy: string | null;
+    timeZone: string | null;
+    from?: string | null;
+    flagPosted?: boolean;
+  };
+  now: Date;
+}): Map<number, Omit<StandupHistoryPerson, "username" | "name" | "avatarUrl" | "gitlabUserId">> {
+  const last = input.to < input.today ? input.to : input.today;
+  const days: string[] = [];
+  for (let d = input.from; d <= last; d = addDays(d, 1)) days.push(d);
+  const start = teamStart(input.firstStandups);
+  const marks = standupMarks({
+    people: input.people,
+    timeOff: input.timeOff,
+    holidays: input.holidays,
+    entries: input.entries,
+    days,
+    today: input.today,
+    standupDays: new Map(input.people.map((p) => [p.gitlabUserId, p.standupDays])),
+  });
+  const out = new Map<
+    number,
+    Omit<StandupHistoryPerson, "username" | "name" | "avatarUrl" | "gitlabUserId">
+  >();
+  for (const p of input.people) {
+    const first = input.firstStandups.get(p.gitlabUserId) ?? null;
+    const counted = (d: string) => input.countBeforeFirst || (start !== null && d >= start);
+    const mine = new Map(
+      input.entries.filter((e) => e.gitlabUserId === p.gitlabUserId).map((e) => [e.date, e]),
+    );
+    const row = {
+      expected: 0,
+      posted: 0,
+      extra: 0,
+      postedLate: 0,
+      missed: 0,
+      notWorking: 0,
+      rag: { green: 0, amber: 0, red: 0 },
+      missedDays: [] as string[],
+      lateDays: [] as string[],
+      firstStandup: first,
+    };
+    (marks.get(p.gitlabUserId) ?? []).forEach((mark, i) => {
+      const date = days[i] as string;
+      const e = mine.get(date);
+      // What they'd have been asked for that day, posted or not.
+      const due =
+        p.standupDays[weekdayIndex(date)] === true &&
+        dayAvailability(
+          date,
+          patternsOf(p),
+          input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId),
+          input.holidays,
+        ).available > 0;
+      if (e && !e.notWorking) {
+        if (due) row.expected++;
+        if (due) row.posted++;
+        else row.extra++;
+        if (e.rag) row.rag[e.rag]++;
+        // Late only on a day they were asked for one.
+        if (!due) return;
+        const late = latenessOf({
+          date,
+          mark: "posted",
+          postedAt: e.postedAt ?? e.updatedAt,
+          postBy: input.deadline.postBy,
+          timeZone: input.deadline.timeZone,
+          from: input.deadline.from ?? null,
+          flagPosted: input.deadline.flagPosted ?? true,
+          now: input.now,
+        });
+        if (late === "posted_late") {
+          row.postedLate++;
+          row.lateDays.push(date);
+        }
+        return;
+      }
+      if (e?.notWorking) {
+        row.notWorking++;
+        return;
+      }
+      if (!due || !counted(date)) return;
+      // Today, not posted yet: still to come, not expected yet.
+      if (mark === "due") return;
+      row.expected++;
+      if (mark === "missed") {
+        row.missed++;
+        row.missedDays.push(date);
+      }
+    });
+    out.set(p.gitlabUserId, row);
+  }
+  return out;
 }

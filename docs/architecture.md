@@ -218,6 +218,17 @@ takes a post from anyone working anyway (#92). Older posts marked "not working" 
 gives the team's updates and a posted / missed / off record for the team's last five working
 days.
 
+`GET /api/v1/standups/history` (#321) covers a whole sprint (`milestone`) or dates (`from`, `to`,
+up to 186 days): per person, the days they were expected (their standup days they were working,
+each with that day's pattern, time off and holidays), posted, posted late, missed (which days),
+not working, and their RAG counts. Days after today don't count and today is never missed.
+Days before the team's first standup in OpenRituals (`countedFrom`) aren't counted
+(`countBeforeFirst=true` counts them), so a team that starts mid-sprint isn't marked as missing
+the days before; from then on everyone counts, including someone who has never posted. With
+`entries=true` it returns the standups and their replies and reactions too: the
+`standup_history` agent tool reads it to give advice on a sprint. Health shows it as
+**Standups this sprint**.
+
 Each post can also, if the person ticks it, go to the team's chat (a Slack-compatible
 incoming webhook that only leads can see or set, posted through the same private-address
 guard as calendar fetches) and become a comment on the picked tickets. Comments need the
