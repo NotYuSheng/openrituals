@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProductGoalCheck } from "./Assist.js";
 import { fetchParsed } from "./api.js";
 import {
   Check,
@@ -423,22 +424,59 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
         );
       }}
     >
-      <Group title="Product goal">
-        <Field
-          label="What the product is working towards now"
-          hint="Sprint goals should serve it; the goal coach asks for it when it isn't set."
-        >
-          {(id, hint) => (
+      <Group
+        title="Product goal"
+        hint="One long-term objective for the product, shared by the whole team and all its projects. Every sprint goal should move towards it, and the goal coach checks sprint goals against it."
+      >
+        <Field label="What the product is working towards now">
+          {(id) => (
             <Input
               id={id}
-              aria-describedby={hint}
               maxLength={500}
-              placeholder="e.g. Imports customers can trust, by the spring release"
+              placeholder="e.g. Teams can move their data in without help, by the spring release"
               value={draft.productGoal}
               onChange={(e) => set({ productGoal: e.target.value })}
             />
           )}
         </Field>
+        <details className="text-sm">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-primary">
+            How to write one
+          </summary>
+          <div className="flex flex-col gap-2 pb-1 text-ink-2">
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <strong>An outcome</strong> for the people who use the product or for the business,
+                not a list of features.
+              </li>
+              <li>
+                <strong>One goal at a time.</strong> When it's met, or no longer worth it, set the
+                next.
+              </li>
+              <li>
+                <strong>You can tell when it's met:</strong> a number, a date, or something you
+                could show.
+              </li>
+              <li>
+                <strong>Months of work:</strong> bigger than one sprint, more concrete than a
+                vision.
+              </li>
+            </ul>
+            <p>
+              <strong>Weak:</strong> "Build the import tool, the API and the new dashboard."
+              <br />
+              <strong>Better:</strong> "New teams can bring their existing data in themselves in
+              under an hour, by the spring release."
+            </p>
+          </div>
+        </details>
+        {editable && (
+          <ProductGoalCheck
+            group={group}
+            goal={draft.productGoal}
+            onUse={(productGoal) => set({ productGoal })}
+          />
+        )}
       </Group>
       <Group title="Planning">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -907,7 +945,7 @@ export function AssistSection({ group, settings, editable, onSaved }: SectionPro
         hint="Suggestions only: people decide, and nothing is written for them. Every request shows what was sent to the model."
       >
         <Check
-          label="Sprint goal coach and check in Planning"
+          label="Goal coach: sprint goals in Planning, and the product goal in Settings"
           checked={draft.planning}
           onChange={(v) => set({ planning: v })}
         />

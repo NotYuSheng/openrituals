@@ -13,6 +13,9 @@ import {
   MilestonesResponseSchema,
   type PlanningResponse,
   PlanningResponseSchema,
+  PRODUCT_GOAL_CRITERIA,
+  ProductGoalCheckInputSchema,
+  ProductGoalCheckSchema,
   RetroNotesSchema,
   RetroStateSchema,
   SessionStateSchema,
@@ -89,6 +92,25 @@ const checkRoute = createRoute({
   responses: { 200: json(GoalCheckSchema, "The check, and a rewrite if it helps"), ...failures },
 });
 
+const productGoalRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/product-goal/check",
+  tags: ["rituals"],
+  summary:
+    "Check a product goal (#263): an outcome, one goal, measurable, months away, guiding sprint goals (LLM); nothing is saved",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: ProductGoalCheckInputSchema } },
+    },
+  },
+  responses: {
+    200: json(ProductGoalCheckSchema, "The check, and a rewrite if it helps"),
+    ...failures,
+  },
+});
+
 const tidyRoute = createRoute({
   method: "post",
   path: "/api/v1/assist/standup/tidy",
@@ -122,6 +144,14 @@ class AssistFailure extends Error {
     super(message);
   }
 }
+
+const PRODUCT_COACH = `You help a software team write its product goal. You are concise, concrete and kind.
+A good product goal (Scrum Guide) is:
+- a future state of the product: an OUTCOME for its users or the business, not a list of features;
+- ONE goal at a time, the long-term objective every sprint goal serves;
+- MEASURABLE or at least observable: the team can tell when it's met;
+- months of work: bigger than a sprint, smaller and more concrete than a vision.
+Answer only with JSON.`;
 
 const COACH = `You help a software team plan a sprint. You are concise, concrete and kind.
 A good sprint goal (Scrum Guide) is:
@@ -673,6 +703,36 @@ export function registerAssistRoutes(
         answer.rewrite.trim() &&
         answer.rewrite.trim() !== goal
           ? answer.rewrite.trim()
+          : null;
+      return c.json({ criteria, summary: String(answer.summary ?? "").trim(), rewrite, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(productGoalRoute, async (c) => {
+    const { group } = c.req.valid("query");
+    const { goal } = c.req.valid("json");
+    try {
+      // The goal coach's switch: the product goal is what sprint goals serve.
+      const { llm, includeNames, people } = await ready(c, group, "planning");
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      const sent = `Product goal to check: ${hide(goal)}`;
+      const answer = (await ask(
+        llm,
+        PRODUCT_COACH,
+        `${sent}\n\nCheck it on each of: outcome (an outcome for users or the business, not a list of features), single_focus (one goal, not several), measurable (the team could tell when it's met), horizon (months of work: bigger than one sprint, smaller than a vision), guides (it helps the team choose each sprint's goal). Reply as JSON: {"criteria":[{"id":"outcome","ok":true,"note":"one sentence"}, …all five…],"summary":"one or two sentences","rewrite":"a clearer product goal in one sentence, or null if it's already good"}`,
+        "criteria",
+      )) as { criteria?: unknown; summary?: unknown; rewrite?: unknown };
+      const criteria = PRODUCT_GOAL_CRITERIA.map((id) => {
+        const got = criterionIn(answer, id);
+        return { id, ok: got.ok, note: got.note ?? "The model didn't say." };
+      });
+      const rewrite =
+        typeof answer.rewrite === "string" &&
+        answer.rewrite.trim() &&
+        answer.rewrite.trim() !== goal
+          ? answer.rewrite.trim().slice(0, 500)
           : null;
       return c.json({ criteria, summary: String(answer.summary ?? "").trim(), rewrite, sent }, 200);
     } catch (err) {

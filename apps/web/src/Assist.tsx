@@ -7,6 +7,9 @@ import {
   GoalCheckSchema,
   type GoalOptions,
   GoalOptionsSchema,
+  PRODUCT_GOAL_CRITERION_NAME,
+  type ProductGoalCheck,
+  ProductGoalCheckSchema,
   type Tidy,
   TidySchema,
 } from "@openrituals/shared";
@@ -396,6 +399,99 @@ export function TidyUp({
           <SentToModel sent={tidy.sent} model={model} />
         </section>
       )}
+    </div>
+  );
+}
+
+/**
+ * Settings → Sprints (#263): check the product goal as written. Advisory: a rewrite only fills
+ * the field; saving is the lead's.
+ */
+export function ProductGoalCheck({
+  group,
+  goal,
+  onUse,
+}: {
+  group: string;
+  goal: string;
+  onUse: (goal: string) => void;
+}) {
+  const status = useAssist(group);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [check, setCheck] = useState<ProductGoalCheck | null>(null);
+  // Only where it can work: a model, and the team's goal coach on (no dead button).
+  if (!status?.available || !status.planning || status.problem) return null;
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setCheck(null);
+    try {
+      setCheck(
+        ProductGoalCheckSchema.parse(
+          await send(
+            "POST",
+            `/api/v1/assist/product-goal/check?group=${encodeURIComponent(group)}`,
+            { goal: goal.trim() },
+          ),
+        ),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 self-start"
+        disabled={busy || !goal.trim()}
+        onClick={() => void run()}
+      >
+        <Sparkles aria-hidden="true" />
+        {busy ? "Checking…" : "Check with assistance"}
+      </Button>
+      <div aria-live="polite" className="flex flex-col gap-2">
+        {error && <p className="text-sm text-warn-ink">{error}</p>}
+        {check && (
+          <>
+            <ul className="flex flex-col gap-1 text-sm">
+              {check.criteria.map((c) => (
+                <li key={c.id} className="flex gap-2">
+                  <span aria-hidden="true" className={c.ok ? "text-ok-ink" : "text-warn-ink"}>
+                    {c.ok ? "✓" : "!"}
+                  </span>
+                  <span>
+                    <strong>{PRODUCT_GOAL_CRITERION_NAME[c.id]}:</strong> {c.ok ? "yes" : "not yet"}
+                    . {c.note}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {check.summary && <p className="text-sm text-ink-2">{check.summary}</p>}
+            {check.rewrite && (
+              <div className="flex flex-col gap-1 rounded-md bg-muted p-2.5 text-sm">
+                <span>
+                  <strong>Clearer:</strong> {check.rewrite}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 self-start"
+                  onClick={() => onUse(check.rewrite ?? goal)}
+                >
+                  Use this wording
+                </Button>
+              </div>
+            )}
+            <SentToModel sent={check.sent} model={status.model} />
+          </>
+        )}
+      </div>
     </div>
   );
 }

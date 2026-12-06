@@ -3733,6 +3733,39 @@ describe("ritual assistance (#145)", () => {
     expect(sent[2]).toMatch(/core#2 [^\n]*\(planned/);
   });
 
+  it("checks a product goal on its own qualities, sending only the goal (#263)", async () => {
+    const { llm, sent } = fake(
+      '{"criteria":[{"id":"outcome","ok":false,"note":"It lists features."},{"id":"horizon","ok":true,"note":"Months of work."}],"summary":"Say what changes for users.","rewrite":"New teams bring their data in themselves within an hour"}',
+    );
+    const { as } = await setup({ llm });
+    const P = "/api/v1/assist/product-goal/check?group=my-team";
+    // The goal coach's switch: off, refused and nothing sent.
+    expect((await as("jordan").send("POST", P, { goal: "Import tool" })).status).toBe(403);
+    expect(sent).toHaveLength(0);
+    await on(as, { planning: true });
+    expect((await as("jordan").send("POST", P, { goal: "  " })).status).toBe(400);
+    const res = await as("jordan").send("POST", P, {
+      goal: "Build the import tool and the API, with Sam",
+    });
+    expect(res.status).toBe(200);
+    const check = await res.json();
+    expect(check.criteria.map((c: { id: string; ok: boolean }) => `${c.id} ${c.ok}`)).toEqual([
+      "outcome false",
+      "single_focus false",
+      "measurable false",
+      "horizon true",
+      "guides false",
+    ]);
+    expect(check).toMatchObject({
+      summary: "Say what changes for users.",
+      rewrite: "New teams bring their data in themselves within an hour",
+    });
+    // Only the goal goes, with names replaced (names are off by default).
+    expect(sent[0]).toContain("Product goal to check: Build the import tool and the API");
+    expect(sent[0]).not.toMatch(/\bSam\b/);
+    expect(sent[0]).not.toContain("Sprint:");
+  });
+
   it("asks nothing once the team has its product goal and priorities, and keeps only real tickets (#225)", async () => {
     const { llm, sent } = fake(
       '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We’ll know it’s met when a 10k-row import survives a network drop","serves":["my-team/core#1","core#2","my-team/nope#9"]}]}',

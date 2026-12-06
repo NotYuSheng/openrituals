@@ -130,6 +130,46 @@ export const GoalCheckSchema = z
   .meta({ id: "GoalCheck" });
 export type GoalCheck = z.infer<typeof GoalCheckSchema>;
 
+/** What a product goal check looks at (#263), in order. */
+export const PRODUCT_GOAL_CRITERIA = [
+  "outcome",
+  "single_focus",
+  "measurable",
+  "horizon",
+  "guides",
+] as const;
+export type ProductGoalCriterion = (typeof PRODUCT_GOAL_CRITERIA)[number];
+export const PRODUCT_GOAL_CRITERION_NAME: Record<ProductGoalCriterion, string> = {
+  outcome: "An outcome for users or the business, not a feature list",
+  single_focus: "One goal",
+  measurable: "You can tell when it's met",
+  horizon: "Months away, not one sprint",
+  guides: "Helps choose each sprint's goal",
+};
+
+export const ProductGoalCheckInputSchema = z
+  .object({ goal: z.string().trim().min(1).max(500) })
+  .meta({ id: "ProductGoalCheckInput" });
+
+export const ProductGoalCheckSchema = z
+  .object({
+    criteria: z.array(
+      z.object({
+        id: z.enum(PRODUCT_GOAL_CRITERIA),
+        ok: z.boolean(),
+        note: z.string().meta({ description: "Why, in a sentence" }),
+      }),
+    ),
+    summary: z.string(),
+    rewrite: z
+      .string()
+      .nullable()
+      .meta({ description: "A clearer product goal, if it would help; never saved" }),
+    sent: Sent,
+  })
+  .meta({ id: "ProductGoalCheck" });
+export type ProductGoalCheck = z.infer<typeof ProductGoalCheckSchema>;
+
 export const TidyInputSchema = z
   .object({
     done: z.string().max(2000).default(""),
