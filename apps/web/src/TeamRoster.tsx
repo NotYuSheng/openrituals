@@ -8,6 +8,7 @@ import { entryContext, UpdateLink, useUpdateEntry } from "./StandupUpdate.js";
 import {
   dayLabel,
   MARK,
+  NOT_A_STANDUP_DAY,
   offByReason,
   type RosterRow,
   rosterGroups,
@@ -129,7 +130,13 @@ export function TeamRoster({
   const groups = rosterGroups(feed, day, offReasonFor);
   const all = [...groups.help, ...groups.posted, ...groups.notPosted];
   // Everyone off (a weekend, a holiday): said so, not as a count (#257).
+  const isToday = day === feed.today;
   const nobody = all.length === 0 && groups.off.length > 0;
+  // Everyone off only because it isn't one of their standup days (#317): they may be working.
+  const noStandups = nobody && groups.off.every((r) => r.summary === NOT_A_STANDUP_DAY);
+  const nobodyText = noStandups
+    ? `No standups ${isToday ? "today" : "that day"}`
+    : `Nobody's working ${isToday ? "today" : "that day"}`;
   const [who, pick] = usePicked();
   // To start: the first person asking for help, else the first who posted.
   const picked =
@@ -146,7 +153,6 @@ export function TeamRoster({
   );
   const col = feed.days.indexOf(day);
   const person = feed.people.find((p) => p.gitlabUserId === picked?.gitlabUserId);
-  const isToday = day === feed.today;
 
   const section = (key: string, title: string, tone: string, rows: RosterRow[]) =>
     rows.length > 0 && (
@@ -223,7 +229,7 @@ export function TeamRoster({
         </h3>
         <p className="text-sm text-muted-foreground">
           {nobody
-            ? `Nobody's working ${isToday ? "today" : "that day"}`
+            ? nobodyText
             : [
                 groups.help.length && `${groups.help.length} asking for help`,
                 groups.posted.length && `${groups.posted.length} posted`,
@@ -293,7 +299,7 @@ export function TeamRoster({
             {!picked && (
               <p className="text-muted-foreground">
                 {nobody
-                  ? `Nobody's working ${isToday ? "today" : "that day"}, so there are no updates to read.`
+                  ? `${nobodyText}, so there are no updates to read.`
                   : "Nobody to show for this day."}
               </p>
             )}

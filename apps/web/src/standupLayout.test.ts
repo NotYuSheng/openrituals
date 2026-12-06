@@ -667,6 +667,17 @@ describe("Team today's roster (#199)", () => {
     );
     expect(sat.notPosted).toEqual([]);
     expect(sat.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Alex: Not a standup day"]);
+    // Standups every day, but a Saturday nobody works (not in the record): off too.
+    const everyDay = rosterGroups(
+      {
+        ...feed,
+        people: [{ ...person(1, "Alex", "due"), standupDays: Array(7).fill(true) }],
+        entries: [],
+      } as unknown as Parameters<typeof rosterGroups>[0],
+      "2026-12-05",
+      () => null,
+    );
+    expect(everyDay.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Alex: Not a working day"]);
     // Someone off is listed with why.
     const offFeed = {
       ...feed,
