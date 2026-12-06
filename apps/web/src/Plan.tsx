@@ -951,6 +951,27 @@ export function droppedAssignees(
   return [...rest, to];
 }
 
+/**
+ * A ticket reference that fits (#324): the group path shortens with an ellipsis, the `#123` always
+ * shows; the whole reference is read out and shown on hover.
+ */
+function RefLabel({ value, className }: { value: string; className?: string }) {
+  const cut = value.lastIndexOf("#");
+  const path = cut > 0 ? value.slice(0, cut) : value;
+  const number = cut > 0 ? value.slice(cut) : "";
+  return (
+    <span className={cn("flex min-w-0", className)} title={value}>
+      <span className="sr-only">{value}</span>
+      <span aria-hidden="true" className="truncate">
+        {path}
+      </span>
+      <span aria-hidden="true" className="shrink-0">
+        {number}
+      </span>
+    </span>
+  );
+}
+
 /** The id of a person's column name, to move focus to (#319). */
 const colHeadId = (username: string | null) => `plan-col-${username ?? "nobody"}`;
 
@@ -979,8 +1000,9 @@ function BacklogCard({
       onDragStart={(e) => e.dataTransfer.setData("text/plain", t.ref)}
     >
       <div className="flex justify-between gap-2 text-[13px]">
-        <span className="text-sm text-muted-foreground">
-          {t.ref} · {t.type}
+        <span className="flex min-w-0 text-sm text-muted-foreground">
+          <RefLabel value={t.ref} />
+          <span className="shrink-0 whitespace-nowrap">&nbsp;· {t.type}</span>
         </span>
         <span className="shrink-0 font-semibold whitespace-nowrap">{est}</span>
       </div>
@@ -1088,10 +1110,8 @@ function PlannedCard({
       onDragStart={(e) => e.dataTransfer.setData("text/plain", `${item.ref}\n${from}`)}
     >
       <div className="flex items-center justify-between gap-2 text-[13px]">
-        {/* The estimate never wraps; a long reference shortens instead (#324). */}
-        <strong className="min-w-0 truncate" title={item.ref}>
-          {item.ref}
-        </strong>
+        {/* The estimate never wraps; a long reference shortens its path instead (#324). */}
+        <RefLabel value={item.ref} className="font-bold" />
         <span className="ml-auto shrink-0 font-semibold whitespace-nowrap">{est}</span>
         {lead && (
           <DropdownMenu>
