@@ -6712,6 +6712,11 @@
             "items": {
               "$ref": "#/components/schemas/RetroFactTicket"
             }
+          },
+          "more": {
+            "type": "integer",
+            "default": 0,
+            "description": "Tickets behind it that aren't listed (only so many are)"
           }
         },
         "required": [

@@ -369,7 +369,7 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
   // Older APIs give only the texts.
   const facts: RetroFact[] = s.factDetails.length
     ? s.factDetails
-    : s.facts.map((text) => ({ text, tickets: [] }));
+    : s.facts.map((text) => ({ text, tickets: [], more: 0 }));
   const assist = useAssist(group);
   return (
     <>
@@ -399,8 +399,13 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
               group={group}
               assist={assist}
               seed={seeds[col]}
-              onAdd={(text) =>
-                act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
+              onAdd={(text, fact) =>
+                act("POST", "/cards", {
+                  column: col,
+                  text,
+                  named: !s.retro.hideAuthors,
+                  ...(fact && { fact: true }),
+                })
               }
             />
             <ul className="mt-2 grid gap-2">
@@ -469,27 +474,45 @@ function NewCard({
   seed?: { text: string; n: number } | undefined;
   /** The team's assistance: Refine shows when it's on for retros (#277). */
   assist: AssistStatus | null;
-  onAdd: (text: string) => Promise<boolean>;
+  /** `fact`: added as started from a fact, with nothing of the person's own written in. */
+  onAdd: (text: string, fact: boolean) => Promise<boolean>;
 }) {
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   // Where the cursor goes once a seed's text is in the box: ready to write So what.
   const caret = useRef<number | null>(null);
-  useEffect(() => {
-    if (!seed) return;
-    const at = seed.text.indexOf("So what: ");
-    caret.current = at >= 0 ? at + 9 : seed.text.length;
-    setText(seed.text);
-  }, [seed?.n]);
-  useEffect(() => {
+  // The text a fact started, to tell a card left as it was from one the person wrote in.
+  const seeded = useRef<string | null>(null);
+  const placeCaret = () => {
     const el = box.current;
-    if (caret.current === null || !el || el.value !== text) return;
+    if (caret.current === null || !el) return;
     const at = caret.current;
     caret.current = null;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     el.focus();
     el.setSelectionRange(at, at);
+  };
+  useEffect(() => {
+    if (!seed) return;
+    // Never lose a draft without asking: one point per card, so it replaces rather than adds.
+    if (
+      text.trim() &&
+      text !== seed.text &&
+      !window.confirm("Replace what you've written in this column's box with a card from the fact?")
+    ) {
+      return;
+    }
+    startOver();
+    seeded.current = seed.text;
+    const at = seed.text.indexOf("So what: ");
+    caret.current = at >= 0 ? at + 9 : seed.text.length;
+    // The same text again: nothing re-renders, so focus now.
+    if (text === seed.text) placeCaret();
+    else setText(seed.text);
+  }, [seed?.n]);
+  useEffect(() => {
+    if (box.current?.value === text) placeCaret();
   }, [text]);
   const [refined, setRefined] = useState<RetroCardRefine | null>(null);
   const [busy, setBusy] = useState(false);
@@ -528,7 +551,9 @@ function NewCard({
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          if (await onAdd(text.trim())) {
+          const unchanged = seeded.current !== null && text.trim() === seeded.current.trim();
+          if (await onAdd(text.trim(), unchanged)) {
+            seeded.current = null;
             setText("");
             startOver();
           }
@@ -621,7 +646,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
           </label>
           <textarea
             id={`edit-${card.id}`}
-            rows={2}
+            rows={text.includes("\n") ? 4 : 2}
             maxLength={500}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -630,7 +655,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
         </form>
       ) : (
         <>
-          <span>{card.text}</span>
+          <span className="whitespace-pre-line">{card.text}</span>
           {card.fact && (
             <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
               fact
@@ -673,7 +698,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
-                  <span>{head.text}</span>
+                  <span className="whitespace-pre-line">{head.text}</span>
                   {head.fact && (
                     <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
                       fact
@@ -685,7 +710,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   {children.length > 0 && (
                     <ul className="mt-1.5 list-disc pl-4 text-[13px] text-muted-foreground">
                       {children.map((c) => (
-                        <li key={c.id}>
+                        <li key={c.id} className="whitespace-pre-line">
                           {c.text}
                           {c.author && (
                             <span className="mt-1 block text-xs text-muted-foreground">
@@ -1064,6 +1089,11 @@ function FactRow({
               <span className="text-xs text-muted-foreground">{t.note}</span>
             </li>
           ))}
+          {fact.more > 0 && (
+            <li className="text-xs text-muted-foreground">
+              and {fact.more} more {fact.more === 1 ? "ticket" : "tickets"}
+            </li>
+          )}
         </ul>
       )}
     </li>

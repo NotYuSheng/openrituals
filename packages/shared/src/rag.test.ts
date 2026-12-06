@@ -450,6 +450,33 @@ describe("sprintFactDetails (#284)", () => {
       ],
       ["1 ticket past its due date", ["my-team/core#2 In progress"]],
     ]);
+    // Time logged with no estimate counts; more than eight are counted, not lost.
+    const many = sprintFactDetails(
+      {
+        totals: { items: 11, openItems: 11, estimate: 8 * H, spent: 30 * H },
+        team: { reasons: [] },
+        hoursPerDay: 8,
+      },
+      [...Array.from({ length: 10 }, (_, k) => t(10 + k)), t(30, { timeSpent: 24 * H })],
+      () => "Not started",
+    );
+    expect(many[0]?.tickets).toHaveLength(8);
+    expect(many[0]?.more).toBe(3);
+    expect(many[1]?.tickets.map((x) => x.note)).toEqual(["no estimate, 3 days logged"]);
+    expect(factCard(many[0] as never)).toContain("and 3 more)");
+    // Long refs: fewer listed, never past 500 characters.
+    const long = factCard({
+      text: "2 of 22 tickets finished",
+      tickets: Array.from({ length: 8 }, (_, k) => ({
+        ref: `my-team/platform/payments-service-and-more#${100 + k}`,
+        title: "",
+        url: "",
+        note: "",
+      })),
+      more: 12,
+    });
+    expect(long.length).toBeLessThanOrEqual(500);
+    expect(long).toMatch(/and \d+ more\)\nSo what: \nNow what: $/);
     expect(factCard(facts[0] as never, (r) => r.split("/").at(-1) ?? r)).toBe(
       "What: 2 of 4 tickets finished (core#2, core#4)\nSo what: \nNow what: ",
     );

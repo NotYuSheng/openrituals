@@ -114,6 +114,9 @@ export const RetroFactSchema = z
   .object({
     text: z.string(),
     tickets: z.array(RetroFactTicketSchema),
+    more: z.number().int().default(0).meta({
+      description: "Tickets behind it that aren't listed (only so many are)",
+    }),
   })
   .meta({ id: "RetroFact" });
 export type RetroFact = z.infer<typeof RetroFactSchema>;
@@ -257,50 +260,82 @@ export function sprintFactDetails(
     url: i.webUrl,
     note,
   });
+  const listed = (all: ReturnType<typeof ticket>[]) => ({
+    tickets: all.slice(0, FACT_TICKETS),
+    more: Math.max(0, all.length - FACT_TICKETS),
+  });
   const done = h.totals.items - h.totals.openItems;
   const facts: RetroFact[] = [
     {
       text: `${done} of ${h.totals.items} tickets finished`,
-      tickets: items
-        .filter((i) => i.state === "open")
-        .slice(0, FACT_TICKETS)
-        .map((i) => ticket(i, `not finished: ${status(i).toLowerCase()}`)),
+      ...listed(
+        items
+          .filter((i) => i.state === "open")
+          .map((i) => ticket(i, `not finished: ${status(i).toLowerCase()}`)),
+      ),
     },
   ];
   if (h.totals.estimate) {
     facts.push({
       text: `${days(h.totals.estimate)} days estimated, ${days(h.totals.spent)} days logged`,
-      // Furthest from their estimate first, either way.
-      tickets: items
-        .filter((i) => i.timeEstimate > 0 && i.timeSpent !== i.timeEstimate)
-        .sort(
-          (a, b) => Math.abs(b.timeEstimate - b.timeSpent) - Math.abs(a.timeEstimate - a.timeSpent),
-        )
-        .slice(0, FACT_TICKETS)
-        .map((i) =>
-          ticket(i, `${dayText(i.timeEstimate)} estimated, ${dayText(i.timeSpent)} logged`),
-        ),
+      // Furthest from their estimate first, either way; time logged with no estimate counts too.
+      ...listed(
+        items
+          .filter((i) => i.timeSpent !== i.timeEstimate)
+          .sort(
+            (a, b) =>
+              Math.abs(b.timeEstimate - b.timeSpent) - Math.abs(a.timeEstimate - a.timeSpent),
+          )
+          .map((i) =>
+            ticket(
+              i,
+              i.timeEstimate
+                ? `${dayText(i.timeEstimate)} estimated, ${dayText(i.timeSpent)} logged`
+                : `no estimate, ${dayText(i.timeSpent)} logged`,
+            ),
+          ),
+      ),
     });
   }
   const byRef = new Map(items.map((i) => [i.ref, i]));
   for (const r of h.team.reasons) {
     facts.push({
       text: r.message,
-      tickets: (r.refs ?? [])
-        .map((ref) => byRef.get(ref))
-        .filter((i): i is (typeof items)[number] => Boolean(i))
-        .slice(0, FACT_TICKETS)
-        .map((i) => ticket(i, status(i))),
+      ...listed(
+        (r.refs ?? [])
+          .map((ref) => byRef.get(ref))
+          .filter((i): i is (typeof items)[number] => Boolean(i))
+          .map((i) => ticket(i, status(i))),
+      ),
     });
   }
   return facts;
 }
 
-/** A card started from a fact (#284): What is the fact and its tickets; the rest is the person's. */
-export function factCard(fact: RetroFact, shortRef: (ref: string) => string = (r) => r): string {
+/** A card's longest text, as the API takes it. */
+const CARD_MAX = 500;
+
+/**
+ * A card started from a fact (#284): What is the fact and its tickets ("and N more" when not all
+ * are listed); So what and Now what are the person's. Kept within a card's 500 characters by
+ * listing fewer tickets.
+ */
+export function factCard(
+  fact: Pick<RetroFact, "text" | "tickets"> & { more?: number },
+  shortRef: (ref: string) => string = (r) => r,
+): string {
   const refs = fact.tickets.map((t) => shortRef(t.ref));
-  const what = refs.length ? `${fact.text} (${refs.join(", ")})` : fact.text;
-  return `What: ${what}\nSo what: \nNow what: `;
+  const card = (n: number) => {
+    const left = refs.length - n + (fact.more ?? 0);
+    const list = [...refs.slice(0, n), ...(left > 0 ? [`and ${left} more`] : [])];
+    const what = list.length ? `${fact.text} (${list.join(", ")})` : fact.text;
+    return `What: ${what}\nSo what: \nNow what: `;
+  };
+  for (let n = refs.length; n > 0; n--) {
+    const text = card(n);
+    if (text.length <= CARD_MAX) return text;
+  }
+  return card(0).slice(0, CARD_MAX);
 }
 
 /** A retro timer as stored (#281): running (endsAt), paused (pausedLeft), or none. */
