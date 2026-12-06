@@ -867,7 +867,8 @@ export const StandupImportReplySchema = z
         "Your own name for this reply, unique within its standup, for `replyTo` and reactions' `on`; importing again with the same keys adds nothing twice",
     }),
     author: importUser,
-    text: z.string().trim().min(1).max(10000),
+    // As a reply posted here may be (#322 review).
+    text: z.string().trim().min(1).max(1000),
     createdAt: z.iso.datetime({ offset: true }).optional().meta({
       description: "When it was written; without, the standup's time",
     }),
@@ -878,7 +879,7 @@ export const StandupImportReplySchema = z
 export const StandupImportReactionSchema = z
   .object({
     author: importUser,
-    emoji: z.string().trim().min(1).max(32),
+    emoji: z.string().trim().min(1).max(32).refine(isOneEmoji, "One emoji"),
     on: importKey.optional().meta({
       description: "The `key` of the reply it reacts to; without, the standup",
     }),
@@ -903,15 +904,50 @@ export const StandupImportItemSchema = z
     notes: notes(),
     rag: RagLevelSchema.nullable().default(null),
     notWorking: z.boolean().default(false),
-    replies: z.array(StandupImportReplySchema).max(100).default([]),
-    reactions: z.array(StandupImportReactionSchema).max(200).default([]),
+    replies: z.array(StandupImportReplySchema).max(50).default([]),
+    reactions: z.array(StandupImportReactionSchema).max(100).default([]),
+  })
+  // As a posted standup: a working day says how it's going.
+  .refine((s) => s.notWorking || s.rag !== null, {
+    message: "A RAG is needed unless it's marked not working",
+    path: ["rag"],
+  })
+  .superRefine((s, ctx) => {
+    const keys = s.replies.flatMap((r) => (r.key ? [r.key] : []));
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Each reply key once per standup",
+        path: ["replies"],
+      });
+    }
+    const known = new Set(keys);
+    s.replies.forEach((r, i) => {
+      if (r.replyTo && !known.has(r.replyTo)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `No reply with key ${r.replyTo}`,
+          path: ["replies", i, "replyTo"],
+        });
+      }
+    });
+    s.reactions.forEach((x, i) => {
+      if (x.on && !known.has(x.on)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `No reply with key ${x.on}`,
+          path: ["reactions", i, "on"],
+        });
+      }
+    });
   })
   .meta({ id: "StandupImportItem" });
 export type StandupImportItem = z.infer<typeof StandupImportItemSchema>;
 
 export const StandupImportSchema = z
   .object({
-    standups: z.array(StandupImportItemSchema).min(1).max(2000),
+    // At most this many a request; send more in several (each is all or nothing).
+    standups: z.array(StandupImportItemSchema).min(1).max(500),
     existing: z.enum(["skip", "replace"]).default("skip").meta({
       description:
         "A standup already there for the same person and day: left alone (default), or replaced (its text, RAG and time; its replies stay)",
@@ -940,8 +976,15 @@ export const StandupImportResultSchema = z
     replies: z
       .number()
       .int()
-      .meta({ description: "Replies added (not counting ones already imported)" }),
-    reactions: z.number().int().meta({ description: "Reactions added" }),
+      .meta({ description: "Replies added, not counting ones already there" }),
+    reactions: z
+      .number()
+      .int()
+      .meta({ description: "Reactions added, not counting ones already there" }),
+    left: z.number().int().meta({
+      description:
+        "Replies and reactions left out: by someone not in the team, or on a reply that was left out",
+    }),
     unknownPeople: z.array(z.string()).meta({
       description: "Usernames not in the team (their standups, replies or reactions were left out)",
     }),

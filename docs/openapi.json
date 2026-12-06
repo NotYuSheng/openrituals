@@ -7712,11 +7712,15 @@
           },
           "replies": {
             "type": "integer",
-            "description": "Replies added (not counting ones already imported)"
+            "description": "Replies added, not counting ones already there"
           },
           "reactions": {
             "type": "integer",
-            "description": "Reactions added"
+            "description": "Reactions added, not counting ones already there"
+          },
+          "left": {
+            "type": "integer",
+            "description": "Replies and reactions left out: by someone not in the team, or on a reply that was left out"
           },
           "unknownPeople": {
             "type": "array",
@@ -7733,6 +7737,7 @@
           "skipped",
           "replies",
           "reactions",
+          "left",
           "unknownPeople"
         ]
       },
@@ -7745,7 +7750,7 @@
               "$ref": "#/components/schemas/StandupImportItem"
             },
             "minItems": 1,
-            "maxItems": 2000
+            "maxItems": 500
           },
           "existing": {
             "type": "string",
@@ -7851,7 +7856,7 @@
             "items": {
               "$ref": "#/components/schemas/StandupImportReply"
             },
-            "maxItems": 100,
+            "maxItems": 50,
             "default": []
           },
           "reactions": {
@@ -7859,7 +7864,7 @@
             "items": {
               "$ref": "#/components/schemas/StandupImportReaction"
             },
-            "maxItems": 200,
+            "maxItems": 100,
             "default": []
           }
         },
@@ -7886,7 +7891,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 10000
+            "maxLength": 1000
           },
           "createdAt": {
             "type": "string",

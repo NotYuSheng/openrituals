@@ -29,6 +29,49 @@ import {
 } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
+/** A standup imported as it was (#322), with its own posted time. */
+export type ImportedStandup = Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string };
+
+/** importStandup on the connection given (a transaction's, in importBatch). */
+async function importStandupOn(sql: Sql, groupId: number, s: ImportedStandup, replace: boolean) {
+  const values = sql`
+      (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
+        ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking},
+        ${s.postedAt}::timestamptz, ${s.postedAt}::timestamptz)`;
+  const cols = sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
+      blockers, notes, rag, not_working, posted_at, updated_at)`;
+  if (!replace) {
+    const rows = await sql`
+        insert into standups ${cols} values ${values}
+        on conflict (group_id, gitlab_user_id, date) do nothing returning 1`;
+    return rows.length ? "imported" : "exists";
+  }
+  const [row] = await sql<{ inserted: boolean }[]>`
+      insert into standups ${cols} values ${values}
+      on conflict (group_id, gitlab_user_id, date) do update set
+        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
+        next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
+        rag = excluded.rag, not_working = excluded.not_working, posted_at = excluded.posted_at,
+        updated_at = excluded.updated_at, edited_at = null
+      returning (xmax = 0) as inserted`;
+  return row?.inserted ? "imported" : "replaced";
+}
+
+/** importResponse on the connection given. */
+async function importResponseOn(sql: Sql, groupId: number, r: Omit<StandupResponse, "editedAt">) {
+  const rows = await sql`
+      insert into standup_responses (id, group_id, owner_id, date, author_id, kind, text, on_id,
+        reply_to, created_at)
+      select ${r.id}::uuid, ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind},
+        ${r.text}, ${r.on}::uuid, ${r.replyTo ?? null}::uuid, ${r.createdAt}::timestamptz
+      where exists (
+        select 1 from standups
+        where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date)
+      on conflict do nothing
+      returning 1`;
+  return rows.length > 0;
+}
+
 /** How "from the start" is kept in working_patterns.from_date (#315). */
 const PATTERN_START = "0001-01-01";
 const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -343,7 +386,7 @@ export interface AvailabilityStore {
    */
   importStandup(
     groupId: number,
-    s: Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string },
+    s: ImportedStandup,
     replace: boolean,
   ): Promise<"imported" | "replaced" | "exists">;
   /**
@@ -351,6 +394,17 @@ export interface AvailabilityStore {
    * already (the same ID, or the same reaction).
    */
   importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">): Promise<boolean>;
+  /**
+   * An import's standups, then its replies and reactions in order (a reply before what answers
+   * or reacts to it), all or nothing (#322): each standup's outcome, and whether each response
+   * was added.
+   */
+  importBatch(
+    groupId: number,
+    standups: readonly ImportedStandup[],
+    responses: readonly Omit<StandupResponse, "editedAt">[],
+    replace: boolean,
+  ): Promise<{ standups: ("imported" | "replaced" | "exists")[]; responses: boolean[] }>;
   /** A person's calendar feeds in a group, newest first. */
   feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
   createFeed(
@@ -1479,46 +1533,30 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return fromStandupRow(row as StandupRow);
   }
 
-  async importStandup(
-    groupId: number,
-    s: Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string },
-    replace: boolean,
-  ) {
-    const values = this.sql`
-      (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
-        ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking},
-        ${s.postedAt}::timestamptz, ${s.postedAt}::timestamptz)`;
-    const cols = this.sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
-      blockers, notes, rag, not_working, posted_at, updated_at)`;
-    if (!replace) {
-      const rows = await this.sql`
-        insert into standups ${cols} values ${values}
-        on conflict (group_id, gitlab_user_id, date) do nothing returning 1`;
-      return rows.length ? "imported" : "exists";
-    }
-    const [row] = await this.sql<{ inserted: boolean }[]>`
-      insert into standups ${cols} values ${values}
-      on conflict (group_id, gitlab_user_id, date) do update set
-        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
-        next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
-        rag = excluded.rag, not_working = excluded.not_working, posted_at = excluded.posted_at,
-        updated_at = excluded.updated_at, edited_at = null
-      returning (xmax = 0) as inserted`;
-    return row?.inserted ? "imported" : "replaced";
+  async importStandup(groupId: number, s: ImportedStandup, replace: boolean) {
+    return importStandupOn(this.sql, groupId, s, replace);
   }
 
   async importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">) {
-    const rows = await this.sql`
-      insert into standup_responses (id, group_id, owner_id, date, author_id, kind, text, on_id,
-        reply_to, created_at)
-      select ${r.id}::uuid, ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind},
-        ${r.text}, ${r.on}::uuid, ${r.replyTo ?? null}::uuid, ${r.createdAt}::timestamptz
-      where exists (
-        select 1 from standups
-        where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date)
-      on conflict do nothing
-      returning 1`;
-    return rows.length > 0;
+    return importResponseOn(this.sql, groupId, r);
+  }
+
+  async importBatch(
+    groupId: number,
+    standups: readonly ImportedStandup[],
+    responses: readonly Omit<StandupResponse, "editedAt">[],
+    replace: boolean,
+  ) {
+    return this.sql.begin(async (tx) => {
+      const q = tx as unknown as Sql;
+      const out = {
+        standups: [] as ("imported" | "replaced" | "exists")[],
+        responses: [] as boolean[],
+      };
+      for (const st of standups) out.standups.push(await importStandupOn(q, groupId, st, replace));
+      for (const r of responses) out.responses.push(await importResponseOn(q, groupId, r));
+      return out;
+    });
   }
 
   async editStandupText(
@@ -2483,6 +2521,20 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       groupId,
     });
     return there ? ("replaced" as const) : ("imported" as const);
+  }
+  async importBatch(
+    groupId: number,
+    standups: readonly ImportedStandup[],
+    responses: readonly Omit<StandupResponse, "editedAt">[],
+    replace: boolean,
+  ) {
+    const out = {
+      standups: [] as ("imported" | "replaced" | "exists")[],
+      responses: [] as boolean[],
+    };
+    for (const st of standups) out.standups.push(await this.importStandup(groupId, st, replace));
+    for (const r of responses) out.responses.push(await this.importResponse(groupId, r));
+    return out;
   }
   async importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">) {
     if (!this.#standups.has(`${groupId}:${r.owner}:${r.date}`)) return false;

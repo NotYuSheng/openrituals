@@ -764,6 +764,33 @@ describe.skipIf(!url)("Postgres", () => {
     };
     expect(await store.importResponse(G, imported)).toBe(true);
     expect(await store.importResponse(G, imported)).toBe(false);
+    // A batch is all or nothing: a reaction on a reply that isn't there undoes the standup too.
+    const batchDay = { ...old, date: "2026-12-29", postedAt: "2026-12-29T01:30:00Z" };
+    await expect(
+      store.importBatch(
+        G,
+        [batchDay],
+        [
+          {
+            ...imported,
+            id: crypto.randomUUID(),
+            date: "2026-12-29",
+            kind: "reaction",
+            text: "👍",
+            on: crypto.randomUUID(),
+          },
+        ],
+        false,
+      ),
+    ).rejects.toThrow();
+    expect(await store.standups(G, "2026-12-29", "2026-12-29")).toEqual([]);
+    const ok = await store.importBatch(
+      G,
+      [batchDay],
+      [{ ...imported, id: crypto.randomUUID(), date: "2026-12-29" }],
+      false,
+    );
+    expect(ok).toEqual({ standups: ["imported"], responses: [true] });
     // Not onto a standup that isn't there.
     expect(
       await store.importResponse(G, { ...imported, id: crypto.randomUUID(), date: "2026-10-01" }),

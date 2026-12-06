@@ -236,7 +236,12 @@ optionally replies and reactions. Nothing is notified, pushed, posted to chat or
 tickets. A standup already there for that person and day is left alone (or replaced, with
 `"existing": "replace"`), and its imported replies and reactions are added either way; give
 replies a `key` (and `replyTo`, `on` refer to keys) so importing again adds nothing twice.
-`"dryRun": true` reports what would happen and changes nothing. The import is in the audit log.
+`"dryRun": true` reports exactly what would happen (checked against what's there) and changes
+nothing. Each request (up to 500 standups) is all or nothing, so a failure leaves nothing half
+done; replies without a `key` still get an ID from where they are and what they say, so
+importing again adds nothing twice. Imported text follows the rules a post does (a RAG on a
+working day, one emoji per reaction, replies up to 1000 characters); replies and reactions by
+someone not in the team are left out (`left`). The import is in the audit log.
 
 ```json
 {

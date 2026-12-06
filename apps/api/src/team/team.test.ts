@@ -2252,7 +2252,19 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
             { author: "jordan", emoji: "👀", on: "b" },
           ],
         },
-        { person: "sam", date: "2026-11-17", done: "Ran checks", next: "Fix", rag: "amber" },
+        {
+          person: "sam",
+          date: "2026-11-17",
+          done: "Ran checks",
+          next: "Fix",
+          rag: "amber",
+          // A reply without a key; one by someone not in the team, and a reaction on it.
+          replies: [
+            { author: "jordan", text: "Keyless" },
+            { key: "m", author: "mallory", text: "Not here" },
+          ],
+          reactions: [{ author: "jordan", emoji: "👍", on: "m" }],
+        },
         { person: "sam", date: "2026-11-17", done: "Twice", next: "x", rag: "green" },
         { person: "mallory", date: "2026-11-17", done: "Not here", next: "x", rag: "green" },
       ],
@@ -2261,7 +2273,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await as("sam").send("POST", url, body)).status).toBe(403);
     // A dry run says what would happen and changes nothing.
     const dry = await (await as("jordan").send("POST", url, { ...body, dryRun: true })).json();
-    expect(dry).toMatchObject({ dryRun: true, imported: 2, replies: 2, reactions: 2 });
+    expect(dry).toMatchObject({ dryRun: true, imported: 2, replies: 3, reactions: 2, left: 2 });
     expect(await store.standups(5, "2026-11-16", "2026-11-17")).toEqual([]);
     const res = await as("jordan").send("POST", url, body);
     expect(res.status).toBe(200);
@@ -2269,8 +2281,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       dryRun: false,
       imported: 2,
       replaced: 0,
-      replies: 2,
+      replies: 3,
       reactions: 2,
+      left: 2,
       unknownPeople: ["mallory"],
       skipped: [
         { person: "sam", date: "2026-11-17", reason: "duplicate" },
@@ -2289,9 +2302,16 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(responses.find((r) => r.text === "👀")?.on).toBe(reply?.id);
     // Nobody was told.
     expect(await store.notifications(3, 10)).toEqual([]);
-    // Again: nothing twice; existing standups left alone, or replaced when asked.
+    // Again: nothing twice (keyless replies too), and a dry run says so first.
+    const dryAgain = await (await as("jordan").send("POST", url, { ...body, dryRun: true })).json();
+    expect(dryAgain).toMatchObject({ imported: 0, replies: 0, reactions: 0 });
     const again = await (await as("jordan").send("POST", url, body)).json();
     expect(again).toMatchObject({ imported: 0, replies: 0, reactions: 0 });
+    expect(
+      (await store.standupResponses(5, "2026-11-17", "2026-11-17")).filter(
+        (r) => r.text === "Keyless",
+      ),
+    ).toHaveLength(1);
     expect(again.skipped.filter((x: { reason: string }) => x.reason === "exists")).toHaveLength(2);
     const replaced = await (
       await as("jordan").send("POST", url, {
@@ -2304,9 +2324,33 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       done: "Changed",
       rag: "red",
     });
+    // Refused as a post would be: a word for an emoji, no RAG on a working day, a key twice or
+    // one that isn't there, a reply too long; nothing is written.
+    const one = (over: object) => ({
+      standups: [
+        { person: "sam", date: "2026-11-20", done: "x", next: "y", rag: "green", ...over },
+      ],
+    });
+    for (const bad of [
+      one({ reactions: [{ author: "jordan", emoji: "thumbsup" }] }),
+      one({ rag: null }),
+      one({
+        replies: [
+          { key: "a", author: "jordan", text: "1" },
+          { key: "a", author: "jordan", text: "2" },
+        ],
+      }),
+      one({ reactions: [{ author: "jordan", emoji: "👍", on: "nope" }] }),
+      one({ replies: [{ author: "jordan", text: "x".repeat(1001) }] }),
+    ]) {
+      expect((await as("jordan").send("POST", url, bad)).status).toBe(400);
+    }
+    expect(await store.standups(5, "2026-11-20", "2026-11-20")).toEqual([]);
     // Recorded in the audit log.
-    const [entry] = (await (await as("jordan").get("/api/v1/audit?group=my-team")).json()).entries;
-    expect(entry.detail).toContain("replaced 1");
+    const { entries } = await (await as("jordan").get("/api/v1/audit?group=my-team")).json();
+    expect(entries.some((e: { detail: string | null }) => e.detail?.includes("replaced 1"))).toBe(
+      true,
+    );
   });
 
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
