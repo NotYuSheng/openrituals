@@ -31,7 +31,7 @@ import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
 import { RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
-import { COLUMN_LOOK } from "./retroLook.js";
+import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
 
 export { clockText } from "./RetroTimer.js";
 
@@ -539,8 +539,13 @@ function NewCard({
         <textarea
           id={id}
           ref={box}
-          rows={text.includes("\n") ? 4 : 2}
+          // Room for the three-line placeholder and a three-line card (#291), kept while typing:
+          // a firm minimum (taller where three columns sit side by side and lines wrap), and
+          // the box grows past it with its text where the browser can.
+          rows={4}
           maxLength={500}
+          placeholder={CARD_PLACEHOLDER[column]}
+          className="field-sizing-content !min-h-24 placeholder:text-muted-foreground min-[640px]:max-[767px]:!min-h-32"
           value={text}
           onChange={(e) => {
             setText(e.target.value);

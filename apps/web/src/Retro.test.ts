@@ -65,3 +65,15 @@ describe("retro timer controls (#281)", () => {
     expect(timerState(0, true)).toBe("paused");
   });
 });
+
+describe("card placeholders (#291)", () => {
+  it("shows each column's card as What / So what / Now what", async () => {
+    const { CARD_PLACEHOLDER } = await import("./retroLook.js");
+    for (const text of Object.values(CARD_PLACEHOLDER)) {
+      expect(text.split("\n").map((l) => l.split(":")[0])).toEqual(["What", "So what", "Now what"]);
+    }
+    expect(CARD_PLACEHOLDER.keep).toContain("went well");
+    expect(CARD_PLACEHOLDER.change).toContain("got in the way");
+    expect(CARD_PLACEHOLDER.try).toContain("new to try");
+  });
+});
