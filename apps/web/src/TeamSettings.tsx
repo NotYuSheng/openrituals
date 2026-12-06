@@ -521,6 +521,9 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     limitPct: savedPct,
     spikeCap: p.spikeCapDays === null ? "" : String(p.spikeCapDays),
     productGoal: p.productGoal,
+    backlogLabel: p.backlogLabel ?? "",
+    unsortedLabels: p.unsortedLabels.join(", "),
+    blockedLabel: p.blockedLabel ?? "",
     readyLabels: ready.labels.join(", "),
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
@@ -546,6 +549,10 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               ...(limitChanged && { loadLimit: pct / 100 }),
               spikeCapDays: draft.spikeCap.trim() === "" ? null : Number(draft.spikeCap),
               productGoal: draft.productGoal.trim(),
+              // Sorting into the backlog (#335): blank turns it off.
+              backlogLabel: draft.backlogLabel.trim() || null,
+              unsortedLabels: splitLabels(draft.unsortedLabels),
+              blockedLabel: draft.blockedLabel.trim() || null,
             },
             session: {
               ready: {
@@ -661,6 +668,55 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
             )}
           </Field>
         </div>
+      </Group>
+      <Group
+        title="Sorting into the backlog"
+        hint="Optional. With a backlog label, Planning lists open issues nobody has sorted under Unsorted, and you put them into the backlog (or Blocked) on purpose. The labels are written to GitLab with the plan. Labels as GitLab spells them."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Backlog label"
+            hint="Added when an issue is sorted into the backlog. Blank: no sorting."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                aria-describedby={hint}
+                placeholder="e.g. status::In Refinement"
+                value={draft.backlogLabel}
+                onChange={(e) => set({ backlogLabel: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Blocked label"
+            hint="Added when an issue is moved to Blocked. Blank: the first blocked status label."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                aria-describedby={hint}
+                placeholder="e.g. status::Blocked"
+                value={draft.blockedLabel}
+                onChange={(e) => set({ blockedLabel: e.target.value })}
+              />
+            )}
+          </Field>
+        </div>
+        <Field
+          label="Not sorted yet (comma-separated)"
+          hint="Labels a new issue has before anyone sorts it, taken off when it's sorted. An issue with none of the team's status, Ready or backlog labels counts as unsorted too."
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              aria-describedby={hint}
+              placeholder="e.g. status::New"
+              value={draft.unsortedLabels}
+              onChange={(e) => set({ unsortedLabels: e.target.value })}
+            />
+          )}
+        </Field>
       </Group>
       <Group
         title="Ready for a sprint"

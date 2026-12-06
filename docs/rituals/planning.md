@@ -37,6 +37,11 @@ time off and holidays is a wish.
    turned on assistance, the **goal coach** asks what it needs to know (the product goal, what
    matters most, anything fixed in time) and then suggests goals with the tickets that serve
    them; the **goal check** rates the one you wrote.
+   If your team sorts issues (a backlog label in Settings → Sprints, #335), Planning first lays
+   out the open issues nobody has sorted under **Unsorted**. Drag each one you accept into the
+   **Backlog**, into **Blocked** (it can't move until something outside changes), or straight
+   onto someone; the ⋯ menu does the same. Sorting is saved with the plan and written to GitLab
+   with it, as labels (for example `status::In Refinement`, `status::Blocked`).
 4. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
    first; estimated tickets not marked ready are listed under **Not ready**, and ones with no
    estimate are folded away. Assign them: drag a ticket onto a person, then on to someone else

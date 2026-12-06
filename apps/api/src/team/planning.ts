@@ -18,9 +18,12 @@ import {
   planChecks,
   planTicket,
   readTeamSettings,
+  type SortLabels,
   type SprintItem,
+  sortLabelChange,
   sprintCapacity,
   sprintGoal,
+  type TeamSettings,
   timeOffType,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -195,9 +198,11 @@ async function loadPlanning(
   );
   // Ready for a sprint, by the team's labels (#238): those go first in the picker (#239).
   const readyLabels = settings.session.ready.labels;
+  // Sorting into the backlog (#335), when the team has a backlog label.
+  const sortLabels = sortLabelsOf(settings);
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels));
+    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels, sortLabels));
   for (const i of sprint.items) if (i.state === "open") add(i, true);
   // Tickets left open in the previous sprint can be planned too (they're carry-overs).
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
@@ -243,7 +248,10 @@ async function loadPlanning(
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
   // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
   // a long backlog never drops them from the plan.
-  const missing = (saved?.items ?? []).map((i) => i.ref).filter((ref) => !tickets.has(ref));
+  // Sorted ones too (#335), so a sort isn't lost to the cap either.
+  const missing = [
+    ...new Set([...(saved?.items ?? []), ...(saved?.sorting ?? [])].map((i) => i.ref)),
+  ].filter((ref) => !tickets.has(ref));
   if (missing.length) {
     for (const i of await sprints.workItemsByRef(session, missing)) {
       if (i.state === "open") add(i, false);
@@ -289,6 +297,16 @@ async function loadPlanning(
       }
     }
   }
+  // The saved sorting, for tickets still there that it would still change: where the labels
+  // already say (someone changed them in GitLab since), or with nothing to change, it's dropped.
+  const sorting = sortLabels
+    ? (saved?.sorting ?? []).filter((s) => {
+        const t = tickets.get(s.ref);
+        if (!t || t.place === s.to) return false;
+        const c = sortLabelChange(t.labels, s.to, sortLabels);
+        return c.add.length + c.remove.length > 0;
+      })
+    : [];
   const checks = planChecks({
     items,
     tickets,
@@ -305,7 +323,9 @@ async function loadPlanning(
     items,
     saved,
     checks,
-    changes: planChanges(items, tickets),
+    changes: planChanges(items, tickets, sorting, sortLabels),
+    sorting,
+    sortLabels,
     backlogTruncated: backlog.truncated,
     workingDays,
     lastSprint: carried.last,
@@ -331,6 +351,27 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     backlogTruncated: p.backlogTruncated,
     lastSprint: p.lastSprint,
     workingDays: p.workingDays,
+    sorting: p.sorting,
+    sortLabels: p.sortLabels,
+  };
+}
+
+/** What the team's labels say about sorting (#335); null when it doesn't sort. */
+function sortLabelsOf(settings: TeamSettings): SortLabels | null {
+  const { planning, statusLabels: status, session } = settings;
+  if (!planning.backlogLabel) return null;
+  return {
+    backlog: planning.backlogLabel,
+    blocked: planning.blockedLabel ?? status.blocked[0] ?? null,
+    blockedAll: status.blocked,
+    unsorted: planning.unsortedLabels,
+    sorted: [
+      ...session.ready.labels,
+      ...status.in_progress,
+      ...status.review,
+      ...status.waiting,
+      ...status.done,
+    ],
   };
 }
 
@@ -398,6 +439,19 @@ export function registerPlanningRoutes(
                 : null;
         if (problem) return c.json({ error: "invalid_request", message: problem }, 400);
         seen.add(item.ref);
+      }
+      // Sorting (#335): only when the team sorts, each open ticket once.
+      const sorted = new Set<string>();
+      for (const s of plan.sorting) {
+        const problem = !before.sortLabels
+          ? "Set a backlog label in Settings → Sprints to sort issues"
+          : !before.tickets.has(s.ref)
+            ? `${s.ref} isn't open in this milestone or the backlog`
+            : sorted.has(s.ref)
+              ? `${s.ref} is sorted twice`
+              : null;
+        if (problem) return c.json({ error: "invalid_request", message: problem }, 400);
+        sorted.add(s.ref);
       }
       await stored(
         availability.store.savePlan(
@@ -503,7 +557,9 @@ async function writePlan(
   const results: { ref: string; ok: boolean; error: string | null }[] = [];
   for (const [ref, kinds] of byRef) {
     const t = p.tickets.get(ref);
-    if (!t?.workItemId) {
+    // Labels alone (#335) go by the ref; anything else needs the work item.
+    const onlyLabels = [...kinds].every((k) => k === "label");
+    if (!t || (!t.workItemId && !onlyLabels)) {
       results.push({
         ref,
         ok: false,
@@ -529,7 +585,14 @@ async function writePlan(
       change.dates = { startDate: item.startDate, dueDate: item.dueDate };
     }
     try {
-      await sprints.updateWorkItem(session, t.workItemId, change);
+      if (Object.keys(change).length && t.workItemId) {
+        await sprints.updateWorkItem(session, t.workItemId, change);
+      }
+      // Sorting (#335): its labels, by name.
+      const sort = p.sorting.find((s) => s.ref === ref);
+      if (kinds.has("label") && sort && p.sortLabels) {
+        await sprints.changeLabels(session, ref, sortLabelChange(t.labels, sort.to, p.sortLabels));
+      }
       results.push({ ref, ok: true, error: null });
     } catch (err) {
       results.push({ ref, ok: false, error: (err as Error).message });

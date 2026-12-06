@@ -12,6 +12,7 @@ import {
   type Notification,
   type NotificationKind,
   type PlanItemInput,
+  type PlanSort,
   patternOn,
   planTypeMerge,
   type RagLevel,
@@ -275,7 +276,7 @@ export interface AvailabilityStore {
   savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[] },
+    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
     by: number,
   ): Promise<StoredPlan>;
   /** Marks the plan written, only if it is still the version that was written. */
@@ -832,6 +833,8 @@ export interface StoredPlan {
   version: string;
   goal: string;
   items: PlanItemInput[];
+  /** Tickets moved between Unsorted, Backlog and Blocked (#335), written with the plan. */
+  sorting: PlanSort[];
   status: "draft" | "committed";
   overrideReason: string | null;
   committedAt: string | null;
@@ -841,6 +844,7 @@ interface PlanRow {
   version: string;
   goal: string;
   items: PlanItemInput[];
+  sorting: PlanSort[] | null;
   status: "draft" | "committed";
   override_reason: string | null;
   committed_at: Date | null;
@@ -850,6 +854,7 @@ const fromPlanRow = (r: PlanRow): StoredPlan => ({
   version: r.version,
   goal: r.goal,
   items: r.items,
+  sorting: r.sorting ?? [],
   status: r.status,
   overrideReason: r.override_reason,
   committedAt: r.committed_at?.toISOString() ?? null,
@@ -1139,7 +1144,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async getPlan(groupId: number, milestoneId: string) {
     const [row] = await this.sql<PlanRow[]>`
-      select updated_at::text as version, goal, items, status, override_reason, committed_at from plans
+      select updated_at::text as version, goal, items, sorting, status, override_reason, committed_at
+      from plans
       where group_id = ${groupId} and milestone_id = ${milestoneId}`;
     return row ? fromPlanRow(row) : null;
   }
@@ -1147,16 +1153,17 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[] },
+    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
     by: number,
   ) {
     const [row] = await this.sql<PlanRow[]>`
-      insert into plans (group_id, milestone_id, goal, items, updated_by)
-      values (${groupId}, ${milestoneId}, ${plan.goal}, ${this.sql.json(plan.items as never)}, ${by})
+      insert into plans (group_id, milestone_id, goal, items, sorting, updated_by)
+      values (${groupId}, ${milestoneId}, ${plan.goal}, ${this.sql.json(plan.items as never)},
+        ${this.sql.json((plan.sorting ?? []) as never)}, ${by})
       on conflict (group_id, milestone_id) do update set goal = excluded.goal,
-        items = excluded.items, status = 'draft', override_reason = null, committed_by = null,
+        items = excluded.items, sorting = excluded.sorting, status = 'draft', override_reason = null, committed_by = null,
         committed_at = null, updated_by = excluded.updated_by, updated_at = now()
-      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
+      returning updated_at::text as version, goal, items, sorting, status, override_reason, committed_at`;
     return fromPlanRow(row as PlanRow);
   }
 
@@ -1169,10 +1176,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
   ) {
     const [row] = await this.sql<PlanRow[]>`
       update plans set status = 'committed', override_reason = ${overrideReason},
-        committed_by = ${by}, committed_at = now()
+        committed_by = ${by}, committed_at = now(),
+        -- Written: GitLab's labels say where each issue is now (#335).
+        sorting = '[]'
       where group_id = ${groupId} and milestone_id = ${milestoneId}
         and updated_at::text = ${version}
-      returning updated_at::text as version, goal, items, status, override_reason, committed_at`;
+      returning updated_at::text as version, goal, items, sorting, status, override_reason, committed_at`;
     return row ? fromPlanRow(row) : null;
   }
 
@@ -2307,12 +2316,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[] },
+    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
   ) {
     const saved: StoredPlan = {
       version: String(++this.#planVersion),
       goal: plan.goal,
       items: structuredClone(plan.items),
+      sorting: structuredClone(plan.sorting ?? []),
       status: "draft",
       overrideReason: null,
       committedAt: null,
@@ -2333,6 +2343,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       status: "committed",
       overrideReason,
       committedAt: new Date().toISOString(),
+      // Written: GitLab's labels say where each issue is now (#335).
+      sorting: [],
     });
     return structuredClone(p);
   }

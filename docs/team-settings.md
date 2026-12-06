@@ -28,5 +28,8 @@ from a signed-in browser, never from an API token.
 | GitLab & about      | The GitLab instance, its edition and version, and what each edition adds.                                                                                                                                                                                                                                                                                                                                         |
 
 Each person also sets their own working pattern in Availability, and adds time off in the Calendar.
+Sorting into the backlog (Sprints, optional, #335): a backlog label, a blocked label, and the
+labels a new issue has before it's sorted. With a backlog label set, Planning lists unsorted
+issues on their own, and sorting them writes these labels with the plan.
 A change to a working pattern applies from a date (today by default), so past sprints keep the
 pattern they had; choose "from the start" only to correct a mistake.

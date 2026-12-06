@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isSpike, type PlanTicket, planChanges, planChecks } from "./planning.js";
+import {
+  isSpike,
+  type PlanTicket,
+  placeOf,
+  planChanges,
+  planChecks,
+  planTicket,
+  sortingSettingsProblem,
+  sortLabelChange,
+} from "./planning.js";
 
 const H = 3600;
 const t = (ref: string, over: Partial<PlanTicket> = {}): PlanTicket => ({
@@ -145,5 +154,138 @@ describe("planning advice", () => {
     expect(isSpike(t("a#2", { title: "Spike: options" }))).toBe(true);
     expect(isSpike(t("a#3", { type: "Spike" }))).toBe(true);
     expect(isSpike(t("a#4", { title: "Spiked drinks policy" }))).toBe(false);
+  });
+});
+
+describe("sorting issues into the backlog (#335)", () => {
+  it("refuses sorting labels that contradict each other, or Health", () => {
+    const blocked = ["status::blocked", "blocked"];
+    const ok = {
+      backlogLabel: "status::In Refinement",
+      unsortedLabels: ["status::New"],
+      blockedLabel: "status::Blocked",
+    };
+    expect(sortingSettingsProblem(ok, blocked)).toBeNull();
+    expect(
+      sortingSettingsProblem({ ...ok, unsortedLabels: ["status::in refinement"] }, blocked),
+    ).toMatch(/not sorted/);
+    expect(sortingSettingsProblem({ ...ok, backlogLabel: "Blocked" }, blocked)).toMatch(/blocked/);
+    expect(sortingSettingsProblem({ ...ok, blockedLabel: "on-hold" }, blocked)).toMatch(
+      /Add on-hold/,
+    );
+  });
+  it("puts sprint and carried-over tickets in the backlog, labelled or not", () => {
+    const item = {
+      ref: "a#3",
+      workItemId: null,
+      title: "x",
+      webUrl: "",
+      type: "Issue",
+      labels: [] as string[],
+      state: "open" as const,
+      assignees: [],
+      startDate: null,
+      dueDate: null,
+      timeEstimate: 0,
+      timeSpent: 0,
+      closedAt: null,
+      iid: 3,
+      projectPath: "a",
+    };
+    expect(planTicket(item as never, true, false, [], S).place).toBe("backlog");
+    expect(planTicket(item as never, false, true, [], S).place).toBe("backlog");
+    expect(planTicket(item as never, false, false, [], S).place).toBe("unsorted");
+    expect(planTicket({ ...item, labels: ["blocked"] } as never, true, false, [], S).place).toBe(
+      "blocked",
+    );
+  });
+
+  const S = {
+    backlog: "status::In Refinement",
+    blocked: "status::Blocked",
+    blockedAll: ["status::blocked", "blocked"],
+    unsorted: ["status::New"],
+    sorted: ["status::ready", "status::in progress"],
+  };
+  it("places an issue by its labels", () => {
+    expect(placeOf([], S)).toBe("unsorted");
+    expect(placeOf(["status::New", "bug"], S)).toBe("unsorted");
+    expect(placeOf(["status::In Refinement"], S)).toBe("backlog");
+    expect(placeOf(["status::Ready"], S)).toBe("backlog");
+    expect(placeOf(["Blocked"], S)).toBe("blocked");
+    // Not sorting: everything is in the backlog, or blocked.
+    expect(placeOf([], { ...S, backlog: null })).toBe("backlog");
+    expect(placeOf(["blocked"], { ...S, backlog: null })).toBe("blocked");
+  });
+  it("works out the labels to add and take off, in the issue's own spelling", () => {
+    expect(sortLabelChange(["status::New"], "backlog", S)).toEqual({
+      add: ["status::In Refinement"],
+      remove: ["status::New"],
+    });
+    // Ready already: nothing to add.
+    expect(sortLabelChange(["status::Ready"], "backlog", S)).toEqual({ add: [], remove: [] });
+    expect(sortLabelChange(["Blocked", "bug"], "backlog", S)).toEqual({
+      add: ["status::In Refinement"],
+      remove: ["Blocked"],
+    });
+    expect(sortLabelChange(["status::In Refinement"], "blocked", S)).toEqual({
+      add: ["status::Blocked"],
+      remove: [],
+    });
+    expect(sortLabelChange(["status::In Refinement", "blocked"], "unsorted", S)).toEqual({
+      add: ["status::New"],
+      remove: ["blocked", "status::In Refinement"],
+    });
+    // Back to Unsorted takes off what sorted it, Ready included, so GitLab agrees (review).
+    expect(sortLabelChange(["status::Ready"], "unsorted", S)).toEqual({
+      add: ["status::New"],
+      remove: ["status::Ready"],
+    });
+    // Nothing to add for Blocked without a blocked label: the move can't be shown.
+    expect(sortLabelChange([], "blocked", { ...S, blocked: null })).toEqual({
+      add: [],
+      remove: [],
+    });
+  });
+  it("lists sorting as label changes, never for planned tickets", () => {
+    const t = (ref: string, labels: string[]) =>
+      ({
+        ref,
+        workItemId: null,
+        title: ref,
+        webUrl: "",
+        type: "Issue",
+        labels,
+        inSprint: false,
+        carryOver: false,
+        assignees: [],
+        startDate: null,
+        dueDate: null,
+        remaining: 0,
+        ready: false,
+        place: placeOf(labels, S),
+      }) as const;
+    const tickets = new Map([
+      ["a#1", t("a#1", ["status::New"])],
+      ["a#2", t("a#2", [])],
+    ]);
+    const changes = planChanges(
+      [{ ref: "a#2", assignees: [], startDate: null, dueDate: null, dropFirst: false }],
+      tickets,
+      [
+        { ref: "a#1", to: "backlog" },
+        { ref: "a#2", to: "blocked" },
+      ],
+      S,
+    );
+    expect(changes.filter((c) => c.kind === "label")).toEqual([
+      {
+        ref: "a#1",
+        title: "a#1",
+        kind: "label",
+        from: "Unsorted (status::New)",
+        to: "Backlog (status::In Refinement)",
+      },
+    ]);
   });
 });

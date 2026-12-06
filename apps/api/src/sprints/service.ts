@@ -97,6 +97,11 @@ export class SprintService {
     return this.source.updateWorkItem(...args);
   }
 
+  /** Adds and takes off an issue's labels (#335). */
+  changeLabels(...args: Parameters<GitLabSprintSource["changeLabels"]>) {
+    return this.source.changeLabels(...args);
+  }
+
   /** Writes a milestone's description (needs the api scope). */
   setMilestoneDescription(...args: Parameters<GitLabSprintSource["setMilestoneDescription"]>) {
     return this.source.setMilestoneDescription(...args);
