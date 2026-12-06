@@ -48,7 +48,10 @@ whether people's names are sent; by default they're replaced (Person A, Person B
   to three short questions first, with choices where it can, and suggests only once they're
   answered. Each suggestion says the goal as an outcome, why it matters, how you'll know it's met,
   and which tickets serve it. The check rates a goal on one focus, an outcome, clear when met,
-  achievable, flexible and aligned, with a clearer wording if it helps.
+  achievable, flexible and aligned, with a clearer wording if it helps. The same switch gives
+  **Check with assistance** under Settings → Sprints → Product goal (#263): only the goal is sent,
+  and it's rated on an outcome not a feature list, one goal, measurable, months of work, and
+  guiding sprint goals, with a clearer wording that fills the field (saved only with Save).
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and
   for amber or red what the ask doesn't say yet. A suggestion that changes any reference
   (`#12`, `!34`) or mention (`@name`) is dropped.

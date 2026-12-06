@@ -8584,6 +8584,74 @@
           "answer"
         ]
       },
+      "ProductGoalCheck": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "outcome",
+                    "single_focus",
+                    "measurable",
+                    "horizon",
+                    "guides"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Why, in a sentence"
+                }
+              },
+              "required": [
+                "id",
+                "ok",
+                "note"
+              ]
+            }
+          },
+          "summary": {
+            "type": "string"
+          },
+          "rewrite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A clearer product goal, if it would help; never saved"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "criteria",
+          "summary",
+          "rewrite",
+          "sent"
+        ]
+      },
+      "ProductGoalCheckInput": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      },
       "Tidy": {
         "type": "object",
         "properties": {
@@ -19858,6 +19926,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GoalCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/product-goal/check": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Check a product goal (#263): an outcome, one goal, measurable, months away, guiding sprint goals (LLM); nothing is saved",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductGoalCheckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The check, and a rewrite if it helps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductGoalCheck"
                 }
               }
             }
