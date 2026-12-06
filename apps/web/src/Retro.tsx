@@ -377,6 +377,7 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
       <RetroHelp
         group={group}
         retro={s.retro.id}
+        assist={assist}
         onAdd={(column, text) =>
           act("POST", "/cards", { column, text, named: !s.retro.hideAuthors })
         }
@@ -486,35 +487,43 @@ function NewCard({
   const [refined, setRefined] = useState<RetroCardRefine | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Each edit or add starts over: an answer for older words is dropped when it comes (#277).
+  const asked = useRef(0);
   const canRefine = Boolean(assist?.available && assist.retros);
+  const startOver = () => {
+    asked.current++;
+    setRefined(null);
+    setError(null);
+    setBusy(false);
+  };
   const refine = async () => {
+    const n = ++asked.current;
     setBusy(true);
     setError(null);
     try {
-      setRefined(
-        RetroCardRefineSchema.parse(
-          await send("POST", `/api/v1/assist/retro/card?group=${encodeURIComponent(group)}`, {
-            column,
-            text: text.trim(),
-          }),
-        ),
+      const v = RetroCardRefineSchema.parse(
+        await send("POST", `/api/v1/assist/retro/card?group=${encodeURIComponent(group)}`, {
+          column,
+          text: text.trim(),
+        }),
       );
+      if (n === asked.current) setRefined(v);
     } catch (err) {
-      setError((err as Error).message);
+      if (n === asked.current) setError((err as Error).message);
     } finally {
-      setBusy(false);
+      if (n === asked.current) setBusy(false);
     }
   };
   return (
     <div className="flex flex-col gap-2">
       <form
-        className="flex items-end gap-1 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+        className="flex flex-wrap items-end justify-end gap-1 [&_textarea]:min-h-11 [&_textarea]:basis-40 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
           if (await onAdd(text.trim())) {
             setText("");
-            setRefined(null);
+            startOver();
           }
         }}
       >
@@ -529,7 +538,7 @@ function NewCard({
           onChange={(e) => {
             setText(e.target.value);
             // A suggestion is for the words it was made from.
-            setRefined(null);
+            startOver();
           }}
         />
         {canRefine && (

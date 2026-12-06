@@ -3969,7 +3969,14 @@ describe("ritual assistance (#145)", () => {
     expect((await refine(note)).status).toBe(502);
     reply = '{"text":""}';
     expect((await refine(note)).status).toBe(502);
+    // Longer than a card can be: an error, never cut short.
+    reply = JSON.stringify({ text: `core#5 @jordan ${"x".repeat(520)}` });
+    expect((await refine(note)).status).toBe(502);
     expect((await refine({ column: "change", text: "" })).status).toBe(400);
+    // A mention in another case still counts as kept (usernames ignore case).
+    reply = '{"text":"Reviews of core#5 waited on @jordan."}';
+    const cased = await refine({ column: "change", text: "core#5 review slow @Jordan" });
+    expect(cased.status).toBe(200);
   });
 
   it("drafts a person's own retro notes from their sprint, for them alone (#237)", async () => {

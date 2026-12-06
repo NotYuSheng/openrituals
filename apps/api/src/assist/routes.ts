@@ -9,7 +9,7 @@ import {
   type GoalOption,
   GoalOptionsSchema,
   type GoalQuestion,
-  keptTokens,
+  keepsTokens,
   MilestonesResponseSchema,
   type PlanningResponse,
   PlanningResponseSchema,
@@ -812,9 +812,12 @@ export function registerAssistRoutes(
           typeof answer.blockers === "string" ? names.show(answer.blockers.trim()) : input.blockers,
       };
       // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
-      const before = keptTokens(`${input.done} ${input.next} ${input.blockers}`);
-      const after = keptTokens(`${out.done} ${out.next} ${out.blockers}`);
-      if (before.join(" ") !== after.join(" ")) {
+      if (
+        !keepsTokens(
+          `${input.done} ${input.next} ${input.blockers}`,
+          `${out.done} ${out.next} ${out.blockers}`,
+        )
+      ) {
         throw new AssistFailure(
           502,
           "model_failed",
@@ -849,13 +852,20 @@ export function registerAssistRoutes(
         `${sent}\n\nReply as JSON: {"text":"the card"}`,
         "text",
       )) as { text?: unknown };
-      const text =
-        typeof answer.text === "string" ? names.show(answer.text.trim()).slice(0, 500) : "";
+      const text = typeof answer.text === "string" ? names.show(answer.text.trim()) : "";
       if (!text) {
         throw new AssistFailure(502, "model_failed", "The model gave no card; try again");
       }
-      // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
-      if (keptTokens(input.text).join(" ") !== keptTokens(text).join(" ")) {
+      // Never cut short: a card is at most 500 characters, as when it's added.
+      if (text.length > 500) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model's card was longer than 500 characters; try again",
+        );
+      }
+      // Every reference and mention kept, and nothing new: otherwise no suggestion.
+      if (!keepsTokens(input.text, text)) {
         throw new AssistFailure(
           502,
           "model_failed",
