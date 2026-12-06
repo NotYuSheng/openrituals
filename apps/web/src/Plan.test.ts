@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { move, nextSprint } from "./Plan.js";
+import { droppedAssignees, move, nextSprint } from "./Plan.js";
 
 describe("planning helpers", () => {
   it("picks the next sprint to start, else the one running now", () => {
@@ -71,5 +71,22 @@ describe("planning texts", () => {
     expect(sprintText({ startDate: "2026-12-14", dueDate: "2027-01-08" }, 13)).toBe(
       "Mon 14 Dec – Fri 8 Jan · 4 weeks · 13 working days after public holidays",
     );
+  });
+});
+
+describe("droppedAssignees (#319)", () => {
+  it("moves one share of a shared ticket, and leaves a drop where it is alone", () => {
+    // One person: to the new one, or nobody.
+    expect(droppedAssignees(["alex"], "alex", "sam")).toEqual(["sam"]);
+    expect(droppedAssignees(["alex"], "alex", null)).toEqual([]);
+    expect(droppedAssignees([], "", "sam")).toEqual(["sam"]);
+    // Dropped back where it was: no change.
+    expect(droppedAssignees(["alex"], "alex", "alex")).toBeNull();
+    expect(droppedAssignees(["alex", "sam"], "alex", "alex")).toBeNull();
+    // Shared: only the dragged column's share moves; already theirs, nothing.
+    expect(droppedAssignees(["alex", "sam"], "alex", "jordan")).toEqual(["sam", "jordan"]);
+    expect(droppedAssignees(["alex", "sam"], "alex", "sam")).toBeNull();
+    // Shared, dropped on nobody's column: kept as it is.
+    expect(droppedAssignees(["alex", "sam"], "alex", null)).toBeNull();
   });
 });

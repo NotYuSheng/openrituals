@@ -44,11 +44,15 @@ export const GoalQuestionSchema = z
   .meta({ id: "GoalQuestion" });
 export type GoalQuestion = z.infer<typeof GoalQuestionSchema>;
 
+/** Longest answer to a goal coach question (#319). */
+export const GOAL_ANSWER_MAX = 2000;
+
 export const GoalAnswerSchema = z
   .object({
     id: z.string().max(40),
     question: z.string().max(300),
-    answer: z.string().trim().min(1).max(500),
+    // Room for some context (#319), not a sentence only.
+    answer: z.string().trim().min(1).max(GOAL_ANSWER_MAX),
   })
   .meta({ id: "GoalAnswer" });
 export type GoalAnswer = z.infer<typeof GoalAnswerSchema>;
