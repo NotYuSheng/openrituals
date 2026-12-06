@@ -60,6 +60,19 @@ export function editBody(t: RefineTicket, d: Draft): Record<string, unknown> {
   return body;
 }
 
+/**
+ * Why the edit can't be sent as is, or null. The dates' order only matters when one of them
+ * changes: dates already out of order in GitLab never block an edit of something else.
+ */
+export function editProblem(body: Record<string, unknown>, d: Draft): string | null {
+  if (body.title === "") return "The title can't be empty.";
+  const dated = "startDate" in body || "dueDate" in body;
+  if (dated && d.startDate && d.dueDate && d.startDate > d.dueDate) {
+    return "The start date is after the due date.";
+  }
+  return null;
+}
+
 /** The choices plus the current value, when the list doesn't hold it. */
 const withCurrent = (list: readonly string[], current: string) =>
   current && !list.includes(current) ? [current, ...list] : list;
@@ -92,6 +105,8 @@ export function RefineEditForm({
   return (
     <form
       aria-label={`Edit ${t.ref}`}
+      // The dates' order is checked by editProblem, and only when one changes.
+      noValidate
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -100,12 +115,9 @@ export function RefineEditForm({
           onCancel();
           return;
         }
-        if (body.title === "") {
-          setError("The title can't be empty.");
-          return;
-        }
-        if (d.startDate && d.dueDate && d.startDate > d.dueDate) {
-          setError("The start date is after the due date.");
+        const problem = editProblem(body, d);
+        if (problem) {
+          setError(problem);
           return;
         }
         setBusy(true);
@@ -183,29 +195,6 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
-        <Field
-          label={
-            t.assignees.length > 1
-              ? `Assignee (first of ${t.assignees.length}; the others stay)`
-              : "Assignee"
-          }
-        >
-          {(id) => (
-            <select
-              id={id}
-              className={SELECT}
-              value={d.assignee}
-              onChange={(e) => set("assignee")(e.target.value)}
-            >
-              <option value="">Nobody</option>
-              {people.map((p) => (
-                <option key={p.username} value={p.username}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
         {/* A merge request has no start or due date. */}
         {!isMr && (
           <Field label="Start date">
@@ -233,6 +222,29 @@ export function RefineEditForm({
             )}
           </Field>
         )}
+        <Field
+          label={
+            t.assignees.length > 1
+              ? `Assignee (first of ${t.assignees.length}; the others stay)`
+              : "Assignee"
+          }
+        >
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={d.assignee}
+              onChange={(e) => set("assignee")(e.target.value)}
+            >
+              <option value="">Nobody</option>
+              {people.map((p) => (
+                <option key={p.username} value={p.username}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">

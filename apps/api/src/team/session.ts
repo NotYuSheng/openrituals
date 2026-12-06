@@ -313,7 +313,7 @@ const refineNewRoute = createRoute({
 
 class Refusal extends Error {
   constructor(
-    readonly status: 400 | 403 | 404,
+    readonly status: 400 | 403 | 404 | 502,
     readonly error: string,
     message: string,
   ) {
@@ -800,11 +800,18 @@ export function registerSessionRoutes(
     return (await res.json()) as GitLabIssue;
   }
 
-  /** An issue's start date (#355), or null: unset, a merge request, or unreadable. */
-  const startOf = async (d: Ready, session: Session, ref: string) =>
+  /**
+   * An issue's start date (#355): null when unset or a merge request, undefined when it
+   * couldn't be read.
+   */
+  const startOf = async (
+    d: Ready,
+    session: Session,
+    ref: string,
+  ): Promise<string | null | undefined> =>
     ref.includes("!")
       ? null
-      : ((await d.sprints.startDates(session, [ref]).catch(() => null))?.get(ref) ?? null);
+      : (await d.sprints.startDates(session, [ref]).catch(() => undefined))?.get(ref);
 
   /** A ticket as refinement shows it, checked against what the team counts as ready. */
   const refineTicket = (
@@ -1135,7 +1142,7 @@ export function registerSessionRoutes(
                 toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
             ),
           ),
-          startDate: await startOf(ctx.d, session, body.ref),
+          startDate: (await startOf(ctx.d, session, body.ref)) ?? null,
         },
         200,
       );
@@ -1192,6 +1199,14 @@ export function registerSessionRoutes(
       if (body.dueDate !== undefined || body.startDate !== undefined) {
         const startDate =
           body.startDate !== undefined ? body.startDate : await startOf(d, session, body.ref);
+        // Unknown, the order can't be checked: nothing is written rather than risk it.
+        if (startDate === undefined) {
+          throw new Refusal(
+            502,
+            "gitlab_unavailable",
+            `${body.ref}'s start date couldn't be read from GitLab; try again`,
+          );
+        }
         const dueDate = body.dueDate !== undefined ? body.dueDate : (now.due_date ?? null);
         if (startDate && dueDate && startDate > dueDate) {
           throw new Refusal(400, "invalid_request", "The start date is after the due date");
@@ -1301,7 +1316,8 @@ export function registerSessionRoutes(
                 toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
             ),
           ),
-          startDate: await startOf(d, session, body.ref),
+          // Unread after the write: the dates as written, else unknown.
+          startDate: (await startOf(d, session, body.ref)) ?? dates?.startDate ?? null,
         },
         200,
       );

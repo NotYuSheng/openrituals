@@ -380,9 +380,11 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
       truncated: planning.backlogCut,
     }),
-    // Issues' start dates (#355), by ref; one that isn't set is null.
+    // Issues' start dates (#355), by ref; one that isn't set is null, "?" one unreadable.
     startDates: async (_s: Session, refs: string[]) =>
-      new Map(refs.map((r) => [r, planning.starts[r] ?? null])),
+      new Map(
+        refs.filter((r) => planning.starts[r] !== "?").map((r) => [r, planning.starts[r] ?? null]),
+      ),
     workItemsByRef: async (_s: Session, refs: string[]) =>
       backlog.filter((b) => refs.includes(b.ref)).map((b) => ({ ...b })),
     setMilestoneDescription: async (_s: Session, _m: unknown, update: (d: string) => string) => {
@@ -6738,6 +6740,12 @@ describe("sprint session API", () => {
     expect((await edit({ startDate: "2026-12-10" })).status).toBe(400);
     planning.starts["my-team/core#2"] = "2026-12-05";
     expect((await edit({ dueDate: "2026-12-04" })).status).toBe(400);
+    // GitLab's start date unreadable: a due date isn't written unchecked.
+    planning.starts["my-team/core#2"] = "?";
+    const unread = await edit({ dueDate: "2026-12-04" });
+    expect(unread.status).toBe(502);
+    expect((await unread.json()).message).toContain("couldn't be read");
+    planning.starts["my-team/core#2"] = "2026-12-05";
     expect(writes.length).toBe(wrote);
     expect(gl.state.labelPuts.length).toBe(puts);
 

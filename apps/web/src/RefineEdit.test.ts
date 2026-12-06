@@ -1,6 +1,6 @@
 import type { RefineTicket } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { editBody, estimateDays } from "./RefineEdit.js";
+import { editBody, editProblem, estimateDays } from "./RefineEdit.js";
 
 const t: RefineTicket = {
   ref: "my-team/core#5",
@@ -52,6 +52,17 @@ describe("refinement edits (#349)", () => {
     expect(editBody(t, { ...same, startDate: "2026-12-03" })).toEqual({ startDate: "2026-12-03" });
     expect(editBody(t, { ...same, startDate: "" })).toEqual({ startDate: null });
     expect(editBody({ ...t, startDate: null }, { ...same, startDate: "" })).toEqual({});
+  });
+
+  it("checks the dates' order only when a date changes (#355)", () => {
+    const wrong = { ...same, startDate: "2026-12-10", dueDate: "2026-12-05" };
+    expect(editProblem({ startDate: "2026-12-10" }, wrong)).toBe(
+      "The start date is after the due date.",
+    );
+    expect(editProblem({ dueDate: "2026-12-05" }, wrong)).not.toBeNull();
+    // Already out of order in GitLab, and only the title changes: sent.
+    expect(editProblem({ title: "Export CSV" }, wrong)).toBeNull();
+    expect(editProblem({ title: "" }, same)).toBe("The title can't be empty.");
   });
 
   it("never sends a description it only saw part of", () => {

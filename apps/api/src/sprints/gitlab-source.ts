@@ -308,8 +308,10 @@ export class GitLabSprintSource {
   }
 
   /**
-   * Issues' start dates by ref (#355): one query per project, 100 IIDs at a time. Merge
-   * requests have none and are left out; a project that can't be read is left out too.
+   * Issues' start dates by ref (#355): one query per project, 100 IIDs at a time, a few
+   * queries at once (read as the person, so their rate limit applies). Merge requests have
+   * none; they, and issues in a project that can't be read, are left out, so a missing ref
+   * means unknown, not unset.
    */
   async startDates(session: Session, refs: readonly string[]): Promise<Map<string, string | null>> {
     const byProject = new Map<string, string[]>();
@@ -325,23 +327,22 @@ export class GitLabSprintSource {
         iids: iids.slice(i * 100, i * 100 + 100),
       })),
     );
-    await Promise.all(
-      reads.map(async ({ project, iids }) => {
-        try {
-          const data = await graphql<{
-            project: {
-              workItems: { nodes: { iid: string; widgets: Widget[] }[] };
-            } | null;
-          }>(this.client, session, START_DATES, { project, iids });
-          for (const n of data.project?.workItems.nodes ?? []) {
-            const w = n.widgets.find((x) => x.type === "START_AND_DUE_DATE");
-            out.set(`${project}#${n.iid}`, w?.startDate ?? null);
-          }
-        } catch (err) {
-          if (!(err instanceof GitLabError)) throw err;
+    const read = async ({ project, iids }: { project: string; iids: string[] }) => {
+      try {
+        const data = await graphql<{
+          project: {
+            workItems: { nodes: { iid: string; widgets: Widget[] }[] };
+          } | null;
+        }>(this.client, session, START_DATES, { project, iids });
+        for (const n of data.project?.workItems.nodes ?? []) {
+          const w = n.widgets.find((x) => x.type === "START_AND_DUE_DATE");
+          out.set(`${project}#${n.iid}`, w?.startDate ?? null);
         }
-      }),
-    );
+      } catch (err) {
+        if (!(err instanceof GitLabError)) throw err;
+      }
+    };
+    for (let i = 0; i < reads.length; i += 8) await Promise.all(reads.slice(i, i + 8).map(read));
     return out;
   }
 
