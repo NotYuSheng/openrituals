@@ -28,7 +28,7 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
   numbers, roadmap impact) and stakeholders invited or a summary planned; the backlog refined
   (background, acceptance criteria, priority, in order); a draft sprint goal (Planning sets it)
   checked against the product goal; capacity looked over. See [Roles and the order of
-  things](roles.md) for who does what, and in what order.
+things](roles.md) for who does what, and in what order.
 
 ```{image} ../screenshots/guide-prep.png
 :alt: Today's checklist to get ready for the retro, with each item linking to where it's done
