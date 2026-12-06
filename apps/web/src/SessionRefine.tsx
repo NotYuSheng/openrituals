@@ -103,6 +103,7 @@ export function RefinePanel({
   };
 
   const readyCount = r?.tickets.filter((t) => t.ready).length ?? 0;
+  const backlogCount = r?.tickets.filter((t) => t.inBacklog).length ?? 0;
   return (
     <section
       aria-labelledby={`${id}-h`}
@@ -129,7 +130,8 @@ export function RefinePanel({
       {!r && !error && !wanted && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm text-muted-foreground">
-            Checks the tickets proposed for the next sprint, and those flagged in the review.
+            Checks the tickets proposed for the next sprint, those flagged in the review, and (when
+            your team sorts issues) the ones in the backlog.
           </p>
           <Button variant="outline" className="min-h-11" onClick={load}>
             Check the tickets
@@ -143,11 +145,14 @@ export function RefinePanel({
         <>
           <p className="text-sm text-ink-2">
             {r.next
-              ? `Proposed for ${r.next.title}${r.order === "plan" ? ", in its plan's order" : ""}, then those flagged in the review. ${readyCount} of ${r.tickets.length} ready.`
-              : "No next sprint yet: create its milestone to see what's proposed. Flagged tickets show here meanwhile."}
+              ? `Proposed for ${r.next.title}${r.order === "plan" ? ", in its plan's order" : ""}, then those flagged in the review${backlogCount ? ", then the backlog's" : ""}. ${readyCount} of ${r.tickets.length} ready.`
+              : `No next sprint yet: create its milestone to see what's proposed. Flagged tickets${backlogCount ? " and the backlog's" : ""} show here meanwhile.`}
           </p>
           {r.tickets.length === 0 && (
-            <p className="text-sm text-muted-foreground">Nothing proposed or flagged yet.</p>
+            <p className="text-sm text-muted-foreground">
+              Nothing proposed, flagged or in the backlog yet. Planning sorts issues into the
+              backlog when your team has a backlog label (Settings → Sprints).
+            </p>
           )}
           <ul className="flex flex-col gap-2">
             {r.tickets.map((t) => (
@@ -173,6 +178,7 @@ export function RefinePanel({
               Only the first 50 proposed are checked; refine the rest in GitLab.
             </p>
           )}
+          {r.backlogNote && <p className="text-sm text-muted-foreground">{r.backlogNote}</p>}
           {r.lead && !present && !r.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}
@@ -222,7 +228,13 @@ function RefineRow({
             flagged in review
           </span>
         )}
-        {!t.proposed && (
+        {/* In the backlog to refine (#339), rather than proposed for the next sprint. */}
+        {!t.proposed && t.inBacklog && (
+          <span className="rounded bg-accent px-1.5 text-xs text-accent-foreground">
+            in the backlog
+          </span>
+        )}
+        {!t.proposed && !t.inBacklog && (
           <span className="rounded bg-muted px-1.5 text-xs text-ink-2">not proposed</span>
         )}
         <span

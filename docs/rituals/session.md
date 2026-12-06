@@ -101,7 +101,8 @@ with owners.
 **3. Backlog refinement (~20 min).**
 
 The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
-order, or its milestone's tickets) and those flagged in the review, and says plainly what each
+order, or its milestone's tickets), those flagged in the review, and (when your team sorts issues
+into the backlog, #339) the backlog's issues, and says plainly what each
 still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
 priority. What counts as ready is the team's (Settings → Sprints → Ready for a sprint).
 
