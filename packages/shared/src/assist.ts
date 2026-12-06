@@ -192,6 +192,19 @@ export const TidySchema = z
   .meta({ id: "Tidy" });
 export type Tidy = z.infer<typeof TidySchema>;
 
+/**
+ * The same references and mentions in both texts. GitLab usernames ignore case, and a mention
+ * comes back from hidden names in the username's own case, so "@Jordan" and "@jordan" match.
+ */
+export function keepsTokens(before: string, after: string): boolean {
+  const key = (t: string) =>
+    keptTokens(t)
+      .map((x) => x.toLowerCase())
+      .sort()
+      .join(" ");
+  return key(before) === key(after);
+}
+
 /** References and mentions in text (#12, !34, core#5, @name), which tidying must keep as written. */
 export function keptTokens(text: string): string[] {
   // A mention's dots must sit between name parts: "@sam." at a sentence's end is "@sam".
@@ -272,6 +285,22 @@ export const RetroNotesSchema = z
   })
   .meta({ id: "RetroNotes" });
 export type RetroNotes = z.infer<typeof RetroNotesSchema>;
+
+/** A retro card to refine (#277): its text and the column it's for. */
+export const RetroCardRefineInputSchema = z
+  .object({
+    column: z.enum(["keep", "change", "try"]),
+    text: z.string().trim().min(1).max(500),
+  })
+  .meta({ id: "RetroCardRefineInput" });
+
+export const RetroCardRefineSchema = z
+  .object({
+    text: z.string().meta({ description: "A clearer card, at most 500 characters; not added" }),
+    sent: Sent,
+  })
+  .meta({ id: "RetroCardRefine" });
+export type RetroCardRefine = z.infer<typeof RetroCardRefineSchema>;
 
 /** Without assistance (#237): a nudge per column, for people new to writing retro notes. */
 export const RETRO_PROMPTS = {

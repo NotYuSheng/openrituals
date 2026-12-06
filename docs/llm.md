@@ -52,6 +52,11 @@ whether people's names are sent; by default they're replaced (Person A, Person B
   **Check with assistance** under Settings → Sprints → Product goal (#263): only the goal is sent,
   and it's rated on an outcome not a feature list, one goal, measurable, months of work, and
   guiding sprint goals, with a clearer wording that fills the field (saved only with Save).
+- **Retros:** with the retro switch on, **Refine** (the sparkles icon beside a new card's add
+  icon) suggests a clearer card from what you typed (#277): one point, what happened and its
+  effect, blameless, nothing added. Only the card's text and its column are sent; use it or keep
+  yours, and it's added only when you add it. A suggestion that changes a reference or mention
+  is dropped. The same switch gives **Help me write my retro notes** (#237).
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and
   for amber or red what the ask doesn't say yet. A suggestion that changes any reference
   (`#12`, `!34`) or mention (`@name`) is dropped.

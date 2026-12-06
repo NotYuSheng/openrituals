@@ -12,18 +12,21 @@ export function IconAction({
   onClick,
   disabled,
   editFor,
+  type = "button",
 }: {
   icon: LucideIcon;
   label: string;
-  onClick: () => void;
+  onClick?: () => void;
   disabled?: boolean;
+  /** "submit" for a form's own action (#277), e.g. adding a retro card. */
+  type?: "button" | "submit";
   /** Marks an Edit button, so focus can come back to it when editing ends. */
   editFor?: string;
 }) {
   return (
     <span className="group relative inline-flex">
       <Button
-        type="button"
+        type={type}
         variant="ghost"
         size="sm"
         className="h-auto min-h-11 min-w-11 rounded-full px-2.5 text-muted-foreground"

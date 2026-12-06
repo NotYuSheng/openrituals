@@ -3945,6 +3945,40 @@ describe("ritual assistance (#145)", () => {
     expect((await tidy({ done: "x" })).status).toBe(502);
   });
 
+  it("refines a retro card from its text alone, keeping references and mentions (#277)", async () => {
+    let reply = '{"text":"Reviews of core#5 waited two days on @jordan, so the parser slipped."}';
+    const model = fake(() => reply);
+    const { as } = await setup({ llm: model.llm });
+    const refine = (body: Record<string, unknown>) =>
+      as("sam").send("POST", "/api/v1/assist/retro/card?group=my-team", body);
+    const note = { column: "change", text: "core#5 review slow @jordan parser late" };
+    // Off until the team turns it on for retros.
+    expect((await refine(note)).status).toBe(403);
+    await on(as, { retros: true });
+    const ok = await refine(note);
+    expect(ok.status).toBe(200);
+    const body = await ok.json();
+    expect(body.text).toBe("Reviews of core#5 waited two days on @jordan, so the parser slipped.");
+    // Only the note and what its column is for; names aliased by default.
+    expect(body.sent).toContain("Change: something that went badly");
+    expect(body.sent).toContain("core#5");
+    expect(body.sent).not.toContain("@jordan");
+    expect(model.sent.at(-1)).toContain("blameless");
+    // A changed reference: dropped. An empty or unreadable answer: an error.
+    reply = '{"text":"Reviews of core#6 were slow."}';
+    expect((await refine(note)).status).toBe(502);
+    reply = '{"text":""}';
+    expect((await refine(note)).status).toBe(502);
+    // Longer than a card can be: an error, never cut short.
+    reply = JSON.stringify({ text: `core#5 @jordan ${"x".repeat(520)}` });
+    expect((await refine(note)).status).toBe(502);
+    expect((await refine({ column: "change", text: "" })).status).toBe(400);
+    // A mention in another case still counts as kept (usernames ignore case).
+    reply = '{"text":"Reviews of core#5 waited on @jordan."}';
+    const cased = await refine({ column: "change", text: "core#5 review slow @Jordan" });
+    expect(cased.status).toBe(200);
+  });
+
   it("drafts a person's own retro notes from their sprint, for them alone (#237)", async () => {
     const reply =
       '{"keep":["Shipped core#1 with Person 2\'s review"],"change":["Waited on review"],"try":[]}';

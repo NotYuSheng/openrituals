@@ -1,4 +1,5 @@
 import {
+  type AssistStatus,
   COLUMN_NAMES,
   RETRO_COLUMNS,
   RETRO_PROMPTS,
@@ -10,7 +11,7 @@ import { Sparkles } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { SentToModel, useAssist } from "./Assist.js";
+import { SentToModel } from "./Assist.js";
 import { send } from "./api.js";
 
 type Draft = { id: string; column: RetroColumn; text: string };
@@ -23,15 +24,17 @@ type Draft = { id: string; column: RetroColumn; text: string };
 export function RetroHelp({
   group,
   retro,
+  assist,
   onAdd,
 }: {
   group: string;
   retro: string;
+  /** The team's assistance, fetched once for the Write phase (#277). */
+  assist: AssistStatus | null;
   /** Adds a card as the person; true when it was added. */
   onAdd: (column: RetroColumn, text: string) => Promise<boolean>;
 }) {
   const id = useId();
-  const assist = useAssist(group);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
