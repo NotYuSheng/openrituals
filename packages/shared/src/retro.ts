@@ -509,6 +509,12 @@ export function phaseGuide(phase: RetroPhase, voting: RetroVoting = "dots") {
       minutes: PHASE_GUIDE.vote.minutes === null ? null : 15,
     };
   }
+  if (phase === "write") {
+    return {
+      ...PHASE_GUIDE.write,
+      lead: "Start the timer; move to Decide when people have written what they want to.",
+    };
+  }
   if (phase === "actions") {
     return {
       ...PHASE_GUIDE.actions,

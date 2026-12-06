@@ -828,7 +828,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                         </button>
                       </>
                     )}
-                    {s.lead && voting && (
+                    {s.lead && grouping && (
                       <GroupWith
                         card={head}
                         options={s.cards.filter((c) => !c.groupedUnder && c.id !== head.id)}

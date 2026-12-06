@@ -287,8 +287,12 @@ export class PgRetroStore implements RetroStore {
         text = coalesce(${change.text ?? null}, text),
         grouped_under = case when ${change.groupedUnder !== undefined}
           then ${change.groupedUnder ?? null}::uuid else grouped_under end,
-        decision = case when ${change.decision !== undefined}
-          then ${change.decision ?? null} else decision end
+        -- Never a decision on a grouped card, even if another request just grouped it (#345).
+        decision = case
+          when (case when ${change.groupedUnder !== undefined}
+            then ${change.groupedUnder ?? null}::uuid else grouped_under end) is not null then null
+          when ${change.decision !== undefined} then ${change.decision ?? null}
+          else decision end
       where id = ${cardId}::uuid and retro_id = ${retroId}::uuid`;
     return res.count > 0;
   }
@@ -532,6 +536,7 @@ export class MemoryRetroStore implements RetroStore {
     if (change.text !== undefined) c.text = change.text;
     if (change.groupedUnder !== undefined) c.groupedUnder = change.groupedUnder;
     if (change.decision !== undefined) c.decision = change.decision;
+    if (c.groupedUnder) c.decision = null;
     return true;
   }
   async deleteCard(retroId: string, cardId: string) {
