@@ -1,7 +1,14 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { responsesForMe, unhelpedAsks } from "./StandupResponses.js";
-import { asksFor, currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
+import {
+  asksFor,
+  currentSprint,
+  MARK,
+  offReason,
+  openingSprint,
+  ticketChoices,
+} from "./standupLayout.js";
 import { writesRef } from "./Today.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
@@ -102,6 +109,51 @@ describe("currentSprint", () => {
     expect(currentSprint(list, "2026-11-28")?.title).toBe("Sprint 13");
     expect(currentSprint([m("Undated", null, null)], "2026-11-23")?.title).toBe("Undated");
     expect(currentSprint([], "2026-11-23")).toBeNull();
+    // A longer milestone covering today too: the latest to start (#311).
+    expect(currentSprint([m("Q4", "2026-10-01", "2026-12-31"), ...list], "2026-11-23")?.title).toBe(
+      "Sprint 12",
+    );
+    // Started without a due date: running.
+    expect(
+      currentSprint(
+        [m("Sprint 13", "2026-11-30", "2026-12-11"), m("Sprint 12", "2026-11-16", null)],
+        "2026-11-23",
+      )?.title,
+    ).toBe("Sprint 12");
+  });
+  it("opens pages on the running sprint once the next is created (#311)", () => {
+    // The next sprint created early, active, listed first.
+    const list = [
+      m("Sprint 3", "2026-12-08", "2026-12-31"),
+      m("Sprint 2", "2026-11-11", "2026-12-07"),
+      m("Sprint 1", "2026-10-26", "2026-11-06", "closed"),
+    ];
+    expect(openingSprint(list, "2026-12-06")?.title).toBe("Sprint 2");
+    expect(openingSprint(list, "2026-12-08")?.title).toBe("Sprint 3");
+    // Only closed ones: the first.
+    expect(openingSprint([m("Sprint 1", null, null, "closed")], "2026-12-06")?.title).toBe(
+      "Sprint 1",
+    );
+    expect(openingSprint([], "2026-12-06")).toBeNull();
+    // A quarter milestone also covering today: the sprint, the latest to start.
+    const withQuarter = [m("Q4", "2026-10-01", "2026-12-31"), ...list];
+    expect(openingSprint(withQuarter, "2026-12-06")?.title).toBe("Sprint 2");
+    // Started, no due date: running, not the later sprint.
+    const undated = [m("Sprint 3", "2026-12-08", "2026-12-31"), m("Sprint 2", "2026-11-11", null)];
+    expect(openingSprint(undated, "2026-12-06")?.title).toBe("Sprint 2");
+    // Between sprints: the open one that just ended, not the one yet to start...
+    const gap = [
+      m("Sprint 3", "2026-12-07", "2026-12-18"),
+      m("Sprint 2", "2026-11-23", "2026-12-04"),
+    ];
+    expect(openingSprint(gap, "2026-12-05")?.title).toBe("Sprint 2");
+    expect(openingSprint(gap, "2026-12-06")?.title).toBe("Sprint 2");
+    // ...unless it ended over a week ago.
+    const stale = [
+      m("Sprint 3", "2026-12-20", "2026-12-31"),
+      m("Sprint 2", "2026-11-23", "2026-12-04"),
+    ];
+    expect(openingSprint(stale, "2026-12-15")?.title).toBe("Sprint 3");
   });
 });
 

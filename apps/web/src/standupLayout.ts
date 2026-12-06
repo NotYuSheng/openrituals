@@ -1,5 +1,6 @@
 import {
   type AvailabilityResponse,
+  addDays,
   dayAvailability,
   daysBetween,
   type Lateness,
@@ -56,14 +57,35 @@ export function currentSprint<
   M extends { state: string; startDate: string | null; dueDate: string | null },
 >(milestones: readonly M[], today: string): M | null {
   const active = milestones.filter((m) => m.state === "active");
-  const running = active.find(
-    (m) => m.startDate && m.dueDate && m.startDate <= today && today <= m.dueDate,
-  );
-  if (running) return running;
+  // Started and not yet due (no due date: still running); of those, the latest to start, so a
+  // sprint wins over a quarter or release milestone that also covers today (#311).
+  const running = active
+    .filter((m) => m.startDate && m.startDate <= today && (!m.dueDate || today <= m.dueDate))
+    .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""));
+  if (running[0]) return running[0];
   const upcoming = active
     .filter((m) => m.dueDate && m.dueDate >= today)
     .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
   return upcoming[0] ?? active[0] ?? null;
+}
+
+/**
+ * The sprint a page opens on (#311): the one running today; between sprints, the open one that
+ * ended in the last week; else the soonest upcoming active one; else the first milestone.
+ */
+export function openingSprint<
+  M extends { state: string; startDate: string | null; dueDate: string | null },
+>(milestones: readonly M[], today: string): M | null {
+  const active = milestones.filter((m) => m.state === "active");
+  const running = currentSprint(milestones, today);
+  if (running?.startDate && running.startDate <= today) return running;
+  // Between sprints: the one that just ended (within a week) and is still open, whose review and
+  // retro are coming, rather than one that hasn't started and has nothing to show yet.
+  const weekAgo = addDays(today, -7);
+  const ended = active
+    .filter((m) => m.dueDate && m.dueDate < today && m.dueDate >= weekAgo)
+    .sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? ""));
+  return ended[0] ?? running ?? milestones[0] ?? null;
 }
 
 /** "Mon", for the record's squares (#182). */

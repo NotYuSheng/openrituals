@@ -50,6 +50,7 @@ import {
   shiftWindow,
   windowAtToday,
 } from "./roadmapLayout.js";
+import { openingSprint } from "./standupLayout.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -176,7 +177,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
       .then((value) => {
         if (seq !== milestonesSeq.current) return;
         setMilestones({ kind: "ok", value });
-        const first = value.milestones.find((m) => m.state === "active") ?? value.milestones[0];
+        const first = openingSprint(value.milestones, localToday());
         setMilestone((current) =>
           value.milestones.some((m) => m.id === current) ? current : (first?.id ?? ""),
         );
