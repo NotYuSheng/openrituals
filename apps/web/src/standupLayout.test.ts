@@ -288,6 +288,7 @@ describe("asks for help (#134)", () => {
     marks: [],
     standupDays: [true, true, true, true, true, false, false],
     ownDays: false,
+    works: true,
     late: [],
   });
   const entry = (
@@ -316,6 +317,7 @@ describe("asks for help (#134)", () => {
       gitlabUserId: 3,
       standupDays: [true, true, true, true, true, false, false],
       ownDays: false,
+      works: true,
       nextDay: null,
       ahead: null,
       aheads: [],
@@ -377,6 +379,7 @@ describe("responses to standups (#146)", () => {
       gitlabUserId: 3,
       standupDays: [true, true, true, true, true, false, false],
       ownDays: false,
+      works: true,
       nextDay: null,
       ahead: null,
       aheads: [],
@@ -586,6 +589,7 @@ describe("Team today's roster (#199)", () => {
       marks: [mark],
       standupDays: [true, true, true, true, true, false, false],
       ownDays: false,
+      works: true,
       late: [late],
     });
     const entry = (
@@ -614,6 +618,7 @@ describe("Team today's roster (#199)", () => {
         gitlabUserId: 2,
         standupDays: [true, true, true, true, true, false, false],
         ownDays: false,
+        works: true,
         nextDay: null,
         ahead: null,
         aheads: [],

@@ -1461,6 +1461,10 @@
             "type": "boolean",
             "description": "False for assignees who aren't group members"
           },
+          "counted": {
+            "type": "boolean",
+            "description": "Whether their days count in capacity: false for assignees outside the group, and for people the team keeps out of capacity (#313), whose work still shows"
+          },
           "usualDays": {
             "type": [
               "number",
@@ -1509,6 +1513,7 @@
           "avatarUrl",
           "gitlabUserId",
           "inGroup",
+          "counted",
           "usualDays",
           "availableDays",
           "daysLeft",
@@ -3236,6 +3241,10 @@
             "type": "boolean",
             "description": "False for assignees who aren't group members"
           },
+          "counted": {
+            "type": "boolean",
+            "description": "Whether their days count in capacity: false for assignees outside the group, and for people the team keeps out of capacity (#313), whose work still shows"
+          },
           "usualDays": {
             "type": [
               "number",
@@ -3318,6 +3327,7 @@
           "avatarUrl",
           "gitlabUserId",
           "inGroup",
+          "counted",
           "usualDays",
           "availableDays",
           "daysLeft",
@@ -7305,6 +7315,11 @@
                 "type": "boolean",
                 "description": "Whether you've set your own"
               },
+              "works": {
+                "type": "boolean",
+                "default": true,
+                "description": "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none"
+              },
               "nextDay": {
                 "type": [
                   "string",
@@ -7395,6 +7410,11 @@
                 "ownDays": {
                   "type": "boolean",
                   "description": "Whether they have their own standup days"
+                },
+                "works": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none"
                 },
                 "late": {
                   "type": "array",

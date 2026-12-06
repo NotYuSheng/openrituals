@@ -1029,6 +1029,7 @@ export function registerStandupRoutes(
               ...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId), me.works),
             ],
             ownDays: ownDays.has(me.gitlabUserId),
+            works: me.works,
             nextDay: aheadDays[0] ?? null,
             ahead: aheads[0] ? shown(aheads[0]) : null,
             aheads: aheads.map(shown),
@@ -1043,6 +1044,7 @@ export function registerStandupRoutes(
             marks: marks.get(m.gitlabUserId) ?? [],
             standupDays: [...(standupDays.get(m.gitlabUserId) ?? settings.standup.days)],
             ownDays: ownDays.has(m.gitlabUserId),
+            works: m.works,
             // Against the team's deadline (#183), per day.
             late: (marks.get(m.gitlabUserId) ?? []).map((mark, i) => {
               const date = days[i] ?? "";
@@ -1736,8 +1738,8 @@ async function standupDaysIn(
       availability.store.holidays(paths, own, first, last),
     ]),
   );
-  // Someone not in the team's people (#132) is asked as before.
-  const works = team.members.find((m) => m.gitlabUserId === userId)?.works ?? true;
+  // From everyone, as the feed's `me` is: someone the team hides (#132) too.
+  const works = team.everyone.find((m) => m.gitlabUserId === userId)?.works ?? true;
   const days = standupDaysFor(teamDays, ownDays.get(userId), works);
   const holidaySet = new Set(holidays.map((h) => h.date));
   for (let d = first; d <= last; d = addDays(d, 1)) {

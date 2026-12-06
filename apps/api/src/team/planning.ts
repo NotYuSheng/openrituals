@@ -205,7 +205,8 @@ async function loadPlanning(
   const { startDate: from, dueDate: to } = input.sprint.milestone;
   const byUsername = new Map(input.people.map((p) => [p.username, p]));
   const people = capacity.people
-    .filter((p) => p.inGroup)
+    // Only people whose days count (#313).
+    .filter((p) => p.counted)
     .map((p) => {
       const member = byUsername.get(p.username);
       const pattern = member?.pattern ?? DEFAULT_PATTERN;

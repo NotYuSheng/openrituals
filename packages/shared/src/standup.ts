@@ -168,6 +168,10 @@ export const StandupFeedSchema = z
         .length(7)
         .meta({ description: "Your standup days, Monday first (#133)" }),
       ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
+      works: z.boolean().default(true).meta({
+        description:
+          "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none",
+      }),
       nextDay: z.iso.date().nullable().default(null).meta({
         description:
           "Your next standup day after today (by your standup days, time off and holidays, within two weeks), the first you can write ahead for (#214)",
@@ -198,6 +202,10 @@ export const StandupFeedSchema = z
           description: "Their standup days, Monday first: their own if set, else the team's (#133)",
         }),
         ownDays: z.boolean().meta({ description: "Whether they have their own standup days" }),
+        works: z.boolean().default(true).meta({
+          description:
+            "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none",
+        }),
         late: z
           .array(z.enum(["late", "posted_late"]).nullable())
           .default([])

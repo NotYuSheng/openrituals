@@ -16,7 +16,7 @@ import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
 /** How long after the deadline late notices still go out (not hours later, #183). */
 export const DEADLINE_WINDOW_MINUTES = 30;
 /** A team list older than this isn't trusted: nobody has loaded the team for days. */
-const ROSTER_MAX_AGE_MS = 3 * 86_400_000;
+export const ROSTER_MAX_AGE_MS = 3 * 86_400_000;
 
 const minutes = (hhmm: string) => {
   const [h = 0, m = 0] = hhmm.split(":").map(Number);

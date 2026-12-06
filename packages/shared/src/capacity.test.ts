@@ -130,6 +130,33 @@ describe("sprintCapacity", () => {
     expect(toDays(by.sam?.remaining ?? 0)).toBe(1.875);
   });
 
+  it("lists people whose days aren't counted with their work, without days (#313)", () => {
+    const input = {
+      sprint: { milestone, items: [item(1, { assignees: [who("alex")], timeEstimate: 8 * H })] },
+      people,
+      timeOff: [],
+      holidays: new Set<string>(),
+      today: "2026-11-16",
+    };
+    const all = sprintCapacity(input);
+    const r = sprintCapacity({ ...input, notCounted: ["alex"] });
+    const alex = r.people.find((p) => p.username === "alex");
+    expect(alex).toMatchObject({
+      inGroup: true,
+      counted: false,
+      usualDays: null,
+      availableDays: null,
+      daysLeft: null,
+      estimate: 8 * H,
+    });
+    expect(r.people.find((p) => p.username === "sam")).toMatchObject({ counted: true });
+    // Their days leave the totals; their work stays.
+    const alexDays = all.people.find((p) => p.username === "alex")?.availableDays ?? 0;
+    expect(alexDays).toBeGreaterThan(0);
+    expect(r.totals.availableDays).toBe((all.totals.availableDays ?? 0) - alexDays);
+    expect(r.totals.estimate).toBe(8 * H);
+  });
+
   it("totals the tickets themselves, not rounded shares", () => {
     const r = sprintCapacity({
       sprint: {

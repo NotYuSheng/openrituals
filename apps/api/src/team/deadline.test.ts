@@ -92,6 +92,13 @@ describe("standup deadlines (#183)", () => {
     // Without them, no reminder on Wednesday.
     await store.setStandupDays(5, 2, null, 2);
     expect(await remindStandups(store, push, new Date("2026-11-25T09:05:00Z"))).toBe(0);
+    // A live check wins over the kept roster: "idle", none; a developer now, reminded.
+    expect(
+      await remindStandups(store, push, new Date("2026-11-26T09:05:00Z"), async () => "idle"),
+    ).toBe(0);
+    expect(
+      await remindStandups(store, push, new Date("2026-11-27T09:05:00Z"), async () => "member"),
+    ).toBe(1);
   });
 
   it("does nothing without a deadline", async () => {
