@@ -216,6 +216,8 @@ export interface AvailabilityStore {
   setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
   /** Standups posted in a team from–to, newest first. */
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
+  /** Each person's first standup day in a team (#321): days before it aren't missed. */
+  firstStandups(groupId: number): Promise<Map<number, string>>;
   /** Replies, help and seen on a team's standups from–to (#146), oldest first. */
   standupResponses(groupId: number, from: string, to: string): Promise<StandupResponse[]>;
   /**
@@ -1066,6 +1068,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
       where group_id = ${groupId} and date between ${from}::date and ${to}::date
       order by date desc, updated_at desc`;
     return rows.map(fromStandupRow);
+  }
+
+  async firstStandups(groupId: number) {
+    const rows = await this.sql<{ gitlab_user_id: string; first: string }[]>`
+      select gitlab_user_id, to_char(min(date), 'YYYY-MM-DD') as first from standups
+      where group_id = ${groupId} group by gitlab_user_id`;
+    return new Map(rows.map((r) => [Number(r.gitlab_user_id), r.first]));
   }
 
   async standupResponses(groupId: number, from: string, to: string) {
@@ -2375,6 +2384,15 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .filter((s) => s.groupId === groupId && s.date >= from && s.date <= to)
       .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt))
       .map(({ groupId: _, ...s }) => ({ ...s, tickets: [...s.tickets] }));
+  }
+  async firstStandups(groupId: number) {
+    const out = new Map<number, string>();
+    for (const s of this.#standups.values()) {
+      if (s.groupId !== groupId) continue;
+      const was = out.get(s.gitlabUserId);
+      if (!was || s.date < was) out.set(s.gitlabUserId, s.date);
+    }
+    return out;
   }
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const key = `${groupId}:${s.gitlabUserId}:${s.date}`;

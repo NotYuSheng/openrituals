@@ -39,6 +39,7 @@ import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLay
 import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
+import { StandupHistoryCard } from "./StandupHistory.js";
 import { openingSprint } from "./standupLayout.js";
 import { longDay } from "./Today.js";
 
@@ -325,6 +326,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
             onReport={setReporting}
           />
           <NeedsAttention health={h} />
+          <StandupHistoryCard group={group} milestone={h.milestone.id} />
           <Rules health={h} group={canEdit ? group : null} />
         </>
       )}

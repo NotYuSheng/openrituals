@@ -5,8 +5,10 @@ import {
   clip,
   DEFAULT_PATTERN,
   dayAvailability,
+  daysBetween,
   doesTheWork,
   latenessOf,
+  MAX_RANGE_DAYS,
   type MemberSettings,
   type MergeRequestChoice,
   mentionsIn,
@@ -22,6 +24,7 @@ import {
   StandupDaysChangeSchema,
   StandupEntrySchema,
   StandupFeedSchema,
+  StandupHistorySchema,
   StandupInputSchema,
   StandupPostedSchema,
   StandupReferencesSchema,
@@ -36,6 +39,7 @@ import {
   standupComment,
   standupDaysFor,
   standupDigest,
+  standupHistoryOf,
   standupMarks,
   TeamIntegrationsChangeSchema,
   TeamIntegrationsSchema,
@@ -75,6 +79,34 @@ const feedRoute = createRoute({
   summary: "The team's standups and a five-day posted / missed / off record",
   request: { query: z.object({ group: groupParam, today }) },
   responses: { 200: json(StandupFeedSchema, "Standups"), ...errors },
+});
+
+const historyRoute = createRoute({
+  method: "get",
+  path: "/api/v1/standups/history",
+  tags: ["rituals"],
+  summary: "Each person's standups over a sprint or dates: expected, posted, late, missed (#321)",
+  description:
+    "For a sprint (`milestone`, its dates) or `from`/`to` (at most 186 days). Each day is judged with that day's working pattern, time off and holidays, and the person's standup days; days after `today` don't count, and today isn't missed. Days before someone's first standup in OpenRituals aren't counted unless `countBeforeFirst=true`. With `entries=true`, the standups and their replies and reactions too.",
+  request: {
+    query: z.object({
+      group: groupParam,
+      milestone: z.string().min(1).max(200).optional().meta({
+        description: "A sprint's milestone ID; its start and due dates are the range",
+        example: "gid://gitlab/Milestone/4",
+      }),
+      from: z.iso.date().optional().meta({ description: "First day, without `milestone`" }),
+      to: z.iso.date().optional().meta({ description: "Last day, without `milestone`" }),
+      today,
+      entries: z.enum(["true", "false"]).optional().meta({
+        description: "Include the standups themselves, with replies and reactions",
+      }),
+      countBeforeFirst: z.enum(["true", "false"]).optional().meta({
+        description: "Count days before someone's first standup as missed",
+      }),
+    }),
+  },
+  responses: { 200: json(StandupHistorySchema, "Each person's standups"), ...errors },
 });
 
 const postRoute = createRoute({
@@ -936,6 +968,109 @@ export function registerStandupRoutes(
           chat: { configured: Boolean(chatWebhookUrl), url: chatWebhookUrl },
           comments: { available: commentsAvailable(session) },
           editable: true,
+        },
+        200,
+      );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(historyRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const day = q.today ?? clock().toISOString().slice(0, 10);
+    const bad = (message: string) => c.json({ error: "invalid_request", message }, 400);
+    try {
+      const { team } = await availability.directory.team(session, q.group);
+      let milestone: { id: string; title: string } | null = null;
+      let from = q.from;
+      let to = q.to;
+      if (q.milestone) {
+        if (!sprints) return bad("Sprints aren't available here");
+        const find = async (refresh: boolean) =>
+          (await sprints.milestones(session, q.group, refresh)).data.find(
+            (m) => m.id === q.milestone,
+          );
+        const m = (await find(false)) ?? (await find(true));
+        if (!m) return bad(`No milestone ${q.milestone} in ${q.group}`);
+        if (!m.startDate || !m.dueDate) return bad(`${m.title} has no start or due date`);
+        milestone = { id: m.id, title: m.title };
+        from = m.startDate;
+        to = m.dueDate;
+      }
+      if (!from || !to) return bad("Give a `milestone`, or `from` and `to`");
+      if (to < from) return bad("`to` is before `from`");
+      if (daysBetween(from, to) >= MAX_RANGE_DAYS) {
+        return bad(`Ask for at most ${MAX_RANGE_DAYS} days at a time`);
+      }
+      const scope = await scopeOf(availability, team);
+      const ids = team.members.map((m) => m.gitlabUserId);
+      const { paths, own } = await teamHolidays(availability, team);
+      const [patterns, ownDays, settings, timeOff, holidays, entries, firsts] = await Promise.all([
+        stored(availability.store.patternChanges(scope, ids)),
+        stored(availability.store.standupDays(team.group.id, ids)),
+        settingsOf(availability, team),
+        stored(availability.store.timeOff(scope, ids, from, to)),
+        stored(availability.store.holidays(paths, own, from, to)),
+        stored(availability.store.standups(team.group.id, from, to)),
+        stored(availability.store.firstStandups(team.group.id)),
+      ]);
+      const members = new Set(ids);
+      const mine = entries.filter((e) => members.has(e.gitlabUserId));
+      const rows = standupHistoryOf({
+        people: team.members.map((m) => ({
+          gitlabUserId: m.gitlabUserId,
+          pattern: DEFAULT_PATTERN,
+          changes: patterns.get(m.gitlabUserId) ?? [],
+          standupDays: standupDaysFor(settings.standup.days, ownDays.get(m.gitlabUserId), m.works),
+        })),
+        timeOff,
+        holidays: new Set(holidays.map((h) => h.date)),
+        entries: mine,
+        from,
+        to,
+        today: day,
+        firstStandups: firsts,
+        countBeforeFirst: q.countBeforeFirst === "true",
+        deadline: {
+          postBy: settings.standup.postBy,
+          timeZone: settings.standup.timeZone,
+          from: settings.standup.postByFrom,
+          flagPosted: settings.standup.flagPostedLate,
+        },
+        now: clock(),
+      });
+      const withEntries = q.entries === "true";
+      const responses = withEntries
+        ? shownResponses(
+            settings,
+            await stored(availability.store.standupResponses(team.group.id, from, to)),
+          ).filter((r) => members.has(r.owner) && members.has(r.author) && r.kind !== "seen")
+        : [];
+      return c.json(
+        {
+          group: team.group,
+          milestone,
+          from,
+          to,
+          today: day,
+          people: team.members.map((m) => ({
+            gitlabUserId: m.gitlabUserId,
+            username: m.username,
+            name: m.name,
+            avatarUrl: m.avatarUrl,
+            ...(rows.get(m.gitlabUserId) as NonNullable<ReturnType<typeof rows.get>>),
+          })),
+          ...(withEntries && {
+            entries: [...mine].sort(
+              (a, b) => a.date.localeCompare(b.date) || a.gitlabUserId - b.gitlabUserId,
+            ),
+            responses,
+          }),
         },
         200,
       );

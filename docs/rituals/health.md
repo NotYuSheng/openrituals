@@ -23,7 +23,10 @@ there's still time to act.
    their tickets say amber or red (or the other way round). That's a conversation, not a verdict.
 4. **Act on the reasons:** an overdue ticket needs a new date or help; an overloaded person
    needs work moved; a blocked ticket needs the blocker named.
-5. **Share it** if your team wants it in the standup thread: **Copy summary for standup thread**.
+5. **Check standups this sprint:** for each person, how many of the days they were expected they
+   posted (and how many late), and which days they missed. Days before someone's first standup
+   in OpenRituals don't count.
+6. **Share it** if your team wants it in the standup thread: **Copy summary for standup thread**.
 
 ```{image} ../screenshots/health.png
 :alt: Health for the sprint: each person's computed colour with reasons, next to the colour they reported

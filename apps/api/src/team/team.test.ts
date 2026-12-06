@@ -2168,6 +2168,62 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     });
   });
 
+  it("gives each person's standups over a sprint: expected, posted, missed (#321)", async () => {
+    const { as, store } = await setup();
+    const sam = 3;
+    for (const date of ["2026-11-16", "2026-11-17", "2026-11-19"]) {
+      await store.saveStandup(5, {
+        gitlabUserId: sam,
+        date,
+        milestone: "gid://gitlab/Milestone/1",
+        tickets: [],
+        done: `Done on ${date}`,
+        next: "Next",
+        blockers: "",
+        rag: "green",
+        notWorking: false,
+      });
+    }
+    const get = (q: string) => as("jordan").get(`/api/v1/standups/history?group=my-team&${q}`);
+    const res = await get("milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-20");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      milestone: { id: "gid://gitlab/Milestone/1", title: "Sprint 2" },
+      from: "2026-11-16",
+      to: "2026-11-27",
+    });
+    // Mon–Thu before today (the 20th, still to come): the 18th missed.
+    expect(body.people.find((p: { username: string }) => p.username === "sam")).toMatchObject({
+      expected: 4,
+      posted: 3,
+      missed: 1,
+      missedDays: ["2026-11-18"],
+      firstStandup: "2026-11-16",
+    });
+    // Someone who's never posted here: nothing counted against them.
+    expect(body.people.find((p: { username: string }) => p.username === "alex")).toMatchObject({
+      expected: 0,
+      missed: 0,
+      firstStandup: null,
+    });
+    expect(body.entries).toBeUndefined();
+    // With entries: what they wrote, oldest first, for reading back.
+    const full = await (
+      await get("from=2026-11-16&to=2026-11-20&today=2026-11-20&entries=true")
+    ).json();
+    expect(full.entries.map((e: { date: string }) => e.date)).toEqual([
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-19",
+    ]);
+    expect(full.responses).toEqual([]);
+    // A range or a sprint is needed; a sprint must exist.
+    expect((await get("today=2026-11-20")).status).toBe(400);
+    expect((await get("milestone=nope&today=2026-11-20")).status).toBe(400);
+    expect((await get("from=2026-11-20&to=2026-11-16")).status).toBe(400);
+  });
+
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
     const { as, gl } = await setup();
     const titles = async (refs: string) =>
