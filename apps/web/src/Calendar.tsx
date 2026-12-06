@@ -46,7 +46,7 @@ import {
   weekSegments,
   withKind,
 } from "./calendarLayout.js";
-import { HolidayCalendars } from "./HolidayCalendars.js";
+import { HolidaySummary } from "./HolidayCalendars.js";
 import { openPage, pageHref } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { TeamEventDialog } from "./TeamEvents.js";
@@ -151,14 +151,8 @@ export function CalendarPage({ group, myId = null }: { group: string; myId?: num
   return (
     <>
       <CalendarView group={group} people={people} refresh={holidaysChanged} myId={myId} />
-      {/* Holidays are dates, so they're managed here (#141); they also count in capacity. */}
-      {lead !== null && (
-        <HolidayCalendars
-          group={group}
-          lead={lead}
-          onChange={() => setHolidaysChanged((n) => n + 1)}
-        />
-      )}
+      {/* Holidays count in capacity (#141); they're managed in Settings (#258). */}
+      <HolidaySummary group={group} />
     </>
   );
 }

@@ -31,8 +31,9 @@ by the seed script; GitLab's root is `root` / `openrituals-dev-only`).
 ## Once you're in
 
 1. Pick your team: a team is a GitLab group, and its Maintainers and Owners are its leads.
-2. A lead opens **Team settings**: standup days and time, the posting deadline and time zone,
-   and any accounts that aren't people (a CI user, say). See [Team settings](team-settings.md).
+2. A lead opens **Settings**: the time zone and any accounts that aren't people (a CI user,
+   say) in Team & people, then standup days, time and deadline in Standups. See
+   [Settings](team-settings.md).
 3. Everyone sets their working pattern and time off in **Availability**, so planning sees real
    capacity.
 4. Read the [ritual guides](rituals/index.md) for how to run each ritual well.

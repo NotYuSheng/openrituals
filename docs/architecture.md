@@ -81,7 +81,7 @@ cached for a minute per person for reads.
 
 Bots are left out by what GitLab says: its bot flag, and project, group and service-account
 token users (`project_12_bot_…`). Integrations that sign in as ordinary users (SonarQube,
-Renovate, a CI user) can't be told apart, so a lead lists them in Team settings → Members
+Renovate, a CI user) can't be told apart, so a lead lists them in Settings → Team & people
 ("accounts that aren't people", #132): ticked from the group's accounts (#68,
 `GET /api/v1/team-settings/accounts`, leads only), each marked when its username or name looks like an
 integration (a "bot" at the end, or a well-known tool such as SonarQube, Renovate or
@@ -232,13 +232,13 @@ Titles are shown, never stored: the text stays as written, and chat posts and ti
 keep plain references.
 
 An update needs **Done** and **Doing next** on a working day (#157); Blockers (What would help,
-when amber or red) is optional. A team can turn the requirement off (Team settings →
+when amber or red) is optional. A team can turn the requirement off (Settings →
 Standups); "not working" is exempt.
 
 ### Asking for help
 
 Amber and red mean someone could use support (#134). When they pick one, the third field
-becomes "What would help", with the team's prompt (Team settings → Standups; editable, with
+becomes "What would help", with the team's prompt (Settings → Standups; editable, with
 defaults asking what's at risk, what would help, from whom and by when), and the tickets behind
 the suggested colour as quick picks. `@username` of a team member links to them (in the app and
 in chat posts). Someone mentioned in an amber or red standup from the last two record days sees
@@ -251,7 +251,7 @@ would help before they're posted (off by default).
 Teammates respond to each other's updates in Team today (#146): a reply (a short thread, with
 the same links and @mentions), **I'll help** on an amber or red update (shown to the asker and
 the team as "Helping: …"; once per person, and can be taken back) and **Seen**, a read receipt
-(#171). The team chooses read receipts in Team settings → Standups: **automatic** (the default:
+(#171). The team chooses read receipts in Settings → Standups: **automatic** (the default:
 opening someone's update on its page, or having it on screen in Team today for two seconds,
 records that you saw it), **manual** (a Mark as seen button) or **off** (none are recorded or
 shown, and the API refuses new ones). Your own updates and days off are never marked seen. As
@@ -260,7 +260,7 @@ in email, the action says what it will do: **Mark as seen** or **Mark as unseen*
 update's own). Anyone in the team can
 **react** with an emoji to an update or to a reply on it (#172): once per emoji per person,
 clicked again to take back, each showing who reacted. The add button offers the team's quick
-set (Team settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any single emoji is accepted from the
+set (Settings → Standups, default 👍 🎉 👀 🙏 ❤️ 😄; any single emoji is accepted from the
 API); an empty set turns reactions off. Accounts the team lists as not people can't react.
 Deleting a reply removes its reactions.
 
@@ -285,7 +285,7 @@ Each card's record row names its days, and the legend above the cards says what 
 mean (posted, missed, no update expected, not posted yet): it's the standup record, not time
 off.
 
-A team can set a **standup deadline** (#183): Team settings → Standups → Post by, a time in
+A team can set a **standup deadline** (#183): Settings → Standups → Post by, a time in
 the team's time zone (none by default). After it, Team today shows anyone due to post who
 hasn't (a standup day they work) as **Late**, and an update posted after it says "late"; the
 feed returns this per person and day. At the deadline, a job on the API (every minute, each
@@ -401,7 +401,7 @@ moved back to the Friday, and the next number in its title ("Sprint 14" after "S
 "Sprint 14 (2026)" after "Sprint 13 (2026)"); weekdays, not the team's pattern or holidays,
 since it's only a starting point and everything is editable, and dates overlapping another sprint are warned about first (GitLab allows it). The
 milestone list is read again from GitLab, so the sprint shows at once. From an API token it's a
-draft of its own kind, `gitlab_milestone` ("New sprints" in Team settings → Agents), for any
+draft of its own kind, `gitlab_milestone` ("New sprints" in Settings → Agents), for any
 member whose sign-in can write (GitLab decides who may create milestones), unless the team
 lets agents create sprints at once. GitLab outages and rate limits are answered as such (502,
 429), so an approved draft that meets one can be approved again. Works on GitLab Free (group milestones).
@@ -557,7 +557,7 @@ agent), and an approve / edit / reject action. Every write is in the audit log (
 Built so far (#31): an API token's chat posts and ticket comments become drafts for its person
 (`/api/v1/drafts`), unless it has `write:direct` and the team lets agents do that kind at once.
 
-How far agents may go is the team's choice, kind by kind (#128): Team settings → Agents sets
+How far agents may go is the team's choice, kind by kind (#128): Settings → Agents sets
 chat posts, ticket comments, GitLab issues and other GitLab changes each to **at once**
 (tokens with `write:direct` act straight away; other tokens still draft), **wait for
 approval** (always a draft; the default) or **not allowed** (refused with why, no draft). Only
@@ -642,7 +642,7 @@ independently.
 
 ## Standup cadence
 
-Each team sets its standups (#133, Team settings → Standups): which weekdays (Mon–Fri by
+Each team sets its standups (#133, Settings → Standups): which weekdays (Mon–Fri by
 default), the usual time and the team's time zone (optional), async or a meeting, and whether
 standups may be added as ticket comments. Anyone can set their own standup days on Today, or
 none (a stakeholder, or a lead who facilitates); a lead can set anyone's. A day that isn't
@@ -693,7 +693,7 @@ time off), a team's own items (and built-in ones it has reworded), and any check
 worked out are ticked by hand. A check that couldn't read everything (GitLab refused a ticket,
 or more than 12 to read) never says done: it says how many it couldn't check. Merge requests
 aren't your tickets here; only issues are. Ticking answers with the checklist checked again.
-A lead changes the list and the number of days in Team settings; an empty list turns it off.
+A lead changes the list and the number of days in Settings → Retros & sessions; an empty list turns it off.
 Ticks are kept per person per sprint (`prep_ticks`), against each item's ID, so rewording an
 item keeps them. Until everything is ticked the card counts in Today's "things need you"; done,
 it folds to one line. `GET /api/v1/prep` gives your checklist for the next ritual (with

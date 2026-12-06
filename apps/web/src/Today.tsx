@@ -54,9 +54,8 @@ import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf } from "./nav.js";
-import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
-import { StandupDaysSetting } from "./StandupDays.js";
+import { SettingsLink } from "./SettingsFields.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import {
   deleteStandup,
@@ -804,46 +803,20 @@ export function TodayPage({
           />
         </div>
       )}
-      {/* Settings live on Rituals → Standup only: Today is the day's list (#189). */}
+      {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're
+          edited in Settings (#258); this says where. */}
       {!dashboard && (
-        <details className="rounded-xl border border-border bg-card px-4 py-2">
-          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
-            Standup settings: reminders, your standup days
-            {context?.integrations?.editable ? ", team chat" : ""}
-          </summary>
-          <div className="flex flex-col gap-4 py-3">
-            <ReminderSetting group={group} />
-            {feed && context && (
-              <StandupDaysSetting
-                key={`${group}:${feed.me.gitlabUserId}`}
-                group={group}
-                feed={feed}
-                teamDays={context.standup.days}
-                lead={context.integrations?.editable ?? false}
-                onSaved={loadFeed}
-              />
-            )}
-            {context?.integrations?.editable && (
-              <ChatSetting
-                group={group}
-                current={context.integrations.chat.url}
-                onSaved={(url) =>
-                  setContext((c) =>
-                    c?.integrations
-                      ? {
-                          ...c,
-                          integrations: {
-                            ...c.integrations,
-                            chat: { configured: Boolean(url), url },
-                          },
-                        }
-                      : c,
-                  )
-                }
-              />
-            )}
-          </div>
-        </details>
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+          Standup settings are in Settings:{" "}
+          <SettingsLink group={group} section="you">
+            your reminders and standup days
+          </SettingsLink>
+          {", "}
+          <SettingsLink group={group} section="standups">
+            the team's standups and chat
+          </SettingsLink>
+          .
+        </p>
       )}
     </section>
   );
@@ -1530,16 +1503,9 @@ function StandupForm({
             {context.integrations?.editable && (
               <>
                 {" "}
-                <a
-                  href={pageHref("settings", group)}
-                  onClick={(e) => {
-                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
-                    openPage("settings", group);
-                  }}
-                >
-                  Change it in Team settings
-                </a>
+                <SettingsLink group={group} section="standups" className="">
+                  Change it in Settings
+                </SettingsLink>
               </>
             )}
           </p>
@@ -2068,79 +2034,6 @@ function AsksForYou({
           );
         })}
       </ul>
-    </section>
-  );
-}
-
-/** For leads: the chat's incoming webhook (a secret: anyone with it can post). */
-function ChatSetting({
-  group,
-  current,
-  onSaved,
-}: {
-  group: string;
-  current: string | null;
-  onSaved: (url: string | null) => void;
-}) {
-  const id = useId();
-  const [url, setUrl] = useState(current ?? "");
-  const [status, setStatus] = useState("");
-  const save = async (value: string | null) => {
-    setStatus("");
-    try {
-      await send("PATCH", `/api/v1/team-integrations?group=${encodeURIComponent(group)}`, {
-        chatWebhookUrl: value,
-      });
-      setStatus(value ? "Saved. Standups can now be posted to the chat." : "Removed.");
-      if (!value) setUrl("");
-      onSaved(value);
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-  };
-  return (
-    <section
-      aria-labelledby={`${id}-h`}
-      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
-    >
-      <h3 id={`${id}-h`} className="text-base font-bold">
-        Team chat
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        An incoming webhook address (Slack, Mattermost, Rocket.Chat and others that take Slack's
-        format). Only Maintainers and Owners see it.
-      </p>
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save(url.trim() || null);
-        }}
-      >
-        <Label htmlFor={`${id}-url`} className="sr-only">
-          Chat webhook address
-        </Label>
-        <Input
-          id={`${id}-url`}
-          type="url"
-          inputMode="url"
-          placeholder="https://chat.example.com/hooks/…"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          className="max-w-xl flex-1 bg-card"
-        />
-        <Button type="submit" variant="outline">
-          Save
-        </Button>
-        {current && (
-          <Button type="button" variant="outline" onClick={() => save(null)}>
-            Remove
-          </Button>
-        )}
-      </form>
-      <p aria-live="polite" className="text-sm text-muted-foreground">
-        {status}
-      </p>
     </section>
   );
 }

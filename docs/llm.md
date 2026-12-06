@@ -32,14 +32,14 @@ Changes are in the audit log, never the key.
 
 ## Turn it on for a team
 
-A lead turns it on per ritual in **Team settings → Assistance** (from a browser), and chooses
+A lead turns it on per ritual in **Settings → Assistance** (from a browser), and chooses
 whether people's names are sent; by default they're replaced (Person A, Person B).
 
 ## What it does
 
 - **Planning:** a sprint goal coach and a goal check (#225). The coach knows what makes a good
   sprint goal (one objective, an outcome not a ticket list, attainable, scope left flexible, clear
-  when it's met) and is given the team's product goal (Team settings → Planning), the tickets
+  when it's met) and is given the team's product goal (Settings → Sprints), the tickets
   with their labels, carry-over, capacity, and last sprint's goal with planned vs delivered.
   When something it needs is missing (no product goal, no ticket says its priority) it asks one
   to three short questions first, with choices where it can, and suggests only once they're

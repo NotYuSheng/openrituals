@@ -33,7 +33,7 @@ time off and holidays is a wish.
    objective**, an **outcome** (not a list of tickets), **attainable** with the days there are,
    leaves **scope flexible** (tickets can be traded and it still holds), and says how you'll
    know it's met: "Our focus is reliable imports; we'll know when a 10k-row import survives a
-   network drop." It should serve the **product goal** (Team settings → Planning). If your team
+   network drop." It should serve the **product goal** (Settings → Sprints). If your team
    turned on assistance, the **goal coach** asks what it needs to know (the product goal, what
    matters most, anything fixed in time) and then suggests goals with the tickets that serve
    them; the **goal check** rates the one you wrote.
@@ -67,7 +67,7 @@ time off and holidays is a wish.
 | Planning to everyone's full week            | Capacity comes from working patterns, time off and holidays          |
 | A goal that's a list of tickets             | The goal coach and check (with assistance on)                        |
 | Tickets without estimates or dates          | "Before closing planning" lists them                                 |
-| Research that never ends                    | Spikes have a timebox (Team settings → Planning)                     |
+| Research that never ends                    | Spikes have a timebox (Settings → Sprints)                           |
 | The plan lives in a spreadsheet, not GitLab | Writing the plan sets milestones, assignees and dates on the tickets |
 
 See also: [Planning](../architecture.md#planning).

@@ -37,7 +37,7 @@ import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
-import { TeamSettingsDialog } from "./TeamSettings.js";
+import { SettingsLink } from "./SettingsFields.js";
 import { longDay } from "./Today.js";
 
 /**
@@ -158,7 +158,6 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [reporting, setReporting] = useState<HealthPerson | null>(null);
   const [canEdit, setCanEdit] = useState(false);
-  const [editingSettings, setEditingSettings] = useState(false);
 
   // Leads can change the team's thresholds and status labels; the standup feed gives each
   // person's last standup.
@@ -317,18 +316,8 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
             onReport={setReporting}
           />
           <NeedsAttention health={h} />
-          <Rules health={h} onSettings={canEdit ? () => setEditingSettings(true) : null} />
+          <Rules health={h} group={canEdit ? group : null} />
         </>
-      )}
-      {editingSettings && h && (
-        <TeamSettingsDialog
-          group={group}
-          settings={h.settings}
-          onClose={(saved) => {
-            setEditingSettings(false);
-            if (saved) load();
-          }}
-        />
       )}
       {reporting && h && (
         <ReportDialog
@@ -737,10 +726,11 @@ export const redRules = (r: HealthResponse["settings"]["rag"]) => [
 /** How "the tickets say" is worked out, in the team's own thresholds. */
 function Rules({
   health,
-  onSettings,
+  group,
 }: {
   health: HealthResponse;
-  onSettings: (() => void) | null;
+  /** A lead's team, for the link to change these; null for everyone else. */
+  group: string | null;
 }) {
   const r = health.settings.rag;
   return (
@@ -752,17 +742,15 @@ function Rules({
         <h3 id="rules-h" className="text-sm font-bold text-foreground">
           How "the tickets say" is worked out
         </h3>
-        {onSettings && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            onClick={onSettings}
+        {group && (
+          <SettingsLink
+            group={group}
+            section="health"
+            className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground no-underline hover:bg-muted [&_svg]:size-4"
           >
             <Settings aria-hidden="true" />
-            Team settings
-          </Button>
+            Change in Settings
+          </SettingsLink>
         )}
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">

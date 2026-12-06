@@ -24,7 +24,7 @@ import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
-import { SettingsPage } from "./Shell.js";
+import { SettingsPage } from "./Settings.js";
 import { SignInCard, SignInLoading, type SignInState, signInErrorText } from "./SignIn.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { StandupUpdatePage } from "./StandupUpdate.js";

@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
-import { openPage, pageHref } from "./nav.js";
+import { SettingsLink } from "./SettingsFields.js";
 import { Field } from "./ui.js";
 
 const shortDate = (iso: string) =>
@@ -373,8 +373,8 @@ export function holidaySummary(calendars: readonly Pick<HolidayCalendar, "name" 
 }
 
 /**
- * Availability's line about public holidays (#141): they count as days off in capacity, and
- * they're managed on the Calendar.
+ * The line about public holidays (#141) on Availability and the Calendar: they count as days off
+ * in capacity, and they're managed in Settings → Time off & holidays (#258).
  */
 export function HolidaySummary({ group }: { group: string }) {
   const [calendars, setCalendars] = useState<HolidayCalendar[] | null>(null);
@@ -401,17 +401,9 @@ export function HolidaySummary({ group }: { group: string }) {
         : calendars === null
           ? "loading…"
           : `${holidaySummary(calendars)}. They count as days off for everyone.`}{" "}
-      <a
-        href={pageHref("calendar", group)}
-        className="inline-flex min-h-11 items-center"
-        onClick={(e) => {
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          openPage("calendar", group);
-        }}
-      >
-        Manage them on the Calendar
-      </a>
+      <SettingsLink group={group} section="time-off" className="inline-flex min-h-11 items-center">
+        Manage them in Settings
+      </SettingsLink>
     </p>
   );
 }
