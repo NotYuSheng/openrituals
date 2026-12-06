@@ -309,12 +309,14 @@ export function datedSprints<M extends Dated>(milestones: readonly M[]) {
 }
 
 /**
- * The sprint a day falls in (#347). Of overlapping ones, the latest to start, so a sprint wins
- * over a quarter milestone that also covers the day (as in #311).
+ * The sprint a day falls in (#347). Of overlapping ones, the shortest, so a sprint wins over a
+ * quarter or release milestone that also covers the day.
  */
 export function sprintOn<M extends { startDate: string; dueDate: string }>(
   sprints: readonly M[],
   date: string,
 ): M | null {
-  return [...sprints].reverse().find((m) => m.startDate <= date && date <= m.dueDate) ?? null;
+  const covering = sprints.filter((m) => m.startDate <= date && date <= m.dueDate);
+  const length = (m: M) => daysBetween(m.startDate, m.dueDate);
+  return covering.sort((a, b) => length(a) - length(b))[0] ?? null;
 }

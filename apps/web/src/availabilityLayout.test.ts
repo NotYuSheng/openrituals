@@ -340,5 +340,11 @@ describe("availability by sprint (#347)", () => {
     expect(sprintOn(list, "2026-12-08")?.id).toBe("s3");
     expect(sprintOn(list, "2026-10-05")?.id).toBe("q4");
     expect(sprintOn(list, "2027-01-04")).toBeNull();
+    // A quarter starting after the sprint still loses to it (review).
+    const late = datedSprints([
+      m("s", "2026-09-28", "2026-10-09"),
+      m("q", "2026-10-01", "2026-12-31"),
+    ]);
+    expect(sprintOn(late, "2026-10-05")?.id).toBe("s");
   });
 });

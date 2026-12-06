@@ -124,12 +124,26 @@ export function comingUp(data: AvailabilityResponse, today: string) {
 export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const today = localToday();
   // By sprint (#347) when the group's milestones have dates; else, or when asked, by weeks.
-  const [sprints, setSprints] = useState<ReturnType<typeof datedSprints<Milestone>> | null>(null);
+  // Kept with the group they're for, so a team switch never shows the old team's dates (review).
+  const [loaded, setLoaded] = useState<{
+    group: string;
+    list: ReturnType<typeof datedSprints<Milestone>>;
+    /** In GitLab's order (newest due first), which openingSprint's fallbacks expect. */
+    api: Milestone[];
+    failed: boolean;
+  } | null>(null);
+  const sprints = loaded?.group === group ? loaded.list : null;
   const [mode, setMode] = useState<"sprint" | "weeks">("sprint");
   const [sprintId, setSprintId] = useState("");
   const [weekFrom, setWeekFrom] = useState(() => startOfWeek(today));
+  // The sprint the page opens on, as other pages choose it (review).
+  const opening = (api: Milestone[], list: { id: string }[]) =>
+    openingSprint(
+      api.filter((m) => list.some((x) => x.id === m.id)),
+      localToday(),
+    )?.id ?? "";
+  // Once per group: a date rolling over at midnight doesn't undo what the person chose (review).
   useEffect(() => {
-    setSprints(null);
     if (!group) return;
     let live = true;
     fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
@@ -138,19 +152,19 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       .then((v) => {
         if (!live) return;
         const list = datedSprints(v.milestones);
-        setSprints(list);
-        setSprintId(openingSprint(list, today)?.id ?? "");
+        setLoaded({ group, list, api: v.milestones, failed: false });
+        setSprintId(opening(v.milestones, list));
         setMode(list.length ? "sprint" : "weeks");
       })
       .catch(() => {
         if (!live) return;
-        setSprints([]);
+        setLoaded({ group, list: [], api: [], failed: true });
         setMode("weeks");
       });
     return () => {
       live = false;
     };
-  }, [group, today]);
+  }, [group]);
   // A link can ask for a day (?week=, e.g. from a Calendar entry): open the sprint it falls in,
   // or its week (#136, #347), once the sprints are known.
   const [wantedWeek, weekDone] = useUrlRequest("week", "availability");
@@ -232,8 +246,14 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
                     setMode(m);
                     // Weeks pick up where the sprint was, so the switch doesn't jump away.
                     if (m === "weeks") setWeekFrom(startOfWeek(sprint ? from : today));
-                    else if (!sprints.some((x) => x.id === sprintId))
-                      setSprintId(openingSprint(sprints, today)?.id ?? "");
+                    // And back: the sprint the weeks were showing, if any (review).
+                    else
+                      setSprintId(
+                        sprintOn(sprints, weekFrom)?.id ??
+                          (sprints.some((x) => x.id === sprintId)
+                            ? sprintId
+                            : opening(loaded?.api ?? [], sprints)),
+                      );
                   }}
                 >
                   {m === "sprint" ? "By sprint" : "By week"}
@@ -332,6 +352,11 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       </div>
 
       {!group && <p>Choose a team with the team switcher.</p>}
+      {loaded?.group === group && loaded.failed && (
+        <p className="text-sm text-muted-foreground">
+          Couldn't load the sprints, so this shows weeks.
+        </p>
+      )}
       {(data.kind === "loading" || (group && !ready)) && <p>Loading availability…</p>}
       {data.kind === "error" && (
         <p role="alert" className="text-warn-ink">
