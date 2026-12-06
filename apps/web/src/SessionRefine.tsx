@@ -6,7 +6,7 @@ import {
   type RefineTicket,
   RefineTicketSchema,
 } from "@openrituals/shared";
-import { Check, MessageSquarePlus, RefreshCw, X } from "lucide-react";
+import { Check, Lightbulb, MessageSquarePlus, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -244,6 +244,22 @@ function RefineRow({
         <p className="text-sm text-ink-2">
           Still needs {t.missing.map((m) => READY_CHECK_NAMES[m]).join(", ")}.
         </p>
+      )}
+      {/* Advice beside the Ready checks (#295): never blocks the ticket. */}
+      {t.hints.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm" aria-label={`${t.ref} hints`}>
+          {t.hints.map((h) => (
+            <li key={h.kind} className="flex items-start gap-1.5 text-amber-ink">
+              <Lightbulb aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>
+                {h.text}
+                {h.refs.length > 0 && (
+                  <> ({h.refs.map((r) => r.split("/").at(-1) ?? r).join(", ")})</>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
       {lead && (
         <div className="flex flex-wrap gap-2">

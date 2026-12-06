@@ -2745,6 +2745,13 @@
                 "maximum": 1000,
                 "default": 30,
                 "description": "How many characters of description, outside the task list, say why"
+              },
+              "splitDays": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30,
+                "default": 3,
+                "description": "Refinement hints that a ticket estimated over this many days may be worth splitting (#295); 0 for never"
               }
             },
             "default": {
@@ -2767,7 +2774,8 @@
                 "p3",
                 "p4"
               ],
-              "whyLength": 30
+              "whyLength": 30,
+              "splitDays": 3
             },
             "description": "What counts as ready for a sprint, in backlog refinement (#238)"
           }
@@ -2933,7 +2941,8 @@
               "p3",
               "p4"
             ],
-            "whyLength": 30
+            "whyLength": 30,
+            "splitDays": 3
           }
         }
       },
@@ -3756,6 +3765,12 @@
                     "minimum": 1,
                     "maximum": 1000,
                     "description": "How many characters of description, outside the task list, say why"
+                  },
+                  "splitDays": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 30,
+                    "description": "Refinement hints that a ticket estimated over this many days may be worth splitting (#295); 0 for never"
                   }
                 },
                 "additionalProperties": false
@@ -5062,6 +5077,14 @@
               "$ref": "#/components/schemas/ReadyCheck"
             },
             "description": "The checks it fails"
+          },
+          "hints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefineHint"
+            },
+            "default": [],
+            "description": "Advice beside the Ready checks (#295); never blocks the ticket"
           }
         },
         "required": [
@@ -5077,6 +5100,35 @@
           "ready",
           "checks",
           "missing"
+        ]
+      },
+      "RefineHint": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "too_big",
+              "spike_over",
+              "spike_question",
+              "similar"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other tickets it's about (near-identical)"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "refs"
         ]
       },
       "ReadyInput": {

@@ -10,6 +10,7 @@ import {
   EMPTY_REVIEW,
   FeedbackInputSchema,
   HOURS_PER_DAY,
+  isSpike,
   isWaiting,
   type Milestone,
   parseFullRef,
@@ -22,6 +23,7 @@ import {
   RefineTicketSchema,
   readiness,
   readTeamSettings,
+  refineHints,
   SessionChangeSchema,
   SessionSettingsSchema,
   type SessionState,
@@ -653,6 +655,7 @@ export function registerSessionRoutes(
     labels?: string[];
     assignees?: { username: string; name: string; avatar_url?: string | null }[];
     time_stats?: { time_estimate?: number };
+    issue_type?: string;
   };
 
   /** A ticket as GitLab has it now, or null when it can't be read. */
@@ -694,6 +697,8 @@ export function registerSessionRoutes(
       proposed,
       flagged,
       ...readiness({ description: g.description ?? null, labels, estimate }, ready),
+      // Filled in across the tickets together (#295).
+      hints: [],
     };
   };
 
@@ -710,7 +715,8 @@ export function registerSessionRoutes(
       team,
       m,
     );
-    const ready = (await settingsOf(d.availability, team)).session.ready;
+    const settings = await settingsOf(d.availability, team);
+    const ready = settings.session.ready;
     const checked = refs;
     const read: (GitLabIssue | null)[] = [];
     // A few at a time: GitLab is read as the person, so their rate limit applies.
@@ -721,14 +727,34 @@ export function registerSessionRoutes(
     }
     const tickets: Refinement["tickets"] = [];
     const unread: string[] = [];
+    const readable: { ref: string; g: GitLabIssue }[] = [];
     checked.forEach((ref, i) => {
       const g = read[i];
       if (!g) {
         unread.push(ref);
         return;
       }
+      readable.push({ ref, g });
       tickets.push(refineTicket(ref, g, proposed.has(ref), flagged.has(ref), ready));
     });
+    // Hints across the tickets together (#295): near-identical ones are found by comparing them.
+    const hints = refineHints(
+      readable.map(({ ref, g }) => ({
+        ref,
+        title: g.title ?? ref,
+        labels: g.labels ?? [],
+        type: g.issue_type ?? "issue",
+        estimate: g.time_stats?.time_estimate ?? 0,
+        description: g.description ?? null,
+      })),
+      {
+        splitDays: ready.splitDays,
+        spikeCapDays: settings.planning.spikeCapDays,
+        hoursPerDay: HOURS_PER_DAY,
+      },
+      (t) => isSpike(t),
+    );
+    for (const t of tickets) t.hints = hints.get(t.ref) ?? [];
     return {
       next: next ? { id: next.id, title: next.title } : null,
       order,
