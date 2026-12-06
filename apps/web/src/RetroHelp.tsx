@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SentToModel } from "./Assist.js";
 import { send } from "./api.js";
+import { COLUMN_LOOK } from "./retroLook.js";
 
 type Draft = { id: string; column: RetroColumn; text: string };
 
@@ -79,7 +80,7 @@ export function RetroHelp({
       <div className="grid gap-2 sm:grid-cols-3">
         {RETRO_COLUMNS.map((c) => (
           <div key={c}>
-            <span className="font-semibold">{COLUMN_NAMES[c]}</span>
+            <span className={`font-semibold ${COLUMN_LOOK[c].ink}`}>{COLUMN_NAMES[c]}</span>
             <ul className="list-disc pl-5 text-ink-2">
               {RETRO_PROMPTS[c].map((p) => (
                 <li key={p}>{p}</li>
@@ -140,7 +141,10 @@ function DraftRow({
   return (
     <li className="flex flex-col gap-1.5 rounded-lg border border-dashed border-input p-2.5">
       <Label htmlFor={id} className="text-xs text-muted-foreground">
-        Draft for {COLUMN_NAMES[d.column]}
+        Draft for{" "}
+        <span className={`font-semibold ${COLUMN_LOOK[d.column].ink}`}>
+          {COLUMN_NAMES[d.column]}
+        </span>
       </Label>
       <textarea
         id={id}

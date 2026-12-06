@@ -27,6 +27,7 @@ import { IconAction } from "./IconAction.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
+import { COLUMN_LOOK } from "./retroLook.js";
 
 /** Seconds left on a timer, or null when there's none. */
 export function secondsLeft(endsAt: string | null, now: number): number | null {
@@ -225,23 +226,40 @@ function Board({ group, id }: { group: string; id: string }) {
 
   return (
     <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
+      {/* A lead moves to any phase by its bubble (#279); for others they only show where it is. */}
       <ol className="flex flex-wrap gap-1.5 text-sm" aria-label="Phases">
-        {RETRO_PHASES.map((p, i) => (
-          <li
-            key={p}
-            className={cn(
-              "rounded-full border px-2.5 py-1",
-              i === phaseIndex
-                ? "border-primary bg-primary font-bold text-primary-foreground"
-                : i < phaseIndex
-                  ? "border-border bg-card text-foreground"
-                  : "border-border bg-card text-muted-foreground",
-            )}
-            aria-current={i === phaseIndex ? "step" : undefined}
-          >
-            {PHASE_NAMES[p]}
-          </li>
-        ))}
+        {RETRO_PHASES.map((p, i) => {
+          const look = cn(
+            "rounded-full border px-2.5 py-1",
+            i === phaseIndex
+              ? "border-primary bg-primary font-bold text-primary-foreground"
+              : i < phaseIndex
+                ? "border-border bg-card text-foreground"
+                : "border-border bg-card text-muted-foreground",
+          );
+          return (
+            <li key={p}>
+              {s.lead ? (
+                <button
+                  type="button"
+                  className={cn(look, "min-h-11 px-3.5", i !== phaseIndex && "hover:bg-muted")}
+                  aria-current={i === phaseIndex ? "step" : undefined}
+                  disabled={busy}
+                  onClick={() => i !== phaseIndex && go(p)}
+                >
+                  {PHASE_NAMES[p]}
+                </button>
+              ) : (
+                <span
+                  className={cn(look, "inline-block")}
+                  aria-current={i === phaseIndex ? "step" : undefined}
+                >
+                  {PHASE_NAMES[p]}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ol>
       <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {left !== null && (
@@ -255,20 +273,6 @@ function Board({ group, id }: { group: string; id: string }) {
         )}
         {s.lead && (
           <span className="flex flex-wrap gap-2">
-            {phaseIndex > 0 && (
-              <button type="button" onClick={() => go(RETRO_PHASES[phaseIndex - 1] as RetroPhase)}>
-                ← {PHASE_NAMES[RETRO_PHASES[phaseIndex - 1] as RetroPhase]}
-              </button>
-            )}
-            {phaseIndex < RETRO_PHASES.length - 1 && (
-              <button
-                type="button"
-                className="!border-primary !bg-primary !text-primary-foreground"
-                onClick={() => go(RETRO_PHASES[phaseIndex + 1] as RetroPhase)}
-              >
-                {PHASE_NAMES[RETRO_PHASES[phaseIndex + 1] as RetroPhase]} →
-              </button>
-            )}
             <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 5 })}>
               5 min timer
             </button>
@@ -994,11 +998,6 @@ function ActionFields({
 }
 
 /** Column names in the draft's colours (differing in lightness too), with what each is for. */
-const COLUMN_LOOK: Record<RetroColumn, { ink: string; hint: string }> = {
-  keep: { ink: "text-ok", hint: "worked well" },
-  change: { ink: "text-warn-ink", hint: "didn't work" },
-  try: { ink: "text-primary", hint: "next sprint" },
-};
 
 function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
   return (
