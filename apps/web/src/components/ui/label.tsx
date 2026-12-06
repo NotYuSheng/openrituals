@@ -1,6 +1,6 @@
 import { Label as LabelPrimitive } from "radix-ui";
 import * as React from "react";
-import { type Press, selectingIn } from "@/lib/selection";
+import { type Press, rangeOf, selectingIn } from "@/lib/selection";
 import { cn } from "@/lib/utils";
 
 function Label({
@@ -25,7 +25,7 @@ function Label({
         press.current =
           e.pointerType === "touch"
             ? null
-            : { x: e.clientX, y: e.clientY, selected: String(window.getSelection() ?? "") };
+            : { x: e.clientX, y: e.clientY, selected: rangeOf(window.getSelection()) };
       }}
       onClick={(e) => {
         // A click with no press of its own (keyboard, screen reader: detail 0) never reads an
