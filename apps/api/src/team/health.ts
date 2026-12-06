@@ -12,6 +12,7 @@ import {
   type TeamSettings,
   TeamSettingsChangeSchema,
   TeamSettingsSchema,
+  withCurrentWording,
   zonedNow,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -319,7 +320,11 @@ export function registerHealthRoutes(
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
       }
-      const settings = merged.data;
+      // A draft opened before a rewording still has the old shipped text: stored in today's (#275).
+      const settings = {
+        ...merged.data,
+        prep: { ...merged.data.prep, items: withCurrentWording(merged.data.prep.items) },
+      };
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       // Who counts as a person may have changed (#132).
       if (change.members) availability.directory.forget(team.group.id);
