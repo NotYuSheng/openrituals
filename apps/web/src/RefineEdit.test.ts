@@ -13,6 +13,7 @@ const t: RefineTicket = {
   descriptionCut: false,
   estimate: 12 * 3600,
   priority: "Priority::1",
+  startDate: "2026-12-01",
   dueDate: null,
   proposed: true,
   flagged: false,
@@ -29,6 +30,7 @@ const same = {
   estimate: "1.5",
   priority: "Priority::1",
   assignee: "sam",
+  startDate: "2026-12-01",
   dueDate: "",
 };
 
@@ -44,6 +46,12 @@ describe("refinement edits (#349)", () => {
       editBody(t, { ...same, title: " Export CSV ", estimate: "", priority: "", assignee: "" }),
     ).toEqual({ title: "Export CSV", estimateDays: 0, priority: null, assignee: null });
     expect(editBody(t, { ...same, dueDate: "2026-12-10" })).toEqual({ dueDate: "2026-12-10" });
+  });
+
+  it("sends a changed start date, and null to clear it (#355)", () => {
+    expect(editBody(t, { ...same, startDate: "2026-12-03" })).toEqual({ startDate: "2026-12-03" });
+    expect(editBody(t, { ...same, startDate: "" })).toEqual({ startDate: null });
+    expect(editBody({ ...t, startDate: null }, { ...same, startDate: "" })).toEqual({});
   });
 
   it("never sends a description it only saw part of", () => {

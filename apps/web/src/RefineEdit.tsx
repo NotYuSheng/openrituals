@@ -32,6 +32,7 @@ type Draft = {
   estimate: string;
   priority: string;
   assignee: string;
+  startDate: string;
   dueDate: string;
 };
 
@@ -41,6 +42,7 @@ const draftOf = (t: RefineTicket): Draft => ({
   estimate: t.estimate ? String(estimateDays(t.estimate)) : "",
   priority: t.priority ?? "",
   assignee: t.assignees[0]?.username ?? "",
+  startDate: t.startDate ?? "",
   dueDate: t.dueDate ?? "",
 });
 
@@ -53,6 +55,7 @@ export function editBody(t: RefineTicket, d: Draft): Record<string, unknown> {
   if (d.estimate !== was.estimate) body.estimateDays = Number(d.estimate || 0);
   if (d.priority !== was.priority) body.priority = d.priority || null;
   if (d.assignee !== was.assignee) body.assignee = d.assignee || null;
+  if (d.startDate !== was.startDate) body.startDate = d.startDate || null;
   if (d.dueDate !== was.dueDate) body.dueDate = d.dueDate || null;
   return body;
 }
@@ -99,6 +102,10 @@ export function RefineEditForm({
         }
         if (body.title === "") {
           setError("The title can't be empty.");
+          return;
+        }
+        if (d.startDate && d.dueDate && d.startDate > d.dueDate) {
+          setError("The start date is after the due date.");
           return;
         }
         setBusy(true);
@@ -199,7 +206,20 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
-        {/* A merge request has no due date. */}
+        {/* A merge request has no start or due date. */}
+        {!isMr && (
+          <Field label="Start date">
+            {(id) => (
+              <Input
+                id={id}
+                type="date"
+                value={d.startDate}
+                max={d.dueDate || undefined}
+                onChange={(e) => set("startDate")(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
         {!isMr && (
           <Field label="Due date">
             {(id) => (
@@ -207,6 +227,7 @@ export function RefineEditForm({
                 id={id}
                 type="date"
                 value={d.dueDate}
+                min={d.startDate || undefined}
                 onChange={(e) => set("dueDate")(e.target.value)}
               />
             )}

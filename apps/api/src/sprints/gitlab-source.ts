@@ -82,6 +82,15 @@ const BY_REF = `query ByRef($project: ID!, $iid: String!) {
   }
 }`;
 
+/** Issues' start dates by IID in one project (#355): REST has no start date for an issue. */
+const START_DATES = `query StartDates($project: ID!, $iids: [String!]) {
+  project(fullPath: $project) {
+    workItems(iids: $iids, first: 100) {
+      nodes { iid widgets { type ... on WorkItemWidgetStartAndDueDate { startDate } } }
+    }
+  }
+}`;
+
 /** Tickets looked up one by one at most per request. */
 const MAX_BY_REF = 30;
 
@@ -295,6 +304,44 @@ export class GitLabSprintSource {
         if (!(err instanceof GitLabError)) throw err; // a missing project or ticket is skipped
       }
     }
+    return out;
+  }
+
+  /**
+   * Issues' start dates by ref (#355): one query per project, 100 IIDs at a time. Merge
+   * requests have none and are left out; a project that can't be read is left out too.
+   */
+  async startDates(session: Session, refs: readonly string[]): Promise<Map<string, string | null>> {
+    const byProject = new Map<string, string[]>();
+    for (const ref of refs) {
+      const m = /^(.+)#(\d+)$/.exec(ref);
+      if (!m?.[1] || !m[2]) continue;
+      byProject.set(m[1], [...(byProject.get(m[1]) ?? []), m[2]]);
+    }
+    const out = new Map<string, string | null>();
+    const reads = [...byProject].flatMap(([project, iids]) =>
+      Array.from({ length: Math.ceil(iids.length / 100) }, (_, i) => ({
+        project,
+        iids: iids.slice(i * 100, i * 100 + 100),
+      })),
+    );
+    await Promise.all(
+      reads.map(async ({ project, iids }) => {
+        try {
+          const data = await graphql<{
+            project: {
+              workItems: { nodes: { iid: string; widgets: Widget[] }[] };
+            } | null;
+          }>(this.client, session, START_DATES, { project, iids });
+          for (const n of data.project?.workItems.nodes ?? []) {
+            const w = n.widgets.find((x) => x.type === "START_AND_DUE_DATE");
+            out.set(`${project}#${n.iid}`, w?.startDate ?? null);
+          }
+        } catch (err) {
+          if (!(err instanceof GitLabError)) throw err;
+        }
+      }),
+    );
     return out;
   }
 

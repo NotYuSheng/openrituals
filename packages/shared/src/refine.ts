@@ -200,6 +200,9 @@ export const RefineTicketSchema = z
     priority: z.string().nullable().default(null).meta({
       description: "Its label giving it a priority (#349), as the team's priority labels say",
     }),
+    startDate: z.iso.date().nullable().default(null).meta({
+      description: "When work on it starts (#355); issues only, from the work item's dates",
+    }),
     dueDate: z.iso.date().nullable().default(null),
     proposed: z.boolean().meta({ description: "Proposed for the next sprint" }),
     flagged: z.boolean().meta({ description: "Flagged in the review (#236)" }),
@@ -320,15 +323,23 @@ export const RefineEditInputSchema = z
       .nullable()
       .optional()
       .meta({ description: "A username in the team; null for nobody" }),
+    startDate: z.iso
+      .date()
+      .nullable()
+      .optional()
+      .meta({ description: "Issues only (#355); null clears it" }),
     dueDate: z.iso.date().nullable().optional(),
   })
   .refine(
     (e) =>
-      [e.title, e.description, e.estimateDays, e.priority, e.assignee, e.dueDate].some(
+      [e.title, e.description, e.estimateDays, e.priority, e.assignee, e.startDate, e.dueDate].some(
         (v) => v !== undefined,
       ),
     { message: "Nothing to change" },
   )
+  .refine((e) => !(e.startDate && e.dueDate && e.startDate > e.dueDate), {
+    message: "The start date is after the due date",
+  })
   .meta({ id: "RefineEditInput" });
 export type RefineEditInput = z.infer<typeof RefineEditInputSchema>;
 

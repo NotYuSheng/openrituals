@@ -93,6 +93,10 @@ export class SprintService {
   }
 
   /** Writes a ticket's milestone, assignees or dates (needs the api scope). */
+  startDates(session: Session, refs: readonly string[]) {
+    return this.source.startDates(session, refs);
+  }
+
   updateWorkItem(...args: Parameters<GitLabSprintSource["updateWorkItem"]>) {
     return this.source.updateWorkItem(...args);
   }
