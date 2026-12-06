@@ -2,6 +2,7 @@ import { type StandupHistory, StandupHistorySchema } from "@openrituals/shared";
 import { useEffect, useState } from "react";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
+import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 
 /** "Mon 23 Nov": a sprint can span months. */
@@ -18,16 +19,33 @@ export const shareText = (n: number, of: number) => (of ? `${Math.round((n / of)
 
 /**
  * Health → Standups this sprint (#321): per person, the days they were expected to post, how
- * many they posted (and late), and which they missed. Days before someone's first standup in
- * OpenRituals aren't counted.
+ * many they posted (and late), and which they missed. Days before the team's first standup in
+ * OpenRituals aren't counted. Shown for a sprint with dates.
  */
-export function StandupHistoryCard({ group, milestone }: { group: string; milestone: string }) {
+export function StandupHistoryCard({
+  group,
+  milestone,
+  dated,
+}: {
+  group: string;
+  milestone: string;
+  /** The sprint has a start and due date (within the range the history covers). */
+  dated: boolean;
+}) {
   const [data, setData] = useState<StandupHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Standup days, deadlines and patterns changed elsewhere: count again, as Health does.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const again = () => setTick((t) => t + 1);
+    window.addEventListener(SETTINGS_CHANGED, again);
+    return () => window.removeEventListener(SETTINGS_CHANGED, again);
+  }, []);
   useEffect(() => {
     let live = true;
     setData(null);
     setError(null);
+    if (!dated) return;
     const q = new URLSearchParams({ group, milestone, today: localToday() });
     fetchParsed(`/api/v1/standups/history?${q}`, (v) => StandupHistorySchema.parse(v))
       .then((v) => live && setData(v))
@@ -35,9 +53,11 @@ export function StandupHistoryCard({ group, milestone }: { group: string; milest
     return () => {
       live = false;
     };
-  }, [group, milestone]);
-  // People asked for standups, or who posted anyway.
-  const people = (data?.people ?? []).filter((p) => p.expected > 0 || p.posted + p.extra > 0);
+  }, [group, milestone, dated, tick]);
+  // People asked for standups, who posted anyway, or who marked days not working.
+  const people = (data?.people ?? []).filter(
+    (p) => p.expected > 0 || p.posted + p.extra > 0 || p.notWorking > 0,
+  );
   return (
     <section
       aria-labelledby="hl-standups-h"
@@ -48,15 +68,22 @@ export function StandupHistoryCard({ group, milestone }: { group: string; milest
           Standups this sprint
         </h3>
         <span className="text-muted-foreground">
-          Up to today; days before someone's first standup here aren't counted
+          Up to today, from when the team started posting standups here
         </span>
       </div>
+      {!dated && (
+        <p className="px-5 py-4 text-muted-foreground">
+          Give the sprint a start and due date in GitLab to count its standups.
+        </p>
+      )}
       {error && (
         <p role="alert" className="px-5 py-4 text-warn-ink">
           Standups: {error}
         </p>
       )}
-      {!data && !error && <p className="px-5 py-4 text-muted-foreground">Loading standups…</p>}
+      {dated && !data && !error && (
+        <p className="px-5 py-4 text-muted-foreground">Loading standups…</p>
+      )}
       {data && people.length === 0 && (
         <p className="px-5 py-4 text-muted-foreground">No standups expected yet this sprint.</p>
       )}

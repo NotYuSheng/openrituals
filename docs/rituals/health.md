@@ -24,8 +24,8 @@ there's still time to act.
 4. **Act on the reasons:** an overdue ticket needs a new date or help; an overloaded person
    needs work moved; a blocked ticket needs the blocker named.
 5. **Check standups this sprint:** for each person, how many of the days they were expected they
-   posted (and how many late), and which days they missed. Days before someone's first standup
-   in OpenRituals don't count.
+   posted (and how many late), and which days they missed. Days before the team
+   started posting standups in OpenRituals don't count.
 6. **Share it** if your team wants it in the standup thread: **Copy summary for standup thread**.
 
 ```{image} ../screenshots/health.png

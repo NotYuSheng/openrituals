@@ -43,6 +43,7 @@ import {
   standupMarks,
   TeamIntegrationsChangeSchema,
   TeamIntegrationsSchema,
+  teamStart,
   updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
@@ -87,7 +88,7 @@ const historyRoute = createRoute({
   tags: ["rituals"],
   summary: "Each person's standups over a sprint or dates: expected, posted, late, missed (#321)",
   description:
-    "For a sprint (`milestone`, its dates) or `from`/`to` (at most 186 days). Each day is judged with that day's working pattern, time off and holidays, and the person's standup days; days after `today` don't count, and today isn't missed. Days before someone's first standup in OpenRituals aren't counted unless `countBeforeFirst=true`. With `entries=true`, the standups and their replies and reactions too.",
+    "For a sprint (`milestone`, its dates) or `from`/`to` (at most 186 days). Each day is judged with that day's working pattern, time off and holidays, and the person's standup days; days after `today` don't count, and today isn't missed. Days before the team's first standup in OpenRituals (`countedFrom`) aren't counted unless `countBeforeFirst=true`; from then on everyone counts, posted ever or not. With `entries=true`, the standups and their replies and reactions too.",
   request: {
     query: z.object({
       group: groupParam,
@@ -102,7 +103,7 @@ const historyRoute = createRoute({
         description: "Include the standups themselves, with replies and reactions",
       }),
       countBeforeFirst: z.enum(["true", "false"]).optional().meta({
-        description: "Count days before someone's first standup as missed",
+        description: "Count days before the team's first standup too",
       }),
     }),
   },
@@ -1058,6 +1059,7 @@ export function registerStandupRoutes(
           from,
           to,
           today: day,
+          countedFrom: q.countBeforeFirst === "true" ? null : teamStart(firsts),
           people: team.members.map((m) => ({
             gitlabUserId: m.gitlabUserId,
             username: m.username,

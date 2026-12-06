@@ -2201,10 +2201,11 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       missedDays: ["2026-11-18"],
       firstStandup: "2026-11-16",
     });
-    // Someone who's never posted here: nothing counted against them.
+    // Counted from the team's first standup (the 16th), for someone who's never posted too.
+    expect(body.countedFrom).toBe("2026-11-16");
     expect(body.people.find((p: { username: string }) => p.username === "alex")).toMatchObject({
-      expected: 0,
-      missed: 0,
+      expected: 4,
+      missed: 4,
       firstStandup: null,
     });
     expect(body.entries).toBeUndefined();

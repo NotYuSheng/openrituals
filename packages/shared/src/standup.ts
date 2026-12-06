@@ -694,7 +694,7 @@ export const StandupHistoryPersonSchema = z
     missedDays: z.array(z.iso.date()).meta({ description: "The days counted as missed" }),
     lateDays: z.array(z.iso.date()).meta({ description: "The days posted late" }),
     firstStandup: z.iso.date().nullable().meta({
-      description: "Their first standup in this team; days before it aren't counted unless asked",
+      description: "Their first standup in this team, if they've posted one",
     }),
   })
   .meta({ id: "StandupHistoryPerson" });
@@ -710,6 +710,10 @@ export const StandupHistorySchema = z
     from: z.iso.date(),
     to: z.iso.date(),
     today: z.iso.date(),
+    countedFrom: z.iso.date().nullable().meta({
+      description:
+        "The team's first standup in OpenRituals: earlier days aren't counted (unless `countBeforeFirst`); null before anyone has posted",
+    }),
     people: z.array(StandupHistoryPersonSchema),
     entries: z
       .array(z.lazy(() => StandupSchema))
@@ -723,12 +727,17 @@ export const StandupHistorySchema = z
   .meta({ id: "StandupHistory" });
 export type StandupHistory = z.infer<typeof StandupHistorySchema>;
 
+/** The team's first standup day in OpenRituals (#321): where counting starts; null before any. */
+export const teamStart = (firsts: ReadonlyMap<number, string>): string | null =>
+  [...firsts.values()].sort()[0] ?? null;
+
 /**
  * Each person's standups over a range (#321): the days they were expected (their standup days
  * they were working, each judged with that day's pattern), posted, late, missed, not working.
  * Days after today don't count, and today is never missed (it's still due). Days before
- * someone's first standup aren't counted unless `countBeforeFirst`, so a team that starts using
- * OpenRituals mid-sprint isn't marked as missing the days before.
+ * the team's first standup aren't counted unless `countBeforeFirst`, so a team that starts using
+ * OpenRituals mid-sprint isn't marked as missing the days before; from then on everyone counts,
+ * whether or not they've ever posted.
  */
 export function standupHistoryOf(input: {
   people: readonly (Pick<TeamMember, "gitlabUserId" | "pattern" | "changes"> & {
@@ -756,6 +765,7 @@ export function standupHistoryOf(input: {
   const last = input.to < input.today ? input.to : input.today;
   const days: string[] = [];
   for (let d = input.from; d <= last; d = addDays(d, 1)) days.push(d);
+  const start = teamStart(input.firstStandups);
   const marks = standupMarks({
     people: input.people,
     timeOff: input.timeOff,
@@ -771,7 +781,7 @@ export function standupHistoryOf(input: {
   >();
   for (const p of input.people) {
     const first = input.firstStandups.get(p.gitlabUserId) ?? null;
-    const counted = (d: string) => input.countBeforeFirst || (first !== null && d >= first);
+    const counted = (d: string) => input.countBeforeFirst || (start !== null && d >= start);
     const mine = new Map(
       input.entries.filter((e) => e.gitlabUserId === p.gitlabUserId).map((e) => [e.date, e]),
     );
@@ -804,6 +814,8 @@ export function standupHistoryOf(input: {
         if (due) row.posted++;
         else row.extra++;
         if (e.rag) row.rag[e.rag]++;
+        // Late only on a day they were asked for one.
+        if (!due) return;
         const late = latenessOf({
           date,
           mark: "posted",

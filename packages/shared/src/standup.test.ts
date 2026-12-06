@@ -371,8 +371,8 @@ describe("standupHistoryOf (#321)", () => {
         posted(7, "2026-11-20"),
         posted(7, "2026-11-23"),
         posted(7, "2026-11-24"),
-        // Saturday: not a standup day, posted anyway.
-        posted(7, "2026-11-21"),
+        // Saturday: not a standup day, posted anyway (late in the day, but nothing was due).
+        posted(7, "2026-11-21", { postedAt: "2026-11-21T06:00:00Z" }),
       ],
     }).get(7);
     // Mon 16 – Tue 24 is 7 weekdays; Wed 18 not working; today (25) still to come.
@@ -390,21 +390,23 @@ describe("standupHistoryOf (#321)", () => {
     });
   });
 
-  it("doesn't count days before someone's first standup unless asked", () => {
+  it("counts from the team's first standup, for everyone, unless asked", () => {
+    const people = [...base.people, { gitlabUserId: 8, pattern: WEEK, standupDays: MON_FRI }];
+    // The team started on the 23rd; 8 has never posted.
     const later = {
       ...base,
+      people,
       entries: [posted(7, "2026-11-23")],
       firstStandups: new Map([[7, "2026-11-23"]]),
     };
-    expect(standupHistoryOf(later).get(7)).toMatchObject({
-      expected: 2,
-      missed: 1,
-      missedDays: ["2026-11-24"],
-    });
-    expect(standupHistoryOf({ ...later, countBeforeFirst: true }).get(7)?.missed).toBe(6);
-    // Never posted: nothing counted, unless asked.
+    const r = standupHistoryOf(later);
+    expect(r.get(7)).toMatchObject({ expected: 2, missed: 1, missedDays: ["2026-11-24"] });
+    // Never posted: still missed from the team's start (the 23rd), not left out.
+    expect(r.get(8)).toMatchObject({ expected: 2, missed: 2, firstStandup: null });
+    expect(standupHistoryOf({ ...later, countBeforeFirst: true }).get(8)?.missed).toBe(7);
+    // Nobody has posted yet: nothing counted.
     expect(
-      standupHistoryOf({ ...base, entries: [], firstStandups: new Map() }).get(7)?.expected,
+      standupHistoryOf({ ...later, entries: [], firstStandups: new Map() }).get(8)?.expected,
     ).toBe(0);
   });
 
