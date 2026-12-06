@@ -651,6 +651,33 @@ describe("Team today's roster (#199)", () => {
       "Alex late: No recent update",
     ]);
     expect(g.off).toEqual([]);
+    // A Saturday, not in the record (#317): off, not "not posted"; someone who posts no
+    // standups isn't listed at all.
+    const sat = rosterGroups(
+      {
+        ...feed,
+        people: [
+          person(1, "Alex", "due"),
+          { ...person(4, "Lead", "due"), standupDays: Array(7).fill(false) },
+        ],
+        entries: [],
+      } as unknown as Parameters<typeof rosterGroups>[0],
+      "2026-12-05",
+      () => null,
+    );
+    expect(sat.notPosted).toEqual([]);
+    expect(sat.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Alex: Not a standup day"]);
+    // Standups every day, but a Saturday nobody works (not in the record): off too.
+    const everyDay = rosterGroups(
+      {
+        ...feed,
+        people: [{ ...person(1, "Alex", "due"), standupDays: Array(7).fill(true) }],
+        entries: [],
+      } as unknown as Parameters<typeof rosterGroups>[0],
+      "2026-12-05",
+      () => null,
+    );
+    expect(everyDay.off.map((r) => `${r.name}: ${r.summary}`)).toEqual(["Alex: Not a working day"]);
     // Someone off is listed with why.
     const offFeed = {
       ...feed,
