@@ -1,4 +1,10 @@
-import { type Retro, timerLeft } from "@openrituals/shared";
+import {
+  PHASE_GUIDE,
+  PHASE_NAMES,
+  type Retro,
+  type RetroPhase,
+  timerLeft,
+} from "@openrituals/shared";
 import { Pause, Play, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,12 +27,15 @@ export function timerState(left: number | null, paused: boolean) {
  */
 export function RetroTimer({
   retro,
+  phase,
   lead,
   busy,
   now,
   onChange,
 }: {
   retro: Pick<Retro, "timerEndsAt" | "timerPausedLeft" | "timerTotal">;
+  /** The step it timeboxes (#289), for its suggested length. */
+  phase: RetroPhase;
   lead: boolean;
   busy: boolean;
   now: number;
@@ -34,7 +43,12 @@ export function RetroTimer({
   onChange: (body: Record<string, unknown>) => Promise<unknown> | void;
 }) {
   const id = useId();
-  const [minutes, setMinutes] = useState(5);
+  // Starts at the step's suggested length (#289), and follows the step.
+  const suggested = PHASE_GUIDE[phase].minutes;
+  const [minutes, setMinutes] = useState(suggested ?? 5);
+  useEffect(() => {
+    if (suggested !== null) setMinutes(suggested);
+  }, [suggested]);
   // The length while it runs (#283): moved freely, sent when let go.
   const totalMinutes = Math.max(1, Math.round((retro.timerTotal ?? 0) / 60));
   // The API takes up to 120 minutes.
@@ -91,7 +105,8 @@ export function RetroTimer({
       {text}
     </Button>
   );
-  if (state === "idle" && !lead) return null;
+  // Nothing to timebox once the retro is done (the API stops a timer when the step changes).
+  if (state === "idle" && (!lead || suggested === null)) return null;
   return (
     <section
       aria-label="Timer"
@@ -99,9 +114,15 @@ export function RetroTimer({
     >
       {state === "idle" ? (
         <>
-          <label htmlFor={id} className="text-sm text-ink-2">
-            Timer
-          </label>
+          <div className="flex basis-full flex-col">
+            <label htmlFor={id} className="text-sm font-semibold">
+              Timebox this step
+            </label>
+            <span className="text-xs text-muted-foreground">
+              A shared countdown everyone sees, so {PHASE_NAMES[phase]} doesn't run over. Suggested:{" "}
+              {suggested} minutes.
+            </span>
+          </div>
           <input
             id={id}
             type="range"

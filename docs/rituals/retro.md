@@ -22,9 +22,12 @@ edit, add or discard each one.
 
 ## Running it in OpenRituals
 
-The lead moves the retro through its steps by pressing each one's name, and can run a shared
-timer: set its length with the slider and start it, then pause, resume, add or take five seconds,
-or stop it; its length can be changed while it runs, keeping the time already used (#283). Everyone sees the time left:
+The steps show in order at the top, numbered, with the done ones ticked; under them, the current
+step says what it is, what it's for and what to do (#289). The lead moves the retro on by
+pressing a step. To keep a step from running over, the lead can **timebox** it with a shared
+timer, which starts at that step's suggested length (last actions 5 minutes, write 7, vote 3,
+actions 10): start it, then pause, resume, add or take five seconds, change its length (the time
+already used still counts) or stop it. Everyone sees the time left. The steps:
 
 1. **Last retro's actions.** What was agreed last time, with whether each action's GitLab issue
    is done now. Talk about the ones that aren't.

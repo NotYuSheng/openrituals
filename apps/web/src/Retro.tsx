@@ -6,7 +6,6 @@ import {
   MilestonesResponseSchema,
   PHASE_NAMES,
   RETRO_COLUMNS,
-  RETRO_PHASES,
   type Retro,
   type RetroCard,
   type RetroCardRefine,
@@ -23,7 +22,6 @@ import {
 import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
@@ -31,6 +29,7 @@ import { IconAction } from "./IconAction.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
+import { RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { COLUMN_LOOK } from "./retroLook.js";
 
@@ -219,48 +218,17 @@ function Board({ group, id }: { group: string; id: string }) {
   };
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
-  const phaseIndex = RETRO_PHASES.indexOf(s.retro.phase);
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (
     <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
-      {/* A lead moves to any phase by its bubble (#279); for others they only show where it is. */}
-      <ol className="flex flex-wrap gap-1.5 text-sm" aria-label="Phases">
-        {RETRO_PHASES.map((p, i) => {
-          const look = cn(
-            "rounded-full border px-2.5 py-1",
-            i === phaseIndex
-              ? "border-primary bg-primary font-bold text-primary-foreground"
-              : i < phaseIndex
-                ? "border-border bg-card text-foreground"
-                : "border-border bg-card text-muted-foreground",
-          );
-          return (
-            <li key={p}>
-              {s.lead && i !== phaseIndex ? (
-                <button
-                  type="button"
-                  className={cn(look, "min-h-11 px-3.5 hover:bg-muted")}
-                  disabled={busy}
-                  onClick={() => go(p)}
-                >
-                  {PHASE_NAMES[p]}
-                </button>
-              ) : (
-                <span
-                  className={cn(look, "inline-block")}
-                  aria-current={i === phaseIndex ? "step" : undefined}
-                >
-                  {PHASE_NAMES[p]}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      {/* The steps in order (#289); a lead moves by pressing one. */}
+      <RetroSteps phase={s.retro.phase} lead={s.lead} busy={busy} onGo={go} />
+      <StepGuide phase={s.retro.phase} />
       {/* Outside the toolbar, so its round icon buttons keep their own look. */}
       <RetroTimer
         retro={s.retro}
+        phase={s.retro.phase}
         lead={s.lead}
         busy={busy}
         now={now}

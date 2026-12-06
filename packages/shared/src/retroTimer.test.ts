@@ -86,3 +86,15 @@ describe("withoutEmptyParts (#286)", () => {
     expect(withoutEmptyParts("What: \nSo what: \nNow what: ")).toBe("");
   });
 });
+
+describe("retro step guidance (#289)", () => {
+  it("says what each step is, what it's for and what to do, with a timebox until done", async () => {
+    const { PHASE_GUIDE, RETRO_PHASES } = await import("./retro.js");
+    for (const p of RETRO_PHASES) {
+      const g = PHASE_GUIDE[p];
+      expect([g.what, g.why, g.everyone, g.lead].every((t) => t.length > 10)).toBe(true);
+    }
+    expect(RETRO_PHASES.map((p) => PHASE_GUIDE[p].minutes)).toEqual([5, 7, 3, 10, null]);
+    expect(PHASE_GUIDE.write.everyone).toContain("So what");
+  });
+});
