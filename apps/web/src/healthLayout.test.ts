@@ -107,6 +107,10 @@ describe("healthSummary", () => {
           name: "Lead",
           counted: false,
           items: 0,
+          openItems: 0,
+          estimate: 0,
+          spent: 0,
+          remaining: 0,
           level: "green",
           reasons: [],
           reported: null,
@@ -148,6 +152,19 @@ describe("healthSummary", () => {
         "- my-team/core#5 Fix login (Sam): Due 2026-11-20. Agree a new due date, or finish and close it",
       ].join("\n"),
     );
+  });
+});
+
+describe("listedPerson (#326)", () => {
+  it("lists counted people, and uncounted ones with work, a report, or who are you", async () => {
+    const { listedPerson } = await import("./healthLayout.js");
+    const p = { counted: false, items: 0, gitlabUserId: 1, reported: null };
+    expect(listedPerson({ ...p, counted: true })).toBe(true);
+    expect(listedPerson(p)).toBe(false);
+    expect(listedPerson({ ...p, items: 1 })).toBe(true);
+    expect(listedPerson({ ...p, reported: { level: "red" } })).toBe(true);
+    expect(listedPerson(p, 1)).toBe(true);
+    expect(listedPerson(p, 2)).toBe(false);
   });
 });
 

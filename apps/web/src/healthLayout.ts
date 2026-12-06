@@ -76,13 +76,26 @@ export function stripLabel(strip: StripDay[]): string {
  * A plain-text summary to paste into a standup thread: the team's computed RAG and reasons,
  * each person's reported and computed RAG, and the tickets that need attention.
  */
+/**
+ * Whether Capacity and Health list someone (#326): their days count, or they have work, or
+ * they've reported a status, or it's you (so you can report yours). Anyone else whose days
+ * aren't counted (#313) is left out.
+ */
+export const listedPerson = (
+  p: { counted: boolean; items: number; gitlabUserId: number | null; reported?: unknown },
+  me?: number | null,
+) =>
+  p.counted ||
+  p.items > 0 ||
+  (p.reported !== undefined && p.reported !== null) ||
+  (me !== undefined && me !== null && p.gitlabUserId === me);
+
 export function healthSummary(h: HealthResponse): string {
   const lines: string[] = [];
   lines.push(`${h.milestone.title} health, ${shortDate(h.today)}: ${LEVEL_LABEL[h.team.level]}`);
   for (const r of h.team.reasons) lines.push(`- ${r.message}`);
 
-  // As Health lists them (#326): someone whose days aren't counted only with work.
-  const people = h.people.filter((p) => p.inGroup && (p.counted || p.items > 0));
+  const people = h.people.filter((p) => p.inGroup && listedPerson(p));
   if (people.length) {
     lines.push("", "People");
     for (const p of people) {
