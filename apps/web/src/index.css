@@ -108,7 +108,7 @@
   --accent-foreground: #c3d3ff;
   --destructive: #ff8a80;
   --border: #2c333d;
-  --input: #3d4551;
+  --input: #646e7c; /* 3:1 on the page, cards and popovers: a control's edge must show */
   --ring: #7ea2ff;
   --ok: #4cc27a;
   --ok-soft: #12291c;

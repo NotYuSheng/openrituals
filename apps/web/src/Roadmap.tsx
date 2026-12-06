@@ -106,10 +106,15 @@ export function barText(bar: Bar, hoursPerDay = 8): string {
   return "";
 }
 
+/**
+ * An estimated start: dots in the ink on a band of the page's ground, so they show on any
+ * status's fill, in either theme (review).
+ */
 const ESTIMATED_START = {
   borderLeftWidth: 3,
   borderLeftStyle: "dotted",
-  borderLeftColor: "var(--accent-foreground)",
+  borderLeftColor: "var(--foreground)",
+  boxShadow: "inset 3px 0 0 var(--background)",
 } as const;
 
 const cols = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });

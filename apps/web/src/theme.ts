@@ -63,6 +63,8 @@ export function useThemeChoice(): [ThemeChoice, (c: ThemeChoice) => void] {
     const sync = () => setChoice(themeChoice());
     window.addEventListener(EVENT, sync);
     window.addEventListener("storage", sync);
+    // A change between the first read and subscribing is caught here (review).
+    sync();
     return () => {
       window.removeEventListener(EVENT, sync);
       window.removeEventListener("storage", sync);

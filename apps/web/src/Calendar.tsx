@@ -319,7 +319,7 @@ export function CalendarView({
             className={cn(
               "mt-1 size-2 shrink-0 rounded-full",
               // On a type's colour, a white ring keeps the person's dot visible.
-              e.timeOffType && "ring-[1.5px] ring-white",
+              e.timeOffType && "ring-[1.5px] ring-background",
             )}
             style={{ background: colour(e.person.username) }}
           />
@@ -412,7 +412,7 @@ export function CalendarView({
             aria-hidden="true"
             className={cn(
               "size-2 shrink-0 rounded-full",
-              e.timeOffType && "ring-[1.5px] ring-white",
+              e.timeOffType && "ring-[1.5px] ring-background",
             )}
             style={{ background: colour(e.person.username) }}
           />

@@ -70,6 +70,15 @@ const MARKS: [string, string][] = [
   ["over-b", "muted"],
   ["destructive", "background"],
   ...[1, 2, 3, 4, 5, 6].map((n) => [`person-${n}`, "card"] as [string, string]),
+  // People's dots sit in a ring of the page's ground (Calendar).
+  ...[1, 2, 3, 4, 5, 6].map((n) => [`person-${n}`, "background"] as [string, string]),
+];
+
+/** Control edges in the dark theme (#353); the light theme's are as the drafts drew them. */
+const DARK_MARKS: [string, string][] = [
+  ["input", "background"],
+  ["input", "card"],
+  ["input", "popover"],
 ];
 
 describe.each([":root", ".dark"] as const)("the %s theme (#353)", (block) => {
@@ -79,9 +88,12 @@ describe.each([":root", ".dark"] as const)("the %s theme (#353)", (block) => {
     expect(t[bg], bg).toBeDefined();
     expect(contrast(t[fg] as string, t[bg] as string)).toBeGreaterThanOrEqual(4.5);
   });
-  it.each(MARKS)("%s on %s shows at 3:1", (fg, bg) => {
-    expect(contrast(t[fg] as string, t[bg] as string)).toBeGreaterThanOrEqual(3);
-  });
+  it.each(block === ".dark" ? [...MARKS, ...DARK_MARKS] : MARKS)(
+    "%s on %s shows at 3:1",
+    (fg, bg) => {
+      expect(contrast(t[fg] as string, t[bg] as string)).toBeGreaterThanOrEqual(3);
+    },
+  );
 });
 
 describe("the dark theme defines every colour the light one does (#353)", () => {
