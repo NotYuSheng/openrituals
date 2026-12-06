@@ -1,6 +1,6 @@
 import { Label as LabelPrimitive } from "radix-ui";
 import * as React from "react";
-import { type Point, selectingIn } from "@/lib/selection";
+import { type Press, selectingIn } from "@/lib/selection";
 import { cn } from "@/lib/utils";
 
 function Label({
@@ -9,8 +9,9 @@ function Label({
   onPointerDown,
   ...props
 }: React.ComponentProps<typeof LabelPrimitive.Root>) {
-  // Where the press started, to tell a drag that selects text from a click (#271).
-  const down = React.useRef<Point | null>(null);
+  // The mouse or pen press that may become a drag selecting the text (#271); not touch, where
+  // text is selected by a long press that doesn't click.
+  const press = React.useRef<Press | null>(null);
   return (
     <LabelPrimitive.Root
       data-slot="label"
@@ -21,19 +22,26 @@ function Label({
       )}
       onPointerDown={(e) => {
         onPointerDown?.(e);
-        down.current = { x: e.clientX, y: e.clientY };
+        press.current =
+          e.pointerType === "touch"
+            ? null
+            : { x: e.clientX, y: e.clientY, selected: String(window.getSelection() ?? "") };
       }}
       onClick={(e) => {
-        onClick?.(e);
-        const from = down.current;
-        down.current = null;
-        // Ending a drag that selected the label's text isn't a click on its control.
+        // A click with no press of its own (keyboard, screen reader: detail 0) never reads an
+        // old one left by a drag that ended outside the label.
+        const from = e.detail === 0 ? null : press.current;
+        press.current = null;
+        // Ending a drag that selected the text, or the second click of a double-click (which
+        // would flip the box back), isn't a click on the label's control: nor for onClick.
         if (
-          !e.defaultPrevented &&
+          e.detail > 1 ||
           selectingIn(window.getSelection(), e.currentTarget, from, { x: e.clientX, y: e.clientY })
         ) {
           e.preventDefault();
+          return;
         }
+        onClick?.(e);
       }}
       {...props}
     />
