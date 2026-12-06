@@ -8,6 +8,8 @@ import {
   DraftSchema,
   delivery,
   EMPTY_REVIEW,
+  EstimatesInputSchema,
+  EstimatesResultSchema,
   FeedbackInputSchema,
   HOURS_PER_DAY,
   isSpike,
@@ -207,6 +209,25 @@ const drafted = json(
   DraftSchema,
   "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
 );
+
+const estimatesRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/refinement/estimates",
+  tags: ["rituals"],
+  summary:
+    "Set estimates on tickets in refinement (#341), as you: each in days of 8 hours; Maintainers and Owners, with the api scope",
+  description:
+    "For the suggestions a lead kept (POST /api/v1/assist/estimates suggests them). Each ticket is checked to be in refinement and set on its own; each has its own result.",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: EstimatesInputSchema } } },
+  },
+  responses: {
+    202: drafted,
+    200: json(EstimatesResultSchema, "Each ticket's result"),
+    ...errors,
+  },
+});
 
 const readyRoute = createRoute({
   method: "post",
@@ -743,6 +764,7 @@ export function registerSessionRoutes(
         avatarUrl: a.avatar_url ?? null,
       })),
       labels,
+      description: (g.description ?? "").slice(0, 4000),
       estimate,
       proposed,
       flagged,
@@ -879,6 +901,71 @@ export function registerSessionRoutes(
       readyLabels,
     };
   }
+
+  app.openapi(estimatesRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const { estimates } = c.req.valid("json");
+    try {
+      const ctx = await asLead(session, q.group, q.milestone, true, "gitlab_change");
+      if (!ctx || !deps.gitlab) return c.json(unauthenticated, 401);
+      const gitlab = deps.gitlab;
+      // What refinement shows, once; backlog issues checked one by one (#339).
+      const { refs, sortLabels, readyLabels } = await refineRefs(ctx.d, session, ctx.team, ctx.m, {
+        withBacklog: false,
+      });
+      const results: { ref: string; ok: boolean; error: string | null }[] = [];
+      for (const e of estimates) {
+        try {
+          // As GitLab has it now: in refinement, and (#341) still without an estimate, so one
+          // someone set meanwhile is never replaced.
+          const g = await readIssue(session, e.ref);
+          const allowed =
+            refs.includes(e.ref) ||
+            Boolean(
+              sortLabels &&
+                g &&
+                g.state === "opened" &&
+                !g.milestone &&
+                toRefine(g.labels ?? [], sortLabels, readyLabels),
+            );
+          if (!allowed || !g) {
+            results.push({ ref: e.ref, ok: false, error: "Not in refinement" });
+            continue;
+          }
+          if ((g.time_stats?.time_estimate ?? 0) > 0) {
+            results.push({ ref: e.ref, ok: false, error: "Already estimated" });
+            continue;
+          }
+          const t = ticketPath(e.ref);
+          // GitLab takes a duration; in hours, so half days are exact.
+          const hours = Math.round(e.days * 8 * 4) / 4;
+          const res = await gitlab.fetch(
+            session,
+            `/api/v4/projects/${t.project}/${t.kind}/${t.iid}/time_estimate?duration=${encodeURIComponent(`${hours}h`)}`,
+            { method: "POST" },
+          );
+          results.push(
+            res.ok
+              ? { ref: e.ref, ok: true, error: null }
+              : { ref: e.ref, ok: false, error: `GitLab answered ${res.status}` },
+          );
+        } catch (err) {
+          results.push({ ref: e.ref, ok: false, error: (err as Error).message });
+        }
+      }
+      c.set("auditGroup", ctx.team.group.path);
+      c.set(
+        "auditDetail",
+        `estimates set: ${results.filter((r) => r.ok).length} of ${results.length}`,
+      );
+      return c.json({ results }, 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
 
   app.openapi(readyRoute, async (c) => {
     const session = c.get("session");

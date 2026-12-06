@@ -11,7 +11,9 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
+import { EstimateSuggest } from "./EstimateSuggest.js";
 
 const CARD = "rounded-xl border border-border bg-card";
 
@@ -46,6 +48,8 @@ export function RefinePanel({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  // Planning assistance (#341): estimates suggested for the tickets without one.
+  const assist = useAssist(new URLSearchParams(q).get("group") ?? "");
 
   // Each ticket is read from GitLab as the person, so only when wanted: refinement running,
   // or asked for; then again when the flags or the next sprint change.
@@ -179,6 +183,17 @@ export function RefinePanel({
             </p>
           )}
           {r.backlogNote && <p className="text-sm text-muted-foreground">{r.backlogNote}</p>}
+          {assist?.available && assist.planning && r.lead && (
+            <EstimateSuggest
+              // A new sprint starts afresh: no suggestions carried over (#341).
+              key={q}
+              q={q}
+              tickets={r.tickets.filter((t) => t.estimate === 0 && t.state === "open")}
+              canApply={r.canWrite}
+              model={assist.model}
+              onApplied={load}
+            />
+          )}
           {r.lead && !present && !r.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}

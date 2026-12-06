@@ -63,6 +63,8 @@ function fakeGitLab() {
     appStatus: 404,
     // Refinement (#238): a ticket's fields beyond the description, by iid; label changes made.
     issueFields: {} as Record<number, Record<string, unknown>>,
+    // Estimates set (#341): the path and its duration.
+    estimates: [] as string[],
     labelPuts: [] as { path: string; body: Record<string, unknown> }[],
     // Sprints created (#175), and what GitLab answers: 201, or a refusal.
     milestonesMade: [] as Record<string, unknown>[],
@@ -72,6 +74,10 @@ function fakeGitLab() {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     // A ticket's description (#236): its task list is the acceptance criteria.
+    if (/\/issues\/\d+\/time_estimate$/.test(url.pathname) && init?.method === "POST") {
+      state.estimates.push(`${url.pathname}?${url.searchParams}`);
+      return Response.json({ time_estimate: 1 });
+    }
     const issue = /^\/api\/v4\/projects\/my-team%2Fcore\/issues\/(\d+)$/.exec(url.pathname);
     if (issue && init?.method === "PUT") {
       state.labelPuts.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
@@ -4434,6 +4440,105 @@ describe("ritual assistance (#145)", () => {
     expect((await off.json()).error).toBe("assist_off");
     // Only from a browser, by a lead.
     expect((await on(as, { planning: true })).status).toBe(200);
+  });
+
+  it("suggests estimates for every unestimated ticket at once, and sets the kept ones (#341)", async () => {
+    const { llm, sent } = fake(
+      '{"estimates":[{"ref":"my-team/core#11","days":2.3,"reason":"A parser change plus tests"},{"ref":"my-team/core#99","days":1}]}',
+    );
+    const { as, backlog, gl, app, planning } = await setup({ llm });
+    await on(as, { planning: true });
+    // core#1, finished in the sprint with time logged: the calibration.
+    planning.closed = [1];
+    // One backlog issue to refine, with no estimate (#339).
+    backlog.push({
+      ...backlog[0],
+      workItemId: "gid://gitlab/WorkItem/11",
+      ref: "my-team/core#11",
+      iid: 11,
+      title: "Ticket 11",
+      labels: ["status::In Refinement"],
+    } as never);
+    gl.state.issueFields[11] = { labels: ["status::In Refinement"] };
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::In Refinement" },
+    });
+    const q = "group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+    const res = await as("jordan").send("POST", `/api/v1/assist/estimates?${q}`, {
+      refs: ["my-team/core#11", "my-team/core#42"],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // To the half day; only tickets it was asked about; the rest said.
+    expect(body.estimates).toEqual([
+      { ref: "my-team/core#11", days: 2.5, reason: "A parser change plus tests" },
+    ]);
+    expect(body.skipped).toEqual(["my-team/core#42"]);
+    expect(sent[0]).toContain("my-team/core#11 Ticket 11");
+    expect(sent[0]).toContain("Why: retries lose rows.");
+    // How long finished work really took, read from the sprint (review: its { sprint } answer).
+    expect(sent[0]).toMatch(/my-team\/core#1 .*estimated 2 d, took 0\.5 d/);
+    // Finer than GitLab keeps (quarter hours) is refused, not quietly rounded.
+    expect(
+      (
+        await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+          estimates: [{ ref: "my-team/core#11", days: 0.3 }],
+        })
+      ).status,
+    ).toBe(400);
+    // Nothing written yet; a lead sets the kept ones, each checked to be in refinement.
+    expect(gl.state.estimates).toEqual([]);
+    const set = await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+      estimates: [
+        { ref: "my-team/core#11", days: 2.5 },
+        { ref: "my-team/core#42", days: 1 },
+      ],
+    });
+    expect(await set.json()).toEqual({
+      results: [
+        { ref: "my-team/core#11", ok: true, error: null },
+        { ref: "my-team/core#42", ok: false, error: "Not in refinement" },
+      ],
+    });
+    expect(gl.state.estimates).toEqual([
+      "/api/v4/projects/my-team%2Fcore/issues/11/time_estimate?duration=20h",
+    ]);
+    // Set meanwhile in GitLab (by whoever does the work): never replaced.
+    gl.state.issueFields[11] = {
+      labels: ["status::In Refinement"],
+      time_stats: { time_estimate: 3600 },
+    };
+    const again = await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+      estimates: [{ ref: "my-team/core#11", days: 4 }],
+    });
+    expect((await again.json()).results).toEqual([
+      { ref: "my-team/core#11", ok: false, error: "Already estimated" },
+    ]);
+    gl.state.issueFields[11] = { labels: ["status::In Refinement"] };
+    // From an agent whose GitLab writes the team drafts: a draft, waiting for its person.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", {
+          name: "agent",
+          scopes: ["write:drafts"],
+        })
+      ).json()
+    ).token as string;
+    const drafted = await app.request(`/api/v1/sessions/refinement/estimates?${q}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ estimates: [{ ref: "my-team/core#11", days: 2 }] }),
+    });
+    expect(drafted.status).toBe(202);
+    expect(gl.state.estimates).toHaveLength(1);
+    // Not a lead: refused.
+    expect(
+      (
+        await as("sam").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+          estimates: [{ ref: "my-team/core#11", days: 1 }],
+        })
+      ).status,
+    ).toBe(403);
   });
 
   it("suggests and checks sprint goals from the plan, without names unless allowed", async () => {

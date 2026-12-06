@@ -324,3 +324,38 @@ export const RETRO_PROMPTS = {
     "Help you'd like from the team",
   ],
 } as const;
+
+// ---------- Estimates (#341) ----------
+
+/** The most tickets estimated at once. */
+export const ESTIMATE_MAX = 30;
+
+export const EstimateRequestSchema = z
+  .object({
+    refs: z.array(z.string().min(1).max(300)).min(1).max(ESTIMATE_MAX).meta({
+      description:
+        "Refinement's tickets to estimate; ones that already have an estimate are left out",
+    }),
+  })
+  .meta({ id: "EstimateRequest" });
+
+export const EstimateSuggestionsSchema = z
+  .object({
+    estimates: z
+      .array(
+        z.object({
+          ref: z.string(),
+          days: z
+            .number()
+            .meta({ description: "Suggested estimate in days (8 hours), to the half day" }),
+          reason: z.string().meta({ description: "Why, in a line" }),
+        }),
+      )
+      .meta({ description: "One per ticket the model could estimate" }),
+    skipped: z
+      .array(z.string())
+      .meta({ description: "Tickets left out: estimated already, or not in refinement" }),
+    sent: Sent,
+  })
+  .meta({ id: "EstimateSuggestions" });
+export type EstimateSuggestions = z.infer<typeof EstimateSuggestionsSchema>;
