@@ -19,12 +19,12 @@ import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { NOTIFICATIONS_CHANGED, NotificationsPage } from "./Notifications.js";
-import { type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
+import { mayLeave, type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
-import { SettingsPage } from "./Shell.js";
+import { SettingsPage } from "./Settings.js";
 import { SignInCard, SignInLoading, type SignInState, signInErrorText } from "./SignIn.js";
 import { SprintPanel } from "./SprintPanel.js";
 import { StandupUpdatePage } from "./StandupUpdate.js";
@@ -121,6 +121,8 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, [defaultGroup]);
   const chooseGroup = (g: string) => {
+    // Unsaved changes in Settings: ask first (switching team starts Settings again).
+    if (!mayLeave()) return;
     setGroup(g);
     setGroupInUrl(g);
     setReload((n) => n + 1);
@@ -277,7 +279,12 @@ export function App() {
         return <AuditPage key={`${reload}:${group}`} group={group} />;
       case "settings":
         return meta.kind === "ok" ? (
-          <SettingsPage key={`${reload}:${group}`} group={group} meta={meta.value} />
+          <SettingsPage
+            key={`${reload}:${group}`}
+            group={group}
+            meta={meta.value}
+            active={page === "settings"}
+          />
         ) : null;
       default:
         return null;

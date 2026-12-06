@@ -1,20 +1,25 @@
-# Team settings
+# Settings
 
-Each team (a GitLab group) has its own settings, changed by its leads: the group's GitLab
-Maintainers and Owners. Open **Settings → Edit team settings**. Settings that shape how people
-work (standups, ritual rhythm, who counts as a person, agents, assistance, the prep checklist)
-change only from a signed-in browser, never from an API token.
+**Settings** (under Team in the sidebar) is split into sections, listed down the side (a
+dropdown on a phone). Each section has its own address (`/team/settings?section=standups`, for
+example), so it can be linked, and its own **Save**, which saves only that section. Leaving a
+section with unsaved changes asks first.
 
-| Section                                     | What it sets                                                                                                                                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| When the tickets say amber or red           | The thresholds behind the colour each person's tickets suggest: overdue tickets, load, can't fit, blocked.                                                                                             |
-| Planning                                    | The load limit (how full a sprint may be planned) and a timebox for spikes.                                                                                                                            |
-| Assistance                                  | [LLM assistance](llm.md) per ritual, and whether names are sent.                                                                                                                                       |
-| Retros and sprint sessions                  | How often each is held (every N sprints) and on which day.                                                                                                                                             |
-| Getting ready for the next retro or session | The [prep checklist](architecture.md#getting-ready-for-the-next-ritual) on Today and how many working days before it shows.                                                                            |
-| Standups                                    | Standup days, time and time zone, written or meeting, the posting deadline, whether Done and Doing next are required, what amber and red ask, read receipts, reactions, and adding updates to tickets. |
-| Members                                     | Accounts that aren't people (a CI user, an integration), left out everywhere.                                                                                                                          |
-| Agents                                      | What API tokens may do, kind by kind: at once, only with approval, or not at all; and when drafts expire.                                                                                              |
-| Status labels                               | The labels that mean in progress, in review and blocked.                                                                                                                                               |
+Team sections are changed by the team's leads: the group's GitLab Maintainers and Owners.
+Everyone else sees the same sections, read-only. Settings that shape how people work change only
+from a signed-in browser, never from an API token.
 
-Each person also sets their own working pattern, time off and standup days in Availability.
+| Section             | What it sets                                                                                                                                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Team & people       | The team's time zone (standup times, deadlines and updates written ahead follow it), and the accounts that aren't people (a CI user, an integration), left out everywhere. Members that look like bots are marked.                                       |
+| Standups            | Standup days and time, written or a meeting, the posting deadline; folded: whether Done and Doing next are required and what amber and red ask, and reactions, read receipts and adding updates to tickets. Leads also set the team chat's webhook here. |
+| Sprints             | The product goal, the load limit (how full a sprint may be planned), a timebox for spikes, and what makes a ticket ready for a sprint (Ready labels and what a ticket needs).                                                                            |
+| Retros & sessions   | How often retros and sprint sessions are held (every N sprints) and on which day; the [prep checklist](architecture.md#getting-ready-for-the-next-ritual) on Today and how many working days before it shows.                                            |
+| Health signals      | The status labels (in progress, review, blocked, done), and the thresholds behind amber and red: overdue tickets, work left against days left, can't fit, blocked.                                                                                       |
+| Assistance          | The team's [LLM](llm.md) connection (leads only), which helpers are on, and whether names are sent.                                                                                                                                                      |
+| Agents              | What API tokens may do, kind by kind (at once, only with approval, or not at all) and when drafts expire; and your own API tokens.                                                                                                                       |
+| Time off & holidays | The kinds of time off people can mark, and the public holiday calendars that count as days off.                                                                                                                                                          |
+| Your standups       | Your reminders and the days you post a standup (a lead can set someone else's).                                                                                                                                                                          |
+| GitLab & about      | The GitLab instance, its edition and version, and what each edition adds.                                                                                                                                                                                |
+
+Each person also sets their own working pattern and time off in Availability.

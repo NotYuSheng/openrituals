@@ -179,3 +179,17 @@ export function usePage(): [Page, (page: Page, group: string) => void] {
   }, []);
   return [page, go];
 }
+
+/**
+ * Something on screen with unsaved changes (Settings, #258) can ask before the app moves away:
+ * `mayLeave` asks it (it confirms, and drops its changes if you go on); true when nothing asks.
+ */
+let leaveGuard: (() => boolean) | null = null;
+export function setLeaveGuard(guard: (() => boolean) | null) {
+  leaveGuard = guard;
+}
+export const mayLeave = (): boolean => (leaveGuard ? leaveGuard() : true);
+
+/** Team settings were saved somewhere (#258): pages that show them load them again. */
+export const SETTINGS_CHANGED = "openrituals:settings";
+export const settingsChanged = () => window.dispatchEvent(new Event(SETTINGS_CHANGED));

@@ -42,6 +42,6 @@ there's still time to act.
 | Using the colours to blame people        | The computed colour comes with its reasons, so the talk is about the work |
 | Tickets without dates or estimates       | They're listed as can't-be-placed on the Roadmap and in Planning's checks |
 | Time off not entered, so load looks fine | Capacity comes from Availability: working patterns, time off and holidays |
-| Thresholds that don't fit the team       | Leads set them in Team settings ("When the tickets say amber or red")     |
+| Thresholds that don't fit the team       | Leads set them in Settings → Health signals                               |
 
 See also: [Computed RAG](../architecture.md#computed-rag).

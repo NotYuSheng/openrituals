@@ -8,9 +8,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiTokensCard } from "./ApiTokens.js";
 import { fetchParsed, send } from "./api.js";
-import { openPage, PAGE_NAME, pageHref } from "./nav.js";
+import { openPage, PAGE_NAME, pageHref, readGroup } from "./nav.js";
+import { SettingsLink } from "./SettingsFields.js";
 
 /** "2 min ago", "3 h ago", "Tue 1 Dec". */
 function ago(iso: string, now = Date.now()): string {
@@ -237,8 +237,12 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               Connect an agent
             </h3>
             <p className="text-[13px] text-muted-foreground">
-              Make a token below, then call the API with it. Writes that reach people or GitLab come
-              back here as drafts.
+              Make a token in{" "}
+              <SettingsLink group={readGroup(window.location.search, null)} section="agents">
+                Settings → Agents
+              </SettingsLink>
+              , then call the API with it. Writes that reach people or GitLab come back here as
+              drafts.
             </p>
             <pre className="overflow-x-auto rounded-lg bg-foreground p-3 font-mono text-xs leading-relaxed text-white">
               {`curl -H "Authorization: Bearer $TOKEN" \\\n  ${window.location.origin}/api/v1/me`}
@@ -250,7 +254,6 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               API docs and OpenAPI spec
             </a>
           </section>
-          <ApiTokensCard />
         </div>
       </div>
     </section>

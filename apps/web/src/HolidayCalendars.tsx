@@ -19,7 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
-import { openPage, pageHref } from "./nav.js";
+import { SETTINGS_CHANGED } from "./nav.js";
+import { SettingsLink } from "./SettingsFields.js";
 import { Field } from "./ui.js";
 
 const shortDate = (iso: string) =>
@@ -373,16 +374,23 @@ export function holidaySummary(calendars: readonly Pick<HolidayCalendar, "name" 
 }
 
 /**
- * Availability's line about public holidays (#141): they count as days off in capacity, and
- * they're managed on the Calendar.
+ * The line about public holidays (#141) on Availability and the Calendar: they count as days off
+ * in capacity, and they're managed in Settings → Time off & holidays (#258).
  */
 export function HolidaySummary({ group }: { group: string }) {
   const [calendars, setCalendars] = useState<HolidayCalendar[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Calendars changed in Settings (#258): loaded again.
+  const [stamp, setStamp] = useState(0);
+  useEffect(() => {
+    const changed = () => setStamp((n) => n + 1);
+    window.addEventListener(SETTINGS_CHANGED, changed);
+    return () => window.removeEventListener(SETTINGS_CHANGED, changed);
+  }, []);
   useEffect(() => {
     let live = true;
     // Another team: nothing of the last one's list may show.
-    setCalendars(null);
+    if (!stamp) setCalendars(null);
     setFailed(false);
     fetchParsed(`/api/v1/availability/holiday-calendars?group=${encodeURIComponent(group)}`, (v) =>
       HolidayCalendarsResponseSchema.parse(v),
@@ -392,7 +400,7 @@ export function HolidaySummary({ group }: { group: string }) {
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, stamp]);
   return (
     <p className="mt-4 rounded-xl border border-border bg-card px-4 py-2 text-sm text-ink-2 [&_a]:text-primary [&_a]:underline">
       <strong className="font-semibold">Public holidays:</strong>{" "}
@@ -401,17 +409,9 @@ export function HolidaySummary({ group }: { group: string }) {
         : calendars === null
           ? "loading…"
           : `${holidaySummary(calendars)}. They count as days off for everyone.`}{" "}
-      <a
-        href={pageHref("calendar", group)}
-        className="inline-flex min-h-11 items-center"
-        onClick={(e) => {
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          openPage("calendar", group);
-        }}
-      >
-        Manage them on the Calendar
-      </a>
+      <SettingsLink group={group} section="time-off" className="inline-flex min-h-11 items-center">
+        Manage them in Settings
+      </SettingsLink>
     </p>
   );
 }

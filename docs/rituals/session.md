@@ -7,11 +7,11 @@ delivered against the plan, **decide** what happens to unfinished work, hold the
 **refine** the next sprint's tickets, and **plan**. Doing them together, with the prep done
 beforehand, keeps the whole thing to about two hours.
 
-|              |                                                                                                                                                   |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Who**      | The whole team; stakeholders join the review if they can                                                                                          |
-| **When**     | At the end of a sprint or the first day of the next (Team settings); when it has to move, the lead schedules it for another day and Today follows |
-| **How long** | About 2 hours: Sprint Review 30, Retro 30, Backlog refinement 20, Sprint Planning 30 minutes                                                      |
+|              |                                                                                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Who**      | The whole team; stakeholders join the review if they can                                                                                                         |
+| **When**     | At the end of a sprint or the first day of the next (Settings → Retros & sessions); when it has to move, the lead schedules it for another day and Today follows |
+| **How long** | About 2 hours: Sprint Review 30, Retro 30, Backlog refinement 20, Sprint Planning 30 minutes                                                                     |
 
 ## Before you start
 
@@ -72,7 +72,7 @@ with owners.
 The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
 order, or its milestone's tickets) and those flagged in the review, and says plainly what each
 still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
-priority. What counts as ready is the team's (Team settings → Ready for a sprint).
+priority. What counts as ready is the team's (Settings → Sprints → Ready for a sprint).
 
 1. Present the tickets proposed for the next sprint.
 2. For each: why we're doing it, its link to the goal and roadmap, acceptance criteria (its

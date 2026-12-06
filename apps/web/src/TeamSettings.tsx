@@ -13,27 +13,29 @@ import {
   READY_CHECK_NAMES,
   READY_CHECKS,
   type ReadyCheck,
+  type RitualDay,
   STATUS_NAMES,
-  type StatusLabels,
   type TeamAccount,
   TeamAccountSchema,
-  type TeamSettings,
-  TeamSettingsSchema,
   TICKET_STATUSES,
 } from "@openrituals/shared";
-import { Fragment, type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fetchParsed, send } from "./api.js";
+import { fetchParsed } from "./api.js";
+import {
+  Check,
+  DayChecks,
+  Field,
+  Group,
+  patchSettings,
+  SELECT,
+  SectionForm,
+  type SectionProps,
+  useDraft,
+} from "./SettingsFields.js";
 import { parseReactionSet } from "./StandupReactions.js";
 
 /** Agent write modes (#128), in words for leads. */
@@ -54,772 +56,934 @@ export const splitLabels = (text: string) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** Team settings (#20, #23) for leads: RAG thresholds and which labels mean which status. */
-export function TeamSettingsDialog({
-  group,
-  settings,
-  onClose,
-}: {
-  group: string;
-  settings: TeamSettings;
-  onClose: (saved: boolean) => void;
-}) {
-  const id = useId();
-  const close = useCallback(() => onClose(false), [onClose]);
-  const [rag, setRag] = useState(settings.rag);
-  const [labels, setLabels] = useState<Record<keyof StatusLabels, string>>(
-    () =>
-      Object.fromEntries(
-        TICKET_STATUSES.map((s) => [s, settings.statusLabels[s].join(", ")]),
-      ) as Record<keyof StatusLabels, string>,
-  );
-  // Planning: load limit as a percentage; spike cap in days, blank for none.
-  const savedPct = String(Math.round(settings.planning.loadLimit * 1000) / 10);
-  const [limitPct, setLimitPct] = useState(savedPct);
-  const [productGoal, setProductGoal] = useState(settings.planning.productGoal);
-  const [spikeCap, setSpikeCap] = useState(
-    settings.planning.spikeCapDays === null ? "" : String(settings.planning.spikeCapDays),
-  );
-  const [agents, setAgents] = useState(settings.agents);
-  const [standup, setStandup] = useState(settings.standup);
-  const [cadence, setCadence] = useState(settings.cadence);
-  const [assist, setAssist] = useState(settings.assist);
-  // Getting ready for the next ritual (#204): the checklist, and how many working days before.
-  const [prepItems, setPrepItems] = useState<PrepItem[]>(settings.prep.items);
-  const [prepDays, setPrepDays] = useState(String(settings.prep.daysBefore));
-  const setPrepItem = (i: number, change: Partial<PrepItem>) =>
-    setPrepItems(prepItems.map((x, j) => (j === i ? { ...x, ...change } : x)));
-  // As typed, so a field can be cleared and retyped; read when saving.
-  const [every, setEvery] = useState({
-    retro: String(settings.cadence.retroEvery),
-    session: String(settings.cadence.sessionEvery),
-  });
-  // What counts as ready for a sprint (#238), labels as typed.
-  const ready = settings.session.ready;
-  const [readyLabels, setReadyLabels] = useState(ready.labels.join(", "));
-  const [readyNeeds, setReadyNeeds] = useState<ReadyCheck[]>(ready.needs);
-  const [priorityLabels, setPriorityLabels] = useState(ready.priorityLabels.join(", "));
-  const [whyLength, setWhyLength] = useState(String(ready.whyLength));
+/** A whole number from typed text within [min, max]; blank or not a number: `fallback`. */
+const wholeIn = (text: string, min: number, max: number, fallback: number) =>
+  text.trim() === "" || Number.isNaN(Number(text))
+    ? fallback
+    : Math.min(max, Math.max(min, Math.round(Number(text))));
+
+const ZONES = () => Intl.supportedValuesOf?.("timeZone") ?? [];
+
+/** Team & people (#258): the team's time zone and the accounts that aren't people (#68, #132). */
+export function TeamPeopleSection({ group, settings, editable, onSaved }: SectionProps) {
   const savedNotPeople = settings.members.notPeople.join(", ");
-  const [notPeople, setNotPeople] = useState(savedNotPeople);
-  // The group's accounts to choose from (#68); the text below stays the list, so a username
-  // can still be typed.
-  const [accounts, setAccounts] = useState<TeamAccount[]>([]);
+  const { draft, set, dirty, undo } = useDraft({
+    timeZone: settings.standup.timeZone ?? "",
+    notPeople: savedNotPeople,
+  });
+  // The group's accounts to choose from (#68); the text field stays the list, so a username
+  // that isn't listed can still be typed.
+  const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
   useEffect(() => {
+    if (!editable) return;
     let live = true;
     fetchParsed(`/api/v1/team-settings/accounts?group=${encodeURIComponent(group)}`, (v) =>
       TeamAccountSchema.array().parse((v as { accounts?: unknown }).accounts ?? []),
     )
       .then((a) => live && setAccounts(a))
-      .catch(() => undefined); // the text field still works
+      .catch(() => live && setAccounts([])); // the text field still works
     return () => {
       live = false;
     };
-  }, [group]);
-  const listed = new Set(splitLabels(notPeople).map((u) => u.replace(/^@/, "").toLowerCase()));
-  const toggleAccount = (username: string, on: boolean) => {
-    const rest = splitLabels(notPeople).filter(
-      (u) => u.replace(/^@/, "").toLowerCase() !== username.toLowerCase(),
-    );
-    setNotPeople((on ? [...rest, username] : rest).join(", "));
+  }, [group, editable]);
+  const plain = (u: string) => u.replace(/^@/, "").toLowerCase();
+  const listed = new Set(splitLabels(draft.notPeople).map(plain));
+  const toggle = (username: string, on: boolean) => {
+    const rest = splitLabels(draft.notPeople).filter((u) => plain(u) !== username.toLowerCase());
+    set({ notPeople: (on ? [...rest, username] : rest).join(", ") });
   };
-  const [reactions, setReactions] = useState(settings.standup.reactions.join(" "));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const num = (key: "amberOverdueTickets" | "amberLoad" | "redLoad") => (v: string) =>
-    setRag({ ...rag, [key]: Number(v) });
-
-  const save = async () => {
-    const pctValue = Number(limitPct);
-    const limitChanged = limitPct.trim() !== savedPct;
-    if (limitChanged && (!limitPct.trim() || pctValue < 10 || pctValue > 200)) {
-      setError("The load limit must be between 10% and 200%");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const statusLabels = Object.fromEntries(
-        TICKET_STATUSES.map((s) => [s, splitLabels(labels[s])]),
-      );
-      await send("PATCH", `/api/v1/team-settings?group=${encodeURIComponent(group)}`, {
-        rag,
-        statusLabels,
-        planning: {
-          // Only when changed, so saving other settings never rounds the stored limit.
-          ...(limitChanged && { loadLimit: pctValue / 100 }),
-          spikeCapDays: spikeCap.trim() === "" ? null : Number(spikeCap),
-          productGoal: productGoal.trim(),
-        },
-        agents,
-        assist,
-        // Blank items are left out; an empty list turns the checklist off.
-        prep: {
-          // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
-          daysBefore:
-            prepDays.trim() === "" || Number.isNaN(Number(prepDays))
-              ? settings.prep.daysBefore
-              : Math.min(10, Math.max(0, Math.round(Number(prepDays)))),
-          items: prepItems.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text),
-        },
-        session: {
-          ready: {
-            // Emptied, the defaults: a ticket must have some way to be marked ready.
-            labels: splitLabels(readyLabels).length
-              ? splitLabels(readyLabels)
-              : DEFAULT_READY.labels,
-            needs: READY_CHECKS.filter((c) => readyNeeds.includes(c)),
-            // Emptied, the defaults: with none, no ticket could ever have a priority.
-            priorityLabels: splitLabels(priorityLabels).length
-              ? splitLabels(priorityLabels)
-              : DEFAULT_READY.priorityLabels,
-            whyLength:
-              whyLength.trim() === "" || Number.isNaN(Number(whyLength))
-                ? ready.whyLength
-                : Math.min(1000, Math.max(1, Math.round(Number(whyLength)))),
-          },
-        },
-        cadence: {
-          ...cadence,
-          retroEvery: everyOf(every.retro),
-          sessionEvery: everyOf(every.session),
-        },
-        // An emptied prompt goes back to the default rather than being refused.
-        standup: {
-          ...standup,
-          amberPrompt: standup.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
-          redPrompt: standup.redPrompt.trim() || DEFAULT_RED_PROMPT,
-          reactions: parseReactionSet(reactions),
-        },
-        // Only when changed: it refreshes who's in the team for everyone (#132).
-        ...(notPeople.trim() !== savedNotPeople && {
-          members: { notPeople: splitLabels(notPeople).map((u) => u.replace(/^@/, "")) },
-        }),
-      }).then((v) => TeamSettingsSchema.parse((v as { settings: unknown }).settings));
-      onClose(true);
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
-    }
-  };
-
-  const field = (label: string, input: (id: string) => ReactNode) => {
-    const fid = `${id}-${label.replace(/\W+/g, "-")}`;
-    return (
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={fid} className="leading-snug">
-          {label}
-        </Label>
-        {input(fid)}
-      </div>
-    );
-  };
-  const check = (label: string, checked: boolean, on: (v: boolean) => void) => {
-    const fid = `${id}-${label.replace(/\W+/g, "-")}`;
-    return (
-      <div className="flex min-h-11 items-center gap-3">
-        <Checkbox id={fid} checked={checked} onCheckedChange={(v) => on(v === true)} />
-        <Label htmlFor={fid} className="font-normal">
-          {label}
-        </Label>
-      </div>
-    );
-  };
-  const GROUP = "flex flex-col gap-3 rounded-lg border border-border p-4";
-  const LEGEND = "px-1 text-sm font-semibold";
-
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
-      <DialogContent
-        // A stray click outside must not throw away edits: Escape or Cancel closes.
-        onInteractOutside={(e) => e.preventDefault()}
-        aria-describedby={undefined}
-        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
-      >
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
+    <SectionForm
+      title="Team & people"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(
+          await patchSettings(group, {
+            standup: { timeZone: draft.timeZone.trim() || null },
+            // Only when changed: it refreshes who's in the team for everyone (#132).
+            ...(draft.notPeople.trim() !== savedNotPeople && {
+              members: { notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")) },
+            }),
+          }),
+        );
+      }}
+    >
+      <Group title="Time zone">
+        <Field
+          label="Team time zone"
+          hint="Standup times and deadlines, and updates written ahead, follow it. Blank: each person's own time zone."
         >
-          <DialogHeader>
-            <DialogTitle>Team settings</DialogTitle>
-          </DialogHeader>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>When the tickets say amber or red</legend>
-            {field("Amber once this many tickets are past due", (fid) => (
+          {(id, hint) => (
+            <>
               <Input
-                id={fid}
-                type="number"
-                min={1}
-                max={100}
-                step={1}
-                required
-                value={rag.amberOverdueTickets}
-                onChange={(e) => num("amberOverdueTickets")(e.target.value)}
+                id={id}
+                aria-describedby={hint}
+                list={`${id}-zones`}
+                placeholder="e.g. Europe/London"
+                className="max-w-sm"
+                value={draft.timeZone}
+                onChange={(e) => set({ timeZone: e.target.value })}
               />
-            ))}
-            {field("Amber when work left is over (× days left)", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={0.1}
-                max={10}
-                step={0.1}
-                required
-                value={rag.amberLoad}
-                onChange={(e) => num("amberLoad")(e.target.value)}
-              />
-            ))}
-            {field("Red when work left is over (× days left)", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={0.1}
-                max={10}
-                step={0.1}
-                required
-                value={rag.redLoad}
-                onChange={(e) => num("redLoad")(e.target.value)}
-              />
-            ))}
-            {check("Red when a ticket can't be finished before it's due", rag.redUnfit, (v) =>
-              setRag({ ...rag, redUnfit: v }),
-            )}
-            {check("Red when a ticket is blocked", rag.redBlocked, (v) =>
-              setRag({ ...rag, redBlocked: v }),
-            )}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Planning</legend>
-            {field("Warn when someone is planned past this share of their days (%)", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={10}
-                max={200}
-                value={limitPct}
-                onChange={(e) => setLimitPct(e.target.value)}
-              />
-            ))}
-            {field("Longest a spike may be estimated at (days; blank for no cap)", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={0.5}
-                max={30}
-                step={0.5}
-                value={spikeCap}
-                onChange={(e) => setSpikeCap(e.target.value)}
-              />
-            ))}
-            {field("Product goal: what the product is working towards now", (fid) => (
-              <Input
-                id={fid}
-                maxLength={500}
-                placeholder="e.g. Imports customers can trust, by the spring release"
-                value={productGoal}
-                onChange={(e) => setProductGoal(e.target.value)}
-              />
-            ))}
-            <p className="-mt-1 text-sm text-muted-foreground">
-              Sprint goals should serve it; the goal coach asks for it when it isn't set.
-            </p>
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Assistance (an LLM, if this instance has one)</legend>
-            <p className="text-sm text-muted-foreground">
-              Suggestions only: people decide, and nothing is written for them. Every request shows
-              what was sent to the model.
-            </p>
-            {check("Sprint goal coach and check in Planning", assist.planning, (v) =>
-              setAssist({ ...assist, planning: v }),
-            )}
-            {check("Tidy up in the standup form", assist.standups, (v) =>
-              setAssist({ ...assist, standups: v }),
-            )}
-            {check("Help me write my retro notes (each person's own sprint)", assist.retros, (v) =>
-              setAssist({ ...assist, retros: v }),
-            )}
-            {check(
-              "Send people's names (otherwise they're replaced: Person A, Person B…)",
-              assist.includeNames,
-              (v) => setAssist({ ...assist, includeNames: v }),
-            )}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Retros and sprint sessions</legend>
-            {(
-              [
-                ["retro", "Retro"],
-                ["session", "Sprint session"],
-              ] as const
-            ).map(([k, name]) => (
-              <div key={k} className="grid grid-cols-2 gap-3">
-                {field(`${name}: every … sprints`, (fid) => (
-                  <Input
-                    id={fid}
-                    type="number"
-                    min={1}
-                    max={6}
-                    value={every[k]}
-                    onChange={(e) => setEvery({ ...every, [k]: e.target.value })}
+              <datalist id={`${id}-zones`}>
+                {ZONES().map((z) => (
+                  <option key={z} value={z} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </Field>
+      </Group>
+      <Group
+        title="Accounts that aren't people"
+        hint="Integrations that sign in as ordinary GitLab users (SonarQube, Renovate, a CI user). Ticked, they're left out of Availability, capacity, Health, standups and reminders here; nothing changes in GitLab. Bot users and access-token accounts are left out already."
+      >
+        {editable && accounts === null && (
+          <p className="text-sm text-muted-foreground">Loading the group's members…</p>
+        )}
+        {accounts && accounts.length > 0 && (
+          <ul aria-label="The group's members" className="flex flex-col">
+            {accounts.map((a, i) => {
+              // Ids from the position, not the label: two labels can read alike.
+              const aid = `${group}-acct-${i}`;
+              return (
+                <li key={a.username} className="flex min-h-11 items-center gap-3">
+                  <Checkbox
+                    id={aid}
+                    checked={listed.has(a.username.toLowerCase())}
+                    onCheckedChange={(v) => toggle(a.username, v === true)}
                   />
-                ))}
-                {field(`${name}: on`, (fid) => (
-                  <select
-                    id={fid}
-                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                    value={String(cadence[`${k}Day`])}
-                    onChange={(e) =>
-                      setCadence({
-                        ...cadence,
-                        [`${k}Day`]:
-                          e.target.value === "last" || e.target.value === "first"
-                            ? e.target.value
-                            : Number(e.target.value),
-                      })
-                    }
+                  <Label
+                    htmlFor={aid}
+                    className="flex min-h-11 flex-1 cursor-pointer flex-wrap items-center gap-x-1.5 font-normal"
                   >
-                    <option value="last">The sprint's last day</option>
-                    <option value="first">The first day of the next sprint</option>
-                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
-                      <option key={d} value={i}>
-                        {d} of the sprint's last week
-                      </option>
-                    ))}
-                  </select>
-                ))}
-              </div>
-            ))}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Getting ready for the sprint session</legend>
-            <p className="text-sm text-muted-foreground">
-              A checklist on Today in the days before the next retro or sprint session, each person
-              ticking off their own. Prep done beforehand keeps the session itself short. Remove
-              every item to turn it off.
-            </p>
-            {field("Shows this many working days before", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={0}
-                max={10}
-                className="max-w-28"
-                value={prepDays}
-                onChange={(e) => setPrepDays(e.target.value)}
-              />
-            ))}
-            <ol className="flex flex-col gap-3">
-              {prepItems.map((item, i) => (
-                <li
-                  key={item.id}
-                  className="flex flex-col gap-2 rounded-lg border border-border p-3"
-                >
-                  {field(`Item ${i + 1}`, (fid) => (
-                    <Input
-                      id={fid}
-                      value={item.text}
-                      maxLength={200}
-                      onChange={(e) => setPrepItem(i, { text: e.target.value })}
-                    />
-                  ))}
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-                    {field(`Item ${i + 1}: for`, (fid) => (
-                      <select
-                        id={fid}
-                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                        value={item.who}
-                        onChange={(e) =>
-                          setPrepItem(i, { who: e.target.value === "leads" ? "leads" : "everyone" })
-                        }
-                      >
-                        <option value="everyone">Everyone</option>
-                        <option value="leads">Leads only</option>
-                      </select>
-                    ))}
-                    {field(`Item ${i + 1}: prepares`, (fid) => (
-                      <select
-                        id={fid}
-                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                        value={item.part ?? ""}
-                        onChange={(e) =>
-                          setPrepItem(i, {
-                            part:
-                              (["review", "retro", "refine", "plan"] as const).find(
-                                (p) => p === e.target.value,
-                              ) ?? null,
-                          })
-                        }
-                      >
-                        <option value="">The whole session</option>
-                        <option value="review">Sprint Review</option>
-                        <option value="retro">Retro</option>
-                        <option value="refine">Backlog refinement</option>
-                        <option value="plan">Sprint Planning</option>
-                      </select>
-                    ))}
-                    {field(`Item ${i + 1}: done in`, (fid) => (
-                      <select
-                        id={fid}
-                        className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                        value={item.link ?? ""}
-                        onChange={(e) =>
-                          setPrepItem(i, {
-                            link: (PREP_LINKS as readonly string[]).includes(e.target.value)
-                              ? (e.target.value as PrepLink)
-                              : null,
-                          })
-                        }
-                      >
-                        <option value="">Elsewhere</option>
-                        <option value="tickets">Your tickets</option>
-                        <option value="retro">The retro</option>
-                        <option value="availability">Availability</option>
-                        <option value="planning">Planning</option>
-                        <option value="session">The sprint session</option>
-                      </select>
-                    ))}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="min-h-11"
-                      onClick={() => setPrepItems(prepItems.filter((_, j) => j !== i))}
-                    >
-                      Remove<span className="sr-only"> item {i + 1}</span>
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                disabled={prepItems.length >= 20}
-                onClick={() =>
-                  setPrepItems([
-                    ...prepItems,
-                    {
-                      id: `item-${Date.now().toString(36)}`,
-                      text: "",
-                      who: "everyone",
-                      link: null,
-                      part: null,
-                    },
-                  ])
-                }
-              >
-                Add an item
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="min-h-11"
-                onClick={() => setPrepItems(DEFAULT_PREP_ITEMS)}
-              >
-                Back to the suggested list
-              </Button>
-            </div>
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Ready for a sprint</legend>
-            <p className="text-sm text-muted-foreground">
-              Backlog refinement checks each proposed ticket against this, and leads mark the ready
-              ones with the first Ready label.
-            </p>
-            {field("Ready labels (comma-separated; the first is added)", (fid) => (
-              <Input
-                id={fid}
-                value={readyLabels}
-                onChange={(e) => setReadyLabels(e.target.value)}
-              />
-            ))}
-            <div className="flex flex-col">
-              <span className="text-sm font-medium">A ticket needs</span>
-              {READY_CHECKS.map((c) => (
-                <Fragment key={c}>
-                  {check(READY_CHECK_NAMES[c], readyNeeds.includes(c), (on) =>
-                    setReadyNeeds(on ? [...readyNeeds, c] : readyNeeds.filter((x) => x !== c)),
-                  )}
-                </Fragment>
-              ))}
-            </div>
-            {field("Priority labels start with (comma-separated)", (fid) => (
-              <Input
-                id={fid}
-                value={priorityLabels}
-                onChange={(e) => setPriorityLabels(e.target.value)}
-              />
-            ))}
-            {field("Characters of description that say why", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={1}
-                max={1000}
-                inputMode="numeric"
-                value={whyLength}
-                onChange={(e) => setWhyLength(e.target.value)}
-              />
-            ))}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Standups</legend>
-            <div role="group" aria-labelledby={`${id}-sdays`} className="flex flex-col gap-1">
-              <span id={`${id}-sdays`} className="text-sm font-medium">
-                Standup days (people can set their own on Today)
-              </span>
-              <div className="flex flex-wrap gap-x-3">
-                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
-                  <div key={d}>
-                    {check(d, standup.days[i] ?? false, (v) =>
-                      setStandup({
-                        ...standup,
-                        days: standup.days.map((x, j) => (j === i ? v : x)),
-                      }),
+                    {a.name} <span className="text-muted-foreground">@{a.username}</span>
+                    {a.looksLikeBot && (
+                      <span className="rounded bg-amber-soft px-1.5 py-0.5 text-xs font-semibold text-amber-ink">
+                        looks like a bot
+                      </span>
                     )}
-                  </div>
-                ))}
-              </div>
-            </div>
-            {field("Usual standup time (blank for any time)", (fid) => (
-              <Input
-                id={fid}
-                type="time"
-                value={standup.time ?? ""}
-                onChange={(e) => setStandup({ ...standup, time: e.target.value || null })}
-              />
-            ))}
-            {field("Team time zone (blank: none)", (fid) => (
-              <>
-                <Input
-                  id={fid}
-                  list={`${fid}-zones`}
-                  value={standup.timeZone ?? ""}
-                  onChange={(e) => setStandup({ ...standup, timeZone: e.target.value || null })}
-                />
-                <datalist id={`${fid}-zones`}>
-                  {(Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => (
-                    <option key={z} value={z} />
-                  ))}
-                </datalist>
-              </>
-            ))}
-            {field("Post by (a deadline in the team's time zone; blank: none)", (fid) => (
-              <Input
-                id={fid}
-                type="time"
-                value={standup.postBy ?? ""}
-                onChange={(e) => setStandup({ ...standup, postBy: e.target.value || null })}
-              />
-            ))}
-            {standup.postBy &&
-              check("Tell the team's leads who is late, once a day", standup.lateToLeads, (v) =>
-                setStandup({ ...standup, lateToLeads: v }),
-              )}
-            {field("How the team stands up", (fid) => (
+                  </Label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Field
+          label="Usernames left out (comma-separated)"
+          hint={editable ? "The ticks above fill this in; type any that aren't listed." : undefined}
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              aria-describedby={hint}
+              value={draft.notPeople}
+              placeholder="none"
+              onChange={(e) => set({ notPeople: e.target.value })}
+            />
+          )}
+        </Field>
+      </Group>
+    </SectionForm>
+  );
+}
+
+/** Standups (#258): when, what an update says, and how people respond to it. */
+export function StandupsSection({ group, settings, editable, onSaved }: SectionProps) {
+  const s = settings.standup;
+  const { draft, set, dirty, undo } = useDraft({
+    days: s.days,
+    time: s.time ?? "",
+    mode: s.mode,
+    postBy: s.postBy ?? "",
+    lateToLeads: s.lateToLeads,
+    requireDoneNext: s.requireDoneNext,
+    requireHelpOnRed: s.requireHelpOnRed,
+    amberPrompt: s.amberPrompt,
+    redPrompt: s.redPrompt,
+    reactions: s.reactions.join(" "),
+    readReceipts: s.readReceipts,
+    ticketComments: s.ticketComments,
+  });
+  return (
+    <SectionForm
+      title="Standups"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(
+          await patchSettings(group, {
+            standup: {
+              ...draft,
+              time: draft.time || null,
+              postBy: draft.postBy || null,
+              // An emptied prompt goes back to the default rather than being refused.
+              amberPrompt: draft.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
+              redPrompt: draft.redPrompt.trim() || DEFAULT_RED_PROMPT,
+              reactions: parseReactionSet(draft.reactions),
+            },
+          }),
+        );
+      }}
+    >
+      <Group
+        title="When"
+        hint={`Times are in the team's time zone${s.timeZone ? ` (${s.timeZone})` : ", set in Team & people (none yet: each person's own)"}.`}
+      >
+        <DayChecks
+          label="Standup days (people can choose their own in Your standups)"
+          days={draft.days}
+          onChange={(days) => set({ days })}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="How the team stands up">
+            {(id) => (
               <select
-                id={fid}
-                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                value={standup.mode}
-                onChange={(e) =>
-                  setStandup({ ...standup, mode: e.target.value as typeof standup.mode })
-                }
+                id={id}
+                className={SELECT}
+                value={draft.mode}
+                onChange={(e) => set({ mode: e.target.value as typeof draft.mode })}
               >
                 <option value="async">Async: post any time that day</option>
                 <option value="meeting">A meeting, at the standup time</option>
               </select>
-            ))}
-            {field("Read receipts on updates", (fid) => (
-              <select
-                id={fid}
-                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                value={standup.readReceipts}
-                onChange={(e) =>
-                  setStandup({
-                    ...standup,
-                    readReceipts: e.target.value as typeof standup.readReceipts,
-                  })
-                }
-              >
-                <option value="auto">Automatic: seen when someone opens or views it</option>
-                <option value="manual">Manual: a Seen button</option>
-                <option value="off">Off</option>
-              </select>
-            ))}
-            {field("Reaction emoji (empty turns reactions off)", (fid) => (
-              <Input
-                id={fid}
-                value={reactions}
-                placeholder="e.g. 👍 🎉 👀"
-                onChange={(e) => setReactions(e.target.value)}
-              />
-            ))}
-            {check(
-              "Let standups be added as comments on their tickets",
-              standup.ticketComments,
-              (v) => setStandup({ ...standup, ticketComments: v }),
             )}
-            <p className="text-sm text-muted-foreground">
-              Amber and red mean someone could use support. These prompts ask them what would help,
-              so whoever reads it can act.
-            </p>
-            {field("Amber prompt", (fid) => (
+          </Field>
+          <Field label="Usual standup time" hint="Blank: any time.">
+            {(id, hint) => (
               <Input
-                id={fid}
-                maxLength={300}
-                value={standup.amberPrompt}
-                onChange={(e) => setStandup({ ...standup, amberPrompt: e.target.value })}
+                id={id}
+                type="time"
+                aria-describedby={hint}
+                value={draft.time}
+                onChange={(e) => set({ time: e.target.value })}
               />
-            ))}
-            {field("Red prompt", (fid) => (
+            )}
+          </Field>
+          <Field label="Post by" hint="A deadline for the day's update. Blank: none.">
+            {(id, hint) => (
               <Input
-                id={fid}
-                maxLength={300}
-                value={standup.redPrompt}
-                onChange={(e) => setStandup({ ...standup, redPrompt: e.target.value })}
+                id={id}
+                type="time"
+                aria-describedby={hint}
+                value={draft.postBy}
+                onChange={(e) => set({ postBy: e.target.value })}
               />
-            ))}
-            {check(
-              "Every update says what got done and what's next (blockers optional)",
-              standup.requireDoneNext,
-              (v) => setStandup({ ...standup, requireDoneNext: v }),
             )}
-            {check(
-              "Red must say what would help before it's posted",
-              standup.requireHelpOnRed,
-              (v) => setStandup({ ...standup, requireHelpOnRed: v }),
-            )}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Members</legend>
-            {accounts.length > 0 && (
-              <fieldset className="flex flex-col">
-                <legend className="text-sm font-medium">
-                  Accounts that aren't people (tick to leave out of the team)
-                </legend>
-                <ul className="flex max-h-60 flex-col overflow-y-auto">
-                  {accounts.map((a, i) => {
-                    // Ids from the position, not the label: two labels can read alike.
-                    const aid = `${id}-acct-${i}`;
-                    return (
-                      <li key={a.username} className="flex min-h-11 items-center gap-3">
-                        <Checkbox
-                          id={aid}
-                          checked={listed.has(a.username.toLowerCase())}
-                          onCheckedChange={(v) => toggleAccount(a.username, v === true)}
-                        />
-                        {/* The label fills the row: a 44 px target, not just the box. */}
-                        <Label
-                          htmlFor={aid}
-                          className="flex min-h-11 flex-1 cursor-pointer items-center font-normal"
-                        >
-                          {a.name} (@{a.username})
-                          {a.looksLikeBot && (
-                            <span className="text-muted-foreground"> · looks like a bot</span>
-                          )}
-                        </Label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
-            )}
-            {field("Usernames left out (comma-separated)", (fid) => (
-              <Input
-                id={fid}
-                value={notPeople}
-                placeholder="e.g. sonarqube, renovate"
-                onChange={(e) => setNotPeople(e.target.value)}
-                aria-describedby={`${fid}-note`}
-              />
-            ))}
-            <p
-              id={`${id}-${"Usernames left out (comma-separated)".replace(/\W+/g, "-")}-note`}
-              className="-mt-1 text-sm text-muted-foreground"
+          </Field>
+        </div>
+        {draft.postBy && (
+          <Check
+            label="Tell the team's leads who is late, once a day"
+            checked={draft.lateToLeads}
+            onChange={(v) => set({ lateToLeads: v })}
+          />
+        )}
+      </Group>
+      <Group
+        title="What an update must say"
+        folded
+        hint="Amber and red mean someone could use support. The prompts ask them what would help, so whoever reads it can act."
+      >
+        <Check
+          label="Every update says what got done and what's next (blockers optional)"
+          checked={draft.requireDoneNext}
+          onChange={(v) => set({ requireDoneNext: v })}
+        />
+        <Check
+          label="Red must say what would help before it's posted"
+          checked={draft.requireHelpOnRed}
+          onChange={(v) => set({ requireHelpOnRed: v })}
+        />
+        <Field label="Amber prompt">
+          {(id) => (
+            <Input
+              id={id}
+              maxLength={300}
+              value={draft.amberPrompt}
+              onChange={(e) => set({ amberPrompt: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Red prompt">
+          {(id) => (
+            <Input
+              id={id}
+              maxLength={300}
+              value={draft.redPrompt}
+              onChange={(e) => set({ redPrompt: e.target.value })}
+            />
+          )}
+        </Field>
+      </Group>
+      <Group title="Reactions, read receipts and tickets" folded>
+        <Field label="Reaction emoji" hint="Separated by spaces. Empty turns reactions off.">
+          {(id, hint) => (
+            <Input
+              id={id}
+              aria-describedby={hint}
+              value={draft.reactions}
+              placeholder="e.g. 👍 🎉 👀"
+              onChange={(e) => set({ reactions: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Read receipts on updates">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={draft.readReceipts}
+              onChange={(e) => set({ readReceipts: e.target.value as typeof draft.readReceipts })}
             >
-              Integrations that sign in as ordinary GitLab users (SonarQube, Renovate, a CI user).
-              They're left out of Availability, capacity, Health and reminders here; nothing changes
-              in GitLab. Bot users and access-token accounts are left out already.
-            </p>
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Agents (API tokens)</legend>
-            <p className="text-sm text-muted-foreground">
-              What agents may do as a person, kind by kind. "At once" needs a token with
-              write:direct; other tokens' writes still wait in their person's Inbox.
-            </p>
-            {DRAFT_KINDS.map((kind) => (
-              <Fragment key={kind}>
-                {field(`${DRAFT_KIND_NAME[kind]}s`, (fid) => (
+              <option value="auto">Automatic: seen when someone opens or views it</option>
+              <option value="manual">Manual: a Seen button</option>
+              <option value="off">Off</option>
+            </select>
+          )}
+        </Field>
+        <Check
+          label="Let standups be added as comments on their tickets"
+          checked={draft.ticketComments}
+          onChange={(v) => set({ ticketComments: v })}
+        />
+      </Group>
+    </SectionForm>
+  );
+}
+
+/** Sprints (#258): planning limits, the product goal and what counts as ready (#238). */
+export function SprintsSection({ group, settings, editable, onSaved }: SectionProps) {
+  const p = settings.planning;
+  const ready = settings.session.ready;
+  const savedPct = String(Math.round(p.loadLimit * 1000) / 10);
+  const { draft, set, dirty, undo } = useDraft({
+    limitPct: savedPct,
+    spikeCap: p.spikeCapDays === null ? "" : String(p.spikeCapDays),
+    productGoal: p.productGoal,
+    readyLabels: ready.labels.join(", "),
+    readyNeeds: ready.needs as ReadyCheck[],
+    priorityLabels: ready.priorityLabels.join(", "),
+    whyLength: String(ready.whyLength),
+  });
+  return (
+    <SectionForm
+      title="Sprints"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        const pct = Number(draft.limitPct);
+        const limitChanged = draft.limitPct.trim() !== savedPct;
+        if (limitChanged && (!draft.limitPct.trim() || pct < 10 || pct > 200)) {
+          throw new Error("The load limit must be between 10% and 200%");
+        }
+        onSaved(
+          await patchSettings(group, {
+            planning: {
+              // Only when changed, so saving other settings never rounds the stored limit.
+              ...(limitChanged && { loadLimit: pct / 100 }),
+              spikeCapDays: draft.spikeCap.trim() === "" ? null : Number(draft.spikeCap),
+              productGoal: draft.productGoal.trim(),
+            },
+            session: {
+              ready: {
+                // Emptied, the defaults: a ticket must have some way to be marked ready.
+                labels: splitLabels(draft.readyLabels).length
+                  ? splitLabels(draft.readyLabels)
+                  : DEFAULT_READY.labels,
+                needs: READY_CHECKS.filter((c) => draft.readyNeeds.includes(c)),
+                // Emptied, the defaults: with none, no ticket could ever have a priority.
+                priorityLabels: splitLabels(draft.priorityLabels).length
+                  ? splitLabels(draft.priorityLabels)
+                  : DEFAULT_READY.priorityLabels,
+                whyLength: wholeIn(draft.whyLength, 1, 1000, ready.whyLength),
+              },
+            },
+          }),
+        );
+      }}
+    >
+      <Group title="Product goal">
+        <Field
+          label="What the product is working towards now"
+          hint="Sprint goals should serve it; the goal coach asks for it when it isn't set."
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              aria-describedby={hint}
+              maxLength={500}
+              placeholder="e.g. Imports customers can trust, by the spring release"
+              value={draft.productGoal}
+              onChange={(e) => set({ productGoal: e.target.value })}
+            />
+          )}
+        </Field>
+      </Group>
+      <Group title="Planning">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Load limit (%)"
+            hint="Planning warns when someone is planned past this share of their working days."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                type="number"
+                min={10}
+                max={200}
+                step="any"
+                aria-describedby={hint}
+                value={draft.limitPct}
+                onChange={(e) => set({ limitPct: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Spike timebox (days)"
+            hint="The longest a spike may be estimated at. Blank: no cap."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                type="number"
+                min={0.5}
+                max={30}
+                step="any"
+                aria-describedby={hint}
+                value={draft.spikeCap}
+                onChange={(e) => set({ spikeCap: e.target.value })}
+              />
+            )}
+          </Field>
+        </div>
+      </Group>
+      <Group
+        title="Ready for a sprint"
+        hint="Backlog refinement checks each proposed ticket against this, and leads mark the ready ones with the first Ready label."
+      >
+        <Field label="Ready labels (comma-separated)" hint="The first is the one added.">
+          {(id, hint) => (
+            <Input
+              id={id}
+              aria-describedby={hint}
+              value={draft.readyLabels}
+              onChange={(e) => set({ readyLabels: e.target.value })}
+            />
+          )}
+        </Field>
+        <div role="group" aria-label="A ticket needs" className="flex flex-col">
+          <span className="text-sm font-medium">A ticket needs</span>
+          {READY_CHECKS.map((c) => (
+            <Check
+              key={c}
+              label={READY_CHECK_NAMES[c]}
+              checked={draft.readyNeeds.includes(c)}
+              onChange={(on) =>
+                set({
+                  readyNeeds: on
+                    ? [...draft.readyNeeds, c]
+                    : draft.readyNeeds.filter((x) => x !== c),
+                })
+              }
+            />
+          ))}
+        </div>
+      </Group>
+      <Group title="How priority and “why” are read" folded>
+        <Field label="Priority labels start with (comma-separated)">
+          {(id) => (
+            <Input
+              id={id}
+              value={draft.priorityLabels}
+              onChange={(e) => set({ priorityLabels: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field
+          label="Characters of description that say why"
+          hint="A description at least this long counts as saying why the ticket matters."
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              max={1000}
+              inputMode="numeric"
+              className="max-w-40"
+              aria-describedby={hint}
+              value={draft.whyLength}
+              onChange={(e) => set({ whyLength: e.target.value })}
+            />
+          )}
+        </Field>
+      </Group>
+    </SectionForm>
+  );
+}
+
+const DAY_OPTIONS = (
+  <>
+    <option value="last">The sprint's last day</option>
+    <option value="first">The first day of the next sprint</option>
+    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+      <option key={d} value={i}>
+        {d} of the sprint's last week
+      </option>
+    ))}
+  </>
+);
+const ritualDay = (v: string): RitualDay => (v === "last" || v === "first" ? v : Number(v));
+
+/** Retros & sessions (#258): how often and when, and the checklist to get ready (#204). */
+export function RitualsSection({ group, settings, editable, onSaved }: SectionProps) {
+  const c = settings.cadence;
+  const { draft, set, dirty, undo } = useDraft({
+    retroEvery: String(c.retroEvery),
+    retroDay: String(c.retroDay),
+    sessionEvery: String(c.sessionEvery),
+    sessionDay: String(c.sessionDay),
+    prepDays: String(settings.prep.daysBefore),
+    prepItems: settings.prep.items as PrepItem[],
+  });
+  const setItem = (i: number, change: Partial<PrepItem>) =>
+    set({ prepItems: draft.prepItems.map((x, j) => (j === i ? { ...x, ...change } : x)) });
+  const cadence = (k: "retro" | "session", name: string) => (
+    <Group title={name === "Retro" ? "Retros" : "Sprint sessions"}>
+      <div className="grid gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+        <Field label="Every … sprints">
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              max={6}
+              value={draft[`${k}Every`]}
+              onChange={(e) => set({ [`${k}Every`]: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="On">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={draft[`${k}Day`]}
+              onChange={(e) => set({ [`${k}Day`]: e.target.value })}
+            >
+              {DAY_OPTIONS}
+            </select>
+          )}
+        </Field>
+      </div>
+    </Group>
+  );
+  return (
+    <SectionForm
+      title="Retros & sessions"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(
+          await patchSettings(group, {
+            cadence: {
+              retroEvery: everyOf(draft.retroEvery),
+              retroDay: ritualDay(draft.retroDay),
+              sessionEvery: everyOf(draft.sessionEvery),
+              sessionDay: ritualDay(draft.sessionDay),
+            },
+            prep: {
+              // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
+              daysBefore: wholeIn(draft.prepDays, 0, 10, settings.prep.daysBefore),
+              // Blank items are left out; an empty list turns the checklist off.
+              items: draft.prepItems
+                .map((i) => ({ ...i, text: i.text.trim() }))
+                .filter((i) => i.text),
+            },
+          }),
+        );
+      }}
+    >
+      {cadence("retro", "Retro")}
+      {cadence("session", "Sprint session")}
+      <Group
+        title="Getting ready for the sprint session"
+        hint="A checklist on Today in the days before the next retro or sprint session, each person ticking off their own. Built-in items whose text is unchanged check themselves against the sprint. Remove every item to turn it off."
+      >
+        <Field label="Shows this many working days before">
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={10}
+              className="max-w-28"
+              value={draft.prepDays}
+              onChange={(e) => set({ prepDays: e.target.value })}
+            />
+          )}
+        </Field>
+        {/* Each item: its text on one line, then who, which part and where, side by side. */}
+        <ol className="flex flex-col divide-y divide-border border-y border-border">
+          {draft.prepItems.map((item, i) => {
+            const fid = `${group}-prep-${item.id}`;
+            const label = (what: string, field: string) => (
+              <label htmlFor={`${fid}-${field}`} className="text-[13px] text-ink-2">
+                {what}
+                <span className="sr-only"> (item {i + 1})</span>
+              </label>
+            );
+            return (
+              <li
+                key={item.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-2 py-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+              >
+                <div className="flex flex-col gap-1 sm:col-span-3">
+                  {label(`Item ${i + 1}`, "text")}
+                  <Input
+                    id={`${fid}-text`}
+                    value={item.text}
+                    maxLength={200}
+                    title={item.text}
+                    onChange={(e) => setItem(i, { text: e.target.value })}
+                  />
+                </div>
+                <div className="col-span-2 flex flex-col gap-1 sm:col-span-1 sm:row-start-2">
+                  {label("For", "who")}
                   <select
-                    id={fid}
-                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                    value={agents.writes[kind]}
+                    id={`${fid}-who`}
+                    className={SELECT}
+                    value={item.who}
                     onChange={(e) =>
-                      setAgents({
-                        ...agents,
-                        writes: { ...agents.writes, [kind]: e.target.value as AgentWriteMode },
+                      setItem(i, { who: e.target.value === "leads" ? "leads" : "everyone" })
+                    }
+                  >
+                    <option value="everyone">Everyone</option>
+                    <option value="leads">Leads only</option>
+                  </select>
+                </div>
+                <div className="col-span-2 flex flex-col gap-1 sm:col-span-1 sm:row-start-2">
+                  {label("Prepares", "part")}
+                  <select
+                    id={`${fid}-part`}
+                    className={SELECT}
+                    value={item.part ?? ""}
+                    onChange={(e) =>
+                      setItem(i, {
+                        part:
+                          (["review", "retro", "refine", "plan"] as const).find(
+                            (p) => p === e.target.value,
+                          ) ?? null,
                       })
                     }
                   >
-                    {AGENT_WRITE_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {AGENT_WRITE_MODE_NAME[m]}
-                      </option>
-                    ))}
+                    <option value="">The whole session</option>
+                    <option value="review">Sprint Review</option>
+                    <option value="retro">Retro</option>
+                    <option value="refine">Backlog refinement</option>
+                    <option value="plan">Sprint Planning</option>
                   </select>
-                ))}
-              </Fragment>
-            ))}
-            {field("Days a draft waits for approval before it expires", (fid) => (
-              <Input
-                id={fid}
-                type="number"
-                min={1}
-                max={30}
-                value={agents.draftExpiryDays}
-                onChange={(e) => setAgents({ ...agents, draftExpiryDays: Number(e.target.value) })}
-              />
-            ))}
-          </fieldset>
-          <fieldset className={GROUP}>
-            <legend className={LEGEND}>Status labels (comma-separated, any case)</legend>
-            {TICKET_STATUSES.map((s) => (
-              <div key={s}>
-                {field(STATUS_NAMES[s], (fid) => (
-                  <Input
-                    id={fid}
-                    value={labels[s]}
-                    onChange={(e) => setLabels({ ...labels, [s]: e.target.value })}
-                  />
-                ))}
-              </div>
-            ))}
-            <p className="text-sm text-muted-foreground">
-              GitLab Free lets a ticket carry two of these at once; Health flags tickets that do.
-            </p>
-          </fieldset>
-          {error && (
-            <p role="alert" className="text-sm text-warn-ink">
-              {error}
-            </p>
+                </div>
+                <div className="col-span-2 flex flex-col gap-1 sm:col-span-1 sm:row-start-2">
+                  {label("Done in", "link")}
+                  <select
+                    id={`${fid}-link`}
+                    className={SELECT}
+                    value={item.link ?? ""}
+                    onChange={(e) =>
+                      setItem(i, {
+                        link: (PREP_LINKS as readonly string[]).includes(e.target.value)
+                          ? (e.target.value as PrepLink)
+                          : null,
+                      })
+                    }
+                  >
+                    <option value="">Elsewhere</option>
+                    <option value="tickets">Your tickets</option>
+                    <option value="retro">The retro</option>
+                    <option value="availability">Availability</option>
+                    <option value="planning">Planning</option>
+                    <option value="session">The sprint session</option>
+                  </select>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="col-start-2 row-start-1 min-h-11 sm:col-start-4"
+                  onClick={() => set({ prepItems: draft.prepItems.filter((_, j) => j !== i) })}
+                >
+                  Remove<span className="sr-only"> item {i + 1}</span>
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={draft.prepItems.length >= 20}
+            onClick={() =>
+              set({
+                prepItems: [
+                  ...draft.prepItems,
+                  {
+                    id: `item-${Date.now().toString(36)}`,
+                    text: "",
+                    who: "everyone",
+                    link: null,
+                    part: null,
+                  },
+                ],
+              })
+            }
+          >
+            Add an item
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11"
+            onClick={() => set({ prepItems: DEFAULT_PREP_ITEMS })}
+          >
+            Back to the suggested list
+          </Button>
+        </div>
+      </Group>
+    </SectionForm>
+  );
+}
+
+/** Health signals (#258): status labels (#23) and the amber and red thresholds (#20). */
+export function HealthSection({ group, settings, editable, onSaved }: SectionProps) {
+  const r = settings.rag;
+  const { draft, set, dirty, undo } = useDraft({
+    labels: Object.fromEntries(
+      TICKET_STATUSES.map((st) => [st, settings.statusLabels[st].join(", ")]),
+    ) as Record<(typeof TICKET_STATUSES)[number], string>,
+    amberOverdueTickets: String(r.amberOverdueTickets),
+    amberLoad: String(r.amberLoad),
+    redLoad: String(r.redLoad),
+    redUnfit: r.redUnfit,
+    redBlocked: r.redBlocked,
+  });
+  const num = (
+    label: string,
+    key: "amberOverdueTickets" | "amberLoad" | "redLoad",
+    hint: string,
+    whole = false,
+  ) => (
+    <Field label={label} hint={hint}>
+      {(id, h) => (
+        <Input
+          id={id}
+          type="number"
+          min={whole ? 1 : 0.1}
+          max={whole ? 100 : 10}
+          step={whole ? 1 : "any"}
+          required
+          className="max-w-40"
+          aria-describedby={h}
+          value={draft[key]}
+          onChange={(e) => set({ [key]: e.target.value })}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <SectionForm
+      title="Health signals"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(
+          await patchSettings(group, {
+            statusLabels: Object.fromEntries(
+              TICKET_STATUSES.map((st) => [st, splitLabels(draft.labels[st])]),
+            ),
+            rag: {
+              amberOverdueTickets: Number(draft.amberOverdueTickets),
+              amberLoad: Number(draft.amberLoad),
+              redLoad: Number(draft.redLoad),
+              redUnfit: draft.redUnfit,
+              redBlocked: draft.redBlocked,
+            },
+          }),
+        );
+      }}
+    >
+      <Group
+        title="Status labels"
+        hint="The GitLab labels that mean each status, comma-separated, any case. On Free a ticket can carry two at once; Health flags tickets that do. A closed ticket is always done."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          {TICKET_STATUSES.map((st) => (
+            <Field key={st} label={STATUS_NAMES[st]}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={draft.labels[st]}
+                  placeholder="none"
+                  onChange={(e) => set({ labels: { ...draft.labels, [st]: e.target.value } })}
+                />
+              )}
+            </Field>
+          ))}
+        </div>
+      </Group>
+      <Group title="Amber" hint="Someone's tickets look at risk.">
+        {num(
+          "Tickets past their due date",
+          "amberOverdueTickets",
+          "Amber once this many of someone's tickets are past due.",
+          true,
+        )}
+        {num(
+          "Work left compared with days left (×)",
+          "amberLoad",
+          "Amber when someone's work left is more than this many times their days left. 1: exactly full.",
+        )}
+      </Group>
+      <Group title="Red" hint="Someone's sprint needs help now.">
+        {num(
+          "Work left compared with days left (×)",
+          "redLoad",
+          "Red when someone's work left is more than this many times their days left.",
+        )}
+        <Check
+          label="Red when a ticket can't be finished before it's due"
+          checked={draft.redUnfit}
+          onChange={(v) => set({ redUnfit: v })}
+        />
+        <Check
+          label="Red when a ticket is blocked"
+          checked={draft.redBlocked}
+          onChange={(v) => set({ redBlocked: v })}
+        />
+      </Group>
+    </SectionForm>
+  );
+}
+
+/** Assistance (#258): which helpers are on (#202). The connection itself is its own card. */
+export function AssistSection({ group, settings, editable, onSaved }: SectionProps) {
+  const { draft, set, dirty, undo } = useDraft(settings.assist);
+  return (
+    <SectionForm
+      title="Assistance"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(await patchSettings(group, { assist: draft }));
+      }}
+    >
+      <Group
+        title="Helpers"
+        hint="Suggestions only: people decide, and nothing is written for them. Every request shows what was sent to the model."
+      >
+        <Check
+          label="Sprint goal coach and check in Planning"
+          checked={draft.planning}
+          onChange={(v) => set({ planning: v })}
+        />
+        <Check
+          label="Tidy up in the standup form"
+          checked={draft.standups}
+          onChange={(v) => set({ standups: v })}
+        />
+        <Check
+          label="Help me write my retro notes (each person's own sprint)"
+          checked={draft.retros}
+          onChange={(v) => set({ retros: v })}
+        />
+        <Check
+          label="Send people's names"
+          hint="Otherwise they're replaced: Person A, Person B…"
+          checked={draft.includeNames}
+          onChange={(v) => set({ includeNames: v })}
+        />
+      </Group>
+    </SectionForm>
+  );
+}
+
+/** Agents (#258): what agents may do as a person, kind by kind (#128). */
+export function AgentsSection({ group, settings, editable, onSaved }: SectionProps) {
+  const a = settings.agents;
+  const { draft, set, dirty, undo } = useDraft({
+    writes: a.writes,
+    draftExpiryDays: String(a.draftExpiryDays),
+  });
+  return (
+    <SectionForm
+      title="Agent rules"
+      editable={editable}
+      dirty={dirty}
+      onUndo={undo}
+      onSave={async () => {
+        onSaved(
+          await patchSettings(group, {
+            agents: {
+              writes: draft.writes,
+              draftExpiryDays: wholeIn(draft.draftExpiryDays, 1, 30, a.draftExpiryDays),
+            },
+          }),
+        );
+      }}
+    >
+      <Group
+        title="What agents may do"
+        hint={
+          "\"At once\" needs a token with write:direct; other tokens' writes still wait in their person's Inbox."
+        }
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          {DRAFT_KINDS.map((kind) => (
+            <Field key={kind} label={`${DRAFT_KIND_NAME[kind]}s`}>
+              {(id) => (
+                <select
+                  id={id}
+                  className={SELECT}
+                  value={draft.writes[kind]}
+                  onChange={(e) =>
+                    set({
+                      writes: { ...draft.writes, [kind]: e.target.value as AgentWriteMode },
+                    })
+                  }
+                >
+                  {AGENT_WRITE_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {AGENT_WRITE_MODE_NAME[m]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          ))}
+        </div>
+        <Field label="Drafts expire after (days)" hint="How long a draft waits for approval.">
+          {(id, hint) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              max={30}
+              className="max-w-28"
+              aria-describedby={hint}
+              value={draft.draftExpiryDays}
+              onChange={(e) => set({ draftExpiryDays: e.target.value })}
+            />
           )}
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={close} disabled={busy}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </Field>
+      </Group>
+    </SectionForm>
   );
 }
