@@ -569,9 +569,9 @@ about drafts to approve come with the drafts flow (#31).
   never sees more than they can in GitLab and stops when they have no sign-in left. Scopes:
   `read` (only reads), `write:drafts` (changes inside OpenRituals), `write:direct` (also
   writes that reach GitLab or chat: comments, issues, plan and session changes, chat posts).
-  Whether those outward writes go at once is also the team's choice (below). A GitLab personal access
-  token works too and is resolved to its person: `read_api` reads, `api` gives `write:drafts`.
-  Device-code sign-in for CLIs, if the GitLab version supports it, is still to come.
+  Whether those outward writes go at once is also the team's choice (below). A GitLab personal
+  access token works too and is resolved to its person: `read_api` reads, `api` gives
+  `write:drafts`. Device-code sign-in for CLIs, if the GitLab version supports it, is still to come.
 - An agent never has more access than the person it acts for.
 
 ## Writes and approvals
@@ -697,11 +697,13 @@ The suggested items, so anything that can be done alone is done beforehand:
   comment, never done) and time logged on work that has started (a waiting ticket is up to
   date until it needs a follow-up, #273); done tickets' acceptance criteria ticked, deployed
   where they'll be shown, deviations noted; unfinished tickets commented with where they stand,
-  the blocker and what's left; retro notes written; last retro's own actions checked; next
-  sprint's likely tickets commented and roughly estimated; availability updated;
-- leads: the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
-  written summary planned; the backlog refined (background, acceptance criteria, priority, in
-  order, flagged items in); a draft sprint goal checked against the product goal, and capacity.
+  the blocker and what's left; retro notes written; last retro's own actions checked; the
+  technical tickets the next sprint needs added (#297); next sprint's likely tickets commented
+  and roughly estimated; availability updated;
+- leads: the next sprint's likely tickets put in order, first (#297); the review prepared (delivery
+  numbers, roadmap impact) and stakeholders invited or a written summary planned; the backlog
+  refined (background, acceptance criteria, priority, in order, flagged items in); a draft sprint
+  goal checked against the product goal, and capacity.
 
 Each item says who it's for and, where OpenRituals has a page for it (your tickets, the retro,
 Availability, Planning, the sprint session), links there. Ticking is always the person's own.

@@ -81,6 +81,20 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "retro",
   ),
   item(
+    "backlog-order",
+    "refine",
+    "leads",
+    "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+    "planning",
+  ),
+  item(
+    "tech-tickets",
+    "refine",
+    "everyone",
+    "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+    "planning",
+  ),
+  item(
     "next-estimates",
     "refine",
     "everyone",
@@ -112,7 +126,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "goal-draft",
     "plan",
     "leads",
-    "Draft the next sprint goal, checked against the product goal; look over capacity",
+    "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
     "planning",
   ),
 ];
@@ -128,11 +142,16 @@ const prepField = {
       message: "Each item needs its own ID",
     })
     .meta({ description: "The checklist, in order; empty turns it off" }),
+  offered: z.array(z.string().min(1).max(40)).max(50).meta({
+    description:
+      "Built-in items this team has been given (#297): a newer built-in is added to a saved checklist once, and stays gone if the team removes it",
+  }),
 };
 export const PrepSettingsSchema = z
   .object({
     daysBefore: prepField.daysBefore.default(2),
     items: prepField.items.default(DEFAULT_PREP_ITEMS),
+    offered: prepField.offered.default(DEFAULT_PREP_ITEMS.map((i) => i.id)),
   })
   .meta({ id: "PrepSettings" });
 export type PrepSettings = z.infer<typeof PrepSettingsSchema>;
@@ -215,6 +234,9 @@ export const PrepTickSchema = z
  */
 export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
   "retro-actions": ["Check the actions you took on at the last retro are done"],
+  "goal-draft": [
+    "Draft the next sprint goal, checked against the product goal; look over capacity",
+  ],
 };
 
 /** Saved items with a built-in's former wording, in today's wording. */
@@ -225,4 +247,40 @@ export function withCurrentWording<T extends { id: string; text: string }>(
     const now = DEFAULT_PREP_ITEMS.find((d) => d.id === i.id);
     return now && FORMER_PREP_TEXTS[i.id]?.includes(i.text) ? { ...i, text: now.text } : i;
   });
+}
+
+/** The built-in items there were before #297, for checklists saved without `offered`. */
+const BUILT_INS_BEFORE_297 = [
+  "ticket-status",
+  "demo-ready",
+  "incomplete",
+  "retro-notes",
+  "retro-actions",
+  "next-estimates",
+  "time-off",
+  "review-prep",
+  "backlog-ready",
+  "goal-draft",
+];
+
+/**
+ * A saved checklist with the built-in items it hasn't been given yet (#297), each at its place in
+ * the default order (after the built-in before it that the team kept, else first). Once given,
+ * an item the team removes stays removed.
+ */
+export function withNewBuiltIns<
+  T extends { items: { id: string }[]; offered?: string[] | undefined },
+>(prep: T, saved: { offered?: unknown }): T & { offered: string[] } {
+  const offered = Array.isArray(saved.offered) ? (saved.offered as string[]) : BUILT_INS_BEFORE_297;
+  const items = [...prep.items];
+  DEFAULT_PREP_ITEMS.forEach((d, i) => {
+    if (offered.includes(d.id) || items.some((x) => x.id === d.id)) return;
+    const before = DEFAULT_PREP_ITEMS.slice(0, i)
+      .map((x) => items.findIndex((y) => y.id === x.id))
+      .filter((at) => at >= 0);
+    items.splice(before.length ? Math.max(...before) + 1 : 0, 0, d as (typeof items)[number]);
+  });
+  return { ...prep, items, offered: DEFAULT_PREP_ITEMS.map((d) => d.id) } as T & {
+    offered: string[];
+  };
 }

@@ -321,6 +321,8 @@ describe("sprintHealth", () => {
           },
           { id: "retro-actions-2", text: "Our own wording", who: "everyone", link: null },
         ],
+        // Given every built-in already: only the items saved here (#297).
+        offered: DEFAULT_PREP_ITEMS.map((d) => d.id),
       },
     }).settings.prep.items;
     expect(saved.map((i) => i.text)).toEqual([
@@ -341,6 +343,63 @@ describe("sprintHealth", () => {
     expect(
       readTeamSettings({ cadence: { retroAnonymous: false } }).settings.cadence.retroAnonymous,
     ).toBe(false);
+  });
+
+  it("reads the sprint goal item's former wording as today's, a draft for Planning (#297)", () => {
+    const items = readTeamSettings({
+      prep: {
+        items: [
+          {
+            id: "goal-draft",
+            text: "Draft the next sprint goal, checked against the product goal; look over capacity",
+            who: "leads",
+            link: "planning",
+          },
+        ],
+      },
+    }).settings.prep.items;
+    expect(items.find((i) => i.id === "goal-draft")?.text).toContain("(a draft: Planning sets it)");
+    // New built-in items: ordering first for leads, technical tickets for everyone.
+    // Ordering comes first among the refinement items, before anyone estimates.
+    expect(DEFAULT_PREP_ITEMS.filter((i) => i.part === "refine")[0]?.id).toBe("backlog-order");
+    expect(DEFAULT_PREP_ITEMS.find((i) => i.id === "tech-tickets")?.who).toBe("everyone");
+  });
+
+  it("gives a saved checklist the newer built-ins once, and leaves them out once removed (#297)", () => {
+    const old = (ids: string[], extra: Record<string, unknown> = {}) =>
+      readTeamSettings({
+        prep: {
+          items: ids.map(
+            (id) =>
+              DEFAULT_PREP_ITEMS.find((d) => d.id === id) ?? {
+                id,
+                text: id,
+                who: "everyone",
+                link: null,
+              },
+          ),
+          ...extra,
+        },
+      }).settings.prep;
+    // Saved before #297: the new ones join, in their places; the team's own item stays.
+    const before = old(["ticket-status", "next-estimates", "mine", "backlog-ready", "goal-draft"]);
+    expect(before.items.map((i) => i.id)).toEqual([
+      "ticket-status",
+      "backlog-order",
+      "tech-tickets",
+      "next-estimates",
+      "mine",
+      "backlog-ready",
+      "goal-draft",
+    ]);
+    expect(before.offered).toEqual(DEFAULT_PREP_ITEMS.map((d) => d.id));
+    // Once given, a removed one stays removed.
+    const after = old(["ticket-status", "next-estimates"], { offered: before.offered });
+    expect(after.items.map((i) => i.id)).toEqual(["ticket-status", "next-estimates"]);
+    // A team on the default list has every item.
+    expect(readTeamSettings({}).settings.prep.items.map((i) => i.id)).toEqual(
+      DEFAULT_PREP_ITEMS.map((d) => d.id),
+    );
   });
 
   it("gives teams from before #273 a Waiting status that keeps their own labels", () => {

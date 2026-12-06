@@ -2362,6 +2362,20 @@
                 "link": "retro"
               },
               {
+                "id": "backlog-order",
+                "part": "refine",
+                "who": "leads",
+                "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+                "link": "planning"
+              },
+              {
+                "id": "tech-tickets",
+                "part": "refine",
+                "who": "everyone",
+                "text": "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+                "link": "planning"
+              },
+              {
                 "id": "next-estimates",
                 "part": "refine",
                 "who": "everyone",
@@ -2393,11 +2407,35 @@
                 "id": "goal-draft",
                 "part": "plan",
                 "who": "leads",
-                "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
+                "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
                 "link": "planning"
               }
             ],
             "description": "The checklist, in order; empty turns it off"
+          },
+          "offered": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "maxItems": 50,
+            "default": [
+              "ticket-status",
+              "demo-ready",
+              "incomplete",
+              "retro-notes",
+              "retro-actions",
+              "backlog-order",
+              "tech-tickets",
+              "next-estimates",
+              "time-off",
+              "review-prep",
+              "backlog-ready",
+              "goal-draft"
+            ],
+            "description": "Built-in items this team has been given (#297): a newer built-in is added to a saved checklist once, and stays gone if the team removes it"
           }
         },
         "default": {
@@ -2439,6 +2477,20 @@
               "link": "retro"
             },
             {
+              "id": "backlog-order",
+              "part": "refine",
+              "who": "leads",
+              "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+              "link": "planning"
+            },
+            {
+              "id": "tech-tickets",
+              "part": "refine",
+              "who": "everyone",
+              "text": "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+              "link": "planning"
+            },
+            {
               "id": "next-estimates",
               "part": "refine",
               "who": "everyone",
@@ -2470,9 +2522,23 @@
               "id": "goal-draft",
               "part": "plan",
               "who": "leads",
-              "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
+              "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
               "link": "planning"
             }
+          ],
+          "offered": [
+            "ticket-status",
+            "demo-ready",
+            "incomplete",
+            "retro-notes",
+            "retro-actions",
+            "backlog-order",
+            "tech-tickets",
+            "next-estimates",
+            "time-off",
+            "review-prep",
+            "backlog-ready",
+            "goal-draft"
           ]
         }
       },
@@ -3712,6 +3778,16 @@
                 },
                 "maxItems": 20,
                 "description": "The checklist, in order; empty turns it off"
+              },
+              "offered": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "maxItems": 50,
+                "description": "Built-in items this team has been given (#297): a newer built-in is added to a saved checklist once, and stays gone if the team removes it"
               }
             },
             "additionalProperties": false
