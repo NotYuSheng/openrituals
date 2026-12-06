@@ -168,6 +168,23 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.patterns("my-team", [2, 3])).toEqual(
       new Map([[3, [1, 1, 1, 0.5, 0, 0, 0]]]),
     );
+    // From a date (#315): earlier days keep theirs; a later write in one transaction.
+    await store.setPattern("my-team", 3, [0, 0, 0, 0, 0, 0, 0], 4, "2026-12-08");
+    expect((await store.patternChanges("my-team", [3])).get(3)).toEqual([
+      { from: null, days: [1, 1, 1, 0.5, 0, 0, 0] },
+      { from: "2026-12-08", days: [0, 0, 0, 0, 0, 0, 0] },
+    ]);
+    expect((await store.patterns("my-team", [3], "2026-12-07")).get(3)).toEqual([
+      1, 1, 1, 0.5, 0, 0, 0,
+    ]);
+    expect((await store.patterns("my-team", [3], "2026-12-08")).get(3)).toEqual([
+      0, 0, 0, 0, 0, 0, 0,
+    ]);
+    // Without a date: from the start, the only one again.
+    await store.setPattern("my-team", 3, [1, 1, 1, 0.5, 0, 0, 0], 4);
+    expect((await store.patternChanges("my-team", [3])).get(3)).toEqual([
+      { from: null, days: [1, 1, 1, 0.5, 0, 0, 0] },
+    ]);
 
     const base = {
       gitlabUserId: 3,

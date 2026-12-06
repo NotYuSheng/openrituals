@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   dayAvailability,
   type HolidayDates,
+  patternsOf,
   type TeamMember,
   type TimeOff,
   weekdayIndex,
@@ -419,7 +420,7 @@ export const RECORD_DAYS = 5;
  * day they don't work is "off" even with nothing posted.
  */
 export function standupMarks(input: {
-  people: readonly Pick<TeamMember, "gitlabUserId" | "pattern">[];
+  people: readonly Pick<TeamMember, "gitlabUserId" | "pattern" | "changes">[];
   timeOff: readonly TimeOff[];
   holidays: HolidayDates;
   entries: readonly Pick<Standup, "gitlabUserId" | "date" | "notWorking">[];
@@ -438,7 +439,7 @@ export function standupMarks(input: {
         const e = posted.get(`${p.gitlabUserId}:${date}`);
         if (e) return e.notWorking ? "not_working" : "posted";
         if (date > input.today) return "upcoming";
-        if (dayAvailability(date, p.pattern, off, input.holidays).available === 0) return "off";
+        if (dayAvailability(date, patternsOf(p), off, input.holidays).available === 0) return "off";
         // Not one of their standup days: nothing expected, so never missed.
         if (input.standupDays?.get(p.gitlabUserId)?.[weekdayIndex(date)] === false) return "off";
         return date === input.today ? "due" : "missed";

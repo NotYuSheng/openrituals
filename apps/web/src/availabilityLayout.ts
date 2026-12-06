@@ -2,16 +2,21 @@ import {
   type AvailabilityResponse,
   addDays,
   availableDays,
+  type DatedPattern,
   dayAvailability,
   eachDay,
   type Holiday,
   type HolidayDates,
+  type Patterns,
   type Portion,
+  patternOn,
+  patternsOf,
   type TeamMember,
   type TimeOff,
   type TimeOffKind,
   type TimeOffType,
   timeOffType,
+  type WorkingPattern,
   weekdayIndex,
 } from "@openrituals/shared";
 
@@ -131,7 +136,7 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
     const cells = dates.map((date) => {
       const entries = mine.filter((t) => t.startDate <= date && t.endDate >= date);
       const holidays = named.get(date) ?? [];
-      const d = dayAvailability(date, person.pattern, entries, named);
+      const d = dayAvailability(date, patternsOf(person), entries, named);
       available += d.available;
       usual += d.usual;
       const first = entries[0];
@@ -196,7 +201,7 @@ export function previewImpact(
   if (!draft.startDate || !draft.endDate || draft.endDate < draft.startDate) return null;
   const withDraft = [...others, draft];
   const days = (list: readonly Draft[], from: string, to: string) =>
-    availableDays(person.pattern, list, from, to, holidays);
+    availableDays(patternsOf(person), list, from, to, holidays);
   return {
     takes:
       days(others, draft.startDate, draft.endDate) -
@@ -248,7 +253,7 @@ export function whoIsOut(
     const offs = data.timeOff.filter(
       (t) => t.gitlabUserId === p.gitlabUserId && t.startDate <= date && t.endDate >= date,
     );
-    const d = dayAvailability(date, p.pattern, offs, holidaySet);
+    const d = dayAvailability(date, patternsOf(p), offs, holidaySet);
     if (d.usual === 0) return [{ person: p, why: "Doesn't work this day" }];
     if (holidays.length) return [{ person: p, why: `Public holiday: ${holidays.join(", ")}` }];
     if (offs.length && d.available < d.usual) {
@@ -264,6 +269,21 @@ export function whoIsOut(
   });
 }
 
-/** How much someone usually works on a day, from their pattern: 1, 0.5 or 0 (#264). */
-export const usualOn = (pattern: readonly number[], date: string) =>
-  pattern[weekdayIndex(date)] ?? 0;
+/** How much someone usually works on a day, from their pattern then (#264, #315): 1, 0.5 or 0. */
+export const usualOn = (pattern: Patterns, date: string) =>
+  patternOn(pattern, date)[weekdayIndex(date)] ?? 0;
+
+/**
+ * Someone's pattern today, and the next one set to start after today, if any (#315): what the
+ * Availability page shows and the pattern editor starts from.
+ */
+export function patternNow(
+  person: Pick<TeamMember, "pattern" | "changes">,
+  today: string,
+): { days: WorkingPattern; next: DatedPattern | null } {
+  const all = patternsOf(person);
+  return {
+    days: patternOn(all, today),
+    next: person.changes?.find((c) => c.from !== null && c.from > today) ?? null,
+  };
+}

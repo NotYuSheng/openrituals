@@ -8,7 +8,9 @@ import {
   freeMark,
   HolidayImportSchema,
   LEGACY_TIME_OFF_TYPES,
+  patternOn,
   patternSecond,
+  patternsOf,
   planTypeMerge,
   TIME_OFF_COLOURS,
   TimeOffInputSchema,
@@ -16,6 +18,7 @@ import {
   TimeOffTypesChangeSchema,
   timeOffType,
   weekdayIndex,
+  withPattern,
 } from "./availability.js";
 
 // 2026-11-16 is a Monday.
@@ -258,5 +261,55 @@ describe("time-off types (#95)", () => {
   it("finds a free mark", () => {
     expect(freeMark("Sick leave", new Set(["s"]))).toBe("Si");
     expect(freeMark("Sick leave", new Set(["s", "si"]))).toBe("S2");
+  });
+});
+
+describe("working patterns over time (#315)", () => {
+  const MON_WED = [1, 1, 1, 0, 0, 0, 0] as const;
+  const NONE = [0, 0, 0, 0, 0, 0, 0] as const;
+  const WEEK = [...DEFAULT_PATTERN];
+  it("finds the pattern in effect on a day", () => {
+    const changes = [
+      { from: null, days: WEEK },
+      { from: "2026-12-08", days: [...MON_WED] },
+    ];
+    expect(patternOn(changes, "2026-12-07")).toEqual(WEEK);
+    expect(patternOn(changes, "2026-12-08")).toEqual([...MON_WED]);
+    expect(patternOn(changes, "2027-01-01")).toEqual([...MON_WED]);
+    // A plain pattern is the same every day; none set is the default.
+    expect(patternOn([...MON_WED], "2026-01-01")).toEqual([...MON_WED]);
+    expect(patternOn([], "2026-12-08")).toEqual(DEFAULT_PATTERN);
+    expect(patternsOf({ pattern: [...NONE], changes: [] })).toEqual([...NONE]);
+    expect(patternsOf({ pattern: [...NONE], changes })).toBe(changes);
+  });
+
+  it("counts each day with the pattern in effect then", () => {
+    const changes = [
+      { from: null, days: WEEK },
+      { from: "2026-12-09", days: [...NONE] },
+    ];
+    // Mon 7 and Tue 8 at five days a week, then nothing.
+    expect(availableDays(changes, [], "2026-12-07", "2026-12-11")).toBe(2);
+    expect(dayAvailability("2026-12-09", changes, []).usual).toBe(0);
+  });
+
+  it("sets a pattern from a date, keeping earlier days' patterns", () => {
+    // The first one, or one without a date: from the start, the only one.
+    expect(withPattern([], [...MON_WED], "2026-12-08")).toEqual([
+      { from: null, days: [...MON_WED] },
+    ]);
+    const two = withPattern([{ from: null, days: WEEK }], [...MON_WED], "2026-12-08");
+    expect(two).toEqual([
+      { from: null, days: WEEK },
+      { from: "2026-12-08", days: [...MON_WED] },
+    ]);
+    expect(withPattern(two, [...NONE], null)).toEqual([{ from: null, days: [...NONE] }]);
+    // An earlier date replaces any set for later.
+    expect(withPattern(two, [...NONE], "2026-12-01")).toEqual([
+      { from: null, days: WEEK },
+      { from: "2026-12-01", days: [...NONE] },
+    ]);
+    // The same as already in effect: nothing new kept (and a later change it replaces goes).
+    expect(withPattern(two, WEEK, "2026-12-08")).toEqual([{ from: null, days: WEEK }]);
   });
 });

@@ -365,7 +365,7 @@ async function due(store: AvailabilityStore, sub: StoredPush, date: string, work
   );
   if (!days[weekdayIndex(date)]) return false;
   const [patterns, timeOff, holidays, standups] = await Promise.all([
-    store.patterns(sub.scope, [uid]),
+    store.patterns(sub.scope, [uid], date),
     store.timeOff(sub.scope, [uid], date, date),
     store.holidays(
       paths(sub.groupPath),

@@ -803,11 +803,50 @@
             "description": "Maintainer or Owner of the group: can edit other people's availability"
           },
           "pattern": {
-            "$ref": "#/components/schemas/WorkingPattern"
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "enum": [
+                    0
+                  ]
+                },
+                {
+                  "type": "number",
+                  "enum": [
+                    0.5
+                  ]
+                },
+                {
+                  "type": "number",
+                  "enum": [
+                    1
+                  ]
+                }
+              ]
+            },
+            "description": "The pattern in effect on the range's first day (or today, where there's no range)",
+            "example": [
+              1,
+              1,
+              1,
+              1,
+              0.5,
+              0,
+              0
+            ]
           },
           "patternSet": {
             "type": "boolean",
             "description": "False when the default (Mon–Fri) is used"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatedPattern"
+            },
+            "description": "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day"
           }
         },
         "required": [
@@ -818,6 +857,27 @@
           "lead",
           "pattern",
           "patternSet"
+        ]
+      },
+      "DatedPattern": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First day it applies; null for from the start",
+            "example": "2026-12-08"
+          },
+          "days": {
+            "$ref": "#/components/schemas/WorkingPattern"
+          }
+        },
+        "required": [
+          "from",
+          "days"
         ]
       },
       "WorkingPattern": {
@@ -10485,6 +10545,7 @@
           "team"
         ],
         "summary": "Set a person's usual working days (yourself, or anyone if you're a lead)",
+        "description": "From a date (#315), it applies from then on, replacing any set for later; earlier days keep theirs. Without one (or someone's first), it applies from the start, the only one.",
         "parameters": [
           {
             "schema": {
@@ -10517,6 +10578,15 @@
                 "properties": {
                   "days": {
                     "$ref": "#/components/schemas/WorkingPattern"
+                  },
+                  "from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "First day it applies (#315); omitted or null: from the start",
+                    "example": "2026-12-08"
                   }
                 },
                 "required": [
@@ -10539,11 +10609,19 @@
                     },
                     "days": {
                       "$ref": "#/components/schemas/WorkingPattern"
+                    },
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatedPattern"
+                      },
+                      "description": "Their patterns now, oldest first (#315)"
                     }
                   },
                   "required": [
                     "gitlabUserId",
-                    "days"
+                    "days",
+                    "changes"
                   ]
                 }
               }

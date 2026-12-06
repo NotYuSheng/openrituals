@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { availableDays } from "./availability.js";
+import { availableDays, patternsOf } from "./availability.js";
 import {
   type CapacityInput,
   CapacityPersonSchema,
@@ -932,7 +932,7 @@ export function sprintHealth(
         // Days not counted (#313): nothing to fit the work into, nothing to warn about.
         if (!p || input.notCounted?.includes(p.username)) continue;
         const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
-        const free = from > due ? 0 : availableDays(p.pattern, off, from, due, input.holidays);
+        const free = from > due ? 0 : availableDays(patternsOf(p), off, from, due, input.holidays);
         if (share > free) {
           const names = unfitFor.get(i.ref) ?? new Set<string>();
           names.add(a.username);

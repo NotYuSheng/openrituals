@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { availableDays, type HolidayDates, type TeamMember, type TimeOff } from "./availability.js";
+import {
+  availableDays,
+  type HolidayDates,
+  patternsOf,
+  type TeamMember,
+  type TimeOff,
+} from "./availability.js";
 import {
   MilestoneSchema,
   PersonSchema,
@@ -128,9 +134,10 @@ export function sprintCapacity(input: CapacityInput) {
   }
 
   const days = (p: TeamMember, from: string, to: string, off: readonly TimeOff[]) =>
-    from > to ? 0 : availableDays(p.pattern, off, from, to, input.holidays);
+    from > to ? 0 : availableDays(patternsOf(p), off, from, to, input.holidays);
   // What the pattern alone gives: no time off, no holidays.
-  const usual = (p: TeamMember, from: string, to: string) => availableDays(p.pattern, [], from, to);
+  const usual = (p: TeamMember, from: string, to: string) =>
+    availableDays(patternsOf(p), [], from, to);
 
   for (const u of input.excluded ?? []) outsiders.delete(u);
   const notCounted = new Set(input.notCounted ?? []);

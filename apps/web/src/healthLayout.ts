@@ -3,6 +3,7 @@ import {
   dayAvailability,
   eachDay,
   type HealthResponse,
+  patternsOf,
   type RagLevel,
   toDays,
   weekdayIndex,
@@ -49,7 +50,7 @@ export function dayStrip(
   const timeOff = data.timeOff.filter((t) => t.gitlabUserId === gitlabUserId);
   const holidays = new Set(data.holidays.map((h) => h.date));
   return eachDay(from, to).map((date) => {
-    const d = dayAvailability(date, person.pattern, timeOff, holidays);
+    const d = dayAvailability(date, patternsOf(person), timeOff, holidays);
     return {
       date,
       weekday: WEEKDAY[weekdayIndex(date)] as string,

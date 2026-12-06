@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   type ApiError,
   AvailabilityResponseSchema,
+  DatedPatternSchema,
   DEFAULT_PATTERN,
   daysBetween,
   ErrorSchema,
@@ -10,6 +11,7 @@ import {
   HolidayImportResultSchema,
   HolidayImportSchema,
   MAX_RANGE_DAYS,
+  patternOn,
   TimeOffInputSchema,
   TimeOffSchema,
   TimeOffTypesChangeSchema,
@@ -82,16 +84,37 @@ const patternRoute = createRoute({
   path: "/api/v1/availability/patterns/{gitlabUserId}",
   tags: ["team"],
   summary: "Set a person's usual working days (yourself, or anyone if you're a lead)",
+  description:
+    "From a date (#315), it applies from then on, replacing any set for later; earlier days keep theirs. Without one (or someone's first), it applies from the start, the only one.",
   request: {
     params: z.object({ gitlabUserId: z.coerce.number().int().positive() }),
     query: groupQuery,
     body: {
       required: true,
-      content: { "application/json": { schema: z.object({ days: WorkingPatternSchema }) } },
+      content: {
+        "application/json": {
+          schema: z.object({
+            days: WorkingPatternSchema,
+            from: z.iso.date().nullable().optional().meta({
+              description: "First day it applies (#315); omitted or null: from the start",
+              example: "2026-12-08",
+            }),
+          }),
+        },
+      },
     },
   },
   responses: {
-    200: json(z.object({ gitlabUserId: z.number().int(), days: WorkingPatternSchema }), "Saved"),
+    200: json(
+      z.object({
+        gitlabUserId: z.number().int(),
+        days: WorkingPatternSchema,
+        changes: z.array(DatedPatternSchema).meta({
+          description: "Their patterns now, oldest first (#315)",
+        }),
+      }),
+      "Saved",
+    ),
     ...errors,
   },
 });
@@ -422,7 +445,7 @@ export function registerAvailabilityRoutes(
       const { paths, own } = await teamHolidays(deps, team);
       const [patterns, timeOff, holidays, types] = await stored(
         Promise.all([
-          deps.store.patterns(scope, ids),
+          deps.store.patternChanges(scope, ids),
           deps.store.timeOff(scope, ids, from, to),
           deps.store.holidays(paths, own, from, to),
           deps.store.timeOffTypes(scope),
@@ -440,8 +463,9 @@ export function registerAvailabilityRoutes(
             name: m.name,
             avatarUrl: m.avatarUrl,
             lead: m.lead,
-            pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
+            pattern: patternOn(patterns.get(m.gitlabUserId) ?? [], from),
             patternSet: patterns.has(m.gitlabUserId),
+            changes: patterns.get(m.gitlabUserId) ?? [],
           })),
           timeOff,
           holidays,
@@ -460,13 +484,16 @@ export function registerAvailabilityRoutes(
     if (!session || !deps) return c.json(unauthenticated, 401);
     const { gitlabUserId } = c.req.valid("param");
     const { group } = c.req.valid("query");
-    const { days } = c.req.valid("json");
+    const { days, from } = c.req.valid("json");
     try {
       const { team, me } = await deps.directory.team(session, group, { fresh: true });
       assertCanEdit(me, team, gitlabUserId);
       const scope = await scopeOf(deps, team);
-      await stored(deps.store.setPattern(scope, gitlabUserId, days, me.gitlabUserId));
-      return c.json({ gitlabUserId, days }, 200);
+      await stored(deps.store.setPattern(scope, gitlabUserId, days, me.gitlabUserId, from ?? null));
+      const changes = (await stored(deps.store.patternChanges(scope, [gitlabUserId]))).get(
+        gitlabUserId,
+      );
+      return c.json({ gitlabUserId, days, changes: changes ?? [] }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

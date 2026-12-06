@@ -6,6 +6,7 @@ import {
   daysBetween,
   HOURS_PER_DAY,
   MAX_RANGE_DAYS,
+  patternOn,
   sprintCapacity,
   type TeamMember,
 } from "@openrituals/shared";
@@ -73,7 +74,7 @@ export async function loadSprintInput(
     dated && from && to
       ? await stored(
           Promise.all([
-            availability.store.patterns(scope, ids),
+            availability.store.patternChanges(scope, ids),
             availability.store.timeOff(scope, ids, from, to),
             availability.store.holidays(paths, own, from, to),
           ]),
@@ -85,8 +86,10 @@ export async function loadSprintInput(
     name: m.name,
     avatarUrl: m.avatarUrl,
     lead: m.lead,
-    pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
+    // Each day counts with the pattern in effect that day (#315).
+    pattern: patternOn(patterns.get(m.gitlabUserId) ?? [], from ?? q.today),
     patternSet: patterns.has(m.gitlabUserId),
+    changes: patterns.get(m.gitlabUserId) ?? [],
   }));
   const input: CapacityInput = {
     sprint: dated

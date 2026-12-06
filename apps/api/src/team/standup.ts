@@ -11,6 +11,7 @@ import {
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
+  patternOn,
   RECORD_DAYS,
   type RefContext,
   readTeamSettings,
@@ -952,7 +953,7 @@ export function registerStandupRoutes(
       const scope = await scopeOf(availability, team);
       const ids = team.members.map((m) => m.gitlabUserId);
       const [patterns, ownDays, settings] = await Promise.all([
-        stored(availability.store.patterns(scope, ids)),
+        stored(availability.store.patternChanges(scope, ids)),
         // Yours too, even if the team lists you as not a person (#132).
         stored(availability.store.standupDays(team.group.id, [...ids, me.gitlabUserId])),
         settingsOf(availability, team),
@@ -968,7 +969,7 @@ export function registerStandupRoutes(
       // post made on one anyway still has its column.
       const days = recordDays(
         day,
-        ids.map((id) => patterns.get(id) ?? DEFAULT_PATTERN),
+        ids.map((id) => patternOn(patterns.get(id) ?? [], day)),
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
@@ -1010,7 +1011,9 @@ export function registerStandupRoutes(
       const marks = standupMarks({
         people: team.members.map((m) => ({
           gitlabUserId: m.gitlabUserId,
-          pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
+          pattern: DEFAULT_PATTERN,
+          // Each day with the pattern in effect then (#315).
+          changes: patterns.get(m.gitlabUserId) ?? [],
         })),
         timeOff,
         holidays: new Set(holidays.map((h) => h.date)),
@@ -1732,7 +1735,7 @@ async function standupDaysIn(
   const { paths, own } = await teamHolidays(availability, team);
   const [patterns, ownDays, timeOff, holidays] = await stored(
     Promise.all([
-      availability.store.patterns(scope, [userId]),
+      availability.store.patternChanges(scope, [userId]),
       availability.store.standupDays(team.group.id, [userId]),
       availability.store.timeOff(scope, [userId], first, last),
       availability.store.holidays(paths, own, first, last),

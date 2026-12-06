@@ -54,7 +54,7 @@ async function lateToday(
   const ids = roster.members.map((m) => m.gitlabUserId);
   const [own, patterns, timeOff, holidays, standups] = await Promise.all([
     store.standupDays(roster.groupId, ids),
-    store.patterns(roster.scope, ids),
+    store.patterns(roster.scope, ids, date),
     store.timeOff(roster.scope, ids, date, date),
     store.holidays(
       paths(roster.groupPath),

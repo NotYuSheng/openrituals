@@ -751,6 +751,54 @@ describe("availability API", () => {
     expect((await bad.json()).error).toBe("invalid_request");
   });
 
+  it("sets a pattern from a date, so past sprints keep theirs (#315)", async () => {
+    const { as } = await setup();
+    const capacity = async () =>
+      (
+        await (
+          await as("jordan").get(
+            "/api/v1/capacity?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+          )
+        ).json()
+      ).people.find((p: { username: string }) => p.username === "sam") as {
+        usualDays: number;
+      };
+    const put = (body: object) =>
+      as("sam").send("PUT", "/api/v1/availability/patterns/3?group=my-team", body);
+    // Sprint 2 (16–27 Nov) at Mon–Fri: 10 days.
+    expect((await capacity()).usualDays).toBe(10);
+    // The first pattern applies from the start, whatever date it's given.
+    const first = await put({ days: [1, 1, 1, 1, 1, 0, 0], from: "2026-12-08" });
+    expect((await first.json()).changes).toEqual([{ from: null, days: [1, 1, 1, 1, 1, 0, 0] }]);
+    // Three days a week from the next sprint: Sprint 2 keeps its ten.
+    const next = await put({ days: [1, 1, 1, 0, 0, 0, 0], from: "2026-12-08" });
+    expect(next.status).toBe(200);
+    expect((await next.json()).changes).toEqual([
+      { from: null, days: [1, 1, 1, 1, 1, 0, 0] },
+      { from: "2026-12-08", days: [1, 1, 1, 0, 0, 0, 0] },
+    ]);
+    expect((await capacity()).usualDays).toBe(10);
+    // From the middle of the sprint: its second week counts at three days.
+    await put({ days: [1, 1, 1, 0, 0, 0, 0], from: "2026-11-23" });
+    expect((await capacity()).usualDays).toBe(8);
+    // Availability lists them, the pattern being the range's first day's.
+    const body = await (
+      await as("sam").get("/api/v1/availability?group=my-team&from=2026-11-16&to=2026-11-29")
+    ).json();
+    expect(body.people.find((p: { username: string }) => p.username === "sam")).toMatchObject({
+      pattern: [1, 1, 1, 1, 1, 0, 0],
+      changes: [
+        { from: null, days: [1, 1, 1, 1, 1, 0, 0] },
+        { from: "2026-11-23", days: [1, 1, 1, 0, 0, 0, 0] },
+      ],
+    });
+    // Without a date: from the start, past sprints too.
+    await put({ days: [1, 1, 1, 0, 0, 0, 0] });
+    expect((await capacity()).usualDays).toBe(6);
+    // A bad date is refused.
+    expect((await put({ days: [1, 1, 1, 0, 0, 0, 0], from: "8 Dec" })).status).toBe(400);
+  });
+
   it("validates input with the standard error body", async () => {
     const { as } = await setup();
     const reversed = await as("sam").send(

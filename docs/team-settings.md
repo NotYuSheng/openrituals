@@ -28,3 +28,5 @@ from a signed-in browser, never from an API token.
 | GitLab & about      | The GitLab instance, its edition and version, and what each edition adds.                                                                                                                                                                                                                                                                                                                                         |
 
 Each person also sets their own working pattern in Availability, and adds time off in the Calendar.
+A change to a working pattern applies from a date (today by default), so past sprints keep the
+pattern they had; choose "from the start" only to correct a mistake.

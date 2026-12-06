@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildGrid,
   impactText,
+  patternNow,
   patternSummary,
   previewImpact,
   startOfWeek,
@@ -285,5 +286,25 @@ describe("whoIsOut (#264)", () => {
       })[0],
     ).toBe("Alex: Public holiday: Founders' Day, Harvest");
     expect(usualOn([1, 1, 1, 1, 0.5, 0, 0], "2026-11-20")).toBe(0.5);
+  });
+});
+
+describe("patterns over time (#315)", () => {
+  const changes = [
+    { from: null, days: [1, 1, 1, 1, 1, 0, 0] as TeamMember["pattern"] },
+    { from: "2026-12-08", days: [1, 1, 1, 0, 0, 0, 0] as TeamMember["pattern"] },
+  ];
+  it("shows today's pattern and the next change, and counts each day with its own", () => {
+    const alex = person(1, "Alex", { changes });
+    expect(patternNow(alex, "2026-12-06")).toEqual({
+      days: [1, 1, 1, 1, 1, 0, 0],
+      next: changes[1],
+    });
+    expect(patternNow(alex, "2026-12-08")).toEqual({ days: [1, 1, 1, 0, 0, 0, 0], next: null });
+    // Thursday: works before the change, off after.
+    expect(usualOn(changes, "2026-12-03")).toBe(1);
+    expect(usualOn(changes, "2026-12-10")).toBe(0);
+    // Without changes, the one pattern.
+    expect(patternNow(person(2, "Sam"), "2026-12-06").next).toBeNull();
   });
 });

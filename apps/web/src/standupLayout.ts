@@ -6,6 +6,7 @@ import {
   type Lateness,
   latenessOf,
   mentionsIn,
+  patternsOf,
   type Standup,
   type StandupFeed,
   type StandupMark,
@@ -37,7 +38,7 @@ export function offReason(
     (t) => t.gitlabUserId === gitlabUserId && t.startDate <= date && t.endDate >= date,
   );
   const holiday = data.holidays.find((h) => h.date === date);
-  const d = dayAvailability(date, person.pattern, timeOff, new Set(holiday ? [date] : []));
+  const d = dayAvailability(date, patternsOf(person), timeOff, new Set(holiday ? [date] : []));
   if (d.available > 0) return null;
   // The most basic reason first: a day they never work, then a holiday, then time off.
   if (d.usual === 0) return "not one of your working days";

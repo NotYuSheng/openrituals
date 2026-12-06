@@ -137,6 +137,11 @@ with a link, since holidays count as days off in capacity.
   counts an equal share for each, since GitLab doesn't record who estimated what. Values are
   seconds; the response gives `hoursPerDay` (8, GitLab's default day) to turn them into days.
 - Assignees who aren't group members are listed with their work but no days.
+- **Patterns over time** (#315): a working pattern applies from a date until the next one
+  (`changes` on each person; a person's first, or one set without a date, applies from the
+  start). Each day counts with the pattern in effect that day, so setting a pattern for the next
+  sprint leaves past sprints' numbers as they were. `PUT /api/v1/availability/patterns/{id}` takes
+  an optional `from`; without it the pattern replaces the others, as before.
 
 Where it's entered (#264): **Team availability** is for working patterns (each person's usual
 week; your own, or anyone's as a lead) with a read-only grid of who's in, whose days open the
