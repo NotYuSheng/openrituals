@@ -419,3 +419,15 @@ export function timerAfter(
   }
   return next;
 }
+
+/**
+ * A card's text as added (#286): a What / So what / Now what line left empty is dropped, so a
+ * card never shows a bare "Now what:".
+ */
+export function withoutEmptyParts(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*(what|so what|now what)\s*:\s*$/i.test(line))
+    .join("\n")
+    .trim();
+}

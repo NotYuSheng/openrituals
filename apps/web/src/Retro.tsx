@@ -18,6 +18,7 @@ import {
   type RetroState,
   RetroStateSchema,
   shortRef,
+  withoutEmptyParts,
 } from "@openrituals/shared";
 import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -554,7 +555,10 @@ function NewCard({
           e.preventDefault();
           if (!text.trim()) return;
           const unchanged = seeded.current !== null && text.trim() === seeded.current.trim();
-          if (await onAdd(text.trim(), unchanged)) {
+          // An empty So what or Now what isn't added as a bare label (#286).
+          const card = withoutEmptyParts(text);
+          if (!card) return;
+          if (await onAdd(card, unchanged)) {
             seeded.current = null;
             setText("");
             startOver();

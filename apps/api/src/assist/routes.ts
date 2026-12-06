@@ -968,8 +968,10 @@ export function registerAssistRoutes(
       const col = (k: "keep" | "change" | "try") =>
         (Array.isArray(answer[k]) ? answer[k] : [])
           .filter((x): x is string => typeof x === "string" && x.trim() !== "")
-          .slice(0, 3)
-          .map((x) => names.show(x.trim()).slice(0, 500));
+          .map((x) => names.show(x.trim()))
+          // Never cut short (#286): a draft longer than a card can be is left out.
+          .filter((x) => x.length <= 500)
+          .slice(0, 3);
       return c.json({ keep: col("keep"), change: col("change"), try: col("try"), sent }, 200);
     } catch (err) {
       return fail(c, err);

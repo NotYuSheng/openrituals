@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_TIMER, timerAfter, timerLeft } from "./retro.js";
+import { NO_TIMER, timerAfter, timerLeft, withoutEmptyParts } from "./retro.js";
 
 const T0 = Date.parse("2026-12-07T10:00:00Z");
 const s = (n: number) => T0 + n * 1000;
@@ -71,5 +71,18 @@ describe("retro timer (#281)", () => {
     // A timer that has run out stays "Time's up": it doesn't pause at 0.
     const out = timerAfter(NO_TIMER, { minutes: 1 }, T0);
     expect(timerAfter(out, { action: "pause" }, s(90))).toEqual(out);
+  });
+});
+
+describe("withoutEmptyParts (#286)", () => {
+  it("drops What / So what / Now what lines left empty, keeping the rest", () => {
+    expect(withoutEmptyParts("What: Reviews waited\nSo what: \nNow what:  ")).toBe(
+      "What: Reviews waited",
+    );
+    expect(withoutEmptyParts("What: a\nSo what: b\nNow what: c")).toBe(
+      "What: a\nSo what: b\nNow what: c",
+    );
+    expect(withoutEmptyParts("plain note")).toBe("plain note");
+    expect(withoutEmptyParts("What: \nSo what: \nNow what: ")).toBe("");
   });
 });
