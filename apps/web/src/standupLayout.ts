@@ -242,16 +242,36 @@ export function openAsks(
 
 /** Your open tickets in the sprint past their due date (#189). */
 export function overdueFor<
-  T extends { state: string; dueDate: string | null; assignees: readonly { username: string }[] },
->(items: readonly T[], username: string | null | undefined, today: string): T[] {
+  T extends {
+    ref?: string;
+    state: string;
+    dueDate: string | null;
+    assignees: readonly { username: string }[];
+  },
+>(
+  items: readonly T[],
+  username: string | null | undefined,
+  today: string,
+  /** Tickets waiting on others (#273): their dates aren't theirs to keep, so not overdue. */
+  waiting: ReadonlySet<string> = new Set(),
+): T[] {
   if (!username) return [];
   return items.filter(
     (i) =>
       i.state === "open" &&
       i.dueDate !== null &&
       i.dueDate < today &&
+      !(i.ref && waiting.has(i.ref)) &&
       i.assignees.some((a) => a.username === username),
   );
+}
+
+/** How long a waiting ticket has been quiet (#273), for its row; empty when not known. */
+export function quietText(days: number | null): string {
+  if (days === null) return "";
+  if (days === 0) return "Changed today";
+  if (days === 1) return "Changed yesterday";
+  return `No change in ${days} days`;
 }
 
 /**

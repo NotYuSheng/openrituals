@@ -42,7 +42,8 @@ const WORKFLOWS = `## Example workflows
 ### Mid-sprint check
 1. GET /api/v1/milestones?group=G -> pick the active sprint (start <= today <= due).
 2. GET /api/v1/health?group=G&milestone=M&today=D -> the sprint's RAG and each person's,
-   with reasons (overdue, overloaded, can't fit, blocked, status conflicts) and ticket refs.
+   with reasons (overdue, overloaded, can't fit, blocked, waiting on others with no change for
+   too long: follow up, status conflicts) and ticket refs.
 3. GET /api/v1/sprint?group=G&milestone=M -> tickets with dates, assignees and labels.
 4. GET /api/v1/availability?group=G&from=D&to=DUE -> who is away (time off, holidays).
 5. Summarise: what's at risk, why, who could help, and what to decide. Read-only: no drafts.

@@ -157,15 +157,20 @@ team, and per open ticket, each with its reasons:
 | `overloaded` | amber / red | Remaining work is over `amberLoad` / `redLoad` times the days left                                             |
 | `unfit`      | red         | A ticket's remaining estimate can't fit in its assignee's days before it's due (time off and holidays counted) |
 | `blocked`    | red         | A ticket has one of `blockedLabels`                                                                            |
+| `waiting`    | amber       | A ticket labelled Waiting has had no change in GitLab for `amberWaitingDays` (5; 0 for never)                  |
 
-Green means none apply. Overdue tickets aren't also called unfit, and a shared ticket counts as
+Green means none apply. A waiting ticket (#273: the next step is with someone outside the team)
+is never overdue or unfit, since its dates wait on someone else; it only asks for a follow-up
+once it goes quiet. Overdue tickets aren't also called unfit, and a shared ticket counts as
 unfit only for the assignee who can't fit their share. Thresholds are per team
 (`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 
-**Status labels.** Ticket status (in progress, review, blocked, done) comes from labels the team
+**Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team
 maps in its settings (`statusLabels`; defaults cover `status::…`, `workflow::…` and plain
 words). GitLab Free has no scoped labels, so a ticket can carry two status labels; Health
-flags it (`status_conflict`, amber) with the fix "keep one status label". The roadmap and the
+flags it (`status_conflict`, amber) with the fix "keep one status label", and shows the most
+urgent (blocked, then waiting, review, in progress, done). Teams from before #273 get Waiting's
+default labels less any they had already given another status. The roadmap and the
 `blocked` rule use the same mapping. On Premium, scoped labels make such conflicts impossible;
 telling editions apart is still open (#4), so nothing switches on Premium behaviour yet.
 
@@ -311,7 +316,10 @@ minutes).
 **Today** is a list to clear (#189): a card only for what needs you now (your standup when
 it's due and not posted, asks for help that mention you and you haven't answered or opened,
 unread notifications, drafts waiting for your approval, and your overdue tickets in the
-sprint), each gone once it's done. A posted standup is one line with Edit. With nothing left
+sprint), each gone once it's done. **Waiting on others** (#273, `GET /api/v1/waiting`) lists
+your open tickets labelled Waiting, in a sprint or not, with how long since each changed in
+GitLab; it counts as something to do only once one needs a follow-up, and those tickets are
+never listed as overdue. Nothing is posted for you. A posted standup is one line with Edit. With nothing left
 it says **All clear** and names the next ritual. Team today stays beside the list. Rituals →
 Standup keeps the full standup page and the standup settings (reminders, your standup days,
 team chat), with
@@ -682,7 +690,8 @@ grouped by the part they prepare (Sprint Review, Retro, Backlog refinement, Spri
 The suggested items, so anything that can be done alone is done beforehand:
 
 - everyone: tickets' status up to date (done means merged; dropped work is closed with a
-  comment, never done) and time logged; done tickets' acceptance criteria ticked, deployed
+  comment, never done) and time logged on work that has started (a waiting ticket is up to
+  date until it needs a follow-up, #273); done tickets' acceptance criteria ticked, deployed
   where they'll be shown, deviations noted; unfinished tickets commented with where they stand,
   the blocker and what's left; retro notes written; last retro's own actions checked; next
   sprint's likely tickets commented and roughly estimated; availability updated;

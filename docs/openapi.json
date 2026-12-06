@@ -629,6 +629,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last changed in GitLab, for how long a waiting ticket has been quiet (#273; absent in data cached before it)"
           }
         },
         "required": [
@@ -1756,6 +1764,13 @@
             "type": "boolean",
             "default": true,
             "description": "Red when a ticket has a blocked label (see statusLabels.blocked)"
+          },
+          "amberWaitingDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "default": 5,
+            "description": "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)"
           }
         },
         "default": {
@@ -1763,7 +1778,8 @@
           "amberLoad": 1,
           "redLoad": 1.5,
           "redUnfit": true,
-          "redBlocked": true
+          "redBlocked": true,
+          "amberWaitingDays": 5
         }
       },
       "StatusLabels": {
@@ -1814,6 +1830,21 @@
             ],
             "description": "Labels meaning blocked"
           },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [
+              "status::waiting",
+              "workflow::waiting",
+              "waiting"
+            ],
+            "description": "Labels meaning waiting on someone outside the team (#273)"
+          },
           "done": {
             "type": "array",
             "items": {
@@ -1845,6 +1876,11 @@
             "status::blocked",
             "workflow::blocked",
             "blocked"
+          ],
+          "waiting": [
+            "status::waiting",
+            "workflow::waiting",
+            "waiting"
           ],
           "done": [
             "status::done",
@@ -3015,6 +3051,7 @@
           "overloaded",
           "unfit",
           "blocked",
+          "waiting",
           "status_conflict"
         ]
       },
@@ -3310,6 +3347,12 @@
               "redBlocked": {
                 "type": "boolean",
                 "description": "Red when a ticket has a blocked label (see statusLabels.blocked)"
+              },
+              "amberWaitingDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 90,
+                "description": "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)"
               }
             },
             "additionalProperties": false
@@ -3346,6 +3389,16 @@
                 },
                 "maxItems": 20,
                 "description": "Labels meaning blocked"
+              },
+              "waiting": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "maxItems": 20,
+                "description": "Labels meaning waiting on someone outside the team (#273)"
               },
               "done": {
                 "type": "array",
@@ -5782,6 +5835,170 @@
           "milestone",
           "item",
           "done"
+        ]
+      },
+      "Waiting": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "followUpDays": {
+            "type": "integer",
+            "description": "Days without a change before a follow-up is asked for; 0 for never"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingTicket"
+            },
+            "description": "Open tickets labelled Waiting, quietest first"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "They have more open tickets than were read"
+          }
+        },
+        "required": [
+          "username",
+          "followUpDays",
+          "items",
+          "truncated"
+        ]
+      },
+      "WaitingTicket": {
+        "type": "object",
+        "properties": {
+          "workItemId": {
+            "type": "string",
+            "description": "GitLab work item global ID, for writes (absent in data cached before #26)"
+          },
+          "ref": {
+            "type": "string",
+            "example": "my-team/core#5"
+          },
+          "iid": {
+            "type": "integer"
+          },
+          "projectPath": {
+            "type": "string",
+            "example": "my-team/core"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "example": "Issue"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "timeEstimate": {
+            "type": "integer",
+            "description": "Seconds (GitLab: 1d = 8h)"
+          },
+          "timeSpent": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last changed in GitLab, for how long a waiting ticket has been quiet (#273; absent in data cached before it)"
+          },
+          "milestone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The sprint it's in, or null when it isn't in one"
+          },
+          "quietDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Whole days since it last changed in GitLab, on the team's calendar"
+          },
+          "followUp": {
+            "type": "boolean",
+            "description": "Quiet for the team's follow-up days (rag.amberWaitingDays) or more"
+          }
+        },
+        "required": [
+          "ref",
+          "iid",
+          "projectPath",
+          "title",
+          "type",
+          "state",
+          "webUrl",
+          "assignees",
+          "labels",
+          "startDate",
+          "dueDate",
+          "timeEstimate",
+          "timeSpent",
+          "closedAt",
+          "milestone",
+          "quietDays",
+          "followUp"
         ]
       },
       "RefTitles": {
@@ -13906,6 +14123,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Prep"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/waiting": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Someone's open tickets waiting on others (#273), in a sprint or not, with how long each has been quiet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "One of the team's people; yourself when left out"
+            },
+            "required": false,
+            "description": "One of the team's people; yourself when left out",
+            "name": "username",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in the team's time zone"
+            },
+            "required": false,
+            "description": "Today in the team's time zone",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (which day a change fell on)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (which day a change fell on)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Their waiting tickets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waiting"
                 }
               }
             }

@@ -828,20 +828,22 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
     redLoad: String(r.redLoad),
     redUnfit: r.redUnfit,
     redBlocked: r.redBlocked,
+    amberWaitingDays: String(r.amberWaitingDays),
   });
   const num = (
     label: string,
-    key: "amberOverdueTickets" | "amberLoad" | "redLoad",
+    key: "amberOverdueTickets" | "amberLoad" | "redLoad" | "amberWaitingDays",
     hint: string,
     whole = false,
+    range: [number, number] = whole ? [1, 100] : [0.1, 10],
   ) => (
     <Field label={label} hint={hint}>
       {(id, h) => (
         <Input
           id={id}
           type="number"
-          min={whole ? 1 : 0.1}
-          max={whole ? 100 : 10}
+          min={range[0]}
+          max={range[1]}
           step={whole ? 1 : "any"}
           required
           className="max-w-40"
@@ -870,6 +872,7 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
               redLoad: Number(draft.redLoad),
               redUnfit: draft.redUnfit,
               redBlocked: draft.redBlocked,
+              amberWaitingDays: Number(draft.amberWaitingDays),
             },
           }),
         );
@@ -877,7 +880,7 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
     >
       <Group
         title="Status labels"
-        hint="The GitLab labels that mean each status, comma-separated, any case. On Free a ticket can carry two at once; Health flags tickets that do. A closed ticket is always done."
+        hint="The GitLab labels that mean each status, comma-separated, any case. Waiting means the next step is with someone outside the team (a review, a reply, an approval): it isn't overdue or blocked, and asks for a follow-up once it goes quiet. On Free a ticket can carry two at once; Health flags tickets that do. A closed ticket is always done."
       >
         <div className="grid gap-4 sm:grid-cols-2">
           {TICKET_STATUSES.map((st) => (
@@ -905,6 +908,13 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
           "Work left compared with days left (×)",
           "amberLoad",
           "Amber when someone's work left is more than this many times their days left. 1: exactly full.",
+        )}
+        {num(
+          "Days a waiting ticket can go without a change",
+          "amberWaitingDays",
+          "After this many days with no change in GitLab, a waiting ticket asks for a follow-up: amber here, and on its person's Today. 0: never.",
+          true,
+          [0, 90],
         )}
       </Group>
       <Group title="Red" hint="Someone's sprint needs help now.">

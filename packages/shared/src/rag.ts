@@ -20,8 +20,10 @@ import {
   type StatusLabels,
   StatusLabelsSchema,
   statusLabelField,
+  TICKET_STATUSES,
   ticketStatus,
 } from "./status.js";
+import { followUpDue, followUpText, isWaiting, quietDays } from "./waiting.js";
 
 /**
  * Computed RAG (#20): what the tickets say about a sprint, so a reported green can't hide due
@@ -56,6 +58,10 @@ const ragField = {
   redBlocked: z.boolean().meta({
     description: "Red when a ticket has a blocked label (see statusLabels.blocked)",
   }),
+  amberWaitingDays: z.number().int().min(0).max(90).meta({
+    description:
+      "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)",
+  }),
 };
 
 /** The fields with defaults, without the cross-field check. */
@@ -65,6 +71,7 @@ const RagFields = z.object({
   redLoad: ragField.redLoad.default(1.5),
   redUnfit: ragField.redUnfit.default(true),
   redBlocked: ragField.redBlocked.default(true),
+  amberWaitingDays: ragField.amberWaitingDays.default(5),
 });
 
 export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
@@ -536,6 +543,17 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;
     delete savedRag.blockedLabels;
   }
+  // Before #273 there was no Waiting status: its defaults leave out any label the team already
+  // gave another status, so they never clash with (and drop) the team's own mapping.
+  if (!("waiting" in savedLabels)) {
+    const taken = new Set(
+      TICKET_STATUSES.filter((st) => st !== "waiting").flatMap((st) => {
+        const v = savedLabels[st] ?? DEFAULT_STATUS_LABELS[st];
+        return Array.isArray(v) ? v.map((l) => String(l).toLowerCase()) : [];
+      }),
+    );
+    savedLabels.waiting = DEFAULT_STATUS_LABELS.waiting.filter((l) => !taken.has(l.toLowerCase()));
+  }
   const rag = lenient(RagSettingsSchema, DEFAULT_RAG, savedRag, "rag", dropped);
   const statusLabels = lenient(
     StatusLabelsSchema,
@@ -630,7 +648,14 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
   };
 }
 
-export const RAG_RULES = ["overdue", "overloaded", "unfit", "blocked", "status_conflict"] as const;
+export const RAG_RULES = [
+  "overdue",
+  "overloaded",
+  "unfit",
+  "blocked",
+  "waiting",
+  "status_conflict",
+] as const;
 export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
 export type RagRule = z.infer<typeof RagRuleSchema>;
 
@@ -679,7 +704,14 @@ export const HealthPersonSchema = ComputedPersonSchema.extend({
 export type HealthPerson = z.infer<typeof HealthPersonSchema>;
 
 /** Which reason a ticket's fix answers: blocked first (nothing else helps until then). */
-const FIX_ORDER: RagRule[] = ["blocked", "unfit", "overdue", "status_conflict", "overloaded"];
+const FIX_ORDER: RagRule[] = [
+  "blocked",
+  "unfit",
+  "overdue",
+  "waiting",
+  "status_conflict",
+  "overloaded",
+];
 const fixFor = (reasons: readonly RagReason[]): RagRule =>
   FIX_ORDER.find((rule) => reasons.some((r) => r.rule === rule)) ?? "overdue";
 
@@ -688,6 +720,7 @@ export const FIX: Record<RagRule, string> = {
   blocked: "Unblock it, or swap in work that's ready",
   unfit: "Split it, share it, or move it to the next sprint",
   overdue: "Agree a new due date, or finish and close it",
+  waiting: "Follow up with whoever it's waiting on, and note the answer on the ticket",
   overloaded: "Move work to someone with days left, or out of the sprint",
   status_conflict: "Keep one status label on it",
 };
@@ -739,7 +772,14 @@ export function sprintHealth(
   const open = input.sprint.items.filter((i) => i.state === "open");
   const isBlocked = (i: SprintItem) =>
     labelledStatuses(i, teamSettings.statusLabels).includes("blocked");
-  const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today;
+  // Waiting on someone outside the team (#273): its dates aren't the assignee's to keep, so it's
+  // neither overdue nor unfit; it's amber once it has gone quiet for too long.
+  const waiting = (i: SprintItem) => isWaiting(i, teamSettings.statusLabels);
+  // Callers that judge tickets alone (tests, older callers) may leave the standup settings out.
+  const zone = teamSettings.standup?.timeZone ?? null;
+  const quiet = (i: SprintItem) => quietDays(i, today, zone);
+  const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
+  const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today && !waiting(i);
 
   // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
   // days they have from today until the ticket is due (or the sprint ends)? Overdue tickets
@@ -749,7 +789,7 @@ export function sprintHealth(
     const sprintOver = today > range.to;
     for (const i of open) {
       const left = remainingOf(i);
-      if (!left || isOverdue(i) || !i.assignees.length) continue;
+      if (!left || isOverdue(i) || waiting(i) || !i.assignees.length) continue;
       // Work is due by the ticket's date, or the sprint's end while the sprint runs. Once the
       // sprint is over, only tickets with their own (later) due date can still be judged.
       if (sprintOver && !i.dueDate) continue;
@@ -826,6 +866,15 @@ export function sprintHealth(
         refs: blocked.map((i) => i.ref),
       });
     }
+    const quietOnes = items.filter(stale);
+    if (quietOnes.length) {
+      reasons.push({
+        rule: "waiting",
+        level: "amber",
+        message: `${plural(quietOnes.length, "waiting ticket")} with no change in ${days(settings.amberWaitingDays)} or more`,
+        refs: quietOnes.map((i) => i.ref),
+      });
+    }
     const clashing = items.filter(
       (i) => ticketStatus(i, teamSettings.statusLabels).conflict.length > 0,
     );
@@ -873,6 +922,14 @@ export function sprintHealth(
     }
     if (settings.redBlocked && isBlocked(i)) {
       reasons.push({ rule: "blocked", level: "red", message: "Labelled blocked", refs: [i.ref] });
+    }
+    if (stale(i)) {
+      reasons.push({
+        rule: "waiting",
+        level: "amber",
+        message: followUpText(quiet(i) ?? 0),
+        refs: [i.ref],
+      });
     }
     // On GitLab Free nothing stops two status labels; say which ones clash.
     const { conflict } = ticketStatus(i, teamSettings.statusLabels);

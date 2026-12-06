@@ -77,8 +77,10 @@ function taskTags(item: SprintItem, today: string, map: StatusLabels): string[] 
   const status = statusOf(item, map);
   if (status === "done") return ["done"];
   const tags: string[] = [];
-  // Blocked work is critical too: Mermaid has no "blocked" tag.
-  if ((item.dueDate && item.dueDate < today) || status === "blocked") tags.push("crit");
+  // Blocked work is critical too: Mermaid has no "blocked" tag. Waiting work past its date
+  // isn't (#273): its date waits on someone else.
+  const late = item.dueDate !== null && item.dueDate < today && status !== "waiting";
+  if (late || status === "blocked") tags.push("crit");
   if (status === "in_progress" || status === "review") tags.push("active");
   return tags;
 }

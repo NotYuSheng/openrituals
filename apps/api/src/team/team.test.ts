@@ -319,7 +319,34 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     // Tickets (by iid) the sprint shows as closed, on 28 Nov.
     closed: [] as number[],
   };
+  // Open tickets by assignee across the group (#273): one waiting outside any sprint and quiet
+  // for 11 days, one waiting in Sprint 2 and changed 2 days ago, one in progress.
+  const assignedTickets = [
+    {
+      ...ticket(8, ["sam"], 8 * H),
+      labels: ["Status::Waiting"],
+      dueDate: "2026-11-03",
+      updatedAt: "2026-11-12T10:00:00.000Z",
+      milestone: null,
+    },
+    {
+      ...ticket(10, ["sam"], 0),
+      labels: ["waiting"],
+      updatedAt: "2026-11-21T10:00:00.000Z",
+      milestone: { id: sprint2.id, title: sprint2.title },
+    },
+    {
+      ...ticket(1, ["sam"], 16 * H, 4 * H),
+      labels: ["doing"],
+      updatedAt: "2026-11-01T10:00:00.000Z",
+      milestone: { id: sprint2.id, title: sprint2.title },
+    },
+  ];
   const source = {
+    assigned: async (_s: Session, _g: string, username: string) => ({
+      items: assignedTickets.filter((t) => t.assignees.some((x) => x.username === username)),
+      truncated: false,
+    }),
     milestones: async () => [...milestones],
     backlog: async () => ({
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
@@ -2044,6 +2071,45 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it("lists someone's tickets waiting on others, quietest first (#273)", async () => {
+    const { as } = await setup();
+    const res = await as("sam").get("/api/v1/waiting?group=my-team");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ username: "sam", followUpDays: 5, truncated: false });
+    expect(
+      body.items.map(
+        (i: { ref: string; quietDays: number; followUp: boolean; milestone: unknown }) => [
+          i.ref,
+          i.quietDays,
+          i.followUp,
+          i.milestone,
+        ],
+      ),
+    ).toEqual([
+      ["my-team/core#8", 11, true, null],
+      ["my-team/core#10", 2, false, { id: "gid://gitlab/Milestone/1", title: "Sprint 2" }],
+    ]);
+    // Anyone in the team can look at another person's; not at someone outside it.
+    const jordan = await (
+      await as("jordan").get("/api/v1/waiting?group=my-team&username=Sam")
+    ).json();
+    expect(jordan.items).toHaveLength(2);
+    expect((await as("jordan").get("/api/v1/waiting?group=my-team&username=jordan")).status).toBe(
+      200,
+    );
+    expect((await as("sam").get("/api/v1/waiting?group=my-team&username=contractor")).status).toBe(
+      404,
+    );
+    // The team's setting: 0 never asks for a follow-up.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      rag: { amberWaitingDays: 0 },
+    });
+    const off = await (await as("sam").get("/api/v1/waiting?group=my-team")).json();
+    expect(off.followUpDays).toBe(0);
+    expect(off.items.map((i: { followUp: boolean }) => i.followUp)).toEqual([false, false]);
   });
 
   it("checks each prep item from the sprint's data and lists what's left (#254)", async () => {

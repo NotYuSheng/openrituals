@@ -172,8 +172,13 @@ export const isNotStarted = (
 /** Open and missing a start or due date. */
 const needsDates = (i: SprintItem) => i.state === "open" && (!i.startDate || !i.dueDate);
 
-export const isOverdue = (i: SprintItem, today: string) =>
-  i.state === "open" && Boolean(i.dueDate && i.dueDate < today);
+/** Open past its due date; a waiting ticket (#273) never is: its date waits on someone else. */
+export const isOverdue = (
+  i: SprintItem,
+  today: string,
+  map: StatusLabels = DEFAULT_STATUS_LABELS,
+) =>
+  i.state === "open" && Boolean(i.dueDate && i.dueDate < today) && statusOf(i, map) !== "waiting";
 
 /**
  * A ticket's person: its first assignee who isn't an account the team says isn't a person
@@ -211,7 +216,7 @@ export function trayItems(
 function matches(filter: Filter, i: SprintItem, today: string, map: StatusLabels): boolean {
   switch (filter) {
     case "overdue":
-      return isOverdue(i, today);
+      return isOverdue(i, today, map);
     case "need_dates":
       return needsDates(i);
     case "no_status":
@@ -263,7 +268,7 @@ export function buildRoadmap(
   // Chips count what their filter can show on the timeline. "Need dates" also counts
   // tickets with no due date: those are listed in the tray, which the view points to.
   const counts: Counts = {
-    overdue: allPlaced.filter((i) => isOverdue(i, today)).length,
+    overdue: allPlaced.filter((i) => isOverdue(i, today, map)).length,
     need_dates: sprint.items.filter(needsDates).length,
     no_status: allPlaced.filter((i) => hasNoStatus(i, map)).length,
     not_started: allPlaced.filter((i) => isNotStarted(i, today, map)).length,
@@ -350,7 +355,8 @@ export function buildRoadmap(
     const rawStart = col(barStart(item));
     const rawEnd = col(due) + 1;
     const status = statusOf(item, map);
-    const overdueDays = status !== "done" && due < today ? daysBetween(due, today) : 0;
+    const overdueDays =
+      status !== "done" && status !== "waiting" && due < today ? daysBetween(due, today) : 0;
     const offRange = rawEnd <= 1 ? "before" : rawStart > n ? "after" : null;
     // Today past the range: the tail runs to the right edge.
     const tailEnd = todayCol !== null ? todayCol + 1 : today > to ? n + 1 : null;
@@ -400,7 +406,14 @@ export function buildRoadmap(
   };
 }
 
-const STATUS_ORDER: Status[] = ["blocked", "in_progress", "review", "not_started", "done"];
+const STATUS_ORDER: Status[] = [
+  "blocked",
+  "waiting",
+  "in_progress",
+  "review",
+  "not_started",
+  "done",
+];
 
 function laneFor(
   item: SprintItem,
@@ -451,5 +464,6 @@ export const STATUS_LABEL: Record<Status, string> = {
   review: "In review",
   in_progress: "In progress",
   blocked: "Blocked",
+  waiting: "Waiting",
   not_started: "Not started",
 };

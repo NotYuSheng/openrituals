@@ -19,23 +19,25 @@ const MILESTONES = `query Milestones($group: ID!, $after: String) {
   }
 }`;
 
+/** A work item's fields, the same in every query; updatedAt for how long it's been quiet (#273). */
+const ITEM = `
+  id iid title state webUrl closedAt updatedAt
+  namespace { fullPath }
+  workItemType { name }
+  widgets {
+    type
+    ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
+    ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
+    ... on WorkItemWidgetLabels { labels { nodes { title } } }
+    ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
+    ... on WorkItemWidgetMilestone { milestone { id title } }
+  }`;
+
 const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String) {
   group(fullPath: $group) {
     workItems(milestoneTitle: $milestone, includeDescendants: true, first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        id iid title state webUrl closedAt
-        namespace { fullPath }
-        workItemType { name }
-        widgets {
-          type
-          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
-          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
-          ... on WorkItemWidgetLabels { labels { nodes { title } } }
-          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
-          ... on WorkItemWidgetMilestone { milestone { id } }
-        }
-      }
+      nodes { ${ITEM} }
     }
   }
 }`;
@@ -45,19 +47,17 @@ const BACKLOG = `query Backlog($group: ID!, $after: String) {
   group(fullPath: $group) {
     workItems(state: opened, milestoneWildcardId: NONE, includeDescendants: true, first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        id iid title state webUrl closedAt
-        namespace { fullPath }
-        workItemType { name }
-        widgets {
-          type
-          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
-          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
-          ... on WorkItemWidgetLabels { labels { nodes { title } } }
-          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
-          ... on WorkItemWidgetMilestone { milestone { id } }
-        }
-      }
+      nodes { ${ITEM} }
+    }
+  }
+}`;
+
+/** A person's open tickets across the group, in a sprint or not (#273). */
+const ASSIGNED = `query Assigned($group: ID!, $assignee: [String!], $after: String) {
+  group(fullPath: $group) {
+    workItems(state: opened, assigneeUsernames: $assignee, includeDescendants: true, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${ITEM} }
     }
   }
 }`;
@@ -70,19 +70,7 @@ const UPDATE_WORK_ITEM = `mutation Update($input: WorkItemUpdateInput!) {
 const BY_REF = `query ByRef($project: ID!, $iid: String!) {
   project(fullPath: $project) {
     workItems(iids: [$iid], first: 1) {
-      nodes {
-        id iid title state webUrl closedAt
-        namespace { fullPath }
-        workItemType { name }
-        widgets {
-          type
-          ... on WorkItemWidgetStartAndDueDate { startDate dueDate }
-          ... on WorkItemWidgetAssignees { assignees { nodes { username name avatarUrl } } }
-          ... on WorkItemWidgetLabels { labels { nodes { title } } }
-          ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
-          ... on WorkItemWidgetMilestone { milestone { id } }
-        }
-      }
+      nodes { ${ITEM} }
     }
   }
 }`;
@@ -113,7 +101,7 @@ interface Widget {
   labels?: { nodes: { title: string }[] };
   timeEstimate?: number | null;
   totalTimeSpent?: number | null;
-  milestone?: { id: string } | null;
+  milestone?: { id: string; title?: string } | null;
 }
 
 interface WorkItemNode {
@@ -123,6 +111,7 @@ interface WorkItemNode {
   state: string;
   webUrl: string;
   closedAt: string | null;
+  updatedAt?: string | null;
   namespace: { fullPath: string } | null;
   workItemType: { name: string } | null;
   widgets: Widget[];
@@ -238,6 +227,45 @@ export class GitLabSprintSource {
       } = await graphql(this.client, session, BACKLOG, { group, after });
       if (!data.group) throw new GroupNotFoundError(group);
       items.push(...data.group.workItems.nodes.map((n) => this.#item(n)));
+      if (!data.group.workItems.pageInfo.hasNextPage) break;
+      after = data.group.workItems.pageInfo.endCursor;
+    }
+    return { items, truncated };
+  }
+
+  /**
+   * A person's open tickets across the group, in a sprint or not, each with its milestone
+   * (#273). Read fresh, at most a few pages.
+   */
+  async assigned(
+    session: Session,
+    group: string,
+    username: string,
+  ): Promise<{
+    items: (SprintItem & { milestone: { id: string; title: string } | null })[];
+    truncated: boolean;
+  }> {
+    const items: (SprintItem & { milestone: { id: string; title: string } | null })[] = [];
+    let after: string | null = null;
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page === MAX_BACKLOG_PAGES) {
+        truncated = true;
+        break;
+      }
+      const data: {
+        group: {
+          workItems: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: WorkItemNode[];
+          };
+        } | null;
+      } = await graphql(this.client, session, ASSIGNED, { group, assignee: [username], after });
+      if (!data.group) throw new GroupNotFoundError(group);
+      for (const n of data.group.workItems.nodes) {
+        const m = n.widgets.find((w) => w.type === "MILESTONE")?.milestone;
+        items.push({ ...this.#item(n), milestone: m ? { id: m.id, title: m.title ?? "" } : null });
+      }
       if (!data.group.workItems.pageInfo.hasNextPage) break;
       after = data.group.workItems.pageInfo.endCursor;
     }
@@ -363,6 +391,7 @@ export class GitLabSprintSource {
       timeEstimate: time?.timeEstimate ?? 0,
       timeSpent: time?.totalTimeSpent ?? 0,
       closedAt: n.closedAt,
+      ...(n.updatedAt !== undefined && { updatedAt: n.updatedAt }),
     };
   }
 

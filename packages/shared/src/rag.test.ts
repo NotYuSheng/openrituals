@@ -264,6 +264,57 @@ describe("sprintHealth", () => {
     expect(old.dropped).toEqual([]);
   });
 
+  it("doesn't call a waiting ticket overdue or unfit; amber once it's gone quiet (#273)", () => {
+    // Past its due date and far too big for the days left, but waiting on someone else.
+    const fresh = ticket({
+      labels: ["status::waiting"],
+      dueDate: "2026-11-03",
+      timeEstimate: 9 * D,
+      updatedAt: "2026-11-20T09:00:00Z",
+    });
+    const h = health([fresh]);
+    expect(sam(h)?.reasons.map((r) => r.rule)).toEqual(["overloaded"]);
+    expect(h.tickets).toEqual([]);
+    // Quiet for 5 days (the default): a follow-up, amber.
+    const quiet = ticket({ labels: ["waiting"], updatedAt: "2026-11-18T09:00:00Z" });
+    const q = health([quiet]);
+    expect(sam(q)?.reasons).toEqual([
+      {
+        rule: "waiting",
+        level: "amber",
+        message: "1 waiting ticket with no change in 5 days or more",
+        refs: [quiet.ref],
+      },
+    ]);
+    expect(q.tickets[0]).toMatchObject({
+      level: "amber",
+      reasons: [{ rule: "waiting", message: "No change in 5 days: follow up?" }],
+      fix: "Follow up with whoever it's waiting on, and note the answer on the ticket",
+    });
+    // 0 turns the follow-up off; blocked outranks waiting.
+    expect(health([quiet], { settings: { amberWaitingDays: 0 } }).tickets).toEqual([]);
+    const both = ticket({ labels: ["waiting", "blocked"], dueDate: "2026-11-20" });
+    expect(health([both]).tickets[0]?.reasons.map((r) => r.rule)).toEqual([
+      "overdue",
+      "blocked",
+      "status_conflict",
+    ]);
+  });
+
+  it("gives teams from before #273 a Waiting status that keeps their own labels", () => {
+    expect(readTeamSettings({}).settings.statusLabels.waiting).toEqual([
+      "status::waiting",
+      "workflow::waiting",
+      "waiting",
+    ]);
+    // A team that already called "waiting" blocked keeps it blocked.
+    const old = readTeamSettings({ statusLabels: { blocked: ["blocked", "Waiting"] } });
+    expect(old.settings.statusLabels.blocked).toEqual(["blocked", "Waiting"]);
+    expect(old.settings.statusLabels.waiting).toEqual(["status::waiting", "workflow::waiting"]);
+    expect(old.dropped).toEqual([]);
+    expect(readTeamSettings({}).settings.rag.amberWaitingDays).toBe(5);
+  });
+
   it("flags a ticket labelled with two statuses at once", () => {
     const t = ticket({ labels: ["status::in progress", "Status::Review"] });
     const h = health([t]);
