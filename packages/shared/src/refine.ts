@@ -190,6 +190,9 @@ export const RefineTicketSchema = z
     state: z.enum(["open", "closed"]),
     assignees: z.array(PersonSchema),
     labels: z.array(z.string()),
+    description: z.string().default("").meta({
+      description: "Its description, as written (#341, cut at 4000 characters)",
+    }),
     estimate: z.number().int().meta({ description: "Seconds" }),
     proposed: z.boolean().meta({ description: "Proposed for the next sprint" }),
     flagged: z.boolean().meta({ description: "Flagged in the review (#236)" }),
@@ -233,6 +236,27 @@ export const RefinementSchema = z
   })
   .meta({ id: "Refinement" });
 export type Refinement = z.infer<typeof RefinementSchema>;
+
+/** Estimates to set (#341): a lead's, after reading the suggestions. */
+export const EstimatesInputSchema = z
+  .object({
+    estimates: z
+      .array(
+        z.object({
+          ref: z.string().min(1).max(300),
+          days: z.number().min(0.125).max(60).meta({ description: "In days of 8 hours" }),
+        }),
+      )
+      .min(1)
+      .max(30),
+  })
+  .meta({ id: "EstimatesInput" });
+
+export const EstimatesResultSchema = z
+  .object({
+    results: z.array(z.object({ ref: z.string(), ok: z.boolean(), error: z.string().nullable() })),
+  })
+  .meta({ id: "EstimatesResult" });
 
 export const ReadyInputSchema = z
   .object({

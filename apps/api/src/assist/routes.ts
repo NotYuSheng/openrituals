@@ -2,6 +2,8 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   AssistStatusSchema,
   addDays,
+  EstimateRequestSchema,
+  EstimateSuggestionsSchema,
   GOAL_CRITERIA,
   GoalAnswerSchema,
   GoalCheckInputSchema,
@@ -16,6 +18,7 @@ import {
   PRODUCT_GOAL_CRITERIA,
   ProductGoalCheckInputSchema,
   ProductGoalCheckSchema,
+  RefinementSchema,
   RetroCardRefineInputSchema,
   RetroCardRefineSchema,
   RetroNotesSchema,
@@ -60,6 +63,20 @@ const planQuery = z.object({
   group: groupParam,
   milestone: z.string().min(1),
   today: z.iso.date().optional(),
+});
+
+const estimatesRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/estimates",
+  tags: ["rituals"],
+  summary: "Suggest estimates for refinement's tickets without one, all at once (LLM, #341)",
+  description:
+    "The model sees each ticket's title, labels and description, and finished tickets from the sprint with the time spent on them, to calibrate. Nothing is written: apply the ones you keep with POST /api/v1/sessions/refinement/estimates.",
+  request: {
+    query: planQuery,
+    body: { required: true, content: { "application/json": { schema: EstimateRequestSchema } } },
+  },
+  responses: { 200: json(EstimateSuggestionsSchema, "A suggestion per ticket"), ...failures },
 });
 
 const statusRoute = createRoute({
@@ -196,6 +213,8 @@ A good product goal (Scrum Guide) is:
 - MEASURABLE or at least observable: the team can tell when it's met;
 - months of work: bigger than a sprint, smaller and more concrete than a vision.
 Answer only with JSON.`;
+
+const ESTIMATOR = `You estimate software tickets for a team, in days of 8 hours of work. Be realistic, not optimistic: include testing and review. Use the finished tickets, and how long they really took, to calibrate. When a ticket is vague, say so in its reason and estimate for what is written.`;
 
 const COACH = `You help a software team plan a sprint. You are concise, concrete and kind.
 A good sprint goal (Scrum Guide) is:
@@ -675,6 +694,99 @@ export function registerAssistRoutes(
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(estimatesRoute, async (c) => {
+    const q = c.req.valid("query");
+    const { refs } = c.req.valid("json");
+    try {
+      const { llm, includeNames, people } = await ready(c, q.group, "planning");
+      const g = new URLSearchParams({ group: q.group, milestone: q.milestone });
+      // Only refinement's tickets, as the caller reads them (#341).
+      const r = RefinementSchema.parse(await required(c, `/api/v1/sessions/refinement?${g}`));
+      const wanted = new Set(refs);
+      const tickets = r.tickets.filter((t) => wanted.has(t.ref) && t.estimate === 0);
+      const skipped = refs.filter((ref) => !tickets.some((t) => t.ref === ref));
+      if (!tickets.length) {
+        throw new AssistFailure(
+          404,
+          "not_found",
+          "None of those tickets is in refinement without an estimate",
+        );
+      }
+      // Calibration: this sprint's finished tickets, with the time spent on them.
+      const sprint = (await internal(c, `/api/v1/sprint?${g}`)) as {
+        items?: {
+          ref: string;
+          title: string;
+          state: string;
+          timeEstimate: number;
+          timeSpent: number;
+        }[];
+      } | null;
+      const done = (sprint?.items ?? [])
+        .filter((i) => i.state === "closed" && i.timeSpent > 0)
+        .slice(0, 15);
+      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      const days = (sec: number) => Math.round((sec / 3600 / 8) * 10) / 10;
+      const sent = [
+        "A day is 8 hours of work.",
+        done.length
+          ? [
+              "Finished recently, with the time they took:",
+              ...done.map(
+                (i) =>
+                  `- ${i.ref} ${hide(i.title)}: estimated ${days(i.timeEstimate)} d, took ${days(i.timeSpent)} d`,
+              ),
+            ].join("\n")
+          : "No finished tickets with time logged to compare with.",
+        "Tickets to estimate:",
+        ...tickets.map((t) =>
+          [
+            `## ${t.ref} ${hide(t.title)}`,
+            t.labels.length ? `Labels: ${t.labels.join(", ")}` : "",
+            hide(t.description.slice(0, 1500)) || "(no description)",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        ),
+      ].join("\n\n");
+      const answer = (await ask(
+        llm,
+        ESTIMATOR,
+        `${sent}\n\nEstimate each ticket in days, to the half day. Reply as JSON: {"estimates":[{"ref":"the ticket reference exactly as listed","days":1.5,"reason":"why, in one short sentence"}]}`,
+        "estimates",
+      )) as { estimates?: Record<string, unknown>[] };
+      const asked = new Set(tickets.map((t) => t.ref));
+      const seen = new Set<string>();
+      const estimates = (Array.isArray(answer.estimates) ? answer.estimates : []).flatMap((e) => {
+        const ref = String(e?.ref ?? "").trim();
+        const n = Number(e?.days);
+        if (!asked.has(ref) || seen.has(ref) || !Number.isFinite(n) || n <= 0) return [];
+        seen.add(ref);
+        // To the half day, between half a day and 20.
+        const d = Math.min(20, Math.max(0.5, Math.round(n * 2) / 2));
+        return [
+          {
+            ref,
+            days: d,
+            reason: String(e?.reason ?? "")
+              .trim()
+              .slice(0, 300),
+          },
+        ];
+      });
+      if (!estimates.length) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model gave no usable estimates; try again",
+        );
+      }
+      return c.json({ estimates, skipped, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
     }
   });
 
