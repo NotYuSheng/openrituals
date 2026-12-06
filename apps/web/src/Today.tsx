@@ -18,6 +18,7 @@ import {
   type Notifications,
   NotificationsSchema,
   notificationSentence,
+  PREP_WHO_NAMES,
   type Prep,
   type PrepLink,
   PrepSchema,
@@ -982,9 +983,9 @@ export function PrepCard({
             }}
           >
             <span className={i.done ? "text-muted-foreground" : "text-foreground"}>{i.text}</span>
-            {i.who === "leads" && (
+            {i.who !== "everyone" && (
               <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-ink-2">
-                Leads
+                {PREP_WHO_NAMES[i.who]}
               </span>
             )}
           </CheckRow>

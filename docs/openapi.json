@@ -2027,11 +2027,46 @@
               "sonarqube",
               "renovate"
             ]
+          },
+          "roles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TeamRole"
+              },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            "default": {},
+            "description": "Roles a lead set for people, by username (#298); anyone not listed has the roles their GitLab role gives",
+            "example": {
+              "sam": [
+                "developer",
+                "facilitator"
+              ]
+            }
+          },
+          "reportersAreStakeholders": {
+            "type": "boolean",
+            "default": false,
+            "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
           }
         },
         "default": {
-          "notPeople": []
+          "notPeople": [],
+          "roles": {},
+          "reportersAreStakeholders": false
         }
+      },
+      "TeamRole": {
+        "type": "string",
+        "enum": [
+          "product_owner",
+          "facilitator",
+          "developer",
+          "stakeholder"
+        ]
       },
       "StandupSettings": {
         "type": "object",
@@ -2364,7 +2399,7 @@
               {
                 "id": "backlog-order",
                 "part": "refine",
-                "who": "leads",
+                "who": "product_owner",
                 "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
                 "link": "planning"
               },
@@ -2392,21 +2427,21 @@
               {
                 "id": "review-prep",
                 "part": "review",
-                "who": "leads",
+                "who": "product_owner",
                 "text": "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
                 "link": "session"
               },
               {
                 "id": "backlog-ready",
                 "part": "refine",
-                "who": "leads",
+                "who": "product_owner",
                 "text": "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
                 "link": "planning"
               },
               {
                 "id": "goal-draft",
                 "part": "plan",
-                "who": "leads",
+                "who": "product_owner",
                 "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
                 "link": "planning"
               }
@@ -2479,7 +2514,7 @@
             {
               "id": "backlog-order",
               "part": "refine",
-              "who": "leads",
+              "who": "product_owner",
               "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
               "link": "planning"
             },
@@ -2507,21 +2542,21 @@
             {
               "id": "review-prep",
               "part": "review",
-              "who": "leads",
+              "who": "product_owner",
               "text": "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
               "link": "session"
             },
             {
               "id": "backlog-ready",
               "part": "refine",
-              "who": "leads",
+              "who": "product_owner",
               "text": "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
               "link": "planning"
             },
             {
               "id": "goal-draft",
               "part": "plan",
-              "who": "leads",
+              "who": "product_owner",
               "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
               "link": "planning"
             }
@@ -2560,9 +2595,11 @@
             "type": "string",
             "enum": [
               "everyone",
-              "leads"
+              "leads",
+              "product_owner",
+              "facilitator"
             ],
-            "description": "Who it's for: everyone, or the team's leads only"
+            "description": "Who it's for: everyone; the team's leads (GitLab Maintainers and Owners); or the people with that OpenRituals role (#298)"
           },
           "link": {
             "type": [
@@ -3368,6 +3405,36 @@
             "type": "boolean",
             "description": "Listed as not a person (members.notPeople)"
           },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamRole"
+            },
+            "default": [],
+            "description": "Their OpenRituals roles (#298)"
+          },
+          "rolesFrom": {
+            "type": "string",
+            "enum": [
+              "team",
+              "gitlab"
+            ],
+            "default": "gitlab",
+            "description": "Set by a lead, or from their GitLab role"
+          },
+          "gitlabRole": {
+            "type": "string",
+            "default": "",
+            "description": "Their GitLab role, e.g. Developer"
+          },
+          "defaultRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamRole"
+            },
+            "default": [],
+            "description": "The roles their GitLab role gives, when a lead hasn't set theirs"
+          },
           "looksLikeBot": {
             "type": "boolean",
             "description": "Its username or name looks like an integration: a suggestion"
@@ -3600,6 +3667,21 @@
                   "sonarqube",
                   "renovate"
                 ]
+              },
+              "roles": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamRole"
+                  },
+                  "maxItems": 4
+                },
+                "description": "People whose roles change, by username: their roles, or [] for the ones their GitLab role gives"
+              },
+              "reportersAreStakeholders": {
+                "type": "boolean",
+                "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
               }
             },
             "additionalProperties": false
@@ -5833,9 +5915,11 @@
                   "type": "string",
                   "enum": [
                     "everyone",
-                    "leads"
+                    "leads",
+                    "product_owner",
+                    "facilitator"
                   ],
-                  "description": "Who it's for: everyone, or the team's leads only"
+                  "description": "Who it's for: everyone; the team's leads (GitLab Maintainers and Owners); or the people with that OpenRituals role (#298)"
                 },
                 "link": {
                   "type": [
@@ -11853,7 +11937,7 @@
         "tags": [
           "team"
         ],
-        "summary": "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+        "summary": "The group's accounts (#68), people and those listed as not people, with bot suggestions and each one's roles (#298): for leads choosing, and for everyone to see",
         "parameters": [
           {
             "schema": {

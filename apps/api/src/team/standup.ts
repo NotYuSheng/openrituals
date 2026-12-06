@@ -6,12 +6,14 @@ import {
   DEFAULT_PATTERN,
   dayAvailability,
   latenessOf,
+  type MemberSettings,
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
   readTeamSettings,
+  rolesOf,
   type Standup,
   type StandupConversation,
   StandupDaysChangeSchema,
@@ -750,7 +752,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         );
     for (const a of await stored(availability.store.allAhead())) {
       try {
-        const { standup } = readTeamSettings(
+        const { standup, members } = readTeamSettings(
           await stored(availability.store.getSettings(a.groupId)),
         ).settings;
         // The team's time zone, as when it was written (the author's for a team without one).
@@ -760,9 +762,11 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         const roster = (await stored(availability.store.rosters())).find(
           (r) => r.groupId === a.groupId,
         );
-        const rosterTeam = roster ? teamFromRoster(roster) : null;
+        const rosterTeam = roster ? teamFromRoster(roster, members) : null;
         const rosterMe = rosterTeam?.members.find((m) => m.gitlabUserId === a.gitlabUserId);
-        if (!rosterTeam || !rosterMe) continue; // nobody has loaded the team: next run
+        // Nobody has loaded the team, or not since the author joined it: next run. (Never dropped
+        // here: a roster can be older than the team.)
+        if (!rosterTeam || !rosterMe) continue;
         // Posted by hand that day meanwhile: that one stands, and this is dropped (said so).
         const already = (await stored(availability.store.standups(a.groupId, a.date, a.date))).some(
           (e) => e.gitlabUserId === a.gitlabUserId,
@@ -805,6 +809,22 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
               if (err instanceof NotAMemberError) return null;
               throw err; // GitLab unreachable: next run
             });
+        }
+        // In the team but not one of its people (a stakeholder, or an account that isn't a person,
+        // #298): it isn't theirs to post.
+        const notPerson =
+          found !== null &&
+          !found.team.members.some((m) => m.gitlabUserId === found?.me.gitlabUserId);
+        if (notPerson) {
+          if (await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date))) {
+            await audit(
+              a,
+              rosterMe.username,
+              "refused",
+              `standup ${a.date} written ahead not posted: not one of the team's people any more`,
+            );
+          }
+          continue;
         }
         if (!found) {
           // Not in the team any more: it isn't theirs to post.
@@ -1740,12 +1760,14 @@ const aheadDaysFor = (
   );
 
 /** The team as last seen (#183), for work done with nobody signed in (#214). */
-function teamFromRoster(roster: Roster): Team {
-  const people = roster.members.map((m) => ({
-    ...m,
-    avatarUrl: null,
-    accessLevel: m.lead ? 40 : 30,
-  }));
+function teamFromRoster(roster: Roster, members: MemberSettings): Team {
+  const people = roster.members.map((m) => {
+    // As kept with the roster; an older roster says only whether they lead.
+    const accessLevel = m.accessLevel ?? (m.lead ? 40 : 30);
+    // Roles as the team set them, or as GitLab gives them (#298).
+    const r = rolesOf({ username: m.username, accessLevel }, members);
+    return { ...m, avatarUrl: null, accessLevel, roles: r.roles, rolesFrom: r.from };
+  });
   return {
     group: { id: roster.groupId, path: roster.groupPath, name: roster.groupPath },
     scope: roster.scope,
@@ -1973,6 +1995,7 @@ async function keepRoster(availability: AvailabilityDeps, team: Team, scope: str
         username: m.username,
         name: m.name,
         lead: m.lead,
+        accessLevel: m.accessLevel,
       })),
     })
     .catch((err) => {

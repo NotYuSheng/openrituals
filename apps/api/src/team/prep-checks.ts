@@ -262,7 +262,9 @@ export async function prepChecks(
   }
 
   // Leads: the next sprint's tickets not marked Ready, and its plan's goal.
-  if (me.lead && next && nextItems) {
+  // The backlog's checks for whoever it's for: the leads, or a product owner (#298).
+  const ownsBacklog = me.lead || me.roles.includes("product_owner");
+  if (ownsBacklog && next && nextItems) {
     const ready = new Set(settings.session.ready.labels.map((l) => l.toLowerCase()));
     out["backlog-ready"] = left(
       nextItems
@@ -273,7 +275,7 @@ export async function prepChecks(
     );
   }
   // The goal needs only the plan, not the sprint's tickets.
-  if (me.lead && next) {
+  if (ownsBacklog && next) {
     const plan = await stored(availability.store.getPlan(team.group.id, next.id));
     out["goal-draft"] = plan?.goal?.trim()
       ? { state: "done", summary: `Draft goal for ${next.title}: ${plan.goal.trim()}`, items: [] }

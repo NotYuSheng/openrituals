@@ -6,9 +6,11 @@ import {
   RagReportedSchema,
   RagReportSchema,
   readTeamSettings,
+  rolesOf,
   sprintHealth,
   type TeamAccount,
   TeamAccountSchema,
+  type TeamRole,
   type TeamSettings,
   TeamSettingsChangeSchema,
   TeamSettingsSchema,
@@ -66,18 +68,54 @@ const reportRoute = createRoute({
   responses: { 200: json(RagReportedSchema, "Saved"), ...errors },
 });
 
-/** The group's accounts for choosing who isn't a person (#68): everyone, hidden ones too. */
+/** Saved roles with a change's (#298): the people named replace theirs, any case; [] removes. */
+function mergeRoles(
+  saved: Record<string, TeamRole[]>,
+  change: Record<string, TeamRole[]> | undefined,
+): Record<string, TeamRole[]> {
+  if (!change) return saved;
+  const out = { ...saved };
+  for (const [user, roles] of Object.entries(change)) {
+    for (const u of Object.keys(out)) if (u.toLowerCase() === user.toLowerCase()) delete out[u];
+    if (roles.length) out[user] = roles;
+  }
+  return out;
+}
+
+/** GitLab's name for an access level. */
+const GITLAB_ROLE: Record<number, string> = {
+  5: "Minimal access",
+  10: "Guest",
+  15: "Planner",
+  20: "Reporter",
+  30: "Developer",
+  40: "Maintainer",
+  50: "Owner",
+};
+
+/**
+ * The group's accounts (#68): everyone, hidden ones too, for choosing who isn't a person, and
+ * each one's roles (#298) as the settings in hand give them.
+ */
 function teamAccounts(team: Team, settings: TeamSettings): TeamAccount[] {
   const hidden = new Set(settings.members.notPeople.map((u) => u.toLowerCase()));
   return [...team.everyone]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((m) => ({
-      username: m.username,
-      name: m.name,
-      avatarUrl: m.avatarUrl ?? null,
-      notPerson: hidden.has(m.username.toLowerCase()),
-      looksLikeBot: looksLikeBot(m.username, m.name),
-    }));
+    .map((m) => {
+      const r = rolesOf(m, settings.members);
+      const fromGitLab = rolesOf(m, { ...settings.members, roles: {} });
+      return {
+        username: m.username,
+        name: m.name,
+        avatarUrl: m.avatarUrl ?? null,
+        notPerson: hidden.has(m.username.toLowerCase()),
+        roles: r.roles,
+        rolesFrom: r.from,
+        gitlabRole: GITLAB_ROLE[m.accessLevel] ?? `Access level ${m.accessLevel}`,
+        defaultRoles: fromGitLab.roles,
+        looksLikeBot: looksLikeBot(m.username, m.name),
+      };
+    });
 }
 
 const SettingsResponseSchema = z
@@ -92,7 +130,7 @@ const accountsRoute = createRoute({
   path: "/api/v1/team-settings/accounts",
   tags: ["team"],
   summary:
-    "The group's accounts (#68), people and those listed as not people, with bot suggestions: for leads choosing who isn't a person",
+    "The group's accounts (#68), people and those listed as not people, with bot suggestions and each one's roles (#298): for leads choosing, and for everyone to see",
   request: { query: groupQuery },
   responses: {
     200: json(z.object({ accounts: z.array(TeamAccountSchema) }), "The accounts"),
@@ -214,16 +252,8 @@ export function registerHealthRoutes(
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
     try {
-      const { team, me } = await availability.directory.team(session, group);
-      if (!me.lead) {
-        return c.json(
-          {
-            error: "forbidden",
-            message: `Only Maintainers and Owners of ${team.group.path} can see this`,
-          },
-          403,
-        );
-      }
+      // Everyone in the team sees it (#298), to know who has which role; leads change it.
+      const { team } = await availability.directory.team(session, group);
       const settings = await settingsOf(availability, team);
       return c.json({ accounts: teamAccounts(team, settings) }, 200);
     } catch (err) {
@@ -295,7 +325,13 @@ export function registerHealthRoutes(
           ...change.agents,
           writes: { ...current.agents.writes, ...change.agents?.writes },
         },
-        members: { ...current.members, ...change.members },
+        members: {
+          ...current.members,
+          ...change.members,
+          // Only the people named change (#298); [] goes back to GitLab's roles. Usernames match
+          // in any case.
+          roles: mergeRoles(current.members.roles, change.members?.roles),
+        },
         standup: {
           ...current.standup,
           ...change.standup,

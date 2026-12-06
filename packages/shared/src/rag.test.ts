@@ -574,3 +574,45 @@ describe("accounts that look like integrations (#68)", () => {
     }
   });
 });
+
+describe("team roles (#298)", () => {
+  it("come from the GitLab role unless a lead set them", async () => {
+    const { rolesOf, readTeamSettings } = await import("./rag.js");
+    const m = { roles: {}, reportersAreStakeholders: true };
+    expect(rolesOf({ username: "o", accessLevel: 50 }, m)).toEqual({
+      roles: ["product_owner", "facilitator"],
+      from: "gitlab",
+    });
+    expect(rolesOf({ username: "d", accessLevel: 30 }, m).roles).toEqual(["developer"]);
+    expect(rolesOf({ username: "r", accessLevel: 20 }, m).roles).toEqual(["stakeholder"]);
+    // Off by default for every team, saved settings or not: Reporters stay developers.
+    expect(
+      rolesOf({ username: "r", accessLevel: 20 }, { ...m, reportersAreStakeholders: false }).roles,
+    ).toEqual(["developer"]);
+    expect(
+      readTeamSettings({ rag: { amberLoad: 1.2 } }).settings.members.reportersAreStakeholders,
+    ).toBe(false);
+    expect(readTeamSettings({}).settings.members.reportersAreStakeholders).toBe(false);
+    // Set by a lead, any case, in the roles' own order.
+    expect(
+      rolesOf(
+        { username: "Sam", accessLevel: 30 },
+        { ...m, roles: { sam: ["developer", "facilitator"] } },
+      ),
+    ).toEqual({
+      roles: ["facilitator", "developer"],
+      from: "team",
+    });
+  });
+
+  it("decide who a checklist item is for", async () => {
+    const { prepItemFor } = await import("./prep.js");
+    const dev = { lead: false, roles: ["developer"] };
+    const po = { lead: false, roles: ["product_owner"] };
+    expect(prepItemFor("everyone", dev)).toBe(true);
+    expect(prepItemFor("product_owner", dev)).toBe(false);
+    expect(prepItemFor("product_owner", po)).toBe(true);
+    expect(prepItemFor("leads", po)).toBe(false);
+    expect(prepItemFor("leads", { lead: true, roles: [] })).toBe(true);
+  });
+});

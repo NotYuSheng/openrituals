@@ -10,6 +10,22 @@ export const PREP_LINKS = ["tickets", "retro", "availability", "planning", "sess
 export const PrepLinkSchema = z.enum(PREP_LINKS).meta({ id: "PrepLink" });
 export type PrepLink = z.infer<typeof PrepLinkSchema>;
 
+/** Who a checklist item is for (#298). */
+export const PREP_WHO = ["everyone", "leads", "product_owner", "facilitator"] as const;
+export type PrepWho = (typeof PREP_WHO)[number];
+export const PREP_WHO_NAMES: Record<PrepWho, string> = {
+  everyone: "Everyone",
+  leads: "Leads",
+  product_owner: "Product owner",
+  facilitator: "Facilitator",
+};
+
+/** Whether an item is for someone with these roles (`lead`: a GitLab Maintainer or Owner). */
+export const prepItemFor = (
+  who: PrepWho,
+  me: { lead: boolean; roles: readonly string[] },
+): boolean => who === "everyone" || (who === "leads" ? me.lead : me.roles.includes(who));
+
 export const PrepItemSchema = z
   .object({
     id: z
@@ -17,9 +33,10 @@ export const PrepItemSchema = z
       .regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
       .meta({ description: "Stable ID; ticks are kept against it", example: "retro-notes" }),
     text: z.string().trim().min(1).max(200),
-    who: z
-      .enum(["everyone", "leads"])
-      .meta({ description: "Who it's for: everyone, or the team's leads only" }),
+    who: z.enum(PREP_WHO).meta({
+      description:
+        "Who it's for: everyone; the team's leads (GitLab Maintainers and Owners); or the people with that OpenRituals role (#298)",
+    }),
     link: PrepLinkSchema.nullable().meta({
       description: "Where it's done in OpenRituals, if anywhere",
     }),
@@ -83,7 +100,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
   item(
     "backlog-order",
     "refine",
-    "leads",
+    "product_owner",
     "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
     "planning",
   ),
@@ -111,21 +128,21 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
   item(
     "review-prep",
     "review",
-    "leads",
+    "product_owner",
     "Prepare the review: delivery numbers and the impact on the roadmap; invite stakeholders, or plan a written summary for them",
     "session",
   ),
   item(
     "backlog-ready",
     "refine",
-    "leads",
+    "product_owner",
     "Refine the backlog: the proposed tickets have background, acceptance criteria and a priority, in order, with flagged items in",
     "planning",
   ),
   item(
     "goal-draft",
     "plan",
-    "leads",
+    "product_owner",
     "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
     "planning",
   ),

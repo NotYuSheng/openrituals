@@ -18,7 +18,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
-import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
+import { membersFrom, NotAMemberError, TeamDirectory } from "./team/directory.js";
 import { MemoryDraftStore, PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, pushEndpointProblem } from "./team/push.js";
@@ -125,7 +125,7 @@ if (auth && sessions && config.gitlab.publicUrl) {
     directory: new TeamDirectory(
       client,
       Date.now,
-      notPeopleFrom({ getSettings: (g) => stored(teamStore.getSettings(g)) }),
+      membersFrom({ getSettings: (g) => stored(teamStore.getSettings(g)) }),
     ),
     store: teamStore,
     fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),
@@ -193,8 +193,11 @@ export const checkMember: MemberCheck | undefined =
           const { team: t, me } = await team.directory.team(session, sub.groupPath, {
             fresh: true,
           });
-          // An account the team says isn't a person (#132) gets no reminders.
-          return t.members.some((m) => m.gitlabUserId === me.gitlabUserId) ? "member" : "gone";
+          // An account the team says isn't a person (#132) gets no reminders. A stakeholder (#298)
+          // isn't one of the team's people either, but keeps their subscription: they're still in
+          // the team, and their role can change back.
+          if (t.members.some((m) => m.gitlabUserId === me.gitlabUserId)) return "member";
+          return me.roles.includes("stakeholder") ? "skip" : "gone";
         } catch (err) {
           if (err instanceof NotAMemberError) return "gone";
           throw err; // GitLab unreachable: try again next run

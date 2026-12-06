@@ -5,6 +5,7 @@ import {
   type PrepCheck,
   PrepSchema,
   PrepTickSchema,
+  prepItemFor,
   workingDaysBefore,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -83,7 +84,8 @@ export function registerPrepRoutes(
       .filter((r) => r.date >= day)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
     const { prep } = settings;
-    const items = prep.items.filter((i) => i.who === "everyone" || me.lead);
+    // Each item for whoever it's for (#298): everyone, the leads, or a role.
+    const items = prep.items.filter((i) => prepItemFor(i.who, me));
     if (!coming) return { ritual: null, from: null, shown: false, items: [] };
     const ticked = new Set(
       await stored(

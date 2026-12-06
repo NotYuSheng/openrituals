@@ -11,10 +11,18 @@ page says both. It follows Scrum's roles, kept light for small teams.
 | **Developers** (everyone else in the team) | Refining and estimating the likely tickets, and adding the technical tickets they know are needed (follow-ups, tech debt, a spike's next step). Planning how the work gets done, and doing it. Their own standups, ticket status and time. |
 | **Stakeholders** (people the work is for)  | The review: seeing what was delivered and saying what matters most next. They don't take part in the retro.                                                                                                                                |
 
-In OpenRituals the **lead** is any GitLab Maintainer or Owner of the group: they change the team's
-settings, move the retro and the session on, mark tickets Ready and approve actions. A team where
-the product owner and the facilitator are different people can share the lead work between them.
-Anyone can add tickets to the backlog; the lead decides their order.
+In OpenRituals each person has **roles** (#298): product owner, facilitator, developer,
+stakeholder. By default they come from GitLab: Maintainers and Owners are product owner and
+facilitator, everyone else is a developer. A team can count its GitLab Reporters and Guests as
+stakeholders instead (one setting), and a lead can set anyone's roles, both in
+**Settings → Team & people**: for a team where the product owner and the facilitator are
+different people, say. Roles choose who's asked to do what: the get-ready checklist's product
+owner items go to the product owner. **Stakeholders** are left out of standups, capacity and the
+retro, and can still sign in and see the review.
+
+What people may do stays GitLab's: changing the team's settings, moving the retro and the session
+on, marking tickets Ready and approving actions take a GitLab Maintainer or Owner. Anyone can add
+tickets to the backlog; the product owner decides their order.
 
 ## What comes before what
 

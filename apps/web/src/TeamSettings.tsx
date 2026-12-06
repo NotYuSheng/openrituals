@@ -8,15 +8,21 @@ import {
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
   PREP_LINKS,
+  PREP_WHO,
+  PREP_WHO_NAMES,
   type PrepItem,
   type PrepLink,
+  type PrepWho,
   READY_CHECK_NAMES,
   READY_CHECKS,
   type ReadyCheck,
   type RitualDay,
+  ROLE_NAMES,
   STATUS_NAMES,
+  TEAM_ROLES,
   type TeamAccount,
   TeamAccountSchema,
+  type TeamRole,
   TICKET_STATUSES,
 } from "@openrituals/shared";
 import { useEffect, useState } from "react";
@@ -38,6 +44,7 @@ import {
   useDraft,
 } from "./SettingsFields.js";
 import { parseReactionSet } from "./StandupReactions.js";
+import { changed } from "./settingsLayout.js";
 
 /** Agent write modes (#128), in words for leads. */
 export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
@@ -71,22 +78,32 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
   const { draft, set, dirty, undo } = useDraft({
     timeZone: settings.standup.timeZone ?? "",
     notPeople: savedNotPeople,
+    roles: settings.members.roles as Record<string, TeamRole[]>,
+    reportersAreStakeholders: settings.members.reportersAreStakeholders,
   });
   // The group's accounts to choose from (#68); the text field stays the list, so a username
   // that isn't listed can still be typed.
+  // Everyone sees people's roles (#298); leads change them.
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [accountsTry, setAccountsTry] = useState(0);
   useEffect(() => {
-    if (!editable) return;
     let live = true;
+    setAccountsError(null);
     fetchParsed(`/api/v1/team-settings/accounts?group=${encodeURIComponent(group)}`, (v) =>
       TeamAccountSchema.array().parse((v as { accounts?: unknown }).accounts ?? []),
     )
       .then((a) => live && setAccounts(a))
-      .catch(() => live && setAccounts([])); // the text field still works
+      .catch((err: Error) => {
+        if (!live) return;
+        // The usernames field still works; roles need the list, so say so.
+        setAccounts(null);
+        setAccountsError(err.message);
+      });
     return () => {
       live = false;
     };
-  }, [group, editable]);
+  }, [group, accountsTry]);
   const plain = (u: string) => u.replace(/^@/, "").toLowerCase();
   const listed = new Set(splitLabels(draft.notPeople).map(plain));
   const toggle = (username: string, on: boolean) => {
@@ -103,9 +120,24 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
         onSaved(
           await patchSettings(group, {
             standup: { timeZone: draft.timeZone.trim() || null },
-            // Only when changed: it refreshes who's in the team for everyone (#132).
-            ...(draft.notPeople.trim() !== savedNotPeople && {
-              members: { notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")) },
+            // Only what changed: it refreshes who's in the team for everyone (#132, #298).
+            ...((draft.notPeople.trim() !== savedNotPeople ||
+              changed(draft.roles, settings.members.roles) ||
+              draft.reportersAreStakeholders !== settings.members.reportersAreStakeholders) && {
+              members: {
+                ...(draft.notPeople.trim() !== savedNotPeople && {
+                  notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")),
+                }),
+                // Only the people whose roles changed, [] for back to GitLab's: another lead's
+                // edits to other people stand.
+                ...(changed(draft.roles, settings.members.roles) && {
+                  roles: roleChanges(settings.members.roles, draft.roles),
+                }),
+                ...(draft.reportersAreStakeholders !==
+                  settings.members.reportersAreStakeholders && {
+                  reportersAreStakeholders: draft.reportersAreStakeholders,
+                }),
+              },
             }),
           }),
         );
@@ -135,6 +167,103 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
             </>
           )}
         </Field>
+      </Group>
+      <Group
+        title="Roles"
+        hint="Who's asked to do what around the rituals; see the Roles guide. By default from GitLab: Maintainers and Owners are product owner and facilitator, everyone else a developer (Reporters and Guests can count as stakeholders, below). Stakeholders are left out of standups, capacity and the retro, and offered the review. What people may do stays GitLab's."
+      >
+        {accounts === null && !accountsError && (
+          <p className="text-sm text-muted-foreground">Loading the group's members…</p>
+        )}
+        {accountsError && (
+          <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-warn-ink">
+            Couldn't load the group's members: {accountsError}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              onClick={() => setAccountsTry((n) => n + 1)}
+            >
+              Try again
+            </Button>
+          </p>
+        )}
+        {accounts && (
+          <ul aria-label="People and their roles" className="flex flex-col divide-y divide-border">
+            {accounts
+              .filter((a) => !listed.has(a.username.toLowerCase()))
+              .map((a, i) => {
+                // Usernames match in any case, as on the server.
+                const own = Object.entries(draft.roles).find(
+                  ([u]) => u.toLowerCase() === a.username.toLowerCase(),
+                )?.[1];
+                const roles =
+                  own ?? gitlabDefaultRoles(a.gitlabRole, draft.reportersAreStakeholders);
+                const setRoles = (next: TeamRole[] | null) => {
+                  const rest = Object.fromEntries(
+                    Object.entries(draft.roles).filter(
+                      ([u]) => u.toLowerCase() !== a.username.toLowerCase(),
+                    ),
+                  );
+                  set({ roles: next?.length ? { ...rest, [a.username]: next } : rest });
+                };
+                return (
+                  <li key={a.username} className="flex flex-col gap-1 py-2">
+                    <span>
+                      {a.name} <span className="text-muted-foreground">@{a.username}</span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        GitLab {a.gitlabRole} · {own ? "set here" : "from GitLab"}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-x-4">
+                      {TEAM_ROLES.map((r) => {
+                        const rid = `${group}-role-${i}-${r}`;
+                        return (
+                          <span key={r} className="flex min-h-11 items-center gap-2">
+                            <Checkbox
+                              id={rid}
+                              checked={roles.includes(r)}
+                              // Everyone has a role: the last one stays (Use GitLab's resets).
+                              disabled={roles.length === 1 && roles.includes(r)}
+                              onCheckedChange={(v) =>
+                                setRoles(
+                                  v === true
+                                    ? TEAM_ROLES.filter((x) => x === r || roles.includes(x))
+                                    : roles.filter((x) => x !== r),
+                                )
+                              }
+                            />
+                            <Label htmlFor={rid} className="font-normal">
+                              {ROLE_NAMES[r]}
+                              <span className="sr-only"> for {a.name}</span>
+                            </Label>
+                          </span>
+                        );
+                      })}
+                      {own && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-11"
+                          onClick={() => setRoles(null)}
+                        >
+                          Use GitLab's<span className="sr-only"> roles for {a.name}</span>
+                        </Button>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+          </ul>
+        )}
+        <Check
+          label="GitLab Reporters and Guests are stakeholders unless set here"
+          hint="Off (the default): they count as developers. On: they're left out of standups, capacity and the retro, and offered the review."
+          checked={draft.reportersAreStakeholders}
+          onChange={(v) => set({ reportersAreStakeholders: v })}
+        />
       </Group>
       <Group
         title="Accounts that aren't people"
@@ -612,6 +741,30 @@ const dayCount = (v: string, saved: number) => {
   return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 30 ? n : saved;
 };
 
+/** The people whose roles a draft changes (#298): theirs now, or [] for back to GitLab's. */
+function roleChanges(
+  saved: Record<string, TeamRole[]>,
+  draft: Record<string, TeamRole[]>,
+): Record<string, TeamRole[]> {
+  const out: Record<string, TeamRole[]> = {};
+  for (const [u, roles] of Object.entries(draft)) {
+    if (changed(roles, saved[u] ?? [])) out[u] = roles;
+  }
+  for (const u of Object.keys(saved)) if (!(u in draft)) out[u] = [];
+  return out;
+}
+
+/**
+ * The roles someone's GitLab role gives (#298), with the draft's Reporters-and-Guests choice, so
+ * the list follows that checkbox before it's saved. As `rolesOf` on the server.
+ */
+function gitlabDefaultRoles(gitlabRole: string, reportersAreStakeholders: boolean): TeamRole[] {
+  if (gitlabRole === "Owner" || gitlabRole === "Maintainer")
+    return ["product_owner", "facilitator"];
+  if (gitlabRole === "Developer" || !reportersAreStakeholders) return ["developer"];
+  return ["stakeholder"];
+}
+
 const DAY_OPTIONS = (
   <>
     <option value="last">The sprint's last day</option>
@@ -753,12 +906,13 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
                     id={`${fid}-who`}
                     className={SELECT}
                     value={item.who}
-                    onChange={(e) =>
-                      setItem(i, { who: e.target.value === "leads" ? "leads" : "everyone" })
-                    }
+                    onChange={(e) => setItem(i, { who: e.target.value as PrepWho })}
                   >
-                    <option value="everyone">Everyone</option>
-                    <option value="leads">Leads only</option>
+                    {PREP_WHO.map((w) => (
+                      <option key={w} value={w}>
+                        {PREP_WHO_NAMES[w]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="col-span-2 flex flex-col gap-1 sm:col-span-1 sm:row-start-2">

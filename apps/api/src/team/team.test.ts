@@ -10,7 +10,7 @@ import { GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
-import { notPeopleFrom, TeamDirectory } from "./directory.js";
+import { membersFrom, TeamDirectory } from "./directory.js";
 import { MemoryDraftStore } from "./drafts.js";
 import { FetchIcsError } from "./fetch-ics.js";
 import { pushEndpointProblem, remindStandups } from "./push.js";
@@ -253,7 +253,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
   const client = new GitLabClient(oauth, sessions, gl.impl);
   const store = new MemoryAvailabilityStore(LEGACY_TIME_OFF_TYPES);
   const clock = { t: 1_000_000 };
-  const directory = new TeamDirectory(client, () => clock.t, notPeopleFrom(store));
+  const directory = new TeamDirectory(client, () => clock.t, membersFrom(store));
   // Push messages the fake sender "sent"; endpoints containing "gone" are dead.
   const pushed: { endpoint: string; payload: { title: string; url: string } }[] = [];
   const pushSender = {
@@ -489,8 +489,8 @@ describe("availability API", () => {
     const listed = (
       await (await as("jordan").get("/api/v1/team-settings/accounts?group=my-team")).json()
     ).accounts as { username: string; notPerson: boolean }[];
-    // Leads only.
-    expect((await as("sam").get("/api/v1/team-settings/accounts?group=my-team")).status).toBe(403);
+    // Everyone in the team can see it (#298); only leads change it.
+    expect((await as("sam").get("/api/v1/team-settings/accounts?group=my-team")).status).toBe(200);
     expect(listed.find((a) => a.username === "alex")).toMatchObject({ notPerson: true });
     expect(listed.find((a) => a.username === "sam")).toMatchObject({ notPerson: false });
     // At once, for everyone (cached teams are dropped), any case.
@@ -514,6 +514,70 @@ describe("availability API", () => {
       members: { notPeople: [] },
     });
     expect(await people("sam")).toEqual(["alex", "jordan", "sam"]);
+  });
+
+  it("gives people roles from GitLab or as a lead sets them; stakeholders leave the team (#298)", async () => {
+    const { as } = await setup();
+    const accounts = async () =>
+      (await (await as("jordan").get("/api/v1/team-settings/accounts?group=my-team")).json())
+        .accounts as {
+        username: string;
+        roles: string[];
+        rolesFrom: string;
+        gitlabRole: string;
+        defaultRoles: string[];
+      }[];
+    const people = async () =>
+      (await (await as("jordan").get(`/api/v1/availability?${RANGE}`)).json()).people.map(
+        (p: { username: string }) => p.username,
+      );
+    // From GitLab: a Maintainer leads (product owner and facilitator); Developers develop.
+    const before = await accounts();
+    expect(before.find((a) => a.username === "jordan")).toMatchObject({
+      roles: ["product_owner", "facilitator"],
+      rolesFrom: "gitlab",
+      gitlabRole: "Maintainer",
+    });
+    expect(before.find((a) => a.username === "sam")).toMatchObject({
+      roles: ["developer"],
+      gitlabRole: "Developer",
+    });
+    // Only leads set roles; Alex made a stakeholder leaves the team's people, still a member.
+    const patch = (who: Who, roles: Record<string, string[]>) =>
+      as(who).send("PATCH", "/api/v1/team-settings?group=my-team", { members: { roles } });
+    expect((await patch("sam", { alex: ["stakeholder"] })).status).toBe(403);
+    expect(
+      (await patch("jordan", { alex: ["stakeholder"], sam: ["developer", "facilitator"] })).status,
+    ).toBe(200);
+    const after = await accounts();
+    expect(after.find((a) => a.username === "alex")).toMatchObject({
+      roles: ["stakeholder"],
+      rolesFrom: "team",
+      defaultRoles: ["developer"],
+    });
+    expect(after.find((a) => a.username === "sam")?.roles).toEqual(["facilitator", "developer"]);
+    expect(await people()).toEqual(["jordan", "sam"]);
+    expect((await as("alex").get(`/api/v1/availability?${RANGE}`)).status).toBe(200);
+    // A role that isn't one is refused.
+    expect((await patch("jordan", { sam: ["boss"] })).status).toBe(400);
+    // A change names only the people it changes: another's stand; [] goes back to GitLab's.
+    expect((await patch("jordan", { Sam: [] })).status).toBe(200);
+    const merged = await accounts();
+    expect(merged.find((a) => a.username === "sam")).toMatchObject({
+      roles: ["developer"],
+      rolesFrom: "gitlab",
+    });
+    expect(merged.find((a) => a.username === "alex")?.roles).toEqual(["stakeholder"]);
+    // A stakeholder with tickets (Sam has two) isn't listed in capacity as an outside assignee,
+    // and their tickets still count.
+    await patch("jordan", { sam: ["stakeholder"] });
+    const cap = await (
+      await as("jordan").get(
+        "/api/v1/capacity?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+      )
+    ).json();
+    expect(cap.people.map((p: { username: string }) => p.username)).not.toContain("sam");
+    expect(cap.totals.items).toBe(3);
   });
 
   it("lists the group's people with default patterns, leaving out bots and blocked users", async () => {
@@ -6122,6 +6186,16 @@ describe("push reminders", () => {
       (x.gitlabUserId === 3 ? "gone" : "member") as "gone" | "member";
     expect(await remindStandups(store, pushSender, new Date("2026-11-23T10:01:00Z"), left)).toBe(0);
     expect((await store.allPush()).map((x) => x.gitlabUserId)).toEqual([2]);
+    // A stakeholder (#298) isn't reminded, and keeps the subscription.
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam", "10:00"));
+    const stakeholder = async (x: { gitlabUserId: number }) =>
+      (x.gitlabUserId === 3 ? "skip" : "member") as "skip" | "member";
+    const before = pushed.length;
+    await remindStandups(store, pushSender, new Date("2026-11-24T10:01:00Z"), stakeholder);
+    expect(pushed.slice(before).map((x) => x.endpoint)).not.toContain(
+      "https://push.example.com/send/sam",
+    );
+    expect((await store.allPush()).map((x) => x.gitlabUserId).sort()).toEqual([2, 3]);
   });
 
   it("only accepts public https push endpoints", () => {
