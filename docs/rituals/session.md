@@ -38,7 +38,8 @@ The Rituals pages are grouped by when they happen (#293), following your team's 
 - **Every day:** Standup.
 - **Before the session:** **Get ready** (everything to do beforehand, by the part it prepares;
   you can tick items off as soon as the next session is set), **Refinement** (the next sprint's
-  proposed tickets, checked for what makes them ready) and the **Retro**, when your agenda doesn't
+  proposed tickets, checked for what makes them ready, with hints for tickets too big to finish
+  in a few days, spikes over their timebox or without a question, and near-identical tickets) and the **Retro**, when your agenda doesn't
   hold them.
 - **In the session:** the session itself (agenda, timers, notes), then its parts in your agenda's
   order: **Review** (open to stakeholders), and Retro, Refinement and **Planning** as your agenda

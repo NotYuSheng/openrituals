@@ -385,6 +385,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
     whyLength: String(ready.whyLength),
+    splitDays: String(ready.splitDays),
   });
   return (
     <SectionForm
@@ -418,6 +419,10 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
                   ? splitLabels(draft.priorityLabels)
                   : DEFAULT_READY.priorityLabels,
                 whyLength: wholeIn(draft.whyLength, 1, 1000, ready.whyLength),
+                // Only when changed, and as typed (#295): never rounded or silently turned off.
+                ...(draft.splitDays !== String(ready.splitDays) && {
+                  splitDays: dayCount(draft.splitDays, ready.splitDays),
+                }),
               },
             },
           }),
@@ -577,10 +582,35 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
             />
           )}
         </Field>
+        <Field
+          label="Suggest splitting tickets estimated over (days)"
+          hint="Refinement hints that a ticket this big may be worth splitting into smaller ones. 0: never."
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={30}
+              step="any"
+              inputMode="decimal"
+              className="max-w-40"
+              aria-describedby={hint}
+              value={draft.splitDays}
+              onChange={(e) => set({ splitDays: e.target.value })}
+            />
+          )}
+        </Field>
       </Group>
     </SectionForm>
   );
 }
+
+/** Days from a field (0 to 30); a cleared or out-of-range one keeps what was saved. */
+const dayCount = (v: string, saved: number) => {
+  const n = Number(v);
+  return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 30 ? n : saved;
+};
 
 const DAY_OPTIONS = (
   <>

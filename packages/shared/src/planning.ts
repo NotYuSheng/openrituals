@@ -201,11 +201,11 @@ export const CommitResultSchema = z
   })
   .meta({ id: "CommitResult" });
 
-/** A spike: labelled "spike", or titled "Spike: …". */
+/** A spike: labelled "spike", or titled "Spike: …" or "[SPIKE] …" (#295). */
 export const isSpike = (t: Pick<PlanTicket, "labels" | "title" | "type">) =>
   t.type.toLowerCase() === "spike" ||
   t.labels.some((l) => l.toLowerCase() === "spike") ||
-  /^spike\b/i.test(t.title);
+  /^\s*\[?spike\b/i.test(t.title);
 
 /** A ticket as the planning screen lists it. */
 export function planTicket(

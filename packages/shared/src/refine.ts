@@ -32,6 +32,10 @@ const readyField = {
   whyLength: z.number().int().min(1).max(1000).meta({
     description: "How many characters of description, outside the task list, say why",
   }),
+  splitDays: z.number().min(0).max(30).meta({
+    description:
+      "Refinement hints that a ticket estimated over this many days may be worth splitting (#295); 0 for never",
+  }),
 };
 export const ReadySettingsSchema = z
   .object({
@@ -39,6 +43,7 @@ export const ReadySettingsSchema = z
     needs: readyField.needs.default([...READY_CHECKS]),
     priorityLabels: readyField.priorityLabels.default(["priority", "p0", "p1", "p2", "p3", "p4"]),
     whyLength: readyField.whyLength.default(30),
+    splitDays: readyField.splitDays.default(3),
   })
   .meta({ id: "ReadySettings" });
 export type ReadySettings = z.infer<typeof ReadySettingsSchema>;
@@ -76,6 +81,107 @@ export function readiness(
   };
 }
 
+export const REFINE_HINTS = ["too_big", "spike_over", "spike_question", "similar"] as const;
+
+/** Advice for a proposed ticket (#295), beside the team's Ready checks. */
+export const RefineHintSchema = z
+  .object({
+    kind: z.enum(REFINE_HINTS),
+    text: z.string(),
+    refs: z.array(z.string()).meta({ description: "Other tickets it's about (near-identical)" }),
+  })
+  .meta({ id: "RefineHint" });
+export type RefineHint = z.infer<typeof RefineHintSchema>;
+
+/**
+ * A title as near-identical tickets share it: a leading [TAG] and a trailing (name) set aside,
+ * any script's letters and digits kept, case and punctuation ignored. A trailing version, such as
+ * "(v18)", stays: those are different tickets.
+ */
+const titleKey = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/^\s*\[[^\]]*\]\s*/u, " ")
+    .replace(/\((?!\s*v?\d+(?:\.\d+)*\s*\))[^)]*\)\s*$/u, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Says a question, or names the decision or answer it informs (#295): links aside. */
+const asksAQuestion = (description: string) => {
+  const prose = description.replace(/https?:\/\/\S+/g, " ");
+  return /\?(\s|$)/.test(prose) || /\b(decid|decision|question|answer)/i.test(prose);
+};
+
+/**
+ * Hints for the proposed tickets (#295): too big for a few days' work; a spike over the team's
+ * timebox (its remaining time, as planning counts it), or not saying what question it answers;
+ * and tickets near-identical to one another.
+ */
+export function refineHints(
+  tickets: readonly {
+    ref: string;
+    title: string;
+    labels: string[];
+    type?: string;
+    estimate: number;
+    spent?: number;
+    description: string | null;
+  }[],
+  opts: { splitDays: number; spikeCapDays: number | null; hoursPerDay: number },
+  isSpike: (t: { title: string; labels: string[]; type: string }) => boolean,
+): Map<string, RefineHint[]> {
+  const out = new Map<string, RefineHint[]>(tickets.map((t) => [t.ref, []]));
+  const day = opts.hoursPerDay * 3600;
+  // Compared unrounded; rounded only to say it.
+  const shown = (s: number) => Math.round((s / day) * 10) / 10;
+  const plural = (n: number) => (n === 1 ? "day" : "days");
+  const keys = new Map<string, string[]>();
+  for (const t of tickets) {
+    const hints = out.get(t.ref) as RefineHint[];
+    const spike = isSpike({ title: t.title, labels: t.labels, type: t.type ?? "issue" });
+    const left = Math.max(0, t.estimate - (t.spent ?? 0));
+    if (spike && opts.spikeCapDays !== null && left > opts.spikeCapDays * day) {
+      hints.push({
+        kind: "spike_over",
+        text: `${shown(left)} ${plural(shown(left))} left on it, over the team's ${opts.spikeCapDays}-day spike timebox: narrow the question, or split it.`,
+        refs: [],
+      });
+    } else if (
+      (!spike || opts.spikeCapDays === null) &&
+      opts.splitDays > 0 &&
+      t.estimate > opts.splitDays * day
+    ) {
+      // A spike without a timebox is judged by size like any ticket.
+      hints.push({
+        kind: "too_big",
+        text: `Estimated ${shown(t.estimate)} ${plural(shown(t.estimate))}: work this size is hard to finish and review in a sprint; consider splitting it into smaller tickets.`,
+        refs: [],
+      });
+    }
+    if (spike && !asksAQuestion(t.description ?? "")) {
+      hints.push({
+        kind: "spike_question",
+        text: "A spike should answer a question or inform a decision: say which, so the team knows when it's done.",
+        refs: [],
+      });
+    }
+    const key = titleKey(t.title);
+    if (key) keys.set(key, [...(keys.get(key) ?? []), t.ref]);
+  }
+  for (const refs of keys.values()) {
+    if (refs.length < 2) continue;
+    for (const ref of refs) {
+      const others = refs.filter((r) => r !== ref);
+      out.get(ref)?.push({
+        kind: "similar",
+        text: "Near-identical to another proposed ticket: one ticket with a checklist, or a template, may serve better.",
+        refs: others,
+      });
+    }
+  }
+  return out;
+}
+
 export const RefineTicketSchema = z
   .object({
     ref: z.string().meta({ example: "my-team/core#5" }),
@@ -90,6 +196,9 @@ export const RefineTicketSchema = z
     ready: z.boolean().meta({ description: "Carries one of the team's Ready labels" }),
     checks: z.array(z.object({ check: ReadyCheckSchema, ok: z.boolean() })),
     missing: z.array(ReadyCheckSchema).meta({ description: "The checks it fails" }),
+    hints: z.array(RefineHintSchema).default([]).meta({
+      description: "Advice beside the Ready checks (#295); never blocks the ticket",
+    }),
   })
   .meta({ id: "RefineTicket" });
 export type RefineTicket = z.infer<typeof RefineTicketSchema>;
