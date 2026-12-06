@@ -87,5 +87,17 @@ describe("cardMarkdown (#343)", () => {
     // Already bold, or mid-line: as written.
     expect(cardMarkdown("**What:** x")).toBe("**What:** x");
     expect(cardMarkdown("I asked what: why")).toBe("I asked what: why");
+    // Lists and quotes too; never inside code (review).
+    expect(cardMarkdown("- What: a\n> So what: b")).toBe("- **What:** a\n> **So what:** b");
+    expect(cardMarkdown("```\nWhat: stack\n```\n    What: code")).toBe(
+      "```\nWhat: stack\n```\n    What: code",
+    );
+  });
+
+  it("reads a card as plain words for labels (#343)", async () => {
+    const { cardPlain } = await import("./Retro.js");
+    expect(cardPlain("**What:** see [the doc](https://example.com/x)\n- `core#1`")).toBe(
+      "What: see the doc core#1",
+    );
   });
 });

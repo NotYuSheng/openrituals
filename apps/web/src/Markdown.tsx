@@ -196,11 +196,14 @@ export function WritePreview({
   ctx,
   label,
   children,
+  writeSignal,
 }: {
   value: string;
   ctx: RefContext;
   /** What's being written, for the tabs' name ("Doing next"). */
   label: string;
+  /** Changes when the box needs to be on show (text put in it to carry on writing, #343). */
+  writeSignal?: number;
   /** The box itself. */
   children: ReactNode;
 }) {
@@ -212,6 +215,9 @@ export function WritePreview({
   useEffect(() => {
     if (!value) setTab("write");
   }, [value]);
+  useEffect(() => {
+    if (writeSignal) setTab("write");
+  }, [writeSignal]);
   const pick = (t: (typeof tabs)[number]) => {
     setTab(t);
     refs.current[t]?.focus();

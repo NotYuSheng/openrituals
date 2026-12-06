@@ -1,5 +1,6 @@
 import {
   type AssistStatus,
+  AvailabilityResponseSchema,
   COLUMN_NAMES,
   factCard,
   type Milestone,
@@ -16,6 +17,7 @@ import {
   type RetroPhase,
   type RetroState,
   RetroStateSchema,
+  StandupReferencesSchema,
   shortRef,
   withoutEmptyParts,
 } from "@openrituals/shared";
@@ -31,6 +33,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
@@ -190,6 +193,24 @@ function Board({ group, id }: { group: string; id: string }) {
   const seq = useRef(0);
   const g = encodeURIComponent(group);
   const base = `/api/v1/retros/${id}`;
+  // The group's projects and people (#343), so card references and @mentions link.
+  const [projects, setProjects] = useState<string[]>([]);
+  const [people, setPeople] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const day = new Date().toISOString().slice(0, 10);
+    fetchParsed(`/api/v1/standups/references?group=${g}`, (v) => StandupReferencesSchema.parse(v))
+      .then((r) => live && setProjects(r.projects))
+      .catch(() => undefined); // links are a nicety
+    fetchParsed(`/api/v1/availability?group=${g}&from=${day}&to=${day}`, (v) =>
+      AvailabilityResponseSchema.parse(v),
+    )
+      .then((a) => live && setPeople(a.people.map((p) => p.username)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [g]);
 
   const reload = useCallback(() => {
     const n = ++seq.current;
@@ -232,7 +253,7 @@ function Board({ group, id }: { group: string; id: string }) {
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (
-    <RetroGroup.Provider value={group}>
+    <RetroGroup.Provider value={{ group, projects, people }}>
       <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
         {/* The steps in order (#289); a lead moves by pressing one. */}
         <RetroSteps phase={s.retro.phase} lead={s.lead} busy={busy} onGo={go} />
@@ -471,14 +492,20 @@ function NewCard({
   const caret = useRef<number | null>(null);
   // The text a fact started, to tell a card left as it was from one the person wrote in.
   const seeded = useRef<string | null>(null);
+  // Bumped to bring the Write tab back before the caret goes in (#343).
+  const [toWrite, setToWrite] = useState(0);
   const placeCaret = () => {
     const el = box.current;
     if (caret.current === null || !el) return;
     const at = caret.current;
     caret.current = null;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.focus();
-    el.setSelectionRange(at, at);
+    setToWrite((n) => n + 1);
+    // Once the Write panel is shown again.
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.focus();
+      el.setSelectionRange(at, at);
+    });
   };
   useEffect(() => {
     if (!seed) return;
@@ -552,7 +579,13 @@ function NewCard({
         <label htmlFor={id} className="sr-only">
           New {COLUMN_NAMES[column]} card
         </label>
-        <CardWriter value={text} label={`New ${COLUMN_NAMES[column]} card`}>
+        <CardWriter
+          value={text}
+          label={`New ${COLUMN_NAMES[column]} card`}
+          writeSignal={toWrite}
+          // The sized flex item, so the box wraps under the icons in a narrow column.
+          className="basis-40"
+        >
           <textarea
             id={id}
             ref={box}
@@ -632,7 +665,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
     <li className="rounded-lg border border-primary/40 bg-card p-2.5 text-sm">
       {editing ? (
         <form
-          className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
+          className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm"
           onSubmit={async (e) => {
             e.preventDefault();
             if (await act("PATCH", `/cards/${card.id}`, { text })) setEditing(false);
@@ -656,7 +689,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
         <>
           <CardText text={card.text} />
           {card.fact && (
-            <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span className="mt-1 inline-block w-fit rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
               fact
             </span>
           )}
@@ -699,7 +732,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                 >
                   <CardText text={head.text} />
                   {head.fact && (
-                    <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
+                    <span className="mt-1 inline-block w-fit rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
                       fact
                     </span>
                   )}
@@ -739,7 +772,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                       <>
                         <button
                           type="button"
-                          aria-label={`Remove a vote from: ${head.text}`}
+                          aria-label={`Remove a vote from: ${cardPlain(head.text)}`}
                           disabled={busy || head.myVotes === 0}
                           onClick={() =>
                             act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes - 1 })
@@ -750,7 +783,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                         <span aria-label="Your votes">{head.myVotes}</span>
                         <button
                           type="button"
-                          aria-label={`Vote for: ${head.text}`}
+                          aria-label={`Vote for: ${cardPlain(head.text)}`}
                           disabled={busy || s.votesLeft === 0}
                           onClick={() =>
                             act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes + 1 })
@@ -784,7 +817,7 @@ function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard
   return (
     <>
       <label htmlFor={id} className="sr-only">
-        Group "{card.text}" with
+        Group "{cardPlain(card.text)}" with
       </label>
       <select
         id={id}
@@ -796,7 +829,7 @@ function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard
         <option value="">Group with…</option>
         {options.map((o) => (
           <option key={o.id} value={o.id}>
-            {o.text.slice(0, 60)}
+            {cardPlain(o.text).slice(0, 60)}
           </option>
         ))}
       </select>
@@ -1099,30 +1132,56 @@ function FactRow({
   );
 }
 
-/** The team, for the cards' Markdown links (#343). */
-const RetroGroup = createContext("");
+/** The team, for the cards' Markdown links (#343): its projects and people, so short ones link. */
+const RetroGroup = createContext<{ group: string; projects: string[]; people: string[] }>({
+  group: "",
+  projects: [],
+  people: [],
+});
 
 /**
  * A card's text as Markdown (#343): bold, lists, links, #tickets and @people, line breaks kept.
  * The What / So what / Now what labels show bold whether or not they were written so.
  */
 export function cardMarkdown(text: string): string {
-  return text.replace(
-    /^(\s*)(What|So what|Now what):/gim,
-    (_m, pad: string, label: string) => `${pad}**${label}:**`,
-  );
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      // Inside a fenced block, or indented as code: as written.
+      if (/^\s{0,3}(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced || /^( {4}|\t)/.test(line)) return line;
+      // At the start, after a list mark or a quote mark too.
+      return line.replace(
+        /^(\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?)(What|So what|Now what):/i,
+        (_m, lead: string, label: string) => `${lead}**${label}:**`,
+      );
+    })
+    .join("\n");
+}
+
+/** A card as plain words (#343), for labels read aloud and short option text. */
+export function cardPlain(text: string): string {
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~]/g, "")
+    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The cards' links, from the team (#343). */
+function useCardContext() {
+  const { group, projects, people } = useContext(RetroGroup);
+  const gitlabUrl = useContext(GitLabUrlContext);
+  return { ...refContext({ choices: [], projects, groupPath: group, people }, []), gitlabUrl };
 }
 
 function CardText({ text }: { text: string }) {
-  const group = useContext(RetroGroup);
-  const gitlabUrl = useContext(GitLabUrlContext);
-  return (
-    <Markdown
-      text={cardMarkdown(text)}
-      ctx={{ ...refContext({ choices: [], projects: [], groupPath: group }, []), gitlabUrl }}
-      className="gap-1"
-    />
-  );
+  return <Markdown text={cardMarkdown(text)} ctx={useCardContext()} className="gap-1" />;
 }
 
 /** Write and Preview over a card's box (#343), as for standups. */
@@ -1130,19 +1189,23 @@ function CardWriter({
   value,
   label,
   children,
+  writeSignal,
+  className,
 }: {
   value: string;
   label: string;
   children: ReactNode;
+  writeSignal?: number;
+  className?: string;
 }) {
-  const group = useContext(RetroGroup);
-  const gitlabUrl = useContext(GitLabUrlContext);
+  const ctx = useCardContext();
   return (
-    <div className="min-w-0 flex-1">
+    <div className={cn("min-w-0 flex-1", className)}>
       <WritePreview
         value={cardMarkdown(value)}
         label={label}
-        ctx={{ ...refContext({ choices: [], projects: [], groupPath: group }, []), gitlabUrl }}
+        ctx={ctx}
+        {...(writeSignal !== undefined && { writeSignal })}
       >
         {children}
       </WritePreview>
