@@ -4988,8 +4988,43 @@ describe("retro API", () => {
     expect((await edit("jordan", { dueDate: null })).status).toBe(404);
   });
 
+  it("shows authors in a new retro unless the team makes new retros anonymous (#279)", async () => {
+    const { as, milestones } = await setup();
+    // A closed Sprint 1 to open a second retro for.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/0",
+      title: "Sprint 1",
+      state: "closed",
+      startDate: "2026-11-02",
+      dueDate: "2026-11-13",
+    } as never);
+    expect(((await open(as)).retro as { hideAuthors: boolean }).hideAuthors).toBe(false);
+    // Only leads change it; it applies to retros opened from then on.
+    expect(
+      (
+        await as("sam").send("PATCH", `/api/v1/team-settings?${G}`, {
+          cadence: { retroAnonymous: true },
+        })
+      ).status,
+    ).toBe(403);
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroAnonymous: true },
+    });
+    // The same retro, as it was.
+    expect(((await open(as)).retro as { hideAuthors: boolean }).hideAuthors).toBe(false);
+    const next = await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+      milestone: "gid://gitlab/Milestone/0",
+    });
+    expect((await next.json()).retro.hideAuthors).toBe(true);
+  });
+
   it("shows authors only on cards written while the lead shows them", async () => {
     const { as } = await setup();
+    // This team keeps new retros anonymous (#279).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroAnonymous: true },
+    });
     const { retro } = await open(as);
     const id = retro.id;
     const card = (who: Who, text: string, named = false) =>

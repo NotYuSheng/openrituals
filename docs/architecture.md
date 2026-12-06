@@ -459,8 +459,11 @@ change went through.
 
 Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
 (with their issues' state in GitLab now), write, vote, actions, done. Leads move the phases
-and start a shared timer. Cards are anonymous by default: authors are stored (to edit your
-own and count votes) but not returned. A lead can untick "Hide authors"; then cards written
+and start a shared timer; a lead moves to any phase by pressing its name in the row of phases
+(#279), and a retro can be held for any of the group's milestones, closed ones included. New
+retros show who wrote each card, unless the team ticks "New retros hide who wrote each card"
+(Settings → Retros & sessions, `cadence.retroAnonymous`). Authors are always stored (to edit
+your own and count votes), but returned only as below. A lead can untick "Hide authors"; then cards written
 from that moment carry their author's name (each card records whether it was written while
 names were shown), and ticking it again hides every name. Turning names on never reveals a
 card written anonymously. Others' cards stay hidden until voting, and vote totals (three

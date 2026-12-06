@@ -393,6 +393,10 @@ const cadenceField = {
     .max(6)
     .meta({ description: "A sprint session (review and planning) every N sprints" }),
   sessionDay: RitualDaySchema,
+  retroAnonymous: z.boolean().meta({
+    description:
+      "New retros hide who wrote each card (#279); the lead can still change it during a retro",
+  }),
 };
 export const CadenceSettingsSchema = z
   .object({
@@ -400,6 +404,7 @@ export const CadenceSettingsSchema = z
     retroDay: cadenceField.retroDay.default("last"),
     sessionEvery: cadenceField.sessionEvery.default(1),
     sessionDay: cadenceField.sessionDay.default("last"),
+    retroAnonymous: cadenceField.retroAnonymous.default(false),
   })
   .meta({ id: "CadenceSettings" });
 export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;
@@ -614,13 +619,12 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "standup",
     dropped,
   );
-  const cadence = lenient(
-    CadenceSettingsSchema,
-    DEFAULT_CADENCE,
-    section("cadence"),
-    "cadence",
-    dropped,
-  );
+  const savedCadence = section("cadence");
+  // Before #279 every retro started anonymous: a team that has saved settings keeps that until
+  // it chooses otherwise; only a new team starts with authors shown.
+  const savedAny = Boolean(raw && typeof raw === "object" && Object.keys(raw).length > 0);
+  if (savedAny && !("retroAnonymous" in savedCadence)) savedCadence.retroAnonymous = true;
+  const cadence = lenient(CadenceSettingsSchema, DEFAULT_CADENCE, savedCadence, "cadence", dropped);
   const assist = lenient(
     AssistSettingsSchema,
     DEFAULT_ASSIST,

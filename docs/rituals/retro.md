@@ -26,8 +26,9 @@ The lead moves the retro through its steps, and can start a shared timer:
 
 1. **Last retro's actions.** What was agreed last time, with whether each action's GitLab issue
    is done now. Talk about the ones that aren't.
-2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards are anonymous by
-   default (a lead can show authors), and others' cards stay hidden until voting, so nobody is
+2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards show their author
+   unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
+   during a retro), and others' cards stay hidden until voting, so nobody is
    swayed by what's already there. Facts from the sprint's health can be added as cards.
 3. **Vote.** Each person has three votes for the cards that matter most. Meanwhile the lead
    groups cards that say the same thing.

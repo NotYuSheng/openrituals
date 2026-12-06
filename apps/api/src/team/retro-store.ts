@@ -49,11 +49,12 @@ export type RetroUpdate = {
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
 export interface RetroStore {
-  /** The team's retro for a milestone, made if there isn't one yet. */
+  /** Opens a milestone's retro, or returns the one there is; a new one hides authors if asked. */
   open(
     groupId: number,
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
+    hideAuthors?: boolean,
   ): Promise<RetroRow>;
   get(id: string): Promise<RetroRow | null>;
   list(groupId: number): Promise<RetroRow[]>;
@@ -147,10 +148,13 @@ export class PgRetroStore implements RetroStore {
     groupId: number,
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
+    hideAuthors = false,
   ) {
     const [row] = await this.sql<RetroDbRow[]>`
-      insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by)
-      values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by})
+      insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by,
+        hide_authors)
+      values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by},
+        ${hideAuthors})
       on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
         milestone_due = excluded.milestone_due
       returning ${this.sql.unsafe(RETRO)}`;
@@ -398,7 +402,12 @@ export class MemoryRetroStore implements RetroStore {
   readonly #actions = new Map<string, ActionRow & { retroId: string }>();
   #clock = 0;
 
-  async open(groupId: number, milestone: { id: string; title: string; dueDate: string | null }) {
+  async open(
+    groupId: number,
+    milestone: { id: string; title: string; dueDate: string | null },
+    _by = 0,
+    hideAuthors = false,
+  ) {
     const found = [...this.#retros.values()].find(
       (r) => r.groupId === groupId && r.milestoneId === milestone.id,
     );
@@ -411,7 +420,7 @@ export class MemoryRetroStore implements RetroStore {
       milestoneDue: milestone.dueDate,
       phase: "last_actions",
       timerEndsAt: null,
-      hideAuthors: true,
+      hideAuthors,
       version: 1,
       // Strictly increasing, so "previous" is well defined even within one millisecond.
       createdAt: new Date(Date.UTC(2026, 0, 1) + ++this.#clock * 1000).toISOString(),

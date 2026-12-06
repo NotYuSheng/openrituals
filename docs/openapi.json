@@ -2240,13 +2240,19 @@
           },
           "sessionDay": {
             "$ref": "#/components/schemas/RitualDay"
+          },
+          "retroAnonymous": {
+            "type": "boolean",
+            "default": false,
+            "description": "New retros hide who wrote each card (#279); the lead can still change it during a retro"
           }
         },
         "default": {
           "retroEvery": 1,
           "retroDay": "last",
           "sessionEvery": 1,
-          "sessionDay": "last"
+          "sessionDay": "last",
+          "retroAnonymous": false
         }
       },
       "RitualDay": {
@@ -3651,6 +3657,10 @@
               },
               "sessionDay": {
                 "$ref": "#/components/schemas/RitualDay"
+              },
+              "retroAnonymous": {
+                "type": "boolean",
+                "description": "New retros hide who wrote each card (#279); the lead can still change it during a retro"
               }
             },
             "additionalProperties": false
@@ -6404,7 +6414,7 @@
           },
           "hideAuthors": {
             "type": "boolean",
-            "description": "Cards are anonymous (the default)"
+            "description": "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)"
           },
           "createdAt": {
             "type": "string",

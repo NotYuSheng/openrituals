@@ -603,6 +603,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     retroDay: String(c.retroDay),
     sessionEvery: String(c.sessionEvery),
     sessionDay: String(c.sessionDay),
+    retroAnonymous: c.retroAnonymous,
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
   });
@@ -652,6 +653,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               retroDay: ritualDay(draft.retroDay),
               sessionEvery: everyOf(draft.sessionEvery),
               sessionDay: ritualDay(draft.sessionDay),
+              retroAnonymous: draft.retroAnonymous,
             },
             prep: {
               // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
@@ -666,6 +668,12 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
       }}
     >
       {cadence("retro", "Retro")}
+      <Check
+        label="New retros hide who wrote each card"
+        hint="Off: cards show their author. The lead can change it during a retro: showing names applies to cards written from then on; hiding them hides every name."
+        checked={draft.retroAnonymous}
+        onChange={(v) => set({ retroAnonymous: v })}
+      />
       {cadence("session", "Sprint session")}
       <Group
         title="Getting ready for the sprint session"

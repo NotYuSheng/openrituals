@@ -1214,8 +1214,13 @@ describe.skipIf(!url)("Postgres", () => {
       named: true,
     });
     expect((await store.cards(r.id)).map((c) => c.named)).toEqual([false, true]);
+    // Opened without a choice, authors show (#279); a team that hides them opens hidden.
+    expect(r.hideAuthors).toBe(false);
+    expect((await store.update(r.id, { hideAuthors: true })).hideAuthors).toBe(true);
     expect((await store.update(r.id, { hideAuthors: false })).hideAuthors).toBe(false);
     expect((await store.update(r.id, {})).hideAuthors).toBe(false); // kept when not given
+    const hidden = await store.open(5, { ...m1, id: "gid://gitlab/Milestone/9" }, 4, true);
+    expect(hidden.hideAuthors).toBe(true);
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
     expect(await store.vote(r.id, a.id, 3, 2, 3)).toBe(true);
     expect(await store.vote(r.id, b.id, 3, 2, 3)).toBe(false); // 2 + 2 > 3

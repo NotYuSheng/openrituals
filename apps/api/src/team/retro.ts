@@ -478,11 +478,16 @@ export function registerRetroRoutes(
       const m = (await lookup(false)) ?? (await lookup(true));
       if (!m)
         throw new Refusal(404, "not_found", `No milestone ${milestone} in ${team.group.path}`);
+      // Authors shown unless the team makes new retros anonymous (#279).
+      const { settings } = readTeamSettings(
+        await stored(d.availability.store.getSettings(team.group.id)),
+      );
       const r = await stored(
         d.retros.open(
           team.group.id,
           { id: m.id, title: m.title, dueDate: m.dueDate },
           me.gitlabUserId,
+          settings.cadence.retroAnonymous,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);
