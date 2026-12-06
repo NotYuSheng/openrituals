@@ -96,6 +96,8 @@ export async function loadSprintInput(
     timeOff,
     holidays: new Set(holidays.map((h) => h.date)),
     today: q.today,
+    // Listed with their work, without days (#313).
+    notCounted: team.members.filter((m) => !m.works).map((m) => m.username),
     excluded: team.everyone
       .filter((m) => !team.members.some((x) => x.gitlabUserId === m.gitlabUserId))
       .map((m) => m.username),

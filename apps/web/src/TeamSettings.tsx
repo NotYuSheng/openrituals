@@ -80,6 +80,7 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
     notPeople: savedNotPeople,
     roles: settings.members.roles as Record<string, TeamRole[]>,
     reportersAreStakeholders: settings.members.reportersAreStakeholders,
+    developersOnly: settings.members.developersOnly,
   });
   // The group's accounts to choose from (#68); the text field stays the list, so a username
   // that isn't listed can still be typed.
@@ -123,7 +124,8 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
             // Only what changed: it refreshes who's in the team for everyone (#132, #298).
             ...((draft.notPeople.trim() !== savedNotPeople ||
               changed(draft.roles, settings.members.roles) ||
-              draft.reportersAreStakeholders !== settings.members.reportersAreStakeholders) && {
+              draft.reportersAreStakeholders !== settings.members.reportersAreStakeholders ||
+              draft.developersOnly !== settings.members.developersOnly) && {
               members: {
                 ...(draft.notPeople.trim() !== savedNotPeople && {
                   notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")),
@@ -136,6 +138,9 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
                 ...(draft.reportersAreStakeholders !==
                   settings.members.reportersAreStakeholders && {
                   reportersAreStakeholders: draft.reportersAreStakeholders,
+                }),
+                ...(draft.developersOnly !== settings.members.developersOnly && {
+                  developersOnly: draft.developersOnly,
                 }),
               },
             }),
@@ -263,6 +268,12 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
           hint="Off (the default): they count as developers. On: they're left out of standups, capacity and the retro, and offered the review."
           checked={draft.reportersAreStakeholders}
           onChange={(v) => set({ reportersAreStakeholders: v })}
+        />
+        <Check
+          label="Standups and capacity are for developers only"
+          hint="Off (the default): everyone on the team is asked for standups and counted in capacity. On: product owners and facilitators who aren't also developers aren't asked for standups (unless they choose their own days) or counted in capacity; work assigned to them still shows."
+          checked={draft.developersOnly}
+          onChange={(v) => set({ developersOnly: v })}
         />
       </Group>
       <Group

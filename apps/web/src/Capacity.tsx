@@ -72,7 +72,8 @@ export function CapacitySection({
     );
   if (!data || data.milestone.id !== milestone)
     return <p className="mt-4 text-muted-foreground">Loading capacity…</p>;
-  const people = data.people.filter((p) => p.inGroup || p.items > 0);
+  // People whose days aren't counted (#313) only with work, as outsiders.
+  const people = data.people.filter((p) => p.counted || p.items > 0);
 
   return (
     <section
@@ -120,6 +121,11 @@ export function CapacitySection({
                     {!p.inGroup && (
                       <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-ink-2">
                         not in group
+                      </span>
+                    )}
+                    {p.inGroup && !p.counted && (
+                      <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-ink-2">
+                        days not counted
                       </span>
                     )}
                   </th>

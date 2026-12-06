@@ -197,12 +197,17 @@ const membersField = {
     description:
       "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it",
   }),
+  developersOnly: z.boolean().meta({
+    description:
+      "Standups and capacity are for developers only (#313): someone without the developer role isn't asked for standups (unless they chose their own standup days) and isn't counted in capacity. Off by default",
+  }),
 };
 export const MemberSettingsSchema = z
   .object({
     notPeople: membersField.notPeople.default([]),
     roles: membersField.roles.default({}),
     reportersAreStakeholders: membersField.reportersAreStakeholders.default(false),
+    developersOnly: membersField.developersOnly.default(false),
   })
   .meta({ id: "MemberSettings" });
 
@@ -232,6 +237,15 @@ export function rolesOf(
   }
   return { roles: ["stakeholder"], from: "gitlab" };
 }
+
+/**
+ * Whether someone does the sprint's work (#313): asked for standups and counted in capacity.
+ * Everyone does, unless the team keeps those to developers.
+ */
+export const doesTheWork = (
+  roles: readonly TeamRole[],
+  members: Pick<MemberSettings, "developersOnly">,
+): boolean => !members.developersOnly || roles.includes("developer");
 
 /**
  * Whether an account looks like an integration rather than a person (#68), from its username
@@ -915,7 +929,8 @@ export function sprintHealth(
       const share = toDays(left) / i.assignees.length;
       for (const a of i.assignees) {
         const p = input.people.find((x) => x.username === a.username);
-        if (!p) continue;
+        // Days not counted (#313): nothing to fit the work into, nothing to warn about.
+        if (!p || input.notCounted?.includes(p.username)) continue;
         const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
         const free = from > due ? 0 : availableDays(p.pattern, off, from, due, input.holidays);
         if (share > free) {
@@ -1006,7 +1021,7 @@ export function sprintHealth(
 
   const people: ComputedPerson[] = capacity.people.map((p) => {
     const mine = open.filter((i) => i.assignees.some((a) => a.username === p.username));
-    const load = p.inGroup ? { remaining: p.remaining, daysLeft: p.daysLeft } : null;
+    const load = p.counted ? { remaining: p.remaining, daysLeft: p.daysLeft } : null;
     return { ...p, ...judge(mine, load, p.username) };
   });
 

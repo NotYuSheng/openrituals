@@ -1,4 +1,10 @@
-import { type MemberSettings, readTeamSettings, rolesOf, type TeamRole } from "@openrituals/shared";
+import {
+  doesTheWork,
+  type MemberSettings,
+  readTeamSettings,
+  rolesOf,
+  type TeamRole,
+} from "@openrituals/shared";
 import { z } from "zod";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -23,6 +29,8 @@ export interface Member {
   /** OpenRituals roles (#298): set by a lead, or from the GitLab role. */
   roles: TeamRole[];
   rolesFrom: "team" | "gitlab";
+  /** Asked for standups and counted in capacity (#313): see `doesTheWork`. */
+  works: boolean;
 }
 
 export interface Team {
@@ -83,11 +91,12 @@ export class TeamDirectory {
     private readonly memberSettings: (
       groupId: number,
     ) => Promise<
-      Pick<MemberSettings, "notPeople" | "roles" | "reportersAreStakeholders">
+      Pick<MemberSettings, "notPeople" | "roles" | "reportersAreStakeholders" | "developersOnly">
     > = async () => ({
       notPeople: [],
       roles: {},
       reportersAreStakeholders: false,
+      developersOnly: false,
     }),
   ) {}
 
@@ -123,7 +132,7 @@ export class TeamDirectory {
       const hidden = new Set(settings.notPeople.map((u) => u.toLowerCase()));
       const everyone = fetched.members.map((m) => {
         const r = rolesOf(m, settings);
-        return { ...m, roles: r.roles, rolesFrom: r.from };
+        return { ...m, roles: r.roles, rolesFrom: r.from, works: doesTheWork(r.roles, settings) };
       });
       entry = {
         at: this.now(),
@@ -188,6 +197,7 @@ export class TeamDirectory {
           // Worked out with the team's settings once fetched.
           roles: [],
           rolesFrom: "gitlab",
+          works: true,
         });
       }
       page = res.headers.get("x-next-page") ?? "";

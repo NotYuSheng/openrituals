@@ -168,6 +168,10 @@ export const StandupFeedSchema = z
         .length(7)
         .meta({ description: "Your standup days, Monday first (#133)" }),
       ownDays: z.boolean().meta({ description: "Whether you've set your own" }),
+      works: z.boolean().default(true).meta({
+        description:
+          "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none",
+      }),
       nextDay: z.iso.date().nullable().default(null).meta({
         description:
           "Your next standup day after today (by your standup days, time off and holidays, within two weeks), the first you can write ahead for (#214)",
@@ -198,6 +202,10 @@ export const StandupFeedSchema = z
           description: "Their standup days, Monday first: their own if set, else the team's (#133)",
         }),
         ownDays: z.boolean().meta({ description: "Whether they have their own standup days" }),
+        works: z.boolean().default(true).meta({
+          description:
+            "Asked for standups by default (#313): false when the team keeps standups to developers and they aren't one; without their own days they have none",
+        }),
         late: z
           .array(z.enum(["late", "posted_late"]).nullable())
           .default([])
@@ -440,11 +448,17 @@ export function standupMarks(input: {
   return out;
 }
 
-/** Someone's standup days: their own if set (#133), else the team's. */
+const NO_DAYS: readonly boolean[] = [false, false, false, false, false, false, false];
+
+/**
+ * Someone's standup days: their own if set (#133), else the team's; none for someone who doesn't
+ * do the sprint's work (#313, `doesTheWork`) and hasn't chosen days.
+ */
 export const standupDaysFor = (
   team: readonly boolean[],
   own: readonly boolean[] | null | undefined,
-): readonly boolean[] => own ?? team;
+  works = true,
+): readonly boolean[] => own ?? (works ? team : NO_DAYS);
 
 const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

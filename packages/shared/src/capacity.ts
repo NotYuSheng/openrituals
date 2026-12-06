@@ -31,6 +31,10 @@ export type Work = z.infer<typeof WorkSchema>;
 export const CapacityPersonSchema = PersonSchema.extend({
   gitlabUserId: z.number().int().nullable().meta({ description: "Null when not in the group" }),
   inGroup: z.boolean().meta({ description: "False for assignees who aren't group members" }),
+  counted: z.boolean().meta({
+    description:
+      "Whether their days count in capacity: false for assignees outside the group, and for people the team keeps out of capacity (#313), whose work still shows",
+  }),
   usualDays: days("Days the working pattern gives in the sprint; null without sprint dates"),
   availableDays: days("usualDays less time off and holidays; null without sprint dates"),
   daysLeft: days("Days available from today (or the sprint start) to the due date"),
@@ -87,6 +91,11 @@ export interface CapacityInput {
    * people, #298): their tickets still count, but they aren't listed as outside assignees.
    */
   excluded?: readonly string[];
+  /**
+   * Usernames of the team's people whose days aren't counted (#313: not developers, when the
+   * team keeps capacity to developers): listed with their work, without days.
+   */
+  notCounted?: readonly string[];
 }
 
 /**
@@ -124,18 +133,21 @@ export function sprintCapacity(input: CapacityInput) {
   const usual = (p: TeamMember, from: string, to: string) => availableDays(p.pattern, [], from, to);
 
   for (const u of input.excluded ?? []) outsiders.delete(u);
+  const notCounted = new Set(input.notCounted ?? []);
   const members: CapacityPerson[] = input.people.map((p) => {
     outsiders.delete(p.username);
     const off = input.timeOff.filter((t) => t.gitlabUserId === p.gitlabUserId);
+    const counted = !notCounted.has(p.username);
     return {
       username: p.username,
       name: p.name,
       avatarUrl: p.avatarUrl,
       gitlabUserId: p.gitlabUserId,
       inGroup: true,
-      usualDays: range ? usual(p, range.from, range.to) : null,
-      availableDays: range ? days(p, range.from, range.to, off) : null,
-      daysLeft: range && leftFrom ? days(p, leftFrom, range.to, off) : null,
+      counted,
+      usualDays: range && counted ? usual(p, range.from, range.to) : null,
+      availableDays: range && counted ? days(p, range.from, range.to, off) : null,
+      daysLeft: range && leftFrom && counted ? days(p, leftFrom, range.to, off) : null,
       ...(work.get(p.username) ?? emptyWork()),
     };
   });
@@ -143,6 +155,7 @@ export function sprintCapacity(input: CapacityInput) {
     ...a,
     gitlabUserId: null,
     inGroup: false,
+    counted: false,
     usualDays: null,
     availableDays: null,
     daysLeft: null,

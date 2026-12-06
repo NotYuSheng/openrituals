@@ -196,7 +196,10 @@ export const checkMember: MemberCheck | undefined =
           // An account the team says isn't a person (#132) gets no reminders. A stakeholder (#298)
           // isn't one of the team's people either, but keeps their subscription: they're still in
           // the team, and their role can change back.
-          if (t.members.some((m) => m.gitlabUserId === me.gitlabUserId)) return "member";
+          // One of the team's people; "idle" when not asked for standups by default (#313).
+          if (t.members.some((m) => m.gitlabUserId === me.gitlabUserId)) {
+            return me.works ? "member" : "idle";
+          }
           return me.roles.includes("stakeholder") ? "skip" : "gone";
         } catch (err) {
           if (err instanceof NotAMemberError) return "gone";

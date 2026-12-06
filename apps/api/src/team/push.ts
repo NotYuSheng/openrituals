@@ -12,9 +12,10 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { browserOnly, json, unauthenticated } from "../http.js";
+import { ROSTER_MAX_AGE_MS, worksIn } from "./deadline.js";
 import { isPrivateAddress } from "./fetch-ics.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
-import type { AvailabilityStore, StoredPush } from "./store.js";
+import type { AvailabilityStore, Roster, StoredPush } from "./store.js";
 
 /** Sends one push message; "gone" when the push service says the subscription is dead. */
 export interface PushSender {
@@ -265,11 +266,12 @@ const paths = (groupPath: string) => {
 
 /** Whether the person behind a subscription may still get reminders for its team. */
 /**
- * Whether a subscription's person is still one of the team's people: "member"; "skip", still in
- * the team but not one of its people (a stakeholder, #298), so no standup reminder but the
- * subscription stays; or "gone", which drops it.
+ * Whether a subscription's person is still one of the team's people: "member"; "idle", one of
+ * them but not asked for standups unless they chose days (#313: not a developer, when the team
+ * keeps standups to developers); "skip", still in the team but not one of its people (a
+ * stakeholder, #298), so no standup reminder but the subscription stays; or "gone", which drops it.
  */
-export type MemberCheck = (sub: StoredPush) => Promise<"member" | "skip" | "gone">;
+export type MemberCheck = (sub: StoredPush) => Promise<"member" | "idle" | "skip" | "gone">;
 
 /**
  * Sends today's standup reminders that are due: once a day per subscription, at or after
@@ -286,6 +288,12 @@ export async function remindStandups(
   checkMember?: MemberCheck,
 ): Promise<number> {
   let sent = 0;
+  // Read once a run, only if a check needs it (#313).
+  let rosters: Promise<Map<number, Roster>> | null = null;
+  const rosterOf = (groupId: number) => {
+    rosters ??= store.rosters().then((list) => new Map(list.map((r) => [r.groupId, r])));
+    return rosters.then((m) => m.get(groupId));
+  };
   for (const sub of await store.allPush()) {
     // Notifications only (#173): no reminder here.
     if (!sub.standupTime) continue;
@@ -300,7 +308,11 @@ export async function remindStandups(
       }
       // A stakeholder posts no standup: no reminder, and the subscription stays.
       if (member === "skip") continue;
-      if (!(await due(store, sub, local.date))) continue;
+      // Whether they're asked by default (#313): as just checked, else as the team was last seen.
+      const works = checkMember
+        ? member !== "idle"
+        : await rosterWorks(store, await rosterOf(sub.groupId), sub.gitlabUserId, now);
+      if (!(await due(store, sub, local.date, works))) continue;
       const result = await push.send(sub, {
         title: "Standup due",
         body: `Post your standup for ${sub.groupPath}`,
@@ -318,16 +330,39 @@ export async function remindStandups(
 }
 
 /**
+ * Whether someone on a team's kept roster does the sprint's work (#313), without a live check:
+ * true when there's no roster, it's too old to trust (as for late notices), or they're not on it.
+ */
+async function rosterWorks(
+  store: AvailabilityStore,
+  roster: Roster | undefined,
+  uid: number,
+  now: Date,
+) {
+  if (!roster) return true;
+  if (roster.updatedAt && now.getTime() - Date.parse(roster.updatedAt) > ROSTER_MAX_AGE_MS) {
+    return true;
+  }
+  const kept = roster.members.find((m) => m.gitlabUserId === uid);
+  if (!kept) return true;
+  return worksIn(kept, readTeamSettings(await store.getSettings(roster.groupId)).settings.members);
+}
+
+/**
  * Whether today's reminder should go: not posted yet, working today, and one of their standup
  * days (#133: their own, else the team's).
  */
-async function due(store: AvailabilityStore, sub: StoredPush, date: string) {
+async function due(store: AvailabilityStore, sub: StoredPush, date: string, works: boolean) {
   const uid = sub.gitlabUserId;
   const [settings, own] = await Promise.all([
     store.getSettings(sub.groupId),
     store.standupDays(sub.groupId, [uid]),
   ]);
-  const days = standupDaysFor(readTeamSettings(settings).settings.standup.days, own.get(uid));
+  const days = standupDaysFor(
+    readTeamSettings(settings).settings.standup.days,
+    own.get(uid),
+    works,
+  );
   if (!days[weekdayIndex(date)]) return false;
   const [patterns, timeOff, holidays, standups] = await Promise.all([
     store.patterns(sub.scope, [uid]),

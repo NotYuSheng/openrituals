@@ -39,7 +39,16 @@ export function StandupDaysSetting({
       ? "own"
       : "none";
   const [choice, setChoice] = useState<Choice>(current);
-  const [days, setDays] = useState<boolean[]>([...(person?.standupDays ?? teamDays)]);
+  // Their own days start from what they have, or the team's when that's none (#313).
+  const startDays = (p?: { standupDays: readonly boolean[] }) =>
+    p?.standupDays.some(Boolean) ? [...p.standupDays] : [...teamDays];
+  const [days, setDays] = useState<boolean[]>(startDays(person));
+  // Without their own days they're asked on the team's, unless the team keeps standups to
+  // developers and they aren't one (#313): then none.
+  const asked = person?.works ?? true;
+  const teamText = asked
+    ? `The team's (${describeDays(teamDays)})`
+    : "The team's: none, as standups are for developers only";
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const mine = who === feed.me.gitlabUserId;
@@ -50,7 +59,7 @@ export function StandupDaysSetting({
       (id === feed.me.gitlabUserId ? feed.me : undefined);
     setWho(id);
     setChoice(!p?.ownDays ? "team" : p.standupDays.some(Boolean) ? "own" : "none");
-    setDays([...(p?.standupDays ?? teamDays)]);
+    setDays(startDays(p));
     setStatus("");
   };
 
@@ -64,7 +73,9 @@ export function StandupDaysSetting({
       await send("PUT", `/api/v1/standups/days?${q}`, { days: value });
       setStatus(
         choice === "team"
-          ? `Saved: the team's days (${describeDays(teamDays)}).`
+          ? asked
+            ? `Saved: the team's days (${describeDays(teamDays)}).`
+            : "Saved: the team's, so no standups (they're for developers only)."
           : choice === "none"
             ? "Saved: no standups."
             : `Saved: ${describeDays(days)}.`,
@@ -110,7 +121,7 @@ export function StandupDaysSetting({
       >
         {(
           [
-            ["team", `The team's (${describeDays(teamDays)})`],
+            ["team", teamText],
             ["own", mine ? "My own days" : "Their own days"],
             ["none", mine ? "I don't post standups" : "They don't post standups"],
           ] as const

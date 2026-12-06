@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { TeamMember, TimeOff } from "./availability.js";
 import { DEFAULT_PREP_ITEMS } from "./prep.js";
-import { DEFAULT_RAG, RagSettingsSchema, readTeamSettings, sprintHealth, worst } from "./rag.js";
+import {
+  DEFAULT_RAG,
+  doesTheWork,
+  RagSettingsSchema,
+  readTeamSettings,
+  sprintHealth,
+  worst,
+} from "./rag.js";
 import type { SprintItem } from "./sprints.js";
+import { standupDaysFor } from "./standup.js";
 import { DEFAULT_STATUS_LABELS, type StatusLabels } from "./status.js";
 
 const H = 3600;
@@ -593,6 +601,16 @@ describe("team roles (#298)", () => {
       readTeamSettings({ rag: { amberLoad: 1.2 } }).settings.members.reportersAreStakeholders,
     ).toBe(false);
     expect(readTeamSettings({}).settings.members.reportersAreStakeholders).toBe(false);
+    // Developers only (#313): off by default; on, only the developer role does the work.
+    expect(readTeamSettings({}).settings.members.developersOnly).toBe(false);
+    expect(doesTheWork(["product_owner"], { developersOnly: false })).toBe(true);
+    expect(doesTheWork(["product_owner", "facilitator"], { developersOnly: true })).toBe(false);
+    expect(doesTheWork(["facilitator", "developer"], { developersOnly: true })).toBe(true);
+    const weekdays = [true, true, true, true, true, false, false];
+    const tue = [false, true, false, false, false, false, false];
+    expect(standupDaysFor(weekdays, null, false)).toEqual(Array(7).fill(false));
+    expect(standupDaysFor(weekdays, tue, false)).toEqual(tue);
+    expect(standupDaysFor(weekdays, undefined)).toEqual(weekdays);
     // Set by a lead, any case, in the roles' own order.
     expect(
       rolesOf(
