@@ -431,3 +431,49 @@ export function withoutEmptyParts(text: string): string {
     .join("\n")
     .trim();
 }
+
+/**
+ * What each retro step is, what it's for and what to do in it (#289), shown under the steps,
+ * with a suggested timebox in minutes for the timer (none once it's done).
+ */
+export const PHASE_GUIDE: Record<
+  RetroPhase,
+  { what: string; why: string; everyone: string; lead: string; minutes: number | null }
+> = {
+  last_actions: {
+    what: "Look back at the actions the team agreed at the last retro.",
+    why: "So what was agreed actually happens, and the same problems don't come back.",
+    everyone: "Say how your actions went, and talk about the ones that aren't done.",
+    lead: "Go through each action's issue; move to Write when the team has had its say.",
+    minutes: 5,
+  },
+  write: {
+    what: "Everyone writes cards under Keep, Change and Try.",
+    why: "To gather what happened this sprint from everyone before discussing any of it.",
+    everyone:
+      "One point per card: What happened, So what (what it meant), Now what (what to do next). Others' cards stay hidden until voting.",
+    lead: "Start the timer; move to Vote when people have written what they want to.",
+    minutes: 7,
+  },
+  vote: {
+    what: "Everyone reads all the cards and gives three votes.",
+    why: "To pick the few things worth acting on, rather than trying to fix everything.",
+    everyone: "Read the cards, then put your three votes on what matters most to you.",
+    lead: "Group cards that say the same thing; move to Actions when the votes are in.",
+    minutes: 3,
+  },
+  actions: {
+    what: "Turn the top-voted cards into actions.",
+    why: "A retro is only worth it if something changes next sprint.",
+    everyone: "Propose concrete actions for the top cards, each with an owner and a due date.",
+    lead: "Agree two or three; approve each to create its GitLab issue, then move to Done.",
+    minutes: 10,
+  },
+  done: {
+    what: "The retro is over.",
+    why: "Its actions are GitLab issues now, and the next retro starts with them.",
+    everyone: "Work on your actions, and close their issues when they're done.",
+    lead: "Check at the next retro that each action happened.",
+    minutes: null,
+  },
+};
