@@ -2225,6 +2225,90 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await get("from=2026-11-20&to=2026-11-16")).status).toBe(400);
   });
 
+  it("imports standups back-dated, with replies and reactions, telling nobody (#322)", async () => {
+    const { as, store } = await setup();
+    const url = "/api/v1/standups/import?group=my-team";
+    const body = {
+      standups: [
+        {
+          person: "sam",
+          date: "2026-11-16",
+          postedAt: "2026-11-16T01:55:00Z",
+          milestone: "gid://gitlab/Milestone/1",
+          done: "Set up the load test",
+          next: "Run checks",
+          rag: "green",
+          replies: [
+            {
+              key: "a",
+              author: "jordan",
+              text: "Share the findings?",
+              createdAt: "2026-11-16T03:00:00Z",
+            },
+            { key: "b", author: "sam", text: "Here they are", replyTo: "a" },
+          ],
+          reactions: [
+            { author: "jordan", emoji: "👍" },
+            { author: "jordan", emoji: "👀", on: "b" },
+          ],
+        },
+        { person: "sam", date: "2026-11-17", done: "Ran checks", next: "Fix", rag: "amber" },
+        { person: "sam", date: "2026-11-17", done: "Twice", next: "x", rag: "green" },
+        { person: "mallory", date: "2026-11-17", done: "Not here", next: "x", rag: "green" },
+      ],
+    };
+    // Leads only.
+    expect((await as("sam").send("POST", url, body)).status).toBe(403);
+    // A dry run says what would happen and changes nothing.
+    const dry = await (await as("jordan").send("POST", url, { ...body, dryRun: true })).json();
+    expect(dry).toMatchObject({ dryRun: true, imported: 2, replies: 2, reactions: 2 });
+    expect(await store.standups(5, "2026-11-16", "2026-11-17")).toEqual([]);
+    const res = await as("jordan").send("POST", url, body);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      dryRun: false,
+      imported: 2,
+      replaced: 0,
+      replies: 2,
+      reactions: 2,
+      unknownPeople: ["mallory"],
+      skipped: [
+        { person: "sam", date: "2026-11-17", reason: "duplicate" },
+        { person: "mallory", date: "2026-11-17", reason: "not_in_team" },
+      ],
+    });
+    const [first] = (await store.standups(5, "2026-11-16", "2026-11-16")) as Standup[];
+    expect(first).toMatchObject({
+      done: "Set up the load test",
+      postedAt: expect.stringMatching(/^2026-11-16T01:55/),
+    });
+    const responses = await store.standupResponses(5, "2026-11-16", "2026-11-16");
+    const reply = responses.find((r) => r.text === "Here they are");
+    const ask = responses.find((r) => r.text === "Share the findings?");
+    expect(reply?.replyTo).toBe(ask?.id);
+    expect(responses.find((r) => r.text === "👀")?.on).toBe(reply?.id);
+    // Nobody was told.
+    expect(await store.notifications(3, 10)).toEqual([]);
+    // Again: nothing twice; existing standups left alone, or replaced when asked.
+    const again = await (await as("jordan").send("POST", url, body)).json();
+    expect(again).toMatchObject({ imported: 0, replies: 0, reactions: 0 });
+    expect(again.skipped.filter((x: { reason: string }) => x.reason === "exists")).toHaveLength(2);
+    const replaced = await (
+      await as("jordan").send("POST", url, {
+        standups: [{ person: "sam", date: "2026-11-17", done: "Changed", next: "y", rag: "red" }],
+        existing: "replace",
+      })
+    ).json();
+    expect(replaced).toMatchObject({ replaced: 1 });
+    expect((await store.standups(5, "2026-11-17", "2026-11-17"))[0]).toMatchObject({
+      done: "Changed",
+      rag: "red",
+    });
+    // Recorded in the audit log.
+    const [entry] = (await (await as("jordan").get("/api/v1/audit?group=my-team")).json()).entries;
+    expect(entry.detail).toContain("replaced 1");
+  });
+
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
     const { as, gl } = await setup();
     const titles = async (refs: string) =>

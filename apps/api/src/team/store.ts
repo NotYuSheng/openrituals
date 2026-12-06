@@ -337,6 +337,20 @@ export interface AvailabilityStore {
     groupId: number,
     s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">,
   ): Promise<Standup>;
+  /**
+   * Adds a standup as it was (#322), with its own posted time: "imported"; one already there for
+   * that person and day is replaced when asked ("replaced"), else left ("exists").
+   */
+  importStandup(
+    groupId: number,
+    s: Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string },
+    replace: boolean,
+  ): Promise<"imported" | "replaced" | "exists">;
+  /**
+   * Adds a reply or reaction as it was (#322), with its own ID and time; false when it's there
+   * already (the same ID, or the same reaction).
+   */
+  importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">): Promise<boolean>;
   /** A person's calendar feeds in a group, newest first. */
   feeds(userId: number, groupId: number): Promise<StoredFeed[]>;
   createFeed(
@@ -1465,6 +1479,48 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return fromStandupRow(row as StandupRow);
   }
 
+  async importStandup(
+    groupId: number,
+    s: Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string },
+    replace: boolean,
+  ) {
+    const values = this.sql`
+      (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
+        ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking},
+        ${s.postedAt}::timestamptz, ${s.postedAt}::timestamptz)`;
+    const cols = this.sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
+      blockers, notes, rag, not_working, posted_at, updated_at)`;
+    if (!replace) {
+      const rows = await this.sql`
+        insert into standups ${cols} values ${values}
+        on conflict (group_id, gitlab_user_id, date) do nothing returning 1`;
+      return rows.length ? "imported" : "exists";
+    }
+    const [row] = await this.sql<{ inserted: boolean }[]>`
+      insert into standups ${cols} values ${values}
+      on conflict (group_id, gitlab_user_id, date) do update set
+        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
+        next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
+        rag = excluded.rag, not_working = excluded.not_working, posted_at = excluded.posted_at,
+        updated_at = excluded.updated_at, edited_at = null
+      returning (xmax = 0) as inserted`;
+    return row?.inserted ? "imported" : "replaced";
+  }
+
+  async importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">) {
+    const rows = await this.sql`
+      insert into standup_responses (id, group_id, owner_id, date, author_id, kind, text, on_id,
+        reply_to, created_at)
+      select ${r.id}::uuid, ${groupId}, ${r.owner}, ${r.date}::date, ${r.author}, ${r.kind},
+        ${r.text}, ${r.on}::uuid, ${r.replyTo ?? null}::uuid, ${r.createdAt}::timestamptz
+      where exists (
+        select 1 from standups
+        where group_id = ${groupId} and gitlab_user_id = ${r.owner} and date = ${r.date}::date)
+      on conflict do nothing
+      returning 1`;
+    return rows.length > 0;
+  }
+
   async editStandupText(
     groupId: number,
     gitlabUserId: number,
@@ -2409,6 +2465,42 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     };
     this.#standups.set(key, { ...saved, groupId });
     return saved;
+  }
+  async importStandup(
+    groupId: number,
+    s: Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string },
+    replace: boolean,
+  ) {
+    const key = `${groupId}:${s.gitlabUserId}:${s.date}`;
+    const there = this.#standups.has(key);
+    if (there && !replace) return "exists" as const;
+    this.#standups.set(key, {
+      ...s,
+      notes: s.notes ?? "",
+      tickets: [...s.tickets],
+      updatedAt: s.postedAt,
+      editedAt: null,
+      groupId,
+    });
+    return there ? ("replaced" as const) : ("imported" as const);
+  }
+  async importResponse(groupId: number, r: Omit<StandupResponse, "editedAt">) {
+    if (!this.#standups.has(`${groupId}:${r.owner}:${r.date}`)) return false;
+    const dupe = this.#responses.some(
+      (x) =>
+        x.groupId === groupId &&
+        (x.id === r.id ||
+          (r.kind === "reaction" &&
+            x.kind === "reaction" &&
+            x.owner === r.owner &&
+            x.date === r.date &&
+            x.author === r.author &&
+            x.text === r.text &&
+            x.on === r.on)),
+    );
+    if (dupe) return false;
+    this.#responses.push({ ...r, editedAt: null, groupId });
+    return true;
   }
   async editStandupText(
     groupId: number,

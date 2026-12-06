@@ -7667,6 +7667,274 @@
           "reaction"
         ]
       },
+      "StandupImportResult": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "imported": {
+            "type": "integer",
+            "description": "Standups added"
+          },
+          "replaced": {
+            "type": "integer",
+            "description": "Standups replaced"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "exists",
+                    "not_in_team",
+                    "duplicate"
+                  ]
+                }
+              },
+              "required": [
+                "person",
+                "date",
+                "reason"
+              ]
+            },
+            "description": "Standups not imported, and why"
+          },
+          "replies": {
+            "type": "integer",
+            "description": "Replies added (not counting ones already imported)"
+          },
+          "reactions": {
+            "type": "integer",
+            "description": "Reactions added"
+          },
+          "unknownPeople": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Usernames not in the team (their standups, replies or reactions were left out)"
+          }
+        },
+        "required": [
+          "dryRun",
+          "imported",
+          "replaced",
+          "skipped",
+          "replies",
+          "reactions",
+          "unknownPeople"
+        ]
+      },
+      "StandupImport": {
+        "type": "object",
+        "properties": {
+          "standups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandupImportItem"
+            },
+            "minItems": 1,
+            "maxItems": 2000
+          },
+          "existing": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "replace"
+            ],
+            "default": "skip",
+            "description": "A standup already there for the same person and day: left alone (default), or replaced (its text, RAG and time; its replies stay)"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false,
+            "description": "Say what would happen, and change nothing"
+          }
+        },
+        "required": [
+          "standups"
+        ]
+      },
+      "StandupImportItem": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A GitLab username in the team"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The standup's day"
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was posted (for lateness); without, midnight UTC that day"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "default": null,
+            "description": "Its sprint (milestone global ID)"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 50,
+            "default": []
+          },
+          "done": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "What got done"
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "What's next"
+          },
+          "blockers": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "",
+            "description": "Blockers"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 5000,
+            "default": "",
+            "description": "Anything else, in Markdown (#179); optional"
+          },
+          "rag": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RagLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "notWorking": {
+            "type": "boolean",
+            "default": false
+          },
+          "replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandupImportReply"
+            },
+            "maxItems": 100,
+            "default": []
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandupImportReaction"
+            },
+            "maxItems": 200,
+            "default": []
+          }
+        },
+        "required": [
+          "person",
+          "date"
+        ]
+      },
+      "StandupImportReply": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Your own name for this reply, unique within its standup, for `replyTo` and reactions' `on`; importing again with the same keys adds nothing twice"
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A GitLab username in the team"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written; without, the standup's time"
+          },
+          "replyTo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The `key` of the reply it answers"
+          }
+        },
+        "required": [
+          "author",
+          "text"
+        ]
+      },
+      "StandupImportReaction": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A GitLab username in the team"
+          },
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "on": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The `key` of the reply it reacts to; without, the standup"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "author",
+          "emoji"
+        ]
+      },
       "StandupFeed": {
         "type": "object",
         "properties": {
@@ -17899,6 +18167,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StandupHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/standups/import": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Import standups from elsewhere, back-dated, with replies and reactions (leads, #322)",
+        "description": "For a team moving to OpenRituals: each standup for one of the team's people, on its own day and time. Nothing is notified, pushed, posted to chat or commented on tickets. A standup already there for that person and day is left alone (or replaced, with `existing: replace`); either way its imported replies and reactions are added. Give replies a `key` so importing again adds nothing twice. `dryRun` says what would happen and changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandupImport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandupImportResult"
                 }
               }
             }

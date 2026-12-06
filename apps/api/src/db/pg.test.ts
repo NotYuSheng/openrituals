@@ -743,6 +743,31 @@ describe.skipIf(!url)("Postgres", () => {
     };
     await store.saveStandup(G, update);
     await store.saveStandup(G, { ...update, date: "2026-11-24" }); // another day stays
+    // Imported as it was (#322): its own time; left alone, or replaced when asked.
+    const old = { ...update, date: "2026-12-30", postedAt: "2026-12-30T01:30:00Z" };
+    expect(await store.importStandup(G, old, false)).toBe("imported");
+    expect(await store.importStandup(G, { ...old, done: "Again" }, false)).toBe("exists");
+    expect(await store.importStandup(G, { ...old, done: "Replaced" }, true)).toBe("replaced");
+    const [kept] = await store.standups(G, "2026-12-30", "2026-12-30");
+    expect(kept).toMatchObject({ done: "Replaced", editedAt: null });
+    expect(new Date(kept?.postedAt ?? "").toISOString()).toBe("2026-12-30T01:30:00.000Z");
+    const imported = {
+      id: "6f1c2b9a-1d2e-5f00-8a00-000000000001",
+      owner: 31,
+      date: "2026-12-30",
+      author: 41,
+      kind: "reply" as const,
+      text: "From before",
+      on: null,
+      replyTo: null,
+      createdAt: "2026-12-30T03:00:00Z",
+    };
+    expect(await store.importResponse(G, imported)).toBe(true);
+    expect(await store.importResponse(G, imported)).toBe(false);
+    // Not onto a standup that isn't there.
+    expect(
+      await store.importResponse(G, { ...imported, id: crypto.randomUUID(), date: "2026-10-01" }),
+    ).toBe(false);
     // Each person's first standup day here (#321).
     expect((await store.firstStandups(G)).get(31)).toBe(day < "2026-11-24" ? day : "2026-11-24");
     const r = { owner: 31, date: day, author: 41, text: "", on: null };

@@ -229,6 +229,42 @@ the days before; from then on everyone counts, including someone who has never p
 `standup_history` agent tool reads it to give advice on a sprint. Health shows it as
 **Standups this sprint**.
 
+**Importing standups** (#322). A team moving to OpenRituals can bring its standups along:
+`POST /api/v1/standups/import` (Maintainers and Owners) takes each standup for one of the team's
+people on its own day and time (`postedAt`, for lateness), with its text, RAG, sprint, and
+optionally replies and reactions. Nothing is notified, pushed, posted to chat or commented on
+tickets. A standup already there for that person and day is left alone (or replaced, with
+`"existing": "replace"`), and its imported replies and reactions are added either way; give
+replies a `key` (and `replyTo`, `on` refer to keys) so importing again adds nothing twice.
+`"dryRun": true` reports what would happen and changes nothing. The import is in the audit log.
+
+```json
+{
+  "standups": [
+    {
+      "person": "sam",
+      "date": "2026-11-16",
+      "postedAt": "2026-11-16T09:55:00+08:00",
+      "milestone": "gid://gitlab/Milestone/4",
+      "done": "Set up the load test",
+      "next": "Run the compatibility checks",
+      "blockers": "",
+      "rag": "green",
+      "replies": [
+        {
+          "key": "c1",
+          "author": "jordan",
+          "text": "Share the findings when ready?"
+        },
+        { "key": "c2", "author": "sam", "text": "Will do", "replyTo": "c1" }
+      ],
+      "reactions": [{ "author": "jordan", "emoji": "👍" }]
+    }
+  ],
+  "dryRun": true
+}
+```
+
 Each post can also, if the person ticks it, go to the team's chat (a Slack-compatible
 incoming webhook that only leads can see or set, posted through the same private-address
 guard as calendar fetches) and become a comment on the picked tickets. Comments need the
