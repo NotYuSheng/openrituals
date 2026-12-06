@@ -71,7 +71,13 @@ import {
   stored,
   teamHolidays,
 } from "./routes.js";
-import type { ImportedStandup, ReportChange, Roster, StoredAhead } from "./store.js";
+import type {
+  ImportedMessage,
+  ImportedStandup,
+  ReportChange,
+  Roster,
+  StoredAhead,
+} from "./store.js";
 
 const today = z.iso.date().optional().meta({
   description: "Today in your time zone. Defaults to the server's UTC date",
@@ -1090,6 +1096,8 @@ export function registerStandupRoutes(
               (a, b) => a.date.localeCompare(b.date) || a.gitlabUserId - b.gitlabUserId,
             ),
             responses,
+            // The team conversation in the range too (#323).
+            messages: await stored(availability.store.teamMessages(team.group.id, { from, to })),
           }),
         },
         200,
@@ -1128,10 +1136,12 @@ export function registerStandupRoutes(
         skipped: [],
         replies: 0,
         reactions: 0,
+        messages: 0,
         left: 0,
         unknownPeople: [],
       };
       const dates = body.standups.map((s) => s.date).sort();
+      if (!dates.length) dates.push("9999-12-31");
       const [first = "", last = ""] = [dates[0], dates.at(-1)];
       // What's there already: standups, replies by ID, reactions by who, what and on what.
       const [haveStandups, haveResponses] = await Promise.all([
@@ -1242,17 +1252,85 @@ export function registerStandupRoutes(
           result.reactions++;
         }
       }
+      // Team conversation messages (#323): each with a stable ID from its key; one already
+      // there is left, and an answer to an answer answers the first.
+      const haveMessage = new Set(
+        body.messages.length
+          ? (await stored(availability.store.teamMessages(team.group.id, {}))).map((m) => m.id)
+          : [],
+      );
+      const messageId = (key: string) => stableId(`${team.group.id}:message:${key}`);
+      // Whatever order they come in: each message's first in its thread, from the keys.
+      const byKey = new Map(body.messages.map((m) => [m.key, m]));
+      const rootKey = (key: string) => {
+        let k = key;
+        const seenKeys = new Set<string>();
+        for (;;) {
+          const up = byKey.get(k)?.replyTo;
+          if (!up || seenKeys.has(up) || !byKey.has(up)) return k;
+          seenKeys.add(k);
+          k = up;
+        }
+      };
+      // The firsts of threads before their answers, so what an answer answers is there.
+      const ordered = [...body.messages].sort(
+        (a, b) => Number(rootKey(a.key) !== a.key) - Number(rootKey(b.key) !== b.key),
+      );
+      const messages: ImportedMessage[] = [];
+      const planned = new Set<string>();
+      for (const m of ordered) {
+        const id = messageId(m.key);
+        const author = who(m.author);
+        const top = rootKey(m.key);
+        const root = top !== m.key ? byKey.get(top) : undefined;
+        if (!author) {
+          result.left++;
+          continue;
+        }
+        // An answer is in the sprint of what it answers, as a posted one is.
+        const milestone = root ? root.milestone : m.milestone;
+        const rootId = root ? messageId(root.key) : null;
+        if (haveMessage.has(id)) continue;
+        haveMessage.add(id);
+        const reactions = m.reactions.flatMap((x) => {
+          const by = who(x.author);
+          if (!by) {
+            result.left++;
+            return [];
+          }
+          return [
+            { author: by.gitlabUserId, emoji: x.emoji, createdAt: x.createdAt ?? m.createdAt },
+          ];
+        });
+        messages.push({
+          id,
+          author: author.gitlabUserId,
+          milestone,
+          text: m.text,
+          // Kept only when what it answers is (or will be) there.
+          replyTo: rootId && (haveMessage.has(rootId) || planned.has(rootId)) ? rootId : null,
+          createdAt: m.createdAt,
+          reactions,
+        });
+        planned.add(id);
+      }
       // All or nothing: a failure partway leaves nothing half done.
       const written = body.dryRun
-        ? { standups: outcomes, responses: responses.map(() => true) }
+        ? {
+            standups: outcomes,
+            responses: responses.map(() => true),
+            messages: messages.map(() => true),
+          }
         : await stored(
             availability.store.importBatch(
               team.group.id,
               standups,
               responses,
               body.existing === "replace",
+              messages,
             ),
           );
+      result.messages = written.messages.filter(Boolean).length;
       written.standups.forEach((o, i) => {
         const st = standups[i] as ImportedStandup;
         if (o === "imported") result.imported++;
@@ -1275,7 +1353,7 @@ export function registerStandupRoutes(
       result.unknownPeople = [...unknown];
       c.set(
         "auditDetail",
-        `${body.dryRun ? "dry run: " : ""}imported ${result.imported}, replaced ${result.replaced}, skipped ${result.skipped.length}, ${result.replies} replies, ${result.reactions} reactions`,
+        `${body.dryRun ? "dry run: " : ""}imported ${result.imported}, replaced ${result.replaced}, skipped ${result.skipped.length}, ${result.replies} replies, ${result.reactions} reactions, ${result.messages} messages`,
       );
       return c.json(result, 200);
     } catch (err) {

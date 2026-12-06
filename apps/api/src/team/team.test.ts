@@ -2353,6 +2353,166 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
   });
 
+  it("keeps a team conversation: messages, answers, mentions, reactions (#323)", async () => {
+    const { as, store } = await setup();
+    const q = "?group=my-team";
+    const M = "gid://gitlab/Milestone/1";
+    const post = (who: Who, body: object) =>
+      as(who).send("POST", `/api/v1/team-conversation/messages${q}`, body);
+    const list = async (milestone?: string) =>
+      (
+        await (
+          await as("sam").get(
+            `/api/v1/team-conversation${q}${milestone ? `&milestone=${encodeURIComponent(milestone)}` : ""}`,
+          )
+        ).json()
+      ).messages as {
+        id: string;
+        text: string;
+        replyTo: string | null;
+        reactions: { emoji: string; authors: number[] }[];
+      }[];
+    // Jordan writes to the team, mentioning Sam.
+    const first = await post("jordan", { text: "Retros by Thursday, @sam", milestone: M });
+    expect(first.status).toBe(201);
+    const note = await first.json();
+    expect(note).toMatchObject({ author: 4, milestone: M, replyTo: null });
+    const samNotes = await store.notifications(3, 10);
+    expect(samNotes).toMatchObject([{ kind: "team_mention", message: note.id }]);
+    // Sam answers; Alex answers Sam's answer: both under Jordan's note, and each author told.
+    const answer = await (await post("sam", { text: "On it", replyTo: note.id })).json();
+    expect(answer).toMatchObject({ replyTo: note.id, milestone: M });
+    const deeper = await (await post("alex", { text: "Me too", replyTo: answer.id })).json();
+    expect(deeper.replyTo).toBe(note.id);
+    expect((await store.notifications(4, 10)).map((n) => n.kind)).toEqual(["team_reply"]);
+    expect((await store.notifications(3, 10)).map((n) => n.kind)).toEqual([
+      "team_reply",
+      "team_mention",
+    ]);
+    expect((await list(M)).map((m) => m.text)).toEqual([
+      "Retros by Thursday, @sam",
+      "On it",
+      "Me too",
+    ]);
+    expect(await list("gid://gitlab/Milestone/99")).toEqual([]);
+    // Only its author edits; an edit tells only who it newly mentions.
+    const path = `/api/v1/team-conversation/messages/${note.id}${q}`;
+    expect((await as("sam").send("PATCH", path, { text: "x" })).status).toBe(403);
+    expect(
+      (await as("jordan").send("PATCH", path, { text: "Retros by Thursday, @sam @alex" })).status,
+    ).toBe(200);
+    expect((await store.notifications(2, 10)).map((n) => n.kind)).toEqual(["team_mention"]);
+    expect(await store.notifications(3, 10)).toHaveLength(2);
+    // Reactions: the team's emoji only, once each, taken back.
+    const react = (who: Who, emoji: string, on = true) =>
+      as(who).send("PUT", `/api/v1/team-conversation/messages/${note.id}/reactions${q}`, {
+        emoji,
+        on,
+      });
+    expect((await react("sam", "👍")).status).toBe(200);
+    expect((await react("sam", "👍")).status).toBe(200);
+    expect((await react("sam", "🦄")).status).toBe(400);
+    expect((await list(M))[0]?.reactions).toEqual([{ emoji: "👍", authors: [3] }]);
+    await react("sam", "👍", false);
+    expect((await list(M))[0]?.reactions).toEqual([]);
+    // The history reads it back with the standups.
+    const day = note.createdAt.slice(0, 10);
+    const history = await (
+      await as("jordan").get(
+        `/api/v1/standups/history${q}&from=${day}&to=${day}&today=${day}&entries=true`,
+      )
+    ).json();
+    expect(history.messages.map((m: { text: string }) => m.text)).toContain("On it");
+    // Delete: yours, or anyone's as a lead; answers stay, answering the team.
+    const answerPath = `/api/v1/team-conversation/messages/${answer.id}${q}`;
+    expect((await as("alex").send("DELETE", answerPath)).status).toBe(403);
+    expect((await as("jordan").send("DELETE", path)).status).toBe(204);
+    const left = await list(M);
+    expect(left.map((m) => m.text)).toEqual(["On it", "Me too"]);
+    expect(left.every((m) => m.replyTo === null)).toBe(true);
+    // Its notifications went with it.
+    expect((await store.notifications(3, 10)).map((n) => n.kind)).toEqual(["team_reply"]);
+    // Imported, back-dated, telling nobody, and only once.
+    const imp = {
+      messages: [
+        {
+          key: "mid",
+          author: "jordan",
+          text: "Mid-sprint check, @sam",
+          createdAt: "2026-11-29T08:05:00Z",
+          milestone: M,
+          reactions: [{ author: "alex", emoji: "👍" }],
+        },
+        {
+          key: "ans",
+          author: "sam",
+          text: "Thanks",
+          createdAt: "2026-11-30T01:00:00Z",
+          replyTo: "mid",
+        },
+      ],
+    };
+    const before = (await store.notifications(3, 10)).length;
+    const r1 = await (await as("jordan").send("POST", `/api/v1/standups/import${q}`, imp)).json();
+    expect(r1).toMatchObject({ messages: 2 });
+    const r2 = await (await as("jordan").send("POST", `/api/v1/standups/import${q}`, imp)).json();
+    expect(r2).toMatchObject({ messages: 0 });
+    expect((await store.notifications(3, 10)).length).toBe(before);
+    const imported = (await list(M)).filter((m) => m.text.startsWith("Mid") || m.text === "Thanks");
+    expect(imported[0]?.reactions).toEqual([{ emoji: "👍", authors: [2] }]);
+    expect(imported[1]?.replyTo).toBe(imported[0]?.id);
+    // Answers before what they answer, in any order: still threaded, in its sprint; times in UTC.
+    const out = await (
+      await as("jordan").send("POST", `/api/v1/standups/import${q}`, {
+        messages: [
+          {
+            key: "a2",
+            author: "alex",
+            text: "Answer to an answer",
+            createdAt: "2026-12-01T03:00:00+08:00",
+            replyTo: "a1",
+          },
+          {
+            key: "a1",
+            author: "sam",
+            text: "First answer",
+            createdAt: "2026-12-01T02:00:00Z",
+            replyTo: "top",
+          },
+          {
+            key: "top",
+            author: "jordan",
+            text: "Top",
+            createdAt: "2026-12-01T01:00:00Z",
+            milestone: M,
+          },
+        ],
+      })
+    ).json();
+    expect(out).toMatchObject({ messages: 3 });
+    const thread = (await list(M)).filter((m) =>
+      ["Top", "First answer", "Answer to an answer"].includes(m.text),
+    );
+    const topId = thread.find((m) => m.text === "Top")?.id;
+    expect(thread.filter((m) => m.text !== "Top").every((m) => m.replyTo === topId)).toBe(true);
+    const offset = (await store.teamMessages(5, {})).find((m) => m.text === "Answer to an answer");
+    expect(offset?.createdAt).toBe("2026-11-30T19:00:00.000Z");
+    // An answer is in its message's sprint, whatever sprint is sent.
+    const elsewhere = await (
+      await post("sam", {
+        text: "Late answer",
+        replyTo: topId,
+        milestone: "gid://gitlab/Milestone/99",
+      })
+    ).json();
+    expect(elsewhere.milestone).toBe(M);
+    // A message in no sprint shows in every sprint's conversation.
+    await post("jordan", { text: "Housekeeping, any sprint" });
+    expect((await list("gid://gitlab/Milestone/99")).map((m) => m.text)).toEqual([
+      "Housekeeping, any sprint",
+    ]);
+  });
+
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
     const { as, gl } = await setup();
     const titles = async (refs: string) =>

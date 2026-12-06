@@ -31,6 +31,7 @@ import type { SprintService } from "./sprints/service.js";
 import { registerCadenceRoutes } from "./team/cadence.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
+import { registerConversationRoutes } from "./team/conversation.js";
 import {
   type DraftStore,
   draftGitLabWrites,
@@ -323,6 +324,7 @@ export function createApp(deps: AppDeps) {
     { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl, drafts },
     deps.now,
   );
+  registerConversationRoutes(app, { availability: deps.availability ?? null });
   registerDraftRoutes(
     app,
     {

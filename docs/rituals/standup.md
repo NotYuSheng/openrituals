@@ -35,6 +35,10 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 Then read the team's: **Team today** lists who's asking for help first, then who posted and who
 hasn't. Open an update to reply, react, or offer help.
 
+Something for the whole team rather than one person's update (start writing retros, a
+mid-sprint check)? Write it in the **Team conversation** on Rituals → Standup (#323). Everyone
+can answer and react; @mention someone and they're told, and whoever you answer is told too.
+
 ```{image} ../screenshots/guide-update.png
 :alt: Sam's update on its own page: the update, then Jordan's replies, offers of help and who has seen it
 ```

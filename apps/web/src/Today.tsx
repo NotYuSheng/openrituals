@@ -97,6 +97,7 @@ import {
   ticketChoices,
   unreadToShow,
 } from "./standupLayout.js";
+import { TeamConversationPanel } from "./TeamConversation.js";
 import { TeamRoster } from "./TeamRoster.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
@@ -914,6 +915,17 @@ export function TodayPage({
             availability={context.availability ?? null}
             refTeam={refTeam}
           />
+          {/* On Rituals → Standup: messages to the whole team (#323). */}
+          {!dashboard && (
+            <TeamConversationPanel
+              key={context.milestone?.id ?? "none"}
+              group={group}
+              milestone={context.milestone?.id ?? null}
+              me={feed.me.gitlabUserId}
+              lead={context.integrations?.editable ?? false}
+              refTeam={refTeam}
+            />
+          )}
         </div>
       )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're

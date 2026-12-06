@@ -187,6 +187,20 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                   >
                     {n.kind === "late" ? "Post your standup" : "See the team's standups"}
                   </a>
+                ) : n.message ? (
+                  // The team conversation, at the message (#323).
+                  <a
+                    href={pageHref("standup", n.group, { message: n.message })}
+                    className="inline-flex min-h-11 items-center text-primary underline"
+                    onClick={(e) => {
+                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+                        return;
+                      e.preventDefault();
+                      openPage("standup", n.group, { message: n.message ?? "" });
+                    }}
+                  >
+                    Open the team conversation
+                  </a>
                 ) : (
                   <UpdateLink
                     group={n.group}

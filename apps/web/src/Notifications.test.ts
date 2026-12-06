@@ -8,6 +8,7 @@ const n = (over: Partial<Notification>): Notification => ({
   group: "my-team",
   actor: { gitlabUserId: 1, name: "Alex", avatarUrl: null },
   update: { gitlabUserId: 3, username: "sam", name: "Sam", date: "2026-11-24" },
+  message: null,
   onReply: false,
   inReply: true,
   text: "",
@@ -17,6 +18,16 @@ const n = (over: Partial<Notification>): Notification => ({
 });
 
 describe("notification sentences (#173)", () => {
+  it("says what happened in the team conversation, and leads to the message (#323)", async () => {
+    const { notificationUrl } = await import("@openrituals/shared");
+    const m = n({ kind: "team_mention", message: "m1" });
+    expect(notificationSentence(m, 3)).toBe("mentioned you in the team conversation");
+    expect(notificationSentence(n({ kind: "team_reply", message: "m1" }), 3)).toBe(
+      "replied to your message in the team conversation",
+    );
+    expect(notificationUrl(m)).toBe("/rituals/standup?group=my-team&message=m1");
+  });
+
   it("says what happened, from your side", () => {
     expect(notificationSentence(n({}), 3)).toBe("replied to your update");
     expect(notificationSentence(n({ kind: "help" }), 3)).toBe("offered to help with your update");

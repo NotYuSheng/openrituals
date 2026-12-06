@@ -790,7 +790,7 @@ describe.skipIf(!url)("Postgres", () => {
       [{ ...imported, id: crypto.randomUUID(), date: "2026-12-29" }],
       false,
     );
-    expect(ok).toEqual({ standups: ["imported"], responses: [true] });
+    expect(ok).toEqual({ standups: ["imported"], responses: [true], messages: [] });
     // Not onto a standup that isn't there.
     expect(
       await store.importResponse(G, { ...imported, id: crypto.randomUUID(), date: "2026-10-01" }),
@@ -1426,6 +1426,116 @@ describe.skipIf(!url)("Postgres", () => {
       4,
     );
     expect(fifth).toMatchObject({ sendBack: [], decisions: { "my-team/core#2": "move" } });
+  });
+
+  it("keeps a team conversation: messages, answers, reactions, their notifications (#323)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const G = 923;
+    const m = await store.addTeamMessage(G, {
+      author: 4,
+      milestone: "m1",
+      text: "Retros, @sam",
+      replyTo: null,
+    });
+    expect(m).toMatchObject({
+      author: 4,
+      milestone: "m1",
+      replyTo: null,
+      reactions: [],
+      editedAt: null,
+    });
+    const id = m?.id ?? "";
+    const answer = await store.addTeamMessage(G, {
+      author: 3,
+      milestone: "m1",
+      text: "On it",
+      replyTo: id,
+    });
+    expect(answer?.replyTo).toBe(id);
+    // An import's own ID and time; the same ID again is left.
+    const fixed = {
+      author: 4,
+      milestone: null,
+      text: "Old",
+      replyTo: null,
+      id: "6f1c2b9a-1d2e-5f00-8a00-000000000099",
+      createdAt: "2026-11-29T08:05:00Z",
+    };
+    expect((await store.addTeamMessage(G, fixed))?.createdAt).toBe("2026-11-29T08:05:00.000Z");
+    expect(await store.addTeamMessage(G, fixed)).toBeNull();
+    expect(await store.reactTeamMessage(G, id, 3, "👍", true)).toBe(true);
+    expect(await store.reactTeamMessage(G, id, 3, "👍", true)).toBe(false);
+    expect(await store.reactTeamMessage(G, id, 2, "👍", true)).toBe(true);
+    expect((await store.teamMessage(G, id))?.reactions).toEqual([{ emoji: "👍", authors: [3, 2] }]);
+    expect(await store.reactTeamMessage(G, id, 2, "👍", false)).toBe(true);
+    // A sprint's, and those in no sprint ("Old").
+    expect((await store.teamMessages(G, { milestone: "m1" })).map((x) => x.text)).toEqual([
+      "Old",
+      "Retros, @sam",
+      "On it",
+    ]);
+    expect(
+      (await store.teamMessages(G, { from: "2026-11-29", to: "2026-11-29" })).map((x) => x.text),
+    ).toEqual(["Old"]);
+    // Dates in UTC, whatever the session's time zone: 01:00 in Singapore on the 30th is the 29th.
+    await store.addTeamMessage(G, {
+      author: 4,
+      milestone: null,
+      text: "Offset",
+      replyTo: null,
+      createdAt: "2026-11-30T01:00:00+08:00",
+    });
+    await sql.begin(async (tx) => {
+      await tx`set local time zone 'Asia/Singapore'`;
+      const local = new PgAvailabilityStore(tx as unknown as typeof sql);
+      expect(
+        (await local.teamMessages(G, { from: "2026-11-29", to: "2026-11-29" })).map((x) => x.text),
+      ).toEqual(["Old", "Offset"]);
+    });
+    expect((await store.editTeamMessage(G, id, "Retros, @sam @alex"))?.editedAt).not.toBeNull();
+    // Not another team's.
+    expect(await store.teamMessage(G + 1, id)).toBeNull();
+    // A notification about it goes when it does; its answers stay, answering the team.
+    const base = {
+      groupId: G,
+      groupPath: "conv",
+      recipient: 3,
+      kind: "team_mention" as const,
+      actor: { gitlabUserId: 4, name: "Jordan" },
+      owner: { gitlabUserId: 4, username: "jordan", name: "Jordan" },
+      date: "2026-12-01",
+      responseId: null,
+      onReply: false,
+      text: "Retros",
+    };
+    expect(await store.addNotifications([{ ...base, messageId: id }])).toHaveLength(1);
+    // Twice about one message: once. Another message by them that day: told again.
+    expect(await store.addNotifications([{ ...base, messageId: id }])).toHaveLength(0);
+    expect(await store.addNotifications([{ ...base, messageId: answer?.id ?? "" }])).toHaveLength(
+      1,
+    );
+    expect((await store.notifications(3, 10)).map((n) => n.message).sort()).toEqual(
+      [answer?.id, id].sort(),
+    );
+    expect(await store.deleteTeamMessage(G, id)).toBe(true);
+    expect((await store.notifications(3, 10)).map((n) => n.message)).toEqual([answer?.id]);
+    expect((await store.teamMessage(G, answer?.id ?? ""))?.replyTo).toBeNull();
+    // A batch import writes messages with their reactions, all or nothing.
+    const batch = await store.importBatch(G, [], [], false, [
+      {
+        id: "6f1c2b9a-1d2e-5f00-8a00-000000000100",
+        author: 4,
+        milestone: "m1",
+        text: "Imported",
+        replyTo: null,
+        createdAt: "2026-11-30T01:00:00Z",
+        reactions: [{ author: 2, emoji: "👍", createdAt: "2026-11-30T02:00:00Z" }],
+      },
+    ]);
+    expect(batch.messages).toEqual([true]);
+    expect((await store.teamMessage(G, "6f1c2b9a-1d2e-5f00-8a00-000000000100"))?.reactions).toEqual(
+      [{ emoji: "👍", authors: [2] }],
+    );
   });
 
   it("stores push subscriptions per browser and team", async () => {

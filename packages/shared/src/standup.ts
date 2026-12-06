@@ -723,6 +723,12 @@ export const StandupHistorySchema = z
       .array(z.lazy(() => StandupResponseSchema))
       .optional()
       .meta({ description: "With `entries=true`: replies and reactions on them, oldest first" }),
+    messages: z
+      .array(z.lazy(() => TeamMessageSchema))
+      .optional()
+      .meta({
+        description: "With `entries=true`: the team conversation in the range (#323), oldest first",
+      }),
   })
   .meta({ id: "StandupHistory" });
 export type StandupHistory = z.infer<typeof StandupHistorySchema>;
@@ -944,10 +950,34 @@ export const StandupImportItemSchema = z
   .meta({ id: "StandupImportItem" });
 export type StandupImportItem = z.infer<typeof StandupImportItemSchema>;
 
+/** Longest team conversation message (#323), in characters. */
+export const TEAM_MESSAGE_MAX = 10000;
+
+/** A team conversation message to import (#323), with what it answers and its reactions. */
+export const TeamMessageImportSchema = z
+  .object({
+    key: importKey.meta({
+      description: "Your own name for it, unique in the import: importing again adds nothing twice",
+    }),
+    author: importUser,
+    text: z.string().trim().min(1).max(TEAM_MESSAGE_MAX),
+    createdAt: z.iso.datetime({ offset: true }),
+    milestone: z.string().min(1).max(200).nullable().default(null),
+    replyTo: importKey.optional().meta({ description: "The `key` of the message it answers" }),
+    reactions: z
+      .array(StandupImportReactionSchema.omit({ on: true }))
+      .max(100)
+      .default([]),
+  })
+  .meta({ id: "TeamMessageImport" });
+
 export const StandupImportSchema = z
   .object({
     // At most this many a request; send more in several (each is all or nothing).
-    standups: z.array(StandupImportItemSchema).min(1).max(500),
+    standups: z.array(StandupImportItemSchema).max(500).default([]),
+    messages: z.array(TeamMessageImportSchema).max(500).default([]).meta({
+      description: "Messages to the whole team (#323), for the team conversation",
+    }),
     existing: z.enum(["skip", "replace"]).default("skip").meta({
       description:
         "A standup already there for the same person and day: left alone (default), or replaced (its text, RAG and time; its replies stay)",
@@ -955,6 +985,23 @@ export const StandupImportSchema = z
     dryRun: z.boolean().default(false).meta({
       description: "Say what would happen, and change nothing",
     }),
+  })
+  .refine((b) => b.standups.length + b.messages.length > 0, "Nothing to import")
+  .superRefine((b, ctx) => {
+    const keys = b.messages.map((m) => m.key);
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({ code: "custom", message: "Each message key once", path: ["messages"] });
+    }
+    const known = new Set(keys);
+    b.messages.forEach((m, i) => {
+      if (m.replyTo && !known.has(m.replyTo)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `No message with key ${m.replyTo}`,
+          path: ["messages", i, "replyTo"],
+        });
+      }
+    });
   })
   .meta({ id: "StandupImport" });
 export type StandupImport = z.infer<typeof StandupImportSchema>;
@@ -981,6 +1028,9 @@ export const StandupImportResultSchema = z
       .number()
       .int()
       .meta({ description: "Reactions added, not counting ones already there" }),
+    messages: z.number().int().default(0).meta({
+      description: "Team conversation messages added (#323), not counting ones already there",
+    }),
     left: z.number().int().meta({
       description:
         "Replies and reactions left out: by someone not in the team, or on a reply that was left out",
@@ -991,3 +1041,76 @@ export const StandupImportResultSchema = z
   })
   .meta({ id: "StandupImportResult" });
 export type StandupImportResult = z.infer<typeof StandupImportResultSchema>;
+
+// ---------- Team conversation (#323) ----------
+
+export const TeamMessageSchema = z
+  .object({
+    id: z.string(),
+    author: z.number().int().meta({ description: "Who wrote it (GitLab user ID)" }),
+    milestone: z.string().nullable().meta({ description: "The sprint it was written in" }),
+    text: z.string().meta({ description: "Markdown" }),
+    replyTo: z.string().nullable().meta({
+      description:
+        "The message it answers; null for one to the team. The message may since have been deleted",
+    }),
+    reactions: z
+      .array(z.object({ emoji: z.string(), authors: z.array(z.number().int()) }))
+      .meta({ description: "Emoji reactions, each with who reacted" }),
+    createdAt: z.iso.datetime({ offset: true }),
+    editedAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .meta({ id: "TeamMessage" });
+export type TeamMessage = z.infer<typeof TeamMessageSchema>;
+
+export const TeamConversationSchema = z
+  .object({
+    group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
+    milestone: z
+      .string()
+      .nullable()
+      .meta({ description: "The sprint asked for; null for every message" }),
+    messages: z.array(TeamMessageSchema).meta({ description: "Oldest first" }),
+    people: z
+      .array(
+        z.object({
+          gitlabUserId: z.number().int(),
+          username: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+        }),
+      )
+      .meta({ description: "Everyone who wrote or reacted, for names and pictures" }),
+    reactions: z.array(z.string()).meta({ description: "The team's reaction emoji" }),
+  })
+  .meta({ id: "TeamConversation" });
+export type TeamConversation = z.infer<typeof TeamConversationSchema>;
+
+export const TeamMessageInputSchema = z
+  .object({
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(TEAM_MESSAGE_MAX)
+      .meta({ description: "Markdown; @username mentions notify" }),
+    milestone: z.string().min(1).max(200).nullable().default(null).meta({
+      description: "The sprint it's written in",
+    }),
+    replyTo: z.uuid().toLowerCase().nullable().default(null).meta({
+      description: "The message it answers (one level: an answer to an answer answers the first)",
+    }),
+  })
+  .meta({ id: "TeamMessageInput" });
+export type TeamMessageInput = z.infer<typeof TeamMessageInputSchema>;
+
+export const TeamMessageEditSchema = z
+  .object({ text: z.string().trim().min(1).max(TEAM_MESSAGE_MAX) })
+  .meta({ id: "TeamMessageEdit" });
+
+export const TeamReactionInputSchema = z
+  .object({
+    emoji: z.string().trim().min(1).max(32).refine(isOneEmoji, "One emoji"),
+    on: z.boolean().default(true).meta({ description: "True to react, false to take it back" }),
+  })
+  .meta({ id: "TeamReactionInput" });
