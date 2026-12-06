@@ -2861,7 +2861,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       ref: "my-team/core#1",
       why: "1 of 2 criteria not ticked",
     });
-    // A card in the sprint's retro: done by itself, without a tick.
+    // A card in the sprint's retro: listed, but ticked by hand when there's no more (#351).
     const retro = (
       await (
         await as("jordan").send("POST", "/api/v1/retros?group=my-team", {
@@ -2874,10 +2874,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     });
     await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?group=my-team`, {
       column: "keep",
-      text: "Pairing on the parser",
+      text: "**What:** Pairing on the [parser](https://example.com/p)\nSo what: fewer bugs",
     });
     const notes = await item("sam", "retro-notes");
-    expect(notes).toMatchObject({ done: true, ticked: false, check: { state: "done" } });
+    expect(notes).toMatchObject({ done: false, ticked: false, check: { state: "info" } });
+    expect(notes?.check?.summary).toContain("1 card");
+    expect(notes?.check?.items).toEqual([
+      { ref: "Keep", title: "What: Pairing on the parser", url: "", why: "" },
+    ]);
     // Leads' items need the next sprint; without one, they're ticked by hand.
     expect((await item("jordan", "goal-draft"))?.check).toBeNull();
     // A tick answers with the checklist as the next read gives it: ticked, and still checked.

@@ -1350,8 +1350,9 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
         : "text-muted-foreground";
   const first = check.items.slice(0, 4);
   const rest = check.items.slice(4);
-  const ticket = (t: (typeof check.items)[number]) => (
-    <li key={`${t.ref}-${t.why}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+  const ticket = (t: (typeof check.items)[number], i: number) => (
+    // Several can share a ref and why (two of your retro cards in Change, #351).
+    <li key={`${t.ref}-${t.why}-${i}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
       {t.url ? (
         <a
           href={t.url}
