@@ -12,13 +12,16 @@ import {
   type RetroAction,
   type RetroCard,
   RetroChangeSchema,
+  type RetroFact,
   RetroListSchema,
   type RetroPhase,
   RetroStateSchema,
   type RetroTimer,
   readTeamSettings,
-  sprintFacts,
+  STATUS_NAMES,
+  sprintFactDetails,
   sprintHealth,
+  ticketStatus,
   timerAfter,
   VOTES_EACH,
 } from "@openrituals/shared";
@@ -366,7 +369,7 @@ export function registerRetroRoutes(
             ),
           )
         : [];
-    const facts =
+    const factDetails: RetroFact[] =
       r.phase === "write"
         ? await remember(`facts:${r.id}`, async () => {
             try {
@@ -379,7 +382,12 @@ export function registerRetroRoutes(
               const { settings } = readTeamSettings(
                 await stored(d.availability.store.getSettings(team.group.id)),
               );
-              return sprintFacts({ ...sprintHealth(input, settings), hoursPerDay: 8 });
+              // Each fact with the tickets behind it (#284).
+              return sprintFactDetails(
+                { ...sprintHealth(input, settings), hoursPerDay: 8 },
+                input.sprint.items,
+                (i) => STATUS_NAMES[ticketStatus(i, settings.statusLabels).status],
+              );
             } catch {
               return []; // Facts are a help, not a must.
             }
@@ -404,7 +412,8 @@ export function registerRetroRoutes(
       votesLeft: VOTES_EACH - used,
       actions: actions.map((a) => present(a)),
       lastActions,
-      facts,
+      facts: factDetails.map((f) => f.text),
+      factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       people: counted ? team.members.map((m) => ({ username: m.username, name: m.name })) : [],

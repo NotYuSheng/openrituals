@@ -31,7 +31,10 @@ or stop it; its length can be changed while it runs, keeping the time already us
 2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards show their author
    unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
    during a retro), and others' cards stay hidden until voting, so nobody is
-   swayed by what's already there. Facts from the sprint's health can be added as cards.
+   swayed by what's already there. **From this sprint's data** lists facts from the sprint's tickets
+   with the tickets behind each (the unfinished ones, those furthest from their estimate, those
+   behind each Health warning); **Start a card** opens one in the column you pick, as What (the
+   fact) / So what / Now what, for you to finish.
 3. **Vote.** Each person has three votes for the cards that matter most. Meanwhile the lead
    groups cards that say the same thing.
 4. **Actions.** Turn the top cards into actions, each with an owner and a due date. A lead can

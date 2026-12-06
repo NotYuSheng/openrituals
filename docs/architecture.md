@@ -469,8 +469,7 @@ your own and count votes), but returned only as below. A lead can untick "Hide a
 from that moment carry their author's name (each card records whether it was written while
 names were shown), and ticking it again hides every name. Turning names on never reveals a
 card written anonymously. Others' cards stay hidden until voting, and vote totals (three
-each) until voting ends. Leads group cards; facts from the sprint's health can be added as
-cards. Actions have an owner and a due date, which leads can change until the action is
+each) until voting ends. Leads group cards; facts from the sprint's data, each with the tickets behind it (#284: unfinished, furthest from their estimate, behind each Health reason), start a card framed What / So what / Now what for its writer to finish. Actions have an owner and a due date, which leads can change until the action is
 approved; approved actions become GitLab issues (assignee and due date set) in one of the
 group's projects (needs the `api` scope).
 

@@ -405,6 +405,57 @@ describe("sprintFacts", () => {
   });
 });
 
+describe("sprintFactDetails (#284)", () => {
+  it("lists the tickets behind each fact, and starts a What / So what / Now what card", async () => {
+    const { sprintFactDetails, factCard } = await import("./retro.js");
+    const H = 3600;
+    const t = (iid: number, over: Record<string, unknown> = {}) => ({
+      ref: `my-team/core#${iid}`,
+      title: `Ticket ${iid}`,
+      webUrl: `http://gitlab/core/-/issues/${iid}`,
+      state: "open" as "open" | "closed",
+      timeEstimate: 0,
+      timeSpent: 0,
+      labels: [] as string[],
+      ...over,
+    });
+    const items = [
+      t(1, { state: "closed", timeEstimate: 16 * H, timeSpent: 16 * H }),
+      t(2, { timeEstimate: 24 * H, timeSpent: 4 * H, labels: ["doing"] }),
+      t(3, { state: "closed", timeEstimate: 8 * H, timeSpent: 20 * H }),
+      t(4),
+    ];
+    const facts = sprintFactDetails(
+      {
+        totals: { items: 4, openItems: 2, estimate: 48 * H, spent: 40 * H },
+        team: { reasons: [{ message: "1 ticket past its due date", refs: ["my-team/core#2"] }] },
+        hoursPerDay: 8,
+      },
+      items,
+      (i) =>
+        i.state === "closed" ? "Done" : i.labels.includes("doing") ? "In progress" : "Not started",
+    );
+    expect(facts.map((f) => [f.text, f.tickets.map((x) => `${x.ref} ${x.note}`)])).toEqual([
+      [
+        "2 of 4 tickets finished",
+        ["my-team/core#2 not finished: in progress", "my-team/core#4 not finished: not started"],
+      ],
+      [
+        "6 days estimated, 5 days logged",
+        // Furthest from their estimate first; one logged as estimated isn't listed.
+        [
+          "my-team/core#2 3 days estimated, 0.5 days logged",
+          "my-team/core#3 1 day estimated, 2.5 days logged",
+        ],
+      ],
+      ["1 ticket past its due date", ["my-team/core#2 In progress"]],
+    ]);
+    expect(factCard(facts[0] as never, (r) => r.split("/").at(-1) ?? r)).toBe(
+      "What: 2 of 4 tickets finished (core#2, core#4)\nSo what: \nNow what: ",
+    );
+  });
+});
+
 describe("reading saved settings with a dependency (#183)", () => {
   it("keeps a deadline whose time zone was saved after it, when another value is bad", () => {
     const { settings, dropped } = readTeamSettings({
