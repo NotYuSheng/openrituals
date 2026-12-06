@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SprintItem } from "./sprints.js";
 
 /**
  * Retro board (#27). Phases run in order; cards are anonymous unless the lead shows authors
@@ -98,6 +99,28 @@ export const RetroSchema = z
   .meta({ id: "Retro" });
 export type Retro = z.infer<typeof RetroSchema>;
 
+/** A ticket behind a sprint fact (#284). */
+export const RetroFactTicketSchema = z
+  .object({
+    ref: z.string(),
+    title: z.string(),
+    url: z.string(),
+    note: z.string().meta({ description: "What about it, e.g. its status or estimate and time" }),
+  })
+  .meta({ id: "RetroFactTicket" });
+
+/** A fact from the sprint's data, with the tickets behind it (#284). */
+export const RetroFactSchema = z
+  .object({
+    text: z.string(),
+    tickets: z.array(RetroFactTicketSchema),
+    more: z.number().int().default(0).meta({
+      description: "Tickets behind it that aren't listed (only so many are)",
+    }),
+  })
+  .meta({ id: "RetroFact" });
+export type RetroFact = z.infer<typeof RetroFactSchema>;
+
 export const RetroStateSchema = z
   .object({
     retro: RetroSchema,
@@ -109,7 +132,12 @@ export const RetroStateSchema = z
     lastActions: z.array(RetroActionSchema).meta({
       description: "Approved actions from the team's previous retro, with their issue's state now",
     }),
-    facts: z.array(z.string()).meta({ description: "Suggested cards from the sprint's data" }),
+    facts: z.array(z.string()).meta({
+      description: "Suggested cards from the sprint's data (the same as factDetails' texts)",
+    }),
+    factDetails: z.array(RetroFactSchema).default([]).meta({
+      description: "Each fact with the tickets behind it (#284)",
+    }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
@@ -201,14 +229,113 @@ export function sprintFacts(h: {
   team: { reasons: readonly { message: string }[] };
   hoursPerDay: number;
 }): string[] {
+  return sprintFactDetails(h, [], (i) => i.state).map((f) => f.text);
+}
+
+/** At most this many tickets are listed under a fact. */
+const FACT_TICKETS = 8;
+
+/**
+ * The sprint's facts with the tickets behind each (#284): the unfinished tickets; those whose
+ * logged time is furthest from their estimate; and the tickets behind each Health reason.
+ * `status` names a ticket's status (from the team's labels).
+ */
+export function sprintFactDetails(
+  h: {
+    totals: { items: number; openItems: number; estimate: number; spent: number };
+    team: { reasons: readonly { message: string; refs?: readonly string[] }[] };
+    hoursPerDay: number;
+  },
+  items: readonly Pick<
+    SprintItem,
+    "ref" | "title" | "webUrl" | "state" | "timeEstimate" | "timeSpent" | "labels"
+  >[],
+  status: (i: Pick<SprintItem, "state" | "labels">) => string,
+): RetroFact[] {
   const days = (s: number) => Math.round((s / (h.hoursPerDay * 3600)) * 10) / 10;
+  const dayText = (s: number) => `${days(s)} ${days(s) === 1 ? "day" : "days"}`;
+  const ticket = (i: (typeof items)[number], note: string) => ({
+    ref: i.ref,
+    title: i.title,
+    url: i.webUrl,
+    note,
+  });
+  const listed = (all: ReturnType<typeof ticket>[]) => ({
+    tickets: all.slice(0, FACT_TICKETS),
+    more: Math.max(0, all.length - FACT_TICKETS),
+  });
   const done = h.totals.items - h.totals.openItems;
-  const facts = [`${done} of ${h.totals.items} tickets finished`];
+  const facts: RetroFact[] = [
+    {
+      text: `${done} of ${h.totals.items} tickets finished`,
+      ...listed(
+        items
+          .filter((i) => i.state === "open")
+          .map((i) => ticket(i, `not finished: ${status(i).toLowerCase()}`)),
+      ),
+    },
+  ];
   if (h.totals.estimate) {
-    facts.push(`${days(h.totals.estimate)} days estimated, ${days(h.totals.spent)} days logged`);
+    facts.push({
+      text: `${days(h.totals.estimate)} days estimated, ${days(h.totals.spent)} days logged`,
+      // Furthest from their estimate first, either way; time logged with no estimate counts too.
+      ...listed(
+        items
+          .filter((i) => i.timeSpent !== i.timeEstimate)
+          .sort(
+            (a, b) =>
+              Math.abs(b.timeEstimate - b.timeSpent) - Math.abs(a.timeEstimate - a.timeSpent),
+          )
+          .map((i) =>
+            ticket(
+              i,
+              i.timeEstimate
+                ? `${dayText(i.timeEstimate)} estimated, ${dayText(i.timeSpent)} logged`
+                : `no estimate, ${dayText(i.timeSpent)} logged`,
+            ),
+          ),
+      ),
+    });
   }
-  for (const r of h.team.reasons) facts.push(r.message);
+  const byRef = new Map(items.map((i) => [i.ref, i]));
+  for (const r of h.team.reasons) {
+    facts.push({
+      text: r.message,
+      ...listed(
+        (r.refs ?? [])
+          .map((ref) => byRef.get(ref))
+          .filter((i): i is (typeof items)[number] => Boolean(i))
+          .map((i) => ticket(i, status(i))),
+      ),
+    });
+  }
   return facts;
+}
+
+/** A card's longest text, as the API takes it. */
+const CARD_MAX = 500;
+
+/**
+ * A card started from a fact (#284): What is the fact and its tickets ("and N more" when not all
+ * are listed); So what and Now what are the person's. Kept within a card's 500 characters by
+ * listing fewer tickets.
+ */
+export function factCard(
+  fact: Pick<RetroFact, "text" | "tickets"> & { more?: number },
+  shortRef: (ref: string) => string = (r) => r,
+): string {
+  const refs = fact.tickets.map((t) => shortRef(t.ref));
+  const card = (n: number) => {
+    const left = refs.length - n + (fact.more ?? 0);
+    const list = [...refs.slice(0, n), ...(left > 0 ? [`and ${left} more`] : [])];
+    const what = list.length ? `${fact.text} (${list.join(", ")})` : fact.text;
+    return `What: ${what}\nSo what: \nNow what: `;
+  };
+  for (let n = refs.length; n > 0; n--) {
+    const text = card(n);
+    if (text.length <= CARD_MAX) return text;
+  }
+  return card(0).slice(0, CARD_MAX);
 }
 
 /** A retro timer as stored (#281): running (endsAt), paused (pausedLeft), or none. */

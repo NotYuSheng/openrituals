@@ -1,6 +1,7 @@
 import {
   type AssistStatus,
   COLUMN_NAMES,
+  factCard,
   type Milestone,
   MilestonesResponseSchema,
   PHASE_NAMES,
@@ -11,10 +12,12 @@ import {
   type RetroCardRefine,
   RetroCardRefineSchema,
   type RetroColumn,
+  type RetroFact,
   RetroListSchema,
   type RetroPhase,
   type RetroState,
   RetroStateSchema,
+  shortRef,
 } from "@openrituals/shared";
 import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -359,7 +362,14 @@ function LastActions({ s }: { s: RetroState }) {
 }
 
 function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
-  const [factColumn, setFactColumn] = useState<RetroColumn>("change");
+  // A card started from a fact (#284), handed to its column's form.
+  const [seeds, setSeeds] = useState<Partial<Record<RetroColumn, { text: string; n: number }>>>({});
+  const startCard = (column: RetroColumn, text: string) =>
+    setSeeds((x) => ({ ...x, [column]: { text, n: (x[column]?.n ?? 0) + 1 } }));
+  // Older APIs give only the texts.
+  const facts: RetroFact[] = s.factDetails.length
+    ? s.factDetails
+    : s.facts.map((text) => ({ text, tickets: [], more: 0 }));
   const assist = useAssist(group);
   return (
     <>
@@ -388,8 +398,14 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
               column={col}
               group={group}
               assist={assist}
-              onAdd={(text) =>
-                act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
+              seed={seeds[col]}
+              onAdd={(text, fact) =>
+                act("POST", "/cards", {
+                  column: col,
+                  text,
+                  named: !s.retro.hideAuthors,
+                  ...(fact && { fact: true }),
+                })
               }
             />
             <ul className="mt-2 grid gap-2">
@@ -411,46 +427,32 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
           </section>
         ))}
       </div>
-      {s.facts.length > 0 && (
+      {facts.length > 0 && (
         <section
           className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
           aria-labelledby="facts-h"
         >
           <h4 id="facts-h">From this sprint's data</h4>
-          <label className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
-            <span>Add to</span>
-            <select
-              value={factColumn}
-              onChange={(e) => setFactColumn(e.target.value as RetroColumn)}
-            >
-              {RETRO_COLUMNS.map((c) => (
-                <option key={c} value={c}>
-                  {COLUMN_NAMES[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <ul className="flex flex-col">
-            {s.facts.map((f) => (
-              <li
-                key={f}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-muted py-1 text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
-              >
-                <span>{f}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    act("POST", "/cards", {
-                      column: factColumn,
-                      text: f,
-                      fact: true,
-                      named: !s.retro.hideAuthors,
-                    })
-                  }
-                >
-                  Add as a card
-                </button>
-              </li>
+          <p className="text-sm text-muted-foreground">
+            Facts from {s.retro.milestone.title}'s tickets in GitLab, with the tickets behind each.
+            Start a card from one: it opens in the column you pick with <strong>What</strong> filled
+            in, for you to add <strong>So what</strong> (what it meant) and{" "}
+            <strong>Now what</strong> (what to do next).
+          </p>
+          <ul className="flex flex-col divide-y divide-border">
+            {facts.map((f, i) => (
+              <FactRow
+                key={f.text}
+                fact={f}
+                index={i}
+                group={group}
+                onStart={(column) =>
+                  startCard(
+                    column,
+                    factCard(f, (r) => shortRef(r, group)),
+                  )
+                }
+              />
             ))}
           </ul>
         </section>
@@ -463,16 +465,55 @@ function NewCard({
   column,
   group,
   assist,
+  seed,
   onAdd,
 }: {
   column: RetroColumn;
   group: string;
+  /** Text to start from (a fact's card, #284); a new `n` puts it in the box and focuses it. */
+  seed?: { text: string; n: number } | undefined;
   /** The team's assistance: Refine shows when it's on for retros (#277). */
   assist: AssistStatus | null;
-  onAdd: (text: string) => Promise<boolean>;
+  /** `fact`: added as started from a fact, with nothing of the person's own written in. */
+  onAdd: (text: string, fact: boolean) => Promise<boolean>;
 }) {
   const id = useId();
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Where the cursor goes once a seed's text is in the box: ready to write So what.
+  const caret = useRef<number | null>(null);
+  // The text a fact started, to tell a card left as it was from one the person wrote in.
+  const seeded = useRef<string | null>(null);
+  const placeCaret = () => {
+    const el = box.current;
+    if (caret.current === null || !el) return;
+    const at = caret.current;
+    caret.current = null;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus();
+    el.setSelectionRange(at, at);
+  };
+  useEffect(() => {
+    if (!seed) return;
+    // Never lose a draft without asking: one point per card, so it replaces rather than adds.
+    if (
+      text.trim() &&
+      text !== seed.text &&
+      !window.confirm("Replace what you've written in this column's box with a card from the fact?")
+    ) {
+      return;
+    }
+    startOver();
+    seeded.current = seed.text;
+    const at = seed.text.indexOf("So what: ");
+    caret.current = at >= 0 ? at + 9 : seed.text.length;
+    // The same text again: nothing re-renders, so focus now.
+    if (text === seed.text) placeCaret();
+    else setText(seed.text);
+  }, [seed?.n]);
+  useEffect(() => {
+    if (box.current?.value === text) placeCaret();
+  }, [text]);
   const [refined, setRefined] = useState<RetroCardRefine | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -510,7 +551,9 @@ function NewCard({
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          if (await onAdd(text.trim())) {
+          const unchanged = seeded.current !== null && text.trim() === seeded.current.trim();
+          if (await onAdd(text.trim(), unchanged)) {
+            seeded.current = null;
             setText("");
             startOver();
           }
@@ -521,7 +564,8 @@ function NewCard({
         </label>
         <textarea
           id={id}
-          rows={2}
+          ref={box}
+          rows={text.includes("\n") ? 4 : 2}
           maxLength={500}
           value={text}
           onChange={(e) => {
@@ -602,7 +646,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
           </label>
           <textarea
             id={`edit-${card.id}`}
-            rows={2}
+            rows={text.includes("\n") ? 4 : 2}
             maxLength={500}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -611,7 +655,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
         </form>
       ) : (
         <>
-          <span>{card.text}</span>
+          <span className="whitespace-pre-line">{card.text}</span>
           {card.fact && (
             <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
               fact
@@ -654,7 +698,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
-                  <span>{head.text}</span>
+                  <span className="whitespace-pre-line">{head.text}</span>
                   {head.fact && (
                     <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
                       fact
@@ -666,7 +710,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   {children.length > 0 && (
                     <ul className="mt-1.5 list-disc pl-4 text-[13px] text-muted-foreground">
                       {children.map((c) => (
-                        <li key={c.id}>
+                        <li key={c.id} className="whitespace-pre-line">
                           {c.text}
                           {c.author && (
                             <span className="mt-1 block text-xs text-muted-foreground">
@@ -991,5 +1035,67 @@ function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
       </span>
       <span className="text-xs font-normal text-muted-foreground">{COLUMN_LOOK[col].hint}</span>
     </h4>
+  );
+}
+
+/** A fact from the sprint's data (#284): what it says, the tickets behind it, and a card from it. */
+function FactRow({
+  fact,
+  index,
+  group,
+  onStart,
+}: {
+  fact: RetroFact;
+  index: number;
+  group: string;
+  onStart: (column: RetroColumn) => void;
+}) {
+  const id = useId();
+  const [column, setColumn] = useState<RetroColumn>("change");
+  return (
+    <li className="flex flex-col gap-1.5 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">{fact.text}</span>
+        <span className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2">
+          <label htmlFor={id} className="sr-only">
+            Column for a card about fact {index + 1}
+          </label>
+          <select id={id} value={column} onChange={(e) => setColumn(e.target.value as RetroColumn)}>
+            {RETRO_COLUMNS.map((c) => (
+              <option key={c} value={c}>
+                {COLUMN_NAMES[c]}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => onStart(column)}>
+            Start a card<span className="sr-only">: {fact.text}</span>
+          </button>
+        </span>
+      </div>
+      {fact.tickets.length > 0 && (
+        <ul className="flex flex-col gap-0.5 pl-3">
+          {fact.tickets.map((t) => (
+            <li key={t.ref} className="flex flex-wrap items-baseline gap-x-2">
+              <a
+                href={t.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex min-h-11 items-center font-mono text-xs text-primary"
+              >
+                {shortRef(t.ref, group)}
+                <span className="sr-only"> (opens GitLab in a new tab)</span>
+              </a>
+              <span className="min-w-0 flex-1 text-ink-2">{t.title}</span>
+              <span className="text-xs text-muted-foreground">{t.note}</span>
+            </li>
+          ))}
+          {fact.more > 0 && (
+            <li className="text-xs text-muted-foreground">
+              and {fact.more} more {fact.more === 1 ? "ticket" : "tickets"}
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
   );
 }

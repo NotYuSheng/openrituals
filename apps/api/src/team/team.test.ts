@@ -5064,6 +5064,12 @@ describe("retro API", () => {
     await phase(as, retro.id, "write");
     const view = await get(as, "sam", retro.id);
     expect(view.facts[0]).toBe("0 of 3 tickets finished");
+    // With the tickets behind it (#284).
+    expect(
+      (
+        view as unknown as { factDetails: { tickets: { ref: string }[] }[] }
+      ).factDetails[0]?.tickets.map((t) => t.ref),
+    ).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);
     await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?${G}`, {
       phase: "write",
       timerMinutes: 5,

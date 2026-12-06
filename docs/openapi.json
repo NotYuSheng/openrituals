@@ -6504,7 +6504,15 @@
             "items": {
               "type": "string"
             },
-            "description": "Suggested cards from the sprint's data"
+            "description": "Suggested cards from the sprint's data (the same as factDetails' texts)"
+          },
+          "factDetails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetroFact"
+            },
+            "default": [],
+            "description": "Each fact with the tickets behind it (#284)"
           },
           "writers": {
             "type": "integer",
@@ -6691,6 +6699,53 @@
           "dueDate",
           "status",
           "issue"
+        ]
+      },
+      "RetroFact": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetroFactTicket"
+            }
+          },
+          "more": {
+            "type": "integer",
+            "default": 0,
+            "description": "Tickets behind it that aren't listed (only so many are)"
+          }
+        },
+        "required": [
+          "text",
+          "tickets"
+        ]
+      },
+      "RetroFactTicket": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "description": "What about it, e.g. its status or estimate and time"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "url",
+          "note"
         ]
       },
       "RetroChange": {
