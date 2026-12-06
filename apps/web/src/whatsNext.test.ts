@@ -98,3 +98,37 @@ describe("what's next (#305)", () => {
     expect(moved(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
   });
 });
+
+describe("what's next for stakeholders (#307)", () => {
+  it("lists the goal, the order with sizes, the line, and asks what matters", async () => {
+    const { nextSummary } = await import("./whatsNext.js");
+    const row = (ref: string, days: number, fits: boolean, ready = false) => ({
+      ref,
+      title: `T ${ref}`,
+      webUrl: "",
+      days,
+      estimated: days > 0,
+      ready,
+      total: 0,
+      fits,
+    });
+    const text = nextSummary({
+      next: "Sprint 3",
+      productGoal: "Imports customers can trust",
+      rows: [
+        row("my-team/core#1", 4, true, true),
+        row("my-team/core#2", 0, true),
+        row("my-team/core#3", 6, false),
+      ],
+      capacity: 8,
+      shortRef: (r) => r.split("/").at(-1) ?? r,
+    });
+    expect(text).toContain("## What's next: Sprint 3");
+    expect(text).toContain("Product goal: Imports customers can trust");
+    expect(text).toContain("About 8 days of work fit Sprint 3");
+    expect(text).toContain("1. core#1 T my-team/core#1 (4 d, ready)");
+    expect(text).toContain("2. core#2 T my-team/core#2 (no estimate)");
+    expect(text.indexOf("doesn't fit")).toBeLessThan(text.indexOf("3. core#3"));
+    expect(text).toContain("What matters most to you?");
+  });
+});

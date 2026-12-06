@@ -3078,6 +3078,14 @@
             "maxItems": 15,
             "default": [],
             "description": "The part's steps, in order (#235)"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "team",
+              "stakeholders"
+            ],
+            "description": "Who it's for (#307): the team only, or the team and stakeholders; left out, the review is for both and the rest for the team"
           }
         },
         "required": [

@@ -2,6 +2,8 @@ import {
   type AgendaItem,
   type AgendaStep,
   ApplyResultSchema,
+  AUDIENCE_NAMES,
+  audienceOf,
   DECISION_NAMES,
   DECISIONS,
   type Decision,
@@ -292,7 +294,7 @@ export function SessionSection({
           {s && (
             <span className="text-ink-2">
               {part === "review"
-                ? "What was delivered against the goal, what slipped, and what happens to each ticket. Open to stakeholders."
+                ? `What was delivered against the goal, what slipped, what happens to each ticket, and what's next. For ${AUDIENCE_NAMES[audienceOf(s.agenda.find((a) => a.id === "review") ?? { id: "review" })].toLowerCase()}.`
                 : part === "refine"
                   ? "The tickets proposed for the next sprint, checked for what makes them ready, before the session."
                   : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
@@ -621,9 +623,20 @@ function Agenda({
             const inner = (
               <>
                 <AgendaNumber n={i + 1} state={state} />
-                <span className="flex-1">
+                <span className="flex flex-1 flex-wrap items-baseline gap-x-2">
                   {a.title}
                   {state === "past" && <span className="sr-only"> (done)</span>}
+                  {/* Who it's for (#307): when to bring stakeholders in, or ask them to leave. */}
+                  <span
+                    className={cn(
+                      "rounded px-1.5 py-0.5 text-[11px] font-medium",
+                      audienceOf(a) === "stakeholders"
+                        ? "bg-accent text-accent-foreground"
+                        : "bg-muted text-ink-2",
+                    )}
+                  >
+                    {AUDIENCE_NAMES[audienceOf(a)]}
+                  </span>
                 </span>
                 <span className="text-xs text-muted-foreground tabular-nums">{a.minutes} min</span>
               </>
@@ -720,6 +733,26 @@ function Agenda({
                   )
                 }
               />
+              <Label className="sr-only" htmlFor={`ag-a-${a.id}`}>
+                Who item {i + 1} is for
+              </Label>
+              <select
+                id={`ag-a-${a.id}`}
+                className={SELECT}
+                value={audienceOf(a)}
+                onChange={(e) =>
+                  setDraft(
+                    draft.map((x) =>
+                      x.id === a.id
+                        ? { ...x, audience: e.target.value as "team" | "stakeholders" }
+                        : x,
+                    ),
+                  )
+                }
+              >
+                <option value="team">{AUDIENCE_NAMES.team}</option>
+                <option value="stakeholders">{AUDIENCE_NAMES.stakeholders}</option>
+              </select>
               <Button variant="ghost" onClick={() => setDraft(draft.filter((x) => x.id !== a.id))}>
                 Remove<span className="sr-only"> {a.title}</span>
               </Button>

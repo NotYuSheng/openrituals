@@ -632,3 +632,17 @@ describe("whether a team is set up (#299)", () => {
     expect(done({ setup: { done: true } })).toBe(true);
   });
 });
+
+describe("who an agenda part is for (#307)", () => {
+  it("is as set, else the review for team and stakeholders, the rest the team", async () => {
+    const { audienceOf, DEFAULT_AGENDA } = await import("./session.js");
+    expect(DEFAULT_AGENDA.map((a) => audienceOf(a))).toEqual([
+      "stakeholders",
+      "team",
+      "team",
+      "team",
+    ]);
+    expect(audienceOf({ id: "plan", audience: "stakeholders" })).toBe("stakeholders");
+    expect(audienceOf({ id: "review", audience: "team" })).toBe("team");
+  });
+});
