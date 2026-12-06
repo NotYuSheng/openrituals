@@ -6270,7 +6270,9 @@ describe("sprint session API", () => {
   });
 
   it("refines the issues sorted into the backlog too, when the team sorts (#339)", async () => {
-    const { as, backlog } = await setup();
+    const { as, backlog, gl } = await setup();
+    // As GitLab has it, for the write's own check of the one ticket.
+    gl.state.issueFields[11] = { labels: ["status::In Refinement"] };
     backlog.push({
       ...backlog[0],
       workItemId: "gid://gitlab/WorkItem/11",
@@ -6289,6 +6291,16 @@ describe("sprint session API", () => {
     });
     const sorted = (await refs()).find((t) => t.ref === "my-team/core#11");
     expect(sorted).toMatchObject({ inBacklog: true, proposed: false });
+    // Moved to Blocked in Planning (it keeps the backlog label): not offered to refine.
+    backlog.push({
+      ...backlog[0],
+      workItemId: "gid://gitlab/WorkItem/12",
+      ref: "my-team/core#12",
+      iid: 12,
+      title: "Parked",
+      labels: ["status::In Refinement", "status::Blocked"],
+    } as never);
+    expect((await refs()).some((t) => t.ref === "my-team/core#12")).toBe(false);
     // It can be marked ready like the rest.
     const ready = await as("jordan").send("POST", R.replace("/refinement?", "/refinement/ready?"), {
       ref: "my-team/core#11",

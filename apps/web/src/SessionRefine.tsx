@@ -178,6 +178,7 @@ export function RefinePanel({
               Only the first 50 proposed are checked; refine the rest in GitLab.
             </p>
           )}
+          {r.backlogNote && <p className="text-sm text-muted-foreground">{r.backlogNote}</p>}
           {r.lead && !present && !r.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}

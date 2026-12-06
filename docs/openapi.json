@@ -5417,6 +5417,14 @@
             "type": "boolean",
             "description": "More proposed tickets than are checked (50)"
           },
+          "backlogNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "About the backlog's issues (#339), when they're not all here: more than are checked, or the backlog couldn't be read"
+          },
           "readyLabel": {
             "type": "string",
             "description": "The label marking a ticket ready adds"
@@ -5485,7 +5493,6 @@
           },
           "inBacklog": {
             "type": "boolean",
-            "default": false,
             "description": "In the backlog to refine (#339): carries the team's backlog label (#335)"
           },
           "ready": {
@@ -5536,6 +5543,7 @@
           "estimate",
           "proposed",
           "flagged",
+          "inBacklog",
           "ready",
           "checks",
           "missing"

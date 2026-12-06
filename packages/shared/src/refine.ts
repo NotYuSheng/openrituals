@@ -193,7 +193,7 @@ export const RefineTicketSchema = z
     estimate: z.number().int().meta({ description: "Seconds" }),
     proposed: z.boolean().meta({ description: "Proposed for the next sprint" }),
     flagged: z.boolean().meta({ description: "Flagged in the review (#236)" }),
-    inBacklog: z.boolean().default(false).meta({
+    inBacklog: z.boolean().meta({
       description: "In the backlog to refine (#339): carries the team's backlog label (#335)",
     }),
     ready: z.boolean().meta({ description: "Carries one of the team's Ready labels" }),
@@ -223,6 +223,10 @@ export const RefinementSchema = z
       .array(z.string())
       .meta({ description: "Tickets that couldn't be read from GitLab, so aren't checked" }),
     truncated: z.boolean().meta({ description: "More proposed tickets than are checked (50)" }),
+    backlogNote: z.string().nullable().default(null).meta({
+      description:
+        "About the backlog's issues (#339), when they're not all here: more than are checked, or the backlog couldn't be read",
+    }),
     readyLabel: z.string().meta({ description: "The label marking a ticket ready adds" }),
     lead: z.boolean(),
     canWrite: z.boolean(),

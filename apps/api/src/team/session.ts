@@ -14,6 +14,7 @@ import {
   isWaiting,
   type Milestone,
   parseFullRef,
+  placeOf,
   ReadyInputSchema,
   type ReadySettings,
   type Refinement,
@@ -29,6 +30,7 @@ import {
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
+  type SortLabels,
   type SprintItem,
   type StatusLabels,
   sessionSummary,
@@ -48,7 +50,7 @@ import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
 import { settingsOf } from "./health.js";
-import { ownMilestone } from "./planning.js";
+import { ownMilestone, sortLabelsOf } from "./planning.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 import { SessionStartedError } from "./store.js";
@@ -622,8 +624,18 @@ export function registerSessionRoutes(
     );
   }
 
-  /** What refinement looks at, in order: proposed (the next sprint's plan or milestone), then flagged. */
-  async function refineRefs(d: Ready, session: Session, team: Team, m: Milestone) {
+  /**
+   * What refinement looks at, in order: proposed (the next sprint's plan or milestone), then
+   * flagged, then (when the team sorts, #339) the backlog's issues. A write checks its one ticket
+   * instead of reading the whole backlog (`withBacklog` false).
+   */
+  async function refineRefs(
+    d: Ready,
+    session: Session,
+    team: Team,
+    m: Milestone,
+    { withBacklog = true } = {},
+  ) {
     const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
     const flagged = new Set(saved?.review?.flags ?? []);
     const next = await nextSprint(d, session, team, m);
@@ -642,16 +654,32 @@ export function registerSessionRoutes(
     }
     // The cap is on the proposed ones: what the review flagged is always looked at.
     const shownProposed = proposed.slice(0, REFINE_CAP);
-    // When the team sorts (#335), the issues it put in the backlog are there to refine (#339).
-    const { planning } = await settingsOf(d.availability, team);
-    const label = planning.backlogLabel?.toLowerCase();
-    const inBacklog = label
-      ? (await d.sprints.backlog(session, team.group.path)).items
-          .filter((i) => i.state === "open" && i.labels.some((l) => l.toLowerCase() === label))
+    // When the team sorts (#335), the issues it put in the backlog are there to refine (#339):
+    // placed in the backlog as Planning places them (not blocked), in a steady order.
+    const settings = await settingsOf(d.availability, team);
+    const sortLabels = sortLabelsOf(settings);
+    const readyLabels = settings.session.ready.labels;
+    let inBacklog: string[] = [];
+    let backlogNote: string | null = null;
+    if (sortLabels && withBacklog) {
+      try {
+        const read = await d.sprints.backlog(session, team.group.path);
+        const all = read.items
+          .filter((i) => i.state === "open" && toRefine(i.labels, sortLabels, readyLabels))
           .map((i) => i.ref)
           .filter((ref) => !shownProposed.includes(ref) && !flagged.has(ref))
-          .slice(0, REFINE_CAP)
-      : [];
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        inBacklog = all.slice(0, REFINE_CAP);
+        if (all.length > REFINE_CAP || read.truncated) {
+          backlogNote = `Only the first ${REFINE_CAP} of the backlog's issues are checked; refine the rest in GitLab.`;
+        }
+      } catch (err) {
+        // Proposed and flagged tickets are still refined; the backlog's are said to be missing.
+        console.warn("Refinement couldn't read the backlog:", String(err));
+        backlogNote =
+          "The backlog couldn't be read from GitLab just now, so its issues aren't here.";
+      }
+    }
     const refs = [...new Set([...shownProposed, ...flagged, ...inBacklog])];
     return {
       next,
@@ -659,6 +687,9 @@ export function registerSessionRoutes(
       proposed: new Set(shownProposed),
       flagged,
       backlog: new Set(inBacklog),
+      backlogNote,
+      sortLabels,
+      readyLabels,
       refs,
       truncated: proposed.length > REFINE_CAP,
     };
@@ -673,6 +704,7 @@ export function registerSessionRoutes(
     assignees?: { username: string; name: string; avatar_url?: string | null }[];
     time_stats?: { time_estimate?: number; total_time_spent?: number };
     issue_type?: string;
+    milestone?: { id: number } | null;
   };
 
   /** A ticket as GitLab has it now, or null when it can't be read. */
@@ -696,7 +728,7 @@ export function registerSessionRoutes(
     proposed: boolean,
     flagged: boolean,
     ready: ReadySettings,
-    inBacklog = false,
+    inBacklog: boolean,
   ): RefineTicket => {
     const labels = g.labels ?? [];
     const estimate = g.time_stats?.time_estimate ?? 0;
@@ -728,12 +760,8 @@ export function registerSessionRoutes(
     me: Member,
     m: Milestone,
   ): Promise<Refinement> {
-    const { next, order, proposed, flagged, backlog, refs, truncated } = await refineRefs(
-      d,
-      session,
-      team,
-      m,
-    );
+    const { next, order, proposed, flagged, backlog, backlogNote, refs, truncated } =
+      await refineRefs(d, session, team, m);
     const settings = await settingsOf(d.availability, team);
     const ready = settings.session.ready;
     const checked = refs;
@@ -783,6 +811,7 @@ export function registerSessionRoutes(
       tickets,
       unread,
       truncated,
+      backlogNote,
       readyLabel: ready.labels[0] ?? "ready",
       lead: me.lead,
       canWrite: canWrite(session),
@@ -813,9 +842,26 @@ export function registerSessionRoutes(
   ) {
     const ctx = await asLead(session, q.group, q.milestone, true, kind);
     if (!ctx || !deps.gitlab) return null;
-    // Only what refinement shows (the capped proposed ones, and the flagged).
-    const { refs, proposed, flagged, backlog } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
-    if (!refs.includes(ref)) {
+    // Only what refinement shows: the capped proposed ones, the flagged, and the backlog's.
+    const { refs, proposed, flagged, sortLabels, readyLabels } = await refineRefs(
+      ctx.d,
+      session,
+      ctx.team,
+      ctx.m,
+      { withBacklog: false },
+    );
+    // Not proposed or flagged: one of the backlog's (#339), checked by reading just that ticket.
+    let inBacklog = false;
+    if (!refs.includes(ref) && sortLabels) {
+      const g = await readIssue(session, ref);
+      inBacklog = Boolean(
+        g &&
+          g.state === "opened" &&
+          !g.milestone &&
+          toRefine(g.labels ?? [], sortLabels, readyLabels),
+      );
+    }
+    if (!refs.includes(ref) && !inBacklog) {
       throw new Refusal(
         400,
         "invalid_request",
@@ -828,7 +874,9 @@ export function registerSessionRoutes(
       t: ticketPath(ref),
       proposed: proposed.has(ref),
       flagged: flagged.has(ref),
-      inBacklog: backlog.has(ref),
+      inBacklog,
+      sortLabels,
+      readyLabels,
     };
   }
 
@@ -874,7 +922,20 @@ export function registerSessionRoutes(
       // Only this ticket is read again: the rest of the list hasn't changed.
       const after = (change && (await readIssue(session, body.ref))) || now;
       return c.json(
-        refineTicket(body.ref, after, ctx.proposed, ctx.flagged, readySettings, ctx.inBacklog),
+        refineTicket(
+          body.ref,
+          after,
+          ctx.proposed,
+          ctx.flagged,
+          readySettings,
+          // As it is now: marking it ready keeps it in the backlog to refine (#339).
+          Boolean(
+            ctx.sortLabels &&
+              !ctx.proposed &&
+              !ctx.flagged &&
+              toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+          ),
+        ),
         200,
       );
     } catch (err) {
@@ -1185,4 +1246,15 @@ export function registerSessionRoutes(
       return c.json(f.body, f.status);
     }
   });
+}
+
+/**
+ * Whether one of the backlog's issues is there to refine (#339): placed in the backlog as
+ * Planning places it (not blocked or unsorted), and carrying the backlog label or a Ready one, so
+ * marking it ready keeps it here.
+ */
+function toRefine(labels: readonly string[], sort: SortLabels, ready: readonly string[]): boolean {
+  if (placeOf(labels, sort) !== "backlog") return false;
+  const mine = new Set(labels.map((l) => l.toLowerCase()));
+  return [sort.backlog, ...ready].some((l) => l && mine.has(l.toLowerCase()));
 }

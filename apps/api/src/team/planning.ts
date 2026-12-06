@@ -357,7 +357,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
 }
 
 /** What the team's labels say about sorting (#335); null when it doesn't sort. */
-function sortLabelsOf(settings: TeamSettings): SortLabels | null {
+export function sortLabelsOf(settings: TeamSettings): SortLabels | null {
   const { planning, statusLabels: status, session } = settings;
   if (!planning.backlogLabel) return null;
   return {
