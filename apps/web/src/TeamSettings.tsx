@@ -8,15 +8,21 @@ import {
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
   PREP_LINKS,
+  PREP_WHO,
+  PREP_WHO_NAMES,
   type PrepItem,
   type PrepLink,
+  type PrepWho,
   READY_CHECK_NAMES,
   READY_CHECKS,
   type ReadyCheck,
   type RitualDay,
+  ROLE_NAMES,
   STATUS_NAMES,
+  TEAM_ROLES,
   type TeamAccount,
   TeamAccountSchema,
+  type TeamRole,
   TICKET_STATUSES,
 } from "@openrituals/shared";
 import { useEffect, useState } from "react";
@@ -38,6 +44,7 @@ import {
   useDraft,
 } from "./SettingsFields.js";
 import { parseReactionSet } from "./StandupReactions.js";
+import { changed } from "./settingsLayout.js";
 
 /** Agent write modes (#128), in words for leads. */
 export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
@@ -71,6 +78,8 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
   const { draft, set, dirty, undo } = useDraft({
     timeZone: settings.standup.timeZone ?? "",
     notPeople: savedNotPeople,
+    roles: settings.members.roles as Record<string, TeamRole[]>,
+    reportersAreStakeholders: settings.members.reportersAreStakeholders,
   });
   // The group's accounts to choose from (#68); the text field stays the list, so a username
   // that isn't listed can still be typed.
@@ -103,9 +112,20 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
         onSaved(
           await patchSettings(group, {
             standup: { timeZone: draft.timeZone.trim() || null },
-            // Only when changed: it refreshes who's in the team for everyone (#132).
-            ...(draft.notPeople.trim() !== savedNotPeople && {
-              members: { notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")) },
+            // Only what changed: it refreshes who's in the team for everyone (#132, #298).
+            ...((draft.notPeople.trim() !== savedNotPeople ||
+              changed(draft.roles, settings.members.roles) ||
+              draft.reportersAreStakeholders !== settings.members.reportersAreStakeholders) && {
+              members: {
+                ...(draft.notPeople.trim() !== savedNotPeople && {
+                  notPeople: splitLabels(draft.notPeople).map((u) => u.replace(/^@/, "")),
+                }),
+                ...(changed(draft.roles, settings.members.roles) && { roles: draft.roles }),
+                ...(draft.reportersAreStakeholders !==
+                  settings.members.reportersAreStakeholders && {
+                  reportersAreStakeholders: draft.reportersAreStakeholders,
+                }),
+              },
             }),
           }),
         );
@@ -135,6 +155,81 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
             </>
           )}
         </Field>
+      </Group>
+      <Group
+        title="Roles"
+        hint="Who's asked to do what around the rituals; see the Roles guide. By default from GitLab: Maintainers and Owners are product owner and facilitator, Developers are developers, Reporters and Guests stakeholders. Stakeholders are left out of standups, capacity and the retro, and offered the review. What people may do stays GitLab's."
+      >
+        {editable && accounts === null && (
+          <p className="text-sm text-muted-foreground">Loading the group's members…</p>
+        )}
+        {accounts && (
+          <ul aria-label="People and their roles" className="flex flex-col divide-y divide-border">
+            {accounts
+              .filter((a) => !listed.has(a.username.toLowerCase()))
+              .map((a, i) => {
+                const own = draft.roles[a.username];
+                const roles = own ?? a.defaultRoles;
+                const setRoles = (next: TeamRole[] | null) => {
+                  const rest = Object.fromEntries(
+                    Object.entries(draft.roles).filter(([u]) => u !== a.username),
+                  );
+                  set({ roles: next?.length ? { ...rest, [a.username]: next } : rest });
+                };
+                return (
+                  <li key={a.username} className="flex flex-col gap-1 py-2">
+                    <span>
+                      {a.name} <span className="text-muted-foreground">@{a.username}</span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        GitLab {a.gitlabRole} · {own ? "set here" : "from GitLab"}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-x-4">
+                      {TEAM_ROLES.map((r) => {
+                        const rid = `${group}-role-${i}-${r}`;
+                        return (
+                          <span key={r} className="flex min-h-11 items-center gap-2">
+                            <Checkbox
+                              id={rid}
+                              checked={roles.includes(r)}
+                              onCheckedChange={(v) =>
+                                setRoles(
+                                  v === true
+                                    ? TEAM_ROLES.filter((x) => x === r || roles.includes(x))
+                                    : roles.filter((x) => x !== r),
+                                )
+                              }
+                            />
+                            <Label htmlFor={rid} className="font-normal">
+                              {ROLE_NAMES[r]}
+                              <span className="sr-only"> for {a.name}</span>
+                            </Label>
+                          </span>
+                        );
+                      })}
+                      {own && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-11"
+                          onClick={() => setRoles(null)}
+                        >
+                          Use GitLab's<span className="sr-only"> roles for {a.name}</span>
+                        </Button>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+          </ul>
+        )}
+        <Check
+          label="GitLab Reporters and Guests are stakeholders unless set here"
+          hint="Off: they count as developers, as before roles existed."
+          checked={draft.reportersAreStakeholders}
+          onChange={(v) => set({ reportersAreStakeholders: v })}
+        />
       </Group>
       <Group
         title="Accounts that aren't people"
@@ -753,12 +848,13 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
                     id={`${fid}-who`}
                     className={SELECT}
                     value={item.who}
-                    onChange={(e) =>
-                      setItem(i, { who: e.target.value === "leads" ? "leads" : "everyone" })
-                    }
+                    onChange={(e) => setItem(i, { who: e.target.value as PrepWho })}
                   >
-                    <option value="everyone">Everyone</option>
-                    <option value="leads">Leads only</option>
+                    {PREP_WHO.map((w) => (
+                      <option key={w} value={w}>
+                        {PREP_WHO_NAMES[w]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="col-span-2 flex flex-col gap-1 sm:col-span-1 sm:row-start-2">

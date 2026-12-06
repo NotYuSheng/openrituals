@@ -164,6 +164,17 @@ const username = z
   .min(1)
   .max(255)
   .regex(/^[\w.-]+$/, "A GitLab username");
+/** OpenRituals roles (#298): who's asked to do what. Permissions stay GitLab's. */
+export const TEAM_ROLES = ["product_owner", "facilitator", "developer", "stakeholder"] as const;
+export const TeamRoleSchema = z.enum(TEAM_ROLES).meta({ id: "TeamRole" });
+export type TeamRole = z.infer<typeof TeamRoleSchema>;
+export const ROLE_NAMES: Record<TeamRole, string> = {
+  product_owner: "Product owner",
+  facilitator: "Facilitator",
+  developer: "Developer",
+  stakeholder: "Stakeholder",
+};
+
 const membersField = {
   notPeople: z
     .array(username)
@@ -174,10 +185,53 @@ const membersField = {
         "Usernames that aren't people (integration accounts such as SonarQube or Renovate): left out of the team in OpenRituals; nothing changes in GitLab (#132)",
       example: ["sonarqube", "renovate"],
     }),
+  roles: z
+    .record(username, z.array(TeamRoleSchema).min(1).max(TEAM_ROLES.length))
+    .refine((r) => Object.keys(r).length <= 200, "At most 200 people")
+    .meta({
+      description:
+        "Roles a lead set for people, by username (#298); anyone not listed has the roles their GitLab role gives",
+      example: { sam: ["developer", "facilitator"] },
+    }),
+  reportersAreStakeholders: z.boolean().meta({
+    description:
+      "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); teams from before keep them as developers",
+  }),
 };
 export const MemberSettingsSchema = z
-  .object({ notPeople: membersField.notPeople.default([]) })
+  .object({
+    notPeople: membersField.notPeople.default([]),
+    roles: membersField.roles.default({}),
+    reportersAreStakeholders: membersField.reportersAreStakeholders.default(true),
+  })
   .meta({ id: "MemberSettings" });
+
+/** GitLab's Developer access level: Reporters and Guests are below it. */
+const DEVELOPER_ACCESS = 30;
+/** GitLab's Maintainer access level: Maintainers and Owners lead. */
+const MAINTAINER_ACCESS = 40;
+
+/**
+ * Someone's OpenRituals roles (#298): the ones a lead set for them, or else what their GitLab role
+ * gives (Maintainer and Owner: product owner and facilitator; Developer: developer; Reporter and
+ * Guest: stakeholder, or developer for a team from before #298).
+ */
+export function rolesOf(
+  m: { username: string; accessLevel: number },
+  members: Pick<MemberSettings, "roles" | "reportersAreStakeholders">,
+): { roles: TeamRole[]; from: "team" | "gitlab" } {
+  const set = Object.entries(members.roles).find(
+    ([u]) => u.toLowerCase() === m.username.toLowerCase(),
+  )?.[1];
+  if (set?.length) return { roles: TEAM_ROLES.filter((r) => set.includes(r)), from: "team" };
+  if (m.accessLevel >= MAINTAINER_ACCESS) {
+    return { roles: ["product_owner", "facilitator"], from: "gitlab" };
+  }
+  if (m.accessLevel >= DEVELOPER_ACCESS || !members.reportersAreStakeholders) {
+    return { roles: ["developer"], from: "gitlab" };
+  }
+  return { roles: ["stakeholder"], from: "gitlab" };
+}
 
 /**
  * Whether an account looks like an integration rather than a person (#68), from its username
@@ -206,6 +260,17 @@ export const TeamAccountSchema = z
     name: z.string(),
     avatarUrl: z.string().nullable(),
     notPerson: z.boolean().meta({ description: "Listed as not a person (members.notPeople)" }),
+    roles: z
+      .array(TeamRoleSchema)
+      .default([])
+      .meta({ description: "Their OpenRituals roles (#298)" }),
+    rolesFrom: z.enum(["team", "gitlab"]).default("gitlab").meta({
+      description: "Set by a lead, or from their GitLab role",
+    }),
+    gitlabRole: z.string().default("").meta({ description: "Their GitLab role, e.g. Developer" }),
+    defaultRoles: z.array(TeamRoleSchema).default([]).meta({
+      description: "The roles their GitLab role gives, when a lead hasn't set theirs",
+    }),
     looksLikeBot: z
       .boolean()
       .meta({ description: "Its username or name looks like an integration: a suggestion" }),
@@ -549,6 +614,13 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
   const dropped: string[] = [];
   const savedRag = section("rag");
   const savedLabels = section("statusLabels");
+  // Before #298, GitLab Reporters and Guests counted as the team's people: a team that has saved
+  // settings keeps them so until it chooses otherwise.
+  const savedMembers = section("members");
+  const hadSettings = Boolean(raw && typeof raw === "object" && Object.keys(raw).length > 0);
+  if (hadSettings && !("reportersAreStakeholders" in savedMembers)) {
+    savedMembers.reportersAreStakeholders = false;
+  }
   // Before #23, blocked labels were a RAG setting.
   if ("blockedLabels" in savedRag) {
     if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;
@@ -606,13 +678,7 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     savedAgents.writes = writes;
   }
   const agents = lenient(AgentSettingsSchema, DEFAULT_AGENTS, savedAgents, "agents", dropped);
-  const members = lenient(
-    MemberSettingsSchema,
-    DEFAULT_MEMBERS,
-    section("members"),
-    "members",
-    dropped,
-  );
+  const members = lenient(MemberSettingsSchema, DEFAULT_MEMBERS, savedMembers, "members", dropped);
   const standup = lenient(
     StandupSettingsSchema,
     DEFAULT_STANDUP,

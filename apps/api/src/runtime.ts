@@ -18,7 +18,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
-import { NotAMemberError, notPeopleFrom, TeamDirectory } from "./team/directory.js";
+import { membersFrom, NotAMemberError, TeamDirectory } from "./team/directory.js";
 import { MemoryDraftStore, PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, pushEndpointProblem } from "./team/push.js";
@@ -125,7 +125,7 @@ if (auth && sessions && config.gitlab.publicUrl) {
     directory: new TeamDirectory(
       client,
       Date.now,
-      notPeopleFrom({ getSettings: (g) => stored(teamStore.getSettings(g)) }),
+      membersFrom({ getSettings: (g) => stored(teamStore.getSettings(g)) }),
     ),
     store: teamStore,
     fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),

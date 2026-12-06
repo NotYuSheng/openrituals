@@ -1,4 +1,4 @@
-import { readTeamSettings } from "@openrituals/shared";
+import { type MemberSettings, readTeamSettings, rolesOf, type TeamRole } from "@openrituals/shared";
 import { z } from "zod";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -20,6 +20,9 @@ export interface Member {
   avatarUrl: string | null;
   accessLevel: number;
   lead: boolean;
+  /** OpenRituals roles (#298): set by a lead, or from the GitLab role. */
+  roles: TeamRole[];
+  rolesFrom: "team" | "gitlab";
 }
 
 export interface Team {
@@ -73,8 +76,19 @@ export class TeamDirectory {
   constructor(
     private readonly gitlab: GitLabClient,
     private readonly now: () => number = Date.now,
-    /** Usernames a team says aren't people (integration accounts, #132), by group ID. */
-    private readonly notPeople: (groupId: number) => Promise<readonly string[]> = async () => [],
+    /**
+     * A team's member settings, by group ID: who isn't a person (integration accounts, #132) and
+     * people's roles (#298).
+     */
+    private readonly memberSettings: (
+      groupId: number,
+    ) => Promise<
+      Pick<MemberSettings, "notPeople" | "roles" | "reportersAreStakeholders">
+    > = async () => ({
+      notPeople: [],
+      roles: {},
+      reportersAreStakeholders: true,
+    }),
   ) {}
 
   /** Drops what's cached for a group, e.g. after its settings change. */
@@ -105,14 +119,23 @@ export class TeamDirectory {
     if (!entry) {
       const fetched = await this.#fetch(session, groupPath);
       const generation = this.#generations.get(fetched.group.id) ?? 0;
-      const hidden = new Set((await this.notPeople(fetched.group.id)).map((u) => u.toLowerCase()));
+      const settings = await this.memberSettings(fetched.group.id);
+      const hidden = new Set(settings.notPeople.map((u) => u.toLowerCase()));
+      const everyone = fetched.members.map((m) => {
+        const r = rolesOf(m, settings);
+        return { ...m, roles: r.roles, rolesFrom: r.from };
+      });
       entry = {
         at: this.now(),
         generation,
         team: {
           ...fetched,
-          everyone: fetched.members,
-          members: fetched.members.filter((m) => !hidden.has(m.username.toLowerCase())),
+          everyone,
+          // The team's people: not integration accounts, and not stakeholders (#298), who can
+          // still sign in and read.
+          members: everyone.filter(
+            (m) => !hidden.has(m.username.toLowerCase()) && !m.roles.includes("stakeholder"),
+          ),
         },
       };
       if (this.#cache.size > 1000) this.#cache.clear();
@@ -162,6 +185,9 @@ export class TeamDirectory {
           avatarUrl: m.avatar_url ?? null,
           accessLevel: m.access_level,
           lead: m.access_level >= LEAD_ACCESS_LEVEL,
+          // Worked out with the team's settings once fetched.
+          roles: [],
+          rolesFrom: "gitlab",
         });
       }
       page = res.headers.get("x-next-page") ?? "";
@@ -190,8 +216,7 @@ export class TeamDirectory {
   }
 }
 
-/** A directory's notPeople, read from a team settings store (#132). */
-export const notPeopleFrom =
-  (store: { getSettings(groupId: number): Promise<unknown> }) =>
-  async (groupId: number): Promise<readonly string[]> =>
-    readTeamSettings(await store.getSettings(groupId)).settings.members.notPeople;
+/** A directory's member settings (#132, #298), read from a team settings store. */
+export const membersFrom =
+  (store: { getSettings(groupId: number): Promise<unknown> }) => async (groupId: number) =>
+    readTeamSettings(await store.getSettings(groupId)).settings.members;

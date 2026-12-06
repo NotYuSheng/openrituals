@@ -34,6 +34,7 @@ import {
   standupMarks,
   TeamIntegrationsChangeSchema,
   TeamIntegrationsSchema,
+  type TeamRole,
   updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
@@ -1745,6 +1746,9 @@ function teamFromRoster(roster: Roster): Team {
     ...m,
     avatarUrl: null,
     accessLevel: m.lead ? 40 : 30,
+    // The roster lists the team's people (stakeholders aren't in it): roles as GitLab gives them.
+    roles: (m.lead ? ["product_owner", "facilitator"] : ["developer"]) as TeamRole[],
+    rolesFrom: "gitlab" as const,
   }));
   return {
     group: { id: roster.groupId, path: roster.groupPath, name: roster.groupPath },

@@ -6,6 +6,7 @@ import {
   RagReportedSchema,
   RagReportSchema,
   readTeamSettings,
+  rolesOf,
   sprintHealth,
   type TeamAccount,
   TeamAccountSchema,
@@ -66,18 +67,39 @@ const reportRoute = createRoute({
   responses: { 200: json(RagReportedSchema, "Saved"), ...errors },
 });
 
-/** The group's accounts for choosing who isn't a person (#68): everyone, hidden ones too. */
+/** GitLab's name for an access level. */
+const GITLAB_ROLE: Record<number, string> = {
+  10: "Guest",
+  15: "Planner",
+  20: "Reporter",
+  30: "Developer",
+  40: "Maintainer",
+  50: "Owner",
+};
+
+/**
+ * The group's accounts (#68): everyone, hidden ones too, for choosing who isn't a person, and
+ * each one's roles (#298) as the settings in hand give them.
+ */
 function teamAccounts(team: Team, settings: TeamSettings): TeamAccount[] {
   const hidden = new Set(settings.members.notPeople.map((u) => u.toLowerCase()));
   return [...team.everyone]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((m) => ({
-      username: m.username,
-      name: m.name,
-      avatarUrl: m.avatarUrl ?? null,
-      notPerson: hidden.has(m.username.toLowerCase()),
-      looksLikeBot: looksLikeBot(m.username, m.name),
-    }));
+    .map((m) => {
+      const r = rolesOf(m, settings.members);
+      const fromGitLab = rolesOf(m, { ...settings.members, roles: {} });
+      return {
+        username: m.username,
+        name: m.name,
+        avatarUrl: m.avatarUrl ?? null,
+        notPerson: hidden.has(m.username.toLowerCase()),
+        roles: r.roles,
+        rolesFrom: r.from,
+        gitlabRole: GITLAB_ROLE[m.accessLevel] ?? `Access level ${m.accessLevel}`,
+        defaultRoles: fromGitLab.roles,
+        looksLikeBot: looksLikeBot(m.username, m.name),
+      };
+    });
 }
 
 const SettingsResponseSchema = z
