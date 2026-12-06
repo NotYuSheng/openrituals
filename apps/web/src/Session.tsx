@@ -63,6 +63,13 @@ export function scheduleText(scheduledAt: string | null, minutes: number, timeZo
   return `${day}, ${time} · ${length}`;
 }
 
+/** A page's title before its sprint loads (#293). */
+const PART_TITLE = {
+  session: "Sprint session",
+  review: "Review",
+  refine: "Refinement",
+} as const;
+
 /** Seconds as working days, one decimal: "2.5". */
 export const days = (sec: number) => `${Math.round((sec / (HOURS_PER_DAY * 3600)) * 10) / 10}`;
 
@@ -103,8 +110,17 @@ const toLocalInput = (iso: string | null) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-/** Rituals → Session (#28): review, retro, refinement and planning from one agenda. */
-export function SessionSection({ group }: { group: string }) {
+/**
+ * Rituals → Session (#28): review, retro, refinement and planning from one agenda. With `part`,
+ * one part on its own page (#293): the review (what was delivered, decisions) or refinement.
+ */
+export function SessionSection({
+  group,
+  part = null,
+}: {
+  group: string;
+  part?: "review" | "refine" | null;
+}) {
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [milestone, setMilestone] = useState("");
   const [s, setS] = useState<SessionState | null>(null);
@@ -120,7 +136,7 @@ export function SessionSection({ group }: { group: string }) {
   const g = encodeURIComponent(group);
 
   // A link can ask for a sprint (?milestone=, e.g. from a draft in the Inbox): open it.
-  const [wanted, done] = useUrlRequest("milestone", "session");
+  const [wanted, done] = useUrlRequest("milestone", part ?? "session");
   useEffect(() => {
     if (!wanted || !milestones) return;
     if (milestones.some((m) => m.id === wanted)) setMilestone(wanted);
@@ -257,16 +273,25 @@ export function SessionSection({ group }: { group: string }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h3 id="session-h" className={cn("text-[26px] font-bold", present && "text-4xl")}>
-            {s ? `${s.milestone.title} session` : "Sprint session"}
+            {s
+              ? part === "review"
+                ? `${s.milestone.title} review`
+                : part === "refine"
+                  ? `Refinement for after ${s.milestone.title}`
+                  : `${s.milestone.title} session`
+              : PART_TITLE[part ?? "session"]}
           </h3>
           {s && (
             <span className="text-ink-2">
-              {scheduleText(s.scheduledAt, agendaMinutes(s))} · review, retro, refinement and
-              planning in one sitting
+              {part === "review"
+                ? "What was delivered against the goal, what slipped, and what happens to each ticket. Open to stakeholders."
+                : part === "refine"
+                  ? "The tickets proposed for the next sprint, checked for what makes them ready, before the session."
+                  : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
             </span>
           )}
           {!present && <GuideLink ritual="session" />}
-          {!present && (
+          {!present && !part && (
             <NextRitualLine
               group={group}
               kind="session"
@@ -296,7 +321,7 @@ export function SessionSection({ group }: { group: string }) {
               ))}
             </select>
           </div>
-          {s?.lead && !present && (
+          {s?.lead && !present && !part && (
             <Button variant="outline" disabled={busy || !s.canWrite} onClick={exportIt}>
               Export notes to milestone
             </Button>
@@ -306,14 +331,43 @@ export function SessionSection({ group }: { group: string }) {
           </Button>
         </div>
       </div>
-      {s && <Header s={s} busy={busy} status={status} present={present} onChange={change} />}
+      {s && !part && (
+        <Header s={s} busy={busy} status={status} present={present} onChange={change} />
+      )}
+      {/* The session's header says how things went; a part's page says it here. */}
+      {part && (
+        <p role="status" className="text-sm text-ink-2 empty:hidden">
+          {status}
+        </p>
+      )}
       {sessionError && (
         <p role="alert" className="text-destructive">
           {sessionError}
         </p>
       )}
       {!s && !sessionError && <p>Loading the session…</p>}
-      {s && (
+      {s && part === "review" && (
+        <div className="flex min-w-0 flex-col gap-4">
+          <Delivery
+            s={s}
+            milestones={milestones}
+            busy={busy}
+            present={present}
+            onChange={change}
+            onApply={apply}
+          />
+          <ReviewPanel s={s} q={q} busy={busy} present={present} onChange={change} onPost={post} />
+        </div>
+      )}
+      {s && part === "refine" && (
+        <RefinePanel
+          q={q}
+          present={present}
+          active
+          reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
+        />
+      )}
+      {s && !part && (
         <div className="flex flex-wrap items-start gap-4">
           <Agenda s={s} busy={busy} present={present} now={now} group={group} onChange={change} />
           <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">

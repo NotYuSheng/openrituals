@@ -33,6 +33,21 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
 
 ## Running it in OpenRituals
 
+The Rituals pages are grouped by when they happen (#293), following your team's agenda:
+
+- **Every day:** Standup.
+- **Before the session:** **Get ready** (everything to do beforehand, by the part it prepares;
+  you can tick items off as soon as the next session is set), **Refinement** (the next sprint's
+  proposed tickets, checked for what makes them ready) and the **Retro**, when your agenda doesn't
+  hold them.
+- **In the session:** the session itself (agenda, timers, notes), then its parts in your agenda's
+  order: **Review** (open to stakeholders), and Retro, Refinement and **Planning** as your agenda
+  has them.
+
+Some teams hold the retro the day before (the retro on the sprint's last day, the session on the
+next sprint's first) and keep the session to review and planning, so stakeholders sit in for one
+block. Set it in Settings → Retros & sessions: the days, and the session's agenda.
+
 Open **Sprint session**. The agenda is the four parts, each with its time and its steps; start a
 part and its timer runs (showing any overrun), and its steps show beside the agenda for the lead
 to tick as the team goes. **Present mode** puts it on a shared screen. The lead sets when the

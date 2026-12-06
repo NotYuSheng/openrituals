@@ -106,3 +106,41 @@ describe("audit filters", () => {
     expect(new Date(q.get("to") ?? "").getTime()).toBe(new Date(2026, 11, 6).getTime());
   });
 });
+
+describe("ritual groups (#293)", () => {
+  it("follows the team's agenda: what's in the session, and what comes before it", async () => {
+    const { ritualGroups } = await import("./nav.js");
+    const pages = (agenda: string[] | null) => ritualGroups(agenda).map((g) => [g.name, g.pages]);
+    // Scrum's order, the default.
+    expect(pages(null)).toEqual([
+      ["Every day", ["standup"]],
+      ["Before the session", ["prep"]],
+      ["In the session", ["session", "review", "retro", "refine", "planning"]],
+    ]);
+    // The retro the day before, refinement ahead: review and planning in the session.
+    expect(pages(["review", "plan"])).toEqual([
+      ["Every day", ["standup"]],
+      ["Before the session", ["prep", "refine", "retro"]],
+      ["In the session", ["session", "review", "planning"]],
+    ]);
+    // Names like built-in object keys are parts like any other.
+    expect(pages(["constructor", "toString", "__proto__", "plan"])[2]).toEqual([
+      "In the session",
+      ["session", "planning", "review"],
+    ]);
+    // A team's own parts have no page; review and planning are always listed.
+    expect(pages(["demo", "retro"])).toEqual([
+      ["Every day", ["standup"]],
+      ["Before the session", ["prep", "refine"]],
+      ["In the session", ["session", "retro", "review", "planning"]],
+    ]);
+  });
+
+  it("opens the new pages by their addresses", async () => {
+    const { pageOf } = await import("./nav.js");
+    expect(pageOf("/rituals/prep")).toBe("prep");
+    expect(pageOf("/rituals/review")).toBe("review");
+    expect(pageOf("/rituals/refinement")).toBe("refine");
+    expect(pageOf("/rituals")).toBe("session");
+  });
+});

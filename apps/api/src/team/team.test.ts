@@ -2036,10 +2036,20 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await tick("sam", "no-such-item")).status).toBe(404);
     expect((await tick("sam", "goal-draft")).status).toBe(404);
     expect((await tick("jordan", "goal-draft")).status).toBe(200);
-    // Not before its days: the checklist for that sprint hasn't opened yet.
+    // Before it shows on Today, it can be ticked already (the Get ready page, #293).
     expect(
       (
         await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-23", {
+          milestone,
+          item: "time-off",
+          done: true,
+        })
+      ).status,
+    ).toBe(200);
+    // Not once the ritual is past: the next one is another sprint's.
+    expect(
+      (
+        await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-28", {
           milestone,
           item: "time-off",
           done: true,

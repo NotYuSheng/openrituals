@@ -10,6 +10,9 @@ export type Page =
   | "health"
   | "calendar"
   | "standup"
+  | "prep"
+  | "refine"
+  | "review"
   | "planning"
   | "retro"
   | "session"
@@ -28,6 +31,9 @@ export const PAGE_PATH: Record<Page, string> = {
   health: "/health",
   calendar: "/calendar",
   standup: "/rituals/standup",
+  prep: "/rituals/prep",
+  refine: "/rituals/refinement",
+  review: "/rituals/review",
   planning: "/rituals/planning",
   retro: "/rituals/retro",
   session: "/rituals",
@@ -45,6 +51,9 @@ export const PAGE_NAME: Record<Page, string> = {
   health: "Health",
   calendar: "Calendar",
   standup: "Standup",
+  prep: "Get ready",
+  refine: "Refinement",
+  review: "Review",
   planning: "Planning",
   retro: "Retro",
   session: "Sprint session",
@@ -58,9 +67,49 @@ export const PAGE_NAME: Record<Page, string> = {
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
   { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar"] },
-  { id: "rituals", name: "Rituals", pages: ["standup", "planning", "retro", "session"] },
+  {
+    id: "rituals",
+    name: "Rituals",
+    pages: ["standup", "prep", "refine", "retro", "session", "review", "planning"],
+  },
   { id: "team", name: "Team", pages: ["availability", "settings", "audit"] },
 ];
+
+/** A session agenda part's own page (#293); a team's own parts have none. */
+const PART_PAGE = new Map<string, Page>([
+  ["review", "review"],
+  ["retro", "retro"],
+  ["refine", "refine"],
+  ["plan", "planning"],
+]);
+
+/**
+ * The Rituals pages in groups (#293): every day; before the sprint session (getting ready, and
+ * refinement and the retro when the team's agenda doesn't hold them); and the session, then its
+ * parts in the agenda's order. Without the agenda (not loaded), Scrum's order.
+ */
+export function ritualGroups(
+  agenda: readonly string[] | null,
+): { id: string; name: string; pages: Page[] }[] {
+  const ids = agenda ?? ["review", "retro", "refine", "plan"];
+  const inSession: Page[] = [];
+  for (const id of ids) {
+    // A Map: a team's own part named "constructor" or "toString" is just another part.
+    const p = PART_PAGE.get(id);
+    if (p && !inSession.includes(p)) inSession.push(p);
+  }
+  const before: Page[] = [
+    "prep",
+    ...(["refine", "retro"] as Page[]).filter((p) => !inSession.includes(p)),
+  ];
+  // Review and planning always belong with the session, in it or not.
+  const after = (["review", "planning"] as Page[]).filter((p) => !inSession.includes(p));
+  return [
+    { id: "daily", name: "Every day", pages: ["standup"] },
+    { id: "before", name: "Before the session", pages: before },
+    { id: "session", name: "In the session", pages: ["session", ...inSession, ...after] },
+  ];
+}
 
 /** The section a page belongs to; Today belongs to none. */
 export const sectionOf = (page: Page): Section | null =>

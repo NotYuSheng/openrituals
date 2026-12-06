@@ -1,13 +1,16 @@
-import { GroupsResponseSchema, type Me } from "@openrituals/shared";
+import { GroupsResponseSchema, type Me, TeamSettingsSchema } from "@openrituals/shared";
 import {
   Bell,
   CalendarDays,
   ChartGantt,
   ChevronDown,
   ChevronsUpDown,
+  ClipboardCheck,
+  Eye,
   HeartPulse,
   Inbox,
   ListChecks,
+  ListFilter,
   LogOut,
   type LucideIcon,
   Menu,
@@ -43,7 +46,16 @@ import {
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
-import { PAGE_NAME, type Page, pageHref, SECTION_HOME, SECTIONS, sectionOf } from "./nav.js";
+import {
+  PAGE_NAME,
+  type Page,
+  pageHref,
+  ritualGroups,
+  SECTION_HOME,
+  SECTIONS,
+  SETTINGS_CHANGED,
+  sectionOf,
+} from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
 
 /**
@@ -122,6 +134,9 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   health: HeartPulse,
   calendar: CalendarDays,
   standup: MessagesSquare,
+  prep: ClipboardCheck,
+  refine: ListFilter,
+  review: Eye,
   planning: ListChecks,
   retro: StickyNote,
   session: Presentation,
@@ -164,6 +179,7 @@ function NavList({
   go,
   pending,
   unread,
+  agenda,
 }: {
   page: Page;
   group: string;
@@ -172,6 +188,8 @@ function NavList({
   pending: number;
   /** Unread notifications (#173). */
   unread: number;
+  /** The team's session agenda (part ids), for how Rituals is grouped (#293); null until known. */
+  agenda: readonly string[] | null;
 }) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
@@ -213,9 +231,26 @@ function NavList({
           >
             {s.name}
           </h2>
-          <ul aria-labelledby={`${uid}-${s.id}`} className="flex flex-col gap-0.5">
-            {s.pages.map(item)}
-          </ul>
+          {s.id === "rituals" ? (
+            // Every day, before the session, and the session in the team's order (#293).
+            ritualGroups(agenda).map((g) => (
+              <div key={g.id} className="flex flex-col gap-0.5">
+                <h3
+                  id={`${uid}-${g.id}`}
+                  className="px-3 pt-1 text-[11px] font-medium text-muted-foreground"
+                >
+                  {g.name}
+                </h3>
+                <ul aria-labelledby={`${uid}-${g.id}`} className="flex flex-col gap-0.5">
+                  {g.pages.map(item)}
+                </ul>
+              </div>
+            ))
+          ) : (
+            <ul aria-labelledby={`${uid}-${s.id}`} className="flex flex-col gap-0.5">
+              {s.pages.map(item)}
+            </ul>
+          )}
         </div>
       ))}
       <ul className="flex flex-col gap-0.5">
@@ -241,6 +276,35 @@ const Brand = ({ page, group, go }: { page: Page; group: string; go: Go }) => (
   </PageLink>
 );
 
+/** The team's session agenda part ids (#293), for how Rituals is grouped; null until known. */
+function useAgenda(group: string): string[] | null {
+  const [agenda, setAgenda] = useState<string[] | null>(null);
+  useEffect(() => {
+    // Another team: the default order until its own agenda loads (or if it doesn't).
+    setAgenda(null);
+    if (!group) return;
+    let live = true;
+    const load = () =>
+      fetch(`/api/v1/team-settings?group=${encodeURIComponent(group)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((v) => {
+          const parsed = TeamSettingsSchema.safeParse(
+            (v as { settings?: unknown } | null)?.settings,
+          );
+          if (live && parsed.success) setAgenda(parsed.data.session.agenda.map((a) => a.id));
+        })
+        .catch(() => undefined); // the default order until it loads
+    void load();
+    // A changed agenda in Settings regroups the sidebar at once.
+    window.addEventListener(SETTINGS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(SETTINGS_CHANGED, load);
+    };
+  }, [group]);
+  return agenda;
+}
+
 /**
  * Wide screens (#88): one sidebar with every page, the team, sync status and you.
  * Phones: a slim top bar with a menu button that opens the same list as a drawer.
@@ -264,6 +328,7 @@ export function Sidebar({
   pending: number;
   unread: number;
 }) {
+  const agenda = useAgenda(group);
   const [open, setOpen] = useState(false);
   // Widening past the phone layout leaves no drawer open over the sidebar.
   useEffect(() => {
@@ -282,7 +347,14 @@ export function Sidebar({
           <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          <NavList page={page} group={group} go={go} pending={pending} unread={unread} />
+          <NavList
+            page={page}
+            group={group}
+            go={go}
+            pending={pending}
+            unread={unread}
+            agenda={agenda}
+          />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <SyncStatus group={group} />
@@ -313,7 +385,14 @@ export function Sidebar({
                 className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
                 onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
               >
-                <NavList page={page} group={group} go={go} pending={pending} unread={unread} />
+                <NavList
+                  page={page}
+                  group={group}
+                  go={go}
+                  pending={pending}
+                  unread={unread}
+                  agenda={agenda}
+                />
               </nav>
               <div className="border-t border-border p-3">
                 <SyncStatus group={group} />
