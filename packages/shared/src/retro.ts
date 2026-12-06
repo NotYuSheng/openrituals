@@ -471,7 +471,7 @@ export const PHASE_GUIDE: Record<
   },
   done: {
     what: "The retro is over.",
-    why: "Its actions are GitLab issues now, and the next retro starts with them.",
+    why: "Approved actions are GitLab issues, and the next retro starts with them.",
     everyone: "Work on your actions, and close their issues when they're done.",
     lead: "Check at the next retro that each action happened.",
     minutes: null,
