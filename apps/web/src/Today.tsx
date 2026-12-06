@@ -888,6 +888,9 @@ function PrepCard({
           .map((g) => g.title),
       ),
   );
+  // Likewise the whole checklist: folded only if it was all done when the card appeared, so the
+  // last tick (or an untick) never swaps the layout under you.
+  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
   const ritual = prep.ritual;
   // No items: the checklist is off, nothing to show.
   if (!ritual || prep.items.length === 0) return null;
@@ -964,7 +967,7 @@ function PrepCard({
           // One list per part, in the checklist's order (done ones stay put, muted).
           <details
             key={g.title}
-            open={all || !foldedAtStart.has(g.title)}
+            open={allAtStart || !foldedAtStart.has(g.title)}
             className="group rounded-lg border border-border px-3 py-1"
           >
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
@@ -1032,7 +1035,7 @@ function PrepCard({
       <p className="sr-only" aria-live="polite">
         {done} of {total} done
       </p>
-      {all ? (
+      {allAtStart ? (
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-primary">
             <ChevronRight
