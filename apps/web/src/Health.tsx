@@ -107,6 +107,7 @@ const TAG: Record<RagRule, { text: string; tone: string }> = {
   blocked: { text: "Blocked", tone: "bg-warn-soft text-warn-ink" },
   unfit: { text: "Won't fit", tone: "bg-warn-soft text-warn-ink" },
   overdue: { text: "Overdue", tone: "bg-warn-soft text-warn-ink" },
+  waiting: { text: "Follow up", tone: "bg-amber-soft text-amber-ink" },
   status_conflict: { text: "Two statuses", tone: "bg-accent text-accent-foreground" },
   overloaded: { text: "Overloaded", tone: "bg-muted text-ink-2" },
 };
@@ -115,6 +116,7 @@ const ORDER = [
   "blocked",
   "unfit",
   "overdue",
+  "waiting",
   "status_conflict",
   "overloaded",
 ] as const satisfies readonly RagRule[];

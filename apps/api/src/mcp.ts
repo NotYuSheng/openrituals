@@ -47,6 +47,12 @@ export const MCP_TOOLS: ToolDef[] = [
     path: "/api/v1/prep",
     hint: "What your person should do before the next retro or sprint session, and what they've ticked.",
   },
+  {
+    name: "waiting_tickets",
+    method: "get",
+    path: "/api/v1/waiting",
+    hint: "Your person's open tickets waiting on others, with how long each has been quiet and whether to follow up.",
+  },
   { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
   { name: "my_drafts", method: "get", path: "/api/v1/drafts" },
   {

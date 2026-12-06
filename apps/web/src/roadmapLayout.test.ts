@@ -208,6 +208,7 @@ describe("filters, grouping and the tray", () => {
       in_progress: ["wip"],
       review: ["review"],
       blocked: ["on-hold"],
+      waiting: [],
       done: ["done"],
     };
     const r = buildRoadmap(

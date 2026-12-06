@@ -39,6 +39,7 @@ const BAR: Record<Status, string> = {
   in_progress: "bg-primary text-white",
   not_started: "border-[1.5px] border-dashed border-[#8a94a3] bg-card text-ink-2",
   blocked: "border border-warn bg-warn-soft text-warn-ink",
+  waiting: "border border-dotted border-amber-ink bg-amber-soft text-amber-ink",
   done: "bg-muted text-muted-foreground",
 };
 const CHIP: Record<Status, string> = {
@@ -46,6 +47,7 @@ const CHIP: Record<Status, string> = {
   in_progress: "bg-primary text-white",
   not_started: "border border-dashed border-[#8a94a3] bg-muted text-ink-2",
   blocked: "bg-warn-soft text-warn-ink",
+  waiting: "bg-amber-soft text-amber-ink",
   done: "bg-ok-soft text-ok-ink",
 };
 
@@ -420,12 +422,14 @@ export function Roadmap({
         })}
 
         <div className="relative flex flex-wrap gap-4 bg-card px-4 py-3 text-xs text-ink-2">
-          {(["in_progress", "review", "not_started", "blocked", "done"] as const).map((s) => (
-            <span key={s} className="flex items-center gap-1.5">
-              <i className={cn("inline-block h-3 w-6 rounded-sm", BAR[s])} />
-              {STATUS_LABEL[s]}
-            </span>
-          ))}
+          {(["in_progress", "review", "not_started", "blocked", "waiting", "done"] as const).map(
+            (s) => (
+              <span key={s} className="flex items-center gap-1.5">
+                <i className={cn("inline-block h-3 w-6 rounded-sm", BAR[s])} />
+                {STATUS_LABEL[s]}
+              </span>
+            ),
+          )}
           <span className="flex items-center gap-1.5">
             <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
             Past due date → today

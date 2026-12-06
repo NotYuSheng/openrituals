@@ -51,6 +51,7 @@ import type { RetroStore } from "./team/retro-store.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 import { registerSessionRoutes } from "./team/session.js";
 import { registerStandupRoutes } from "./team/standup.js";
+import { registerWaitingRoutes } from "./team/waiting.js";
 
 export interface AppDeps {
   version: string;
@@ -299,6 +300,7 @@ export function createApp(deps: AppDeps) {
     { ...teamDeps, retros: deps.retros?.store ?? null, gitlab: deps.gitlab ?? null },
     deps.now,
   );
+  registerWaitingRoutes(app, teamDeps, deps.now);
   registerRefRoutes(
     app,
     { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null },

@@ -57,6 +57,11 @@ export class SprintService {
     return this.source.backlog(session, group);
   }
 
+  /** A person's open tickets across the group, in a sprint or not (#273), read fresh. */
+  assigned(session: Session, group: string, username: string) {
+    return this.source.assigned(session, group, username);
+  }
+
   /** Tickets by reference (my-team/core#5), read fresh; missing or unreadable ones are left out. */
   workItemsByRef(session: Session, refs: readonly string[]) {
     return this.source.workItemsByRef(session, refs);

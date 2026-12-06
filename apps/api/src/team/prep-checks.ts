@@ -1,5 +1,8 @@
 import {
+  followUpDue,
+  followUpText,
   type PrepCheck,
+  quietDays,
   type SprintItem,
   type TeamSettings,
   taskList,
@@ -58,6 +61,33 @@ const left = (items: PrepCheck["items"], what: (n: number) => string, none: stri
     ? { state: "todo", summary: what(items.length), items }
     : { state: "done", summary: none, items: [] };
 
+/**
+ * Why a ticket of yours isn't up to date, or null: open past its due date; open with no status;
+ * started, estimated and no time logged. A waiting ticket (#273) is up to date whatever its dates,
+ * until it has gone quiet for the team's days: then it needs a follow-up.
+ */
+export function notUpToDate(
+  i: SprintItem,
+  day: string,
+  settings: Pick<TeamSettings, "statusLabels" | "rag" | "standup">,
+): string | null {
+  const status = ticketStatus(i, settings.statusLabels).status;
+  if (i.state === "open" && status === "waiting") {
+    const quiet = quietDays(i, day, settings.standup.timeZone);
+    return followUpDue(quiet, settings.rag.amberWaitingDays)
+      ? `waiting, ${followUpText(quiet ?? 0).replace(/^No/, "no")}`
+      : null;
+  }
+  if (i.state === "open" && i.dueDate && i.dueDate < day) {
+    return "open past its due date: done, moved or dropped?";
+  }
+  if (i.state === "open" && status === "not_started")
+    return "no status label: where does it stand?";
+  // Only work that has started can have time to log.
+  const started = i.state === "closed" || status !== "not_started";
+  return started && i.timeEstimate > 0 && i.timeSpent === 0 ? "no time logged" : null;
+}
+
 export async function prepChecks(
   deps: Deps,
   session: Session,
@@ -86,18 +116,11 @@ export async function prepChecks(
     ? ((await sprints.sprint(session, group, next.id).catch(() => null))?.data.items ?? null)
     : null;
 
-  // Tickets up to date: past due and still open; open with no status; estimated, no time logged.
+  // Tickets up to date (see `notUpToDate`).
   out["ticket-status"] = left(
     mine.flatMap((i) => {
-      const status = ticketStatus(i, settings.statusLabels).status;
-      if (i.state === "open" && i.dueDate && i.dueDate < day) {
-        return [line(i, "open past its due date: done, moved or dropped?")];
-      }
-      if (i.state === "open" && status === "not_started") {
-        return [line(i, "no status label: where does it stand?")];
-      }
-      if (i.timeEstimate > 0 && i.timeSpent === 0) return [line(i, "no time logged")];
-      return [];
+      const why = notUpToDate(i, day, settings);
+      return why ? [line(i, why)] : [];
     }),
     (n) => `${plural(n, "ticket")} to bring up to date`,
     mine.length

@@ -400,7 +400,14 @@ export function buildRoadmap(
   };
 }
 
-const STATUS_ORDER: Status[] = ["blocked", "in_progress", "review", "not_started", "done"];
+const STATUS_ORDER: Status[] = [
+  "blocked",
+  "waiting",
+  "in_progress",
+  "review",
+  "not_started",
+  "done",
+];
 
 function laneFor(
   item: SprintItem,
@@ -451,5 +458,6 @@ export const STATUS_LABEL: Record<Status, string> = {
   review: "In review",
   in_progress: "In progress",
   blocked: "Blocked",
+  waiting: "Waiting",
   not_started: "Not started",
 };

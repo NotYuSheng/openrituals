@@ -7,7 +7,8 @@ import type { SprintItem } from "./sprints.js";
  * matching more than one is flagged.
  */
 
-export const TICKET_STATUSES = ["in_progress", "review", "blocked", "done"] as const;
+/** Waiting (#273): the next step is with someone outside the team (a review, a reply, an approval). */
+export const TICKET_STATUSES = ["in_progress", "review", "blocked", "waiting", "done"] as const;
 export type MappedStatus = (typeof TICKET_STATUSES)[number];
 /** What a ticket is: a mapped status, or not started (open, no status label). */
 export type TicketStatus = MappedStatus | "not_started";
@@ -16,6 +17,7 @@ export const STATUS_NAMES: Record<TicketStatus, string> = {
   in_progress: "In progress",
   review: "Review",
   blocked: "Blocked",
+  waiting: "Waiting",
   done: "Done",
   not_started: "Not started",
 };
@@ -28,6 +30,7 @@ export const statusLabelField = {
   in_progress: labels("Labels meaning in progress (any case)"),
   review: labels("Labels meaning in review"),
   blocked: labels("Labels meaning blocked"),
+  waiting: labels("Labels meaning waiting on someone outside the team (#273)"),
   done: labels("Labels meaning done but not yet closed"),
 };
 
@@ -40,6 +43,7 @@ export const StatusLabelsSchema = z
     ]),
     review: statusLabelField.review.default(["status::review", "workflow::review", "review"]),
     blocked: statusLabelField.blocked.default(["status::blocked", "workflow::blocked", "blocked"]),
+    waiting: statusLabelField.waiting.default(["status::waiting", "workflow::waiting", "waiting"]),
     done: statusLabelField.done.default(["status::done", "workflow::done", "done"]),
   })
   // A label under two statuses would make every ticket with it a conflict nobody can fix.
@@ -73,8 +77,8 @@ export function labelledStatuses(item: Pick<SprintItem, "labels">, map: StatusLa
 
 /**
  * A ticket's status. Closed is done whatever its labels. An open ticket with more than one
- * status label is a conflict; it shows as the most urgent of them (blocked, then review, in
- * progress, done) so it isn't lost.
+ * status label is a conflict; it shows as the most urgent of them (blocked, then waiting, review,
+ * in progress, done) so it isn't lost.
  */
 export function ticketStatus(
   item: Pick<SprintItem, "labels" | "state">,
@@ -82,7 +86,7 @@ export function ticketStatus(
 ): { status: TicketStatus; conflict: MappedStatus[] } {
   if (item.state === "closed") return { status: "done", conflict: [] };
   const found = labelledStatuses(item, map);
-  const urgent: MappedStatus[] = ["blocked", "review", "in_progress", "done"];
+  const urgent: MappedStatus[] = ["blocked", "waiting", "review", "in_progress", "done"];
   const status = urgent.find((s) => found.includes(s)) ?? "not_started";
   return { status, conflict: found.length > 1 ? found : [] };
 }

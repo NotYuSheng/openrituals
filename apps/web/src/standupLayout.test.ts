@@ -462,6 +462,18 @@ describe("Today's to-do list (#189)", () => {
         "2026-11-24",
       ),
     ).toHaveLength(1);
+    // A ticket waiting on others isn't overdue (#273).
+    const waiting = { ...item("2026-11-20", "sam"), ref: "my-team/core#8" };
+    expect(overdueFor([waiting], "sam", "2026-11-24")).toHaveLength(1);
+    expect(overdueFor([waiting], "sam", "2026-11-24", new Set(["my-team/core#8"]))).toEqual([]);
+  });
+
+  it("says how long a waiting ticket has been quiet (#273)", async () => {
+    const { quietText } = await import("./standupLayout.js");
+    expect(quietText(null)).toBe("");
+    expect(quietText(0)).toBe("Changed today");
+    expect(quietText(1)).toBe("Changed yesterday");
+    expect(quietText(11)).toBe("No change in 11 days");
   });
 });
 
