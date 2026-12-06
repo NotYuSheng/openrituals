@@ -5,6 +5,8 @@ import {
   daysBetween,
   type Holiday,
   MAX_RANGE_DAYS,
+  type Milestone,
+  MilestonesResponseSchema,
   type Portion,
   type TeamMember,
   type TimeOff,
@@ -33,17 +35,20 @@ import { fetchParsed, send } from "./api.js";
 import {
   buildGrid,
   type Cell,
+  datedSprints,
   impactText,
   patternNow,
   patternSummary,
   previewImpact,
   type Row,
+  sprintOn,
   startOfWeek,
 } from "./availabilityLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
 import { openPage, pageHref, useUrlRequest } from "./nav.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
+import { openingSprint } from "./standupLayout.js";
 import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
 import { Field } from "./ui.js";
 
@@ -118,15 +123,70 @@ export function comingUp(data: AvailabilityResponse, today: string) {
 
 export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const today = localToday();
-  const [from, setFrom] = useState(() => startOfWeek(today));
-  // A link can ask for a week (?week=, e.g. from a Calendar entry): open it once (#136).
+  // By sprint (#347) when the group's milestones have dates; else, or when asked, by weeks.
+  // Kept with the group they're for, so a team switch never shows the old team's dates (review).
+  const [loaded, setLoaded] = useState<{
+    group: string;
+    list: ReturnType<typeof datedSprints<Milestone>>;
+    /** In GitLab's order (newest due first), which openingSprint's fallbacks expect. */
+    api: Milestone[];
+    failed: boolean;
+  } | null>(null);
+  const sprints = loaded?.group === group ? loaded.list : null;
+  const [mode, setMode] = useState<"sprint" | "weeks">("sprint");
+  const [sprintId, setSprintId] = useState("");
+  const [weekFrom, setWeekFrom] = useState(() => startOfWeek(today));
+  // The sprint the page opens on, as other pages choose it (review).
+  const opening = (api: Milestone[], list: { id: string }[]) =>
+    openingSprint(
+      api.filter((m) => list.some((x) => x.id === m.id)),
+      localToday(),
+    )?.id ?? "";
+  // Once per group: a date rolling over at midnight doesn't undo what the person chose (review).
+  useEffect(() => {
+    if (!group) return;
+    let live = true;
+    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
+      MilestonesResponseSchema.parse(v),
+    )
+      .then((v) => {
+        if (!live) return;
+        const list = datedSprints(v.milestones);
+        setLoaded({ group, list, api: v.milestones, failed: false });
+        setSprintId(opening(v.milestones, list));
+        setMode(list.length ? "sprint" : "weeks");
+      })
+      .catch(() => {
+        if (!live) return;
+        setLoaded({ group, list: [], api: [], failed: true });
+        setMode("weeks");
+      });
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  // A link can ask for a day (?week=, e.g. from a Calendar entry): open the sprint it falls in,
+  // or its week (#136, #347), once the sprints are known.
   const [wantedWeek, weekDone] = useUrlRequest("week", "availability");
   useEffect(() => {
-    if (!wantedWeek) return;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(wantedWeek)) setFrom(startOfWeek(wantedWeek));
+    if (!wantedWeek || sprints === null) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(wantedWeek)) {
+      const s = sprintOn(sprints, wantedWeek);
+      if (s) {
+        setMode("sprint");
+        setSprintId(s.id);
+      } else {
+        setMode("weeks");
+        setWeekFrom(startOfWeek(wantedWeek));
+      }
+    }
     weekDone();
-  }, [wantedWeek, weekDone]);
-  const to = addDays(from, WEEKS * 7 - 1);
+  }, [wantedWeek, weekDone, sprints]);
+  const sprintAt = sprints?.findIndex((x) => x.id === sprintId) ?? -1;
+  const sprint = mode === "sprint" ? (sprints?.[sprintAt] ?? null) : null;
+  const from = sprint ? sprint.startDate : weekFrom;
+  const to = sprint ? sprint.dueDate : addDays(weekFrom, WEEKS * 7 - 1);
+  const ready = sprints !== null;
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
   // "Coming up" is from today, whatever weeks the grid shows: its own window.
@@ -134,7 +194,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const seq = useRef(0);
 
   const load = useCallback(() => {
-    if (!group) return;
+    if (!group || !ready) return;
     const n = ++seq.current;
     // Keep showing the grid while reloading the same weeks (after a save), not other weeks.
     setData((d) =>
@@ -144,7 +204,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
     fetchParsed(`/api/v1/availability?${q}`, (v) => AvailabilityResponseSchema.parse(v))
       .then((value) => n === seq.current && setData({ kind: "ok", value }))
       .catch((err: Error) => n === seq.current && setData({ kind: "error", message: err.message }));
-  }, [group, from, to]);
+  }, [group, from, to, ready]);
 
   useEffect(() => {
     setData({ kind: "idle" });
@@ -170,29 +230,93 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             Team availability
           </h2>
           <span className="text-ink-2">
+            {sprint ? `${sprint.title} · ` : ""}
             {longDate(from)} – {longDate(to)} · capacity feeds Planning and Health
           </span>
         </div>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Previous week"
-            onClick={() => setFrom(addDays(from, -7))}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button variant="outline" onClick={() => setFrom(startOfWeek(today))}>
-            This week
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Next week"
-            onClick={() => setFrom(addDays(from, 7))}
-          >
-            <ChevronRight />
-          </Button>
+          {!!sprints?.length && (
+            <div role="group" aria-label="Show by" className="flex gap-1">
+              {(["sprint", "weeks"] as const).map((m) => (
+                <Button
+                  key={m}
+                  variant={mode === m ? "default" : "outline"}
+                  aria-pressed={mode === m}
+                  onClick={() => {
+                    setMode(m);
+                    // Weeks pick up where the sprint was, so the switch doesn't jump away.
+                    if (m === "weeks") setWeekFrom(startOfWeek(sprint ? from : today));
+                    // And back: the sprint the weeks were showing, if any (review).
+                    else
+                      setSprintId(
+                        sprintOn(sprints, weekFrom)?.id ??
+                          (sprints.some((x) => x.id === sprintId)
+                            ? sprintId
+                            : opening(loaded?.api ?? [], sprints)),
+                      );
+                  }}
+                >
+                  {m === "sprint" ? "By sprint" : "By week"}
+                </Button>
+              ))}
+            </div>
+          )}
+          {sprint && sprints ? (
+            <>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Previous sprint"
+                disabled={sprintAt <= 0}
+                onClick={() => setSprintId(sprints[sprintAt - 1]?.id ?? sprintId)}
+              >
+                <ChevronLeft />
+              </Button>
+              <select
+                aria-label="Sprint"
+                value={sprintId}
+                onChange={(e) => setSprintId(e.target.value)}
+                className="h-11 rounded-md border border-input bg-card px-3"
+              >
+                {sprints.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.title} · {rangeText(x.startDate, x.dueDate)}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Next sprint"
+                disabled={sprintAt >= sprints.length - 1}
+                onClick={() => setSprintId(sprints[sprintAt + 1]?.id ?? sprintId)}
+              >
+                <ChevronRight />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Previous week"
+                onClick={() => setWeekFrom(addDays(weekFrom, -7))}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button variant="outline" onClick={() => setWeekFrom(startOfWeek(today))}>
+                This week
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Next week"
+                onClick={() => setWeekFrom(addDays(weekFrom, 7))}
+              >
+                <ChevronRight />
+              </Button>
+            </>
+          )}
           {d && (
             <Button variant="outline" asChild>
               <a href="#hc-h">
@@ -228,7 +352,12 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       </div>
 
       {!group && <p>Choose a team with the team switcher.</p>}
-      {data.kind === "loading" && <p>Loading availability…</p>}
+      {loaded?.group === group && loaded.failed && (
+        <p className="text-sm text-muted-foreground">
+          Couldn't load the sprints, so this shows weeks.
+        </p>
+      )}
+      {(data.kind === "loading" || (group && !ready)) && <p>Loading availability…</p>}
       {data.kind === "error" && (
         <p role="alert" className="text-warn-ink">
           {data.message}

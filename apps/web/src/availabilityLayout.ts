@@ -4,9 +4,11 @@ import {
   availableDays,
   type DatedPattern,
   dayAvailability,
+  daysBetween,
   eachDay,
   type Holiday,
   type HolidayDates,
+  MAX_RANGE_DAYS,
   type Patterns,
   type Portion,
   patternOn,
@@ -286,4 +288,35 @@ export function patternNow(
     days: patternOn(all, today),
     next: person.changes?.find((c) => c.from !== null && c.from > today) ?? null,
   };
+}
+
+type Dated = { startDate: string | null; dueDate: string | null };
+
+/**
+ * Milestones the page can show as a sprint (#347): both dates set, in order and within the
+ * range one request may ask for; sorted by start, so "previous" and "next" mean something.
+ */
+export function datedSprints<M extends Dated>(milestones: readonly M[]) {
+  return milestones
+    .filter(
+      (m): m is M & { startDate: string; dueDate: string } =>
+        !!m.startDate &&
+        !!m.dueDate &&
+        m.startDate <= m.dueDate &&
+        daysBetween(m.startDate, m.dueDate) < MAX_RANGE_DAYS,
+    )
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.dueDate.localeCompare(b.dueDate));
+}
+
+/**
+ * The sprint a day falls in (#347). Of overlapping ones, the shortest, so a sprint wins over a
+ * quarter or release milestone that also covers the day.
+ */
+export function sprintOn<M extends { startDate: string; dueDate: string }>(
+  sprints: readonly M[],
+  date: string,
+): M | null {
+  const covering = sprints.filter((m) => m.startDate <= date && date <= m.dueDate);
+  const length = (m: M) => daysBetween(m.startDate, m.dueDate);
+  return covering.sort((a, b) => length(a) - length(b))[0] ?? null;
 }
