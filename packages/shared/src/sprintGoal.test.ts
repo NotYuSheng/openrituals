@@ -18,6 +18,10 @@ describe("sprint goal (#309)", () => {
     // Only a bracketed note may sit between "Goal" and the colon.
     expect(goalFromDescription("Goal-setting workshop: Tue 10:00")).toBeNull();
     expect(goalFromDescription("Goal is to ship by 10:00 Friday")).toBeNull();
+    // Bold label, then the note.
+    expect(goalFromDescription("**Goal** (draft): reliable imports")).toBe("reliable imports");
+    // Never more than Planning can save.
+    expect(goalFromDescription(`Goal: ${"x".repeat(1200)}`)?.length).toBe(1000);
     // Windows line endings.
     expect(goalFromDescription("**Goal:** ship it\r\nCapacity: 8")).toBe("ship it");
     // The summary OpenRituals writes back isn't read as the goal.

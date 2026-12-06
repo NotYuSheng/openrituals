@@ -1263,8 +1263,8 @@ function Goal({
   if (!s.goal) {
     return (
       <p className="rounded-[10px] bg-muted px-3.5 py-3 text-muted-foreground">
-        No sprint goal: set it in Planning, or write a "Goal:" line in the milestone's description
-        in GitLab.
+        No sprint goal: set it in Planning. Until a plan is saved, a "Goal:" line in the milestone's
+        description in GitLab counts too.
       </p>
     );
   }

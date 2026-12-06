@@ -32,10 +32,11 @@ export function goalFromDescription(description: string | null | undefined): str
   for (const line of own.split(/\r?\n/)) {
     // "Goal", or "Sprint goal", then only an optional note in brackets before the colon.
     const m =
-      /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\s*(?:\([^)]*\))?\s*\**\s*:\s*\**\s*(.+)$/i.exec(
+      /^\s*(?:[-*]\s+)?\**\s*(?:sprint\s+)?goal\s*\**\s*(?:\([^)]*\))?\s*\**\s*:\s*\**\s*(.+)$/i.exec(
         line,
       );
-    const text = m?.[1]?.replace(/\*\*/g, "").trim();
+    // At most what Planning can save (1000 characters).
+    const text = m?.[1]?.replace(/\*\*/g, "").trim().slice(0, 1000);
     if (text) return text;
   }
   return null;

@@ -398,7 +398,8 @@ export function registerSessionRoutes(
       presenters,
       suggestedReview: suggestReviewMinutes(presenters, saved?.stakeholders ?? false),
       // The sprint's goal (#309): its plan's, committed or not, else its milestone's description.
-      goal: sprintGoal(plan?.goal, m),
+      // From the sprint as just read, so a fresh read (an export) has GitLab's latest goal.
+      goal: sprintGoal(plan?.goal, sprint.milestone.goal !== undefined ? sprint.milestone : m),
       goalOutcome: saved?.goalOutcome ?? null,
       goalNote: saved?.goalNote ?? "",
       lead: me.lead,
