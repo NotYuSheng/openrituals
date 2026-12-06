@@ -39,7 +39,8 @@ const BAR: Record<Status, string> = {
   in_progress: "bg-primary text-white",
   not_started: "border-[1.5px] border-dashed border-[#8a94a3] bg-card text-ink-2",
   blocked: "border border-warn bg-warn-soft text-warn-ink",
-  waiting: "border border-dotted border-amber-ink bg-amber-soft text-amber-ink",
+  // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
+  waiting: "border border-dotted border-amber-ink bg-[#f3c969] text-amber-ink",
   done: "bg-muted text-muted-foreground",
 };
 const CHIP: Record<Status, string> = {

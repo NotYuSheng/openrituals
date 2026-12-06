@@ -26,6 +26,9 @@ const waitingRoute = createRoute({
         description: "One of the team's people; yourself when left out",
       }),
       today: z.iso.date().optional().meta({ description: "Today in the team's time zone" }),
+      timeZone: z.string().max(64).optional().meta({
+        description: "Your time zone, for a team that hasn't set one (which day a change fell on)",
+      }),
     }),
   },
   responses: { 200: json(WaitingSchema, "Their waiting tickets"), ...errors },
@@ -49,7 +52,7 @@ export function registerWaitingRoutes(
         return c.json({ error: "not_found", message: "No such person in this team" }, 404);
       }
       const settings = await settingsOf(availability, team);
-      const zone = settings.standup.timeZone;
+      const zone = settings.standup.timeZone ?? q.timeZone ?? null;
       const now = clock();
       const day = q.today ?? (zone ? todayIn(zone, now) : null) ?? now.toISOString().slice(0, 10);
       const { items, truncated } = await sprints.assigned(

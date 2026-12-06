@@ -9,6 +9,7 @@ import {
   type HealthPerson,
   HealthResponseSchema,
   helpLabel,
+  isWaiting,
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
@@ -31,6 +32,7 @@ import {
   StandupPostedSchema,
   StandupReferencesSchema,
   type StandupSettings,
+  type StatusLabels,
   shortRef,
   type TeamIntegrations,
   TeamIntegrationsSchema,
@@ -116,6 +118,8 @@ interface Context {
   standup: StandupSettings;
   /** Whether the team's settings loaded: if not, the server decides what's required. */
   settingsLoaded: boolean;
+  /** The team's status labels, to tell a waiting ticket (#273) from an overdue one. */
+  statusLabels: StatusLabels;
 }
 
 /** "Tue 1 Dec". */
@@ -184,6 +188,8 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   const [next, setNext] = useState<NextRituals | null>(null);
   // Your tickets waiting on others (#273); a failure only leaves them out.
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  // Answered (or failed), so "All clear" waits for it as for the others.
+  const [waitingLoaded, setWaitingLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
   // Another team's answers never count for this one.
@@ -192,6 +198,7 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     setPrep(null);
     setPrepLoaded(false);
     setWaiting(null);
+    setWaitingLoaded(false);
   }, [group]);
   const load = useCallback(() => {
     if (!active) return;
@@ -215,11 +222,13 @@ function useTodoExtras(group: string, active: boolean, today: string) {
       )
         .then(mine(setNext))
         .catch(() => n === seq.current && setNext(null));
-      fetchParsed(`/api/v1/waiting?${new URLSearchParams({ group })}`, (v) =>
+      // Quiet days on your calendar when the team has no time zone, as for the checklist.
+      fetchParsed(`/api/v1/waiting?${new URLSearchParams({ group, today, timeZone: tz })}`, (v) =>
         WaitingSchema.parse(v),
       )
         .then(mine(setWaiting))
-        .catch(() => n === seq.current && setWaiting(null));
+        .catch(() => n === seq.current && setWaiting(null))
+        .finally(() => n === seq.current && setWaitingLoaded(true));
       // Getting ready for the next ritual (#204); a failure only leaves it out.
       const p = ++prepSeq.current;
       const ours = () => p === prepSeq.current && groupNow.current === group;
@@ -269,7 +278,7 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     prep,
     tickPrep,
     waiting,
-    loaded: unread !== null && drafts !== null && (prepLoaded || !group),
+    loaded: unread !== null && drafts !== null && ((prepLoaded && waitingLoaded) || !group),
     failed,
   };
 }
@@ -408,6 +417,7 @@ export function TodayPage({
           integrations,
           standup: settings?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
           settingsLoaded: settings !== null,
+          statusLabels: settings?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
         });
       } catch (err) {
         if (n === seq.current) {
@@ -422,6 +432,7 @@ export function TodayPage({
             integrations: null,
             standup: DEFAULT_TEAM_SETTINGS.standup,
             settingsLoaded: false,
+            statusLabels: DEFAULT_TEAM_SETTINGS.statusLabels,
           });
         }
       }
@@ -512,12 +523,15 @@ export function TodayPage({
     : null;
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const waitingItems = extras.waiting?.items ?? [];
-  const overdue = overdueFor(
-    context?.items ?? [],
-    me?.username,
-    today,
-    new Set(waitingItems.map((i) => i.ref)),
-  );
+  // Waiting from the sprint tickets' own labels, so it never shows as overdue, even while the
+  // waiting list loads or if it fails; and from the list, for tickets the sprint doesn't have.
+  const waitingRefs = new Set([
+    ...(context?.items ?? [])
+      .filter((i) => context && isWaiting(i, context.statusLabels))
+      .map((i) => i.ref),
+    ...waitingItems.map((i) => i.ref),
+  ]);
+  const overdue = overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
   // Waiting tickets count only once they need a follow-up (#273).
   const followUps = waitingItems.filter((i) => i.followUp).length;
   // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
@@ -1163,6 +1177,73 @@ function WaitingCard({ waiting, group }: { waiting: Waiting; group: string }) {
   const id = useId();
   const rows = waiting.items;
   const due = rows.filter((i) => i.followUp).length;
+  const list = (
+    <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+      {rows.map((i) => (
+        <li key={i.ref}>
+          <a
+            href={i.webUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-foreground no-underline hover:bg-muted"
+          >
+            <span className="font-mono text-xs text-ink-2">{shortRef(i.ref, group)}</span>
+            <span className="min-w-0 flex-1 basis-40">
+              {i.title}
+              <span className="block text-xs text-muted-foreground">
+                {i.milestone ? i.milestone.title : "Not in a sprint"}
+              </span>
+            </span>
+            {i.quietDays !== null && (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
+                  i.followUp ? "bg-amber-soft text-amber-ink" : "bg-muted text-ink-2",
+                )}
+              >
+                {quietText(i.quietDays)}
+                {i.followUp && <span className="sr-only">: follow up</span>}
+              </span>
+            )}
+            <span className="sr-only"> (opens GitLab in a new tab)</span>
+            <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+  const cut = waiting.truncated && (
+    <p className="text-xs text-muted-foreground">
+      You have more open tickets than were read; some waiting ones may not be listed.
+    </p>
+  );
+  const count =
+    rows.length === 1
+      ? "1 of your tickets is waiting on others"
+      : `${rows.length} of your tickets are waiting on others`;
+  // Nothing to do yet: one folded line, so it doesn't read as something that needs you.
+  if (due === 0) {
+    return (
+      <details className="group rounded-xl border border-border bg-card px-4 py-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-ink-2 [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+          />
+          <Hourglass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span>
+            {count}: nothing to do yet
+            {waiting.followUpDays > 0 &&
+              ` (a follow-up after ${waiting.followUpDays} days with no change)`}
+          </span>
+        </summary>
+        <div className="flex flex-col gap-2 pb-3">
+          {list}
+          {cut}
+        </div>
+      </details>
+    );
+  }
   return (
     <section
       aria-labelledby={id}
@@ -1171,63 +1252,22 @@ function WaitingCard({ waiting, group }: { waiting: Waiting; group: string }) {
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-ink-2"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-soft text-amber-ink"
         >
           <Hourglass className="size-5" />
         </span>
         <div className="flex min-w-0 flex-col">
           <h3 id={id} className="font-bold">
-            {rows.length === 1
-              ? "1 of your tickets is waiting on others"
-              : `${rows.length} of your tickets are waiting on others`}
+            {count}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {due > 0
-              ? `${due === 1 ? "One has" : `${due} have`} had no change in ${waiting.followUpDays} days or more: follow up, and note the answer on the ticket.`
-              : waiting.followUpDays > 0
-                ? `Nothing to do yet: they ask for a follow-up after ${waiting.followUpDays} days with no change.`
-                : "Labelled waiting in GitLab: the next step is with someone else."}
+            {due === 1 ? "One has" : `${due} have`} had no change in {waiting.followUpDays} days or
+            more: follow up, and note the answer on the ticket.
           </p>
         </div>
       </div>
-      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
-        {rows.map((i) => (
-          <li key={i.ref}>
-            <a
-              href={i.webUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-foreground no-underline hover:bg-muted"
-            >
-              <span className="font-mono text-xs text-ink-2">{shortRef(i.ref, group)}</span>
-              <span className="min-w-0 flex-1 basis-40">
-                {i.title}
-                <span className="block text-xs text-muted-foreground">
-                  {i.milestone ? i.milestone.title : "Not in a sprint"}
-                </span>
-              </span>
-              {i.quietDays !== null && (
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                    i.followUp ? "bg-amber-soft text-amber-ink" : "bg-muted text-ink-2",
-                  )}
-                >
-                  {quietText(i.quietDays)}
-                  {i.followUp && <span className="sr-only">: follow up</span>}
-                </span>
-              )}
-              <span className="sr-only"> (opens GitLab in a new tab)</span>
-              <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
-            </a>
-          </li>
-        ))}
-      </ul>
-      {waiting.truncated && (
-        <p className="text-xs text-muted-foreground">
-          You have more open tickets than were read; some waiting ones may not be listed.
-        </p>
-      )}
+      {list}
+      {cut}
     </section>
   );
 }

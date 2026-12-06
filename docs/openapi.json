@@ -14241,6 +14241,17 @@
             "description": "Today in the team's time zone",
             "name": "today",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (which day a change fell on)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (which day a change fell on)",
+            "name": "timeZone",
+            "in": "query"
           }
         ],
         "responses": {

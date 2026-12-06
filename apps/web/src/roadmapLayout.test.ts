@@ -91,6 +91,19 @@ describe("buildRoadmap", () => {
     expect(closed?.tail).toBeNull();
   });
 
+  it("never calls a waiting ticket overdue: no tail, not in the overdue filter (#273)", () => {
+    const s = sprint([item(1), item(2, { labels: ["status::waiting"] })]);
+    const r = buildRoadmap(s, "2026-11-29");
+    const [late, waiting] = r.lanes[0]?.bars ?? [];
+    expect(late?.overdueDays).toBe(11);
+    expect(waiting?.overdueDays).toBe(0);
+    expect(waiting?.tail).toBeNull();
+    expect(waiting?.status).toBe("waiting");
+    expect(r.counts.overdue).toBe(1);
+    const filtered = buildRoadmap(s, "2026-11-29", { filter: "overdue" });
+    expect(filtered.lanes.flatMap((l) => l.bars.map((b) => b.item.iid))).toEqual([1]);
+  });
+
   it("starts a bar without a start date at the sprint start and flags it", () => {
     const [bar] =
       buildRoadmap(sprint([item(1, { startDate: null })]), "2026-11-15").lanes[0]?.bars ?? [];

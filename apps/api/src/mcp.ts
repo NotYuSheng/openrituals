@@ -33,7 +33,7 @@ export const MCP_TOOLS: ToolDef[] = [
     name: "sprint_health",
     method: "get",
     path: "/api/v1/health",
-    hint: "RAG with reasons: overdue, overloaded, can't fit, blocked.",
+    hint: "RAG with reasons: overdue, overloaded, can't fit, blocked, waiting with no change (follow up).",
   },
   { name: "team_availability", method: "get", path: "/api/v1/availability" },
   { name: "sprint_capacity", method: "get", path: "/api/v1/capacity" },

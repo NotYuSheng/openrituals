@@ -10,6 +10,7 @@ import {
   EMPTY_REVIEW,
   FeedbackInputSchema,
   HOURS_PER_DAY,
+  isWaiting,
   type Milestone,
   parseFullRef,
   ReadyInputSchema,
@@ -265,7 +266,8 @@ const toTicket = (
   estimate: i.timeEstimate,
   spent: i.timeSpent,
   outcome: ticketOutcome(i, labels),
-  pastDue: wentPastDue(i, today, dayOf),
+  // Still waiting on someone else (#273): not past due, as on Health and the Roadmap.
+  pastDue: !isWaiting(i, labels) && wentPastDue(i, today, dayOf),
   blocked: i.labels.some((l) => labels.blocked.some((b) => b.toLowerCase() === l.toLowerCase())),
   blocker,
 });
