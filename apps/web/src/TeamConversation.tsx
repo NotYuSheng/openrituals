@@ -1,15 +1,19 @@
 import {
+  TEAM_MESSAGE_MAX,
   type TeamConversation,
   TeamConversationSchema,
   type TeamMessage,
 } from "@openrituals/shared";
+import { Pencil, Reply, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
+import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
+import { Edited, ThreadCard } from "./StandupThread.js";
 
 type RefTeam = Parameters<typeof refContext>[0] & {
   peopleChoices: readonly PersonChoice[];
@@ -217,7 +221,7 @@ export function TeamConversationPanel({
           choices={refTeam.myChoices}
           people={refTeam.peopleChoices}
           groupPath={group}
-          maxLength={5000}
+          maxLength={TEAM_MESSAGE_MAX}
           placeholder="A note for everyone: Markdown works, @name tells them"
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -284,185 +288,184 @@ function Message({
       setBusy(false);
     }
   };
+  // As the standup thread (#223): editing focuses the box; done, focus goes back to Edit.
+  const card = useRef<HTMLDivElement>(null);
+  const was = useRef(mode);
+  useEffect(() => {
+    const el = card.current;
+    if (mode === "edit") requestAnimationFrame(() => el?.querySelector("textarea")?.focus());
+    else if (was.current === "edit") {
+      requestAnimationFrame(() =>
+        el?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(m.id)}"]`)?.focus(),
+      );
+    }
+    was.current = mode;
+  }, [mode, m.id]);
   const name = author?.name ?? "Someone who's left";
+  const what = `${mine ? "your" : `${name}'s`} message`;
+  // As a standup thread's reactions (#331): grouped by emoji, yours to take back.
+  const groups: ReactionGroup<string>[] = m.reactions.map((r) => ({
+    emoji: r.emoji,
+    authors: r.authors,
+    mine: r.authors.includes(me) ? r.emoji : null,
+  }));
+  const react = (emoji: string, on: boolean) =>
+    void act(() => send("PUT", `${base}/reactions${q}`, { emoji, on }));
+  // Reactions turned off: the ones there still show, read only (#331 review).
+  const off = reactions.length === 0;
+  const reactionRow = (inline: boolean) => (
+    <Reactions
+      groups={groups}
+      choices={off ? groups.map((g) => g.emoji) : reactions}
+      readOnly={off}
+      nameOf={(u) => personOf(u)?.name ?? "someone"}
+      what={what}
+      busy={busy}
+      onAdd={(emoji) => react(emoji, true)}
+      onRemove={(emoji) => react(emoji, false)}
+      inline={inline}
+    />
+  );
   return (
-    <article
-      id={`msg-${m.id}`}
-      aria-label={`${name}, ${when(m.createdAt)}`}
+    <div
+      ref={card}
       className={cn(
-        "flex flex-col gap-1.5 rounded-lg border border-border p-3",
-        marked && "border-primary ring-2 ring-primary/30",
+        "rounded-lg",
+        marked && "ring-2 ring-primary/40 ring-offset-2 ring-offset-card",
       )}
     >
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        <Avatar name={name} url={author?.avatarUrl ?? null} size={24} />
-        <strong>{name}</strong>
-        <span className="text-muted-foreground">
-          {when(m.createdAt)}
-          {m.editedAt ? " · edited" : ""}
-        </span>
-      </p>
-      {mode === "edit" ? (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (await act(() => send("PATCH", `${base}${q}`, { text: text.trim() })))
-              setMode("read");
-          }}
-        >
-          <label htmlFor={`${id}-edit`} className="sr-only">
-            Your message
-          </label>
-          <RefTextarea
-            id={`${id}-edit`}
-            value={text}
-            onChange={setText}
-            choices={refTeam.myChoices}
-            people={refTeam.peopleChoices}
-            groupPath={group}
-            maxLength={5000}
-          />
-          <div className="flex gap-2">
-            <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
-              Save
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => setMode("read")}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <Markdown text={m.text} ctx={ctx} />
-      )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {/* Every reaction it has, the team's list or not (an import, an emoji since removed). */}
-        {m.reactions.map(({ emoji, authors: by }) => {
-          const minePressed = by.includes(me);
-          return (
-            <Button
-              key={emoji}
-              type="button"
-              variant="outline"
-              aria-pressed={minePressed}
-              title={by.map((u) => personOf(u)?.name ?? "someone").join(", ")}
-              className={cn("min-h-11 px-2.5", minePressed && "border-primary bg-accent")}
-              onClick={() =>
-                act(() => send("PUT", `${base}/reactions${q}`, { emoji, on: !minePressed }))
-              }
-            >
-              {emoji} {by.length}
-              <span className="sr-only">
-                {minePressed ? ", yours: take it back" : `, react ${emoji}`}
-              </span>
-            </Button>
-          );
-        })}
-        <label htmlFor={`${id}-react`} className="sr-only">
-          React to {name}'s message
-        </label>
-        <select
-          id={`${id}-react`}
-          className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-          value=""
-          onChange={(e) => {
-            const emoji = e.target.value;
-            if (emoji) act(() => send("PUT", `${base}/reactions${q}`, { emoji, on: true }));
-          }}
-        >
-          <option value="">React…</option>
-          {reactions.map((emoji) => (
-            <option key={emoji} value={emoji}>
-              {emoji}
-            </option>
-          ))}
-        </select>
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11"
-          onClick={() => {
-            setText("");
-            setMode("reply");
-          }}
-        >
-          Reply<span className="sr-only"> to {name}</span>
-        </Button>
-        {mine && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            onClick={() => {
-              setText(m.text);
-              setMode("edit");
+      <ThreadCard
+        domId={`msg-${m.id}`}
+        person={{ gitlabUserId: m.author, name, avatarUrl: author?.avatarUrl ?? null }}
+        label={`${mine ? "Your" : `${name}'s`} message, ${when(m.createdAt)}`}
+        meta={
+          <>
+            <span title={new Date(m.createdAt).toLocaleString("en-GB")}>{when(m.createdAt)}</span>
+            <Edited at={m.editedAt} />
+          </>
+        }
+        actions={
+          mode !== "edit" && (
+            <>
+              {groups.length === 0 && reactionRow(true)}
+              <IconAction
+                icon={Reply}
+                label={`Reply to ${what}`}
+                onClick={() => {
+                  setText("");
+                  setMode("reply");
+                }}
+              />
+              {mine && (
+                <IconAction
+                  icon={Pencil}
+                  label="Edit your message"
+                  editFor={m.id}
+                  onClick={() => {
+                    setText(m.text);
+                    setMode("edit");
+                  }}
+                />
+              )}
+              {(mine || lead) && (
+                <IconAction
+                  icon={Trash2}
+                  label={mine ? "Delete your message" : `Delete ${name}'s message`}
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm("Delete this message? Answers to it stay."))
+                      void act(() => send("DELETE", `${base}${q}`));
+                  }}
+                />
+              )}
+            </>
+          )
+        }
+        footer={groups.length > 0 && reactionRow(false)}
+      >
+        {mode === "edit" ? (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await act(() => send("PATCH", `${base}${q}`, { text: text.trim() })))
+                setMode("read");
             }}
           >
-            Edit<span className="sr-only"> your message</span>
-          </Button>
+            <label htmlFor={`${id}-edit`} className="sr-only">
+              Your message
+            </label>
+            <RefTextarea
+              id={`${id}-edit`}
+              value={text}
+              onChange={setText}
+              choices={refTeam.myChoices}
+              people={refTeam.peopleChoices}
+              groupPath={group}
+              maxLength={TEAM_MESSAGE_MAX}
+            />
+            <div className="flex gap-2">
+              <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setMode("read")}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Markdown text={m.text} ctx={ctx} className="text-ink-2" />
         )}
-        {(mine || lead) && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11"
-            onClick={() => {
-              if (window.confirm("Delete this message? Answers to it stay."))
-                act(() => send("DELETE", `${base}${q}`));
+        {mode === "reply" && (
+          <form
+            className="mt-3 flex flex-col gap-2 border-t border-muted pt-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!text.trim() || busy) return;
+              setBusy(true);
+              const ok = await onReply(text.trim());
+              setBusy(false);
+              if (ok) setMode("read");
             }}
           >
-            Delete<span className="sr-only"> {mine ? "your" : `${name}'s`} message</span>
-          </Button>
+            <label htmlFor={`${id}-reply`} className="text-sm font-semibold">
+              Reply to {name}
+            </label>
+            <RefTextarea
+              id={`${id}-reply`}
+              value={text}
+              onChange={setText}
+              choices={refTeam.myChoices}
+              people={refTeam.peopleChoices}
+              groupPath={group}
+              maxLength={TEAM_MESSAGE_MAX}
+              compact
+            />
+            <div className="flex gap-2">
+              <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
+                Reply
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setMode("read")}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
         )}
-      </div>
-      {mode === "reply" && (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!text.trim() || busy) return;
-            setBusy(true);
-            const ok = await onReply(text.trim());
-            setBusy(false);
-            if (ok) setMode("read");
-          }}
-        >
-          <label htmlFor={`${id}-reply`} className="text-sm font-semibold">
-            Reply to {name}
-          </label>
-          <RefTextarea
-            id={`${id}-reply`}
-            value={text}
-            onChange={setText}
-            choices={refTeam.myChoices}
-            people={refTeam.peopleChoices}
-            groupPath={group}
-            maxLength={5000}
-            compact
-          />
-          <div className="flex gap-2">
-            <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
-              Reply
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => setMode("read")}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-      <p aria-live="polite" className="text-sm text-warn-ink">
-        {status}
-      </p>
-    </article>
+        {/* Always there, so a screen reader reads what's put in it. */}
+        <p aria-live="polite" className={cn("text-sm text-warn-ink", status && "mt-2")}>
+          {status}
+        </p>
+      </ThreadCard>
+    </div>
   );
 }

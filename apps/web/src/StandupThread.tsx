@@ -134,8 +134,11 @@ function ReplyQuote({
   );
 }
 
-/** A post in the thread: the author's avatar beside a card with a header bar, like an issue. */
-function ThreadCard({
+/**
+ * A post in a conversation: the author's avatar beside a card with a header bar, like an issue.
+ * The standup thread's, and the team conversation's (#331).
+ */
+export function ThreadCard({
   domId,
   person,
   label,
@@ -184,7 +187,7 @@ function ThreadCard({
 }
 
 /** "· edited", with when on hover and for screen readers. */
-function Edited({ at }: { at: string | null }) {
+export function Edited({ at }: { at: string | null }) {
   if (!at) return null;
   return (
     <span title={`Edited ${full(at)}`}>
