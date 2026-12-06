@@ -5094,6 +5094,13 @@ describe("retro API", () => {
       timerPausedLeft: null,
     });
     expect((await timer("jordan", { timerAdjustSeconds: 601 })).status).toBe(400);
+    // A new length, keeping the time used (#283): none used yet, so 10 minutes left.
+    await timer("jordan", { timerTotalMinutes: 10 });
+    expect((await get(as, "sam", retro.id)).retro).toMatchObject({
+      timerEndsAt: "2026-11-23T09:10:00.000Z",
+      timerTotal: 600,
+    });
+    expect((await timer("sam", { timerTotalMinutes: 3 })).status).toBe(403);
     // A pause sent with a phase change doesn't carry the timer into the new phase.
     expect((await timer("jordan", { phase: "vote", timer: "pause" })).status).toBe(200);
     expect((await get(as, "sam", retro.id)).retro).toMatchObject({

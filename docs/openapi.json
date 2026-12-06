@@ -6714,6 +6714,12 @@
             ],
             "description": "Pause a running timer, resume a paused one, or stop it (#281)"
           },
+          "timerTotalMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "Change a running or paused timer's length (#283); the time used still counts, so the time left becomes the new length less it"
+          },
           "timerAdjustSeconds": {
             "type": "integer",
             "minimum": -600,
