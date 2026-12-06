@@ -34,6 +34,6 @@ by the seed script; GitLab's root is `root` / `openrituals-dev-only`).
 2. A lead opens **Settings**: the time zone and any accounts that aren't people (a CI user,
    say) in Team & people, then standup days, time and deadline in Standups. See
    [Settings](team-settings.md).
-3. Everyone sets their working pattern and time off in **Availability**, so planning sees real
+3. Everyone sets their working pattern in **Availability** and adds time off in the **Calendar**, so planning sees real
    capacity.
 4. Read the [ritual guides](rituals/index.md) for how to run each ritual well.

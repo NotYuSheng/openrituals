@@ -159,7 +159,7 @@ Then sign in to GitLab as `root`, create your team's group and invite people. Se
 1. Pick your team: a team is a GitLab group, and its Maintainers and Owners are its leads.
 2. A lead opens **Team settings**: standup days and time, the posting deadline and time zone,
    and any accounts that aren't people (a CI user, say).
-3. Everyone sets their working pattern and time off in **Availability**, so planning sees real
+3. Everyone sets their working pattern in **Availability** and adds time off in the **Calendar**, so planning sees real
    capacity.
 
 **More**

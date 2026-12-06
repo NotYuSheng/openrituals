@@ -138,6 +138,14 @@ with a link, since holidays count as days off in capacity.
   seconds; the response gives `hoursPerDay` (8, GitLab's default day) to turn them into days.
 - Assignees who aren't group members are listed with their work but no days.
 
+Where it's entered (#264): **Team availability** is for working patterns (each person's usual
+week; your own, or anyone's as a lead) with a read-only grid of who's in, whose days open the
+Calendar. Time off is added and changed in the **Calendar**: Add asks who it's for, the whole
+team (a team event) or particular people (time off; a lead can add it for several at once, one
+entry each, and anyone for themselves). With one person chosen in the Calendar's people filter,
+the days they don't usually work are shaded and half days marked, and a day's details list who
+isn't working and why (pattern, holiday or time off).
+
 ## Computed RAG
 
 `GET /api/v1/health` adds what the tickets say to the capacity numbers, per person, for the

@@ -231,3 +231,35 @@ export function patternSummary(pattern: readonly number[]): string {
     .join(", ");
   return `${fmtDays(total)} a week${days ? ` (${days})` : ""}`;
 }
+
+/**
+ * Who isn't working on a day, and why (#264): their pattern (a day they don't work, or only
+ * half), a public holiday, or time off (its type, and morning or afternoon). Everyone working
+ * their full day is left out.
+ */
+export function whoIsOut(
+  data: AvailabilityResponse,
+  date: string,
+): { person: TeamMember; why: string }[] {
+  const holiday = data.holidays.find((h) => h.date === date);
+  const holidays = new Set(holiday ? [date] : []);
+  return data.people.flatMap((p) => {
+    const offs = data.timeOff.filter(
+      (t) => t.gitlabUserId === p.gitlabUserId && t.startDate <= date && t.endDate >= date,
+    );
+    const d = dayAvailability(date, p.pattern, offs, holidays);
+    if (d.usual === 0) return [{ person: p, why: "Doesn't work this day" }];
+    if (holiday) return [{ person: p, why: `Public holiday: ${holiday.name}` }];
+    const off = offs[0];
+    if (off && d.available < d.usual) {
+      const half = off.portion === "am" ? " (morning)" : off.portion === "pm" ? " (afternoon)" : "";
+      return [{ person: p, why: `${timeOffType(data.types, off.kind).name}${half}` }];
+    }
+    if (d.usual < 1) return [{ person: p, why: "Works half this day" }];
+    return [];
+  });
+}
+
+/** How much someone usually works on a day, from their pattern: 1, 0.5 or 0 (#264). */
+export const usualOn = (pattern: readonly number[], date: string) =>
+  pattern[weekdayIndex(date)] ?? 0;

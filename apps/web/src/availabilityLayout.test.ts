@@ -11,6 +11,8 @@ import {
   patternSummary,
   previewImpact,
   startOfWeek,
+  usualOn,
+  whoIsOut,
 } from "./availabilityLayout.js";
 
 const person = (id: number, name: string, over: Partial<TeamMember> = {}): TeamMember => ({
@@ -242,5 +244,32 @@ describe("coming up", () => {
       "16–18 Dec Alex: Exam",
       "25 Dec Public holiday: Christmas Day",
     ]);
+  });
+});
+
+describe("whoIsOut (#264)", () => {
+  it("says who isn't working on a day and why", () => {
+    const say = (date: string, over: Partial<AvailabilityResponse> = {}) =>
+      whoIsOut(data(over), date).map((o) => `${o.person.name}: ${o.why}`);
+    // Mon 16: everyone in.
+    expect(say("2026-11-16")).toEqual([]);
+    // Tue 17: Alex on leave (the first entry is the exam that morning).
+    expect(say("2026-11-17")[0]).toMatch(/^Alex: .*\(morning\)$/);
+    // Fri 20: Sam's study day (Sam only works half on Fridays anyway).
+    expect(say("2026-11-20")).toEqual([
+      `Sam: ${LEGACY_TIME_OFF_TYPES.find((t) => t.id === "study")?.name}`,
+    ]);
+    // Without that time off, Sam's Friday is a half day by pattern.
+    expect(say("2026-11-20", { timeOff: [] })).toEqual(["Sam: Works half this day"]);
+    // Saturday: nobody works it.
+    expect(say("2026-11-21")).toEqual([
+      "Alex: Doesn't work this day",
+      "Sam: Doesn't work this day",
+    ]);
+    // A public holiday.
+    expect(
+      say("2026-11-16", { holidays: [{ date: "2026-11-16", name: "Founders' Day" }] as never }),
+    ).toEqual(["Alex: Public holiday: Founders' Day", "Sam: Public holiday: Founders' Day"]);
+    expect(usualOn([1, 1, 1, 1, 0.5, 0, 0], "2026-11-20")).toBe(0.5);
   });
 });

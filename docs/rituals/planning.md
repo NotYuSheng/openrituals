@@ -14,7 +14,7 @@ time off and holidays is a wish.
 
 ## Before you start
 
-- Everyone has entered **time off** for the coming sprint in Availability.
+- Everyone has entered **time off** for the coming sprint (Calendar → Add).
 - The backlog is **refined**: the next sprint's tickets have acceptance criteria, an estimate
   and a priority. (Both are on the [prep checklist](../architecture.md#getting-ready-for-the-next-ritual)
   on Today.)
