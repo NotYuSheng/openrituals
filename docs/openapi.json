@@ -14680,6 +14680,16 @@
               }
             }
           },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request is invalid",
             "content": {

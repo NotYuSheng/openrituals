@@ -883,6 +883,8 @@ const GITLAB_WRITES: {
   // Refinement (#238): marking a ticket ready changes its labels; a note is a comment.
   { match: /^\/api\/v1\/sessions\/refinement\/ready$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/refinement\/note$/, kind: "ticket_comment" },
+  // Estimates (#341) change the tickets.
+  { match: /^\/api\/v1\/sessions\/refinement\/estimates$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
@@ -897,6 +899,7 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/sessions/feedback",
   "/api/v1/sessions/refinement/ready",
   "/api/v1/sessions/refinement/note",
+  "/api/v1/sessions/refinement/estimates",
   "/api/v1/retros/:id/actions/:actionId/approve",
 ];
 
@@ -998,6 +1001,22 @@ export async function describeWrite(
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!text) return null;
     return { kind, title: `Comment on ${ref} from refinement: ${excerpt(text)}`, preview: text };
+  }
+  if (path.endsWith("/sessions/refinement/estimates")) {
+    // Checked again by the route when it's approved: each ticket in refinement, no estimate yet.
+    const list = Array.isArray(body.estimates) ? body.estimates : [];
+    const rows = list.flatMap((e) => {
+      const x = e as { ref?: unknown; days?: unknown };
+      return typeof x.ref === "string" && typeof x.days === "number"
+        ? [`${x.ref}: ${x.days} d`]
+        : [];
+    });
+    if (!milestone || !rows.length) return null;
+    return {
+      kind,
+      title: `Set ${rows.length} estimate${rows.length === 1 ? "" : "s"} from refinement`,
+      preview: rows.join("\n"),
+    };
   }
   if (path.endsWith("/sessions/feedback")) {
     // Checked again by the route when it's approved: the ticket must be in the session.

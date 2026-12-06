@@ -1,4 +1,5 @@
 import {
+  ESTIMATE_MAX,
   type EstimateSuggestions,
   EstimateSuggestionsSchema,
   EstimatesResultSchema,
@@ -38,6 +39,8 @@ export function EstimateSuggest({
   const [busy, setBusy] = useState<"suggest" | "apply" | null>(null);
   const [status, setStatus] = useState("");
   if (!tickets.length) return null;
+  // At most this many a time; the rest after (#341).
+  const asked = tickets.slice(0, ESTIMATE_MAX);
 
   const suggest = async () => {
     setBusy("suggest");
@@ -45,7 +48,7 @@ export function EstimateSuggest({
     try {
       const r: EstimateSuggestions = EstimateSuggestionsSchema.parse(
         await send("POST", `/api/v1/assist/estimates?${q}`, {
-          refs: tickets.slice(0, 30).map((t) => t.ref),
+          refs: asked.map((t) => t.ref),
         }),
       );
       setRows(
@@ -58,8 +61,18 @@ export function EstimateSuggest({
         })),
       );
       setSent(r.sent);
-      const missed = tickets.length - r.estimates.length;
-      if (missed > 0) setStatus(`No suggestion for ${missed}: estimate those yourself.`);
+      const missed = asked.length - r.estimates.length;
+      const later = tickets.length - asked.length;
+      setStatus(
+        [
+          missed > 0 ? `No suggestion for ${missed}: estimate those yourself.` : "",
+          later > 0
+            ? `Only the first ${asked.length} were asked about; suggest again for the rest.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
     } catch (err) {
       setStatus((err as Error).message);
     } finally {
@@ -67,7 +80,10 @@ export function EstimateSuggest({
     }
   };
 
-  const kept = (rows ?? []).filter((r) => r.keep && Number(r.days) > 0);
+  // What GitLab takes: from an hour to 60 days. Others are marked, not sent.
+  const inRange = (d: string) => Number(d) >= 0.125 && Number(d) <= 60;
+  const kept = (rows ?? []).filter((r) => r.keep && inRange(r.days));
+  const outOfRange = (rows ?? []).filter((r) => r.keep && !inRange(r.days));
   const apply = async () => {
     setBusy("apply");
     setStatus("");
@@ -83,7 +99,10 @@ export function EstimateSuggest({
           ? `${results.length - failed.length} set; not set: ${failed.map((f) => `${f.ref} (${f.error})`).join(", ")}`
           : `${results.length} estimate${results.length === 1 ? "" : "s"} set in GitLab.`,
       );
-      if (!failed.length) setRows(null);
+      // The ones set leave the table, so trying again never sends them twice.
+      const done = new Set(results.filter((r) => r.ok).map((r) => r.ref));
+      const left = (rows ?? []).filter((r) => !done.has(r.ref));
+      setRows(left.length ? left : null);
       onApplied();
     } catch (err) {
       setStatus((err as Error).message);
@@ -115,7 +134,9 @@ export function EstimateSuggest({
           >
             {busy === "suggest"
               ? "Thinking…"
-              : `Suggest estimates for the ${tickets.length} without one`}
+              : tickets.length > asked.length
+                ? `Suggest estimates for the first ${asked.length} of ${tickets.length} without one`
+                : `Suggest estimates for the ${tickets.length} without one`}
           </Button>
           <span className="text-sm text-muted-foreground">
             From each ticket and how long this sprint's finished ones took.
@@ -138,13 +159,16 @@ export function EstimateSuggest({
                 {rows.map((r) => (
                   <tr key={r.ref}>
                     <td>
-                      <input
-                        type="checkbox"
-                        className="size-5"
-                        aria-label={`Keep the estimate for ${r.ref}`}
-                        checked={r.keep}
-                        onChange={(e) => set(r.ref, { keep: e.target.checked })}
-                      />
+                      {/* The whole 44px cell is the target. */}
+                      <label className="flex size-11 cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          className="size-5"
+                          aria-label={`Keep the estimate for ${r.ref}`}
+                          checked={r.keep}
+                          onChange={(e) => set(r.ref, { keep: e.target.checked })}
+                        />
+                      </label>
                     </td>
                     <td>
                       <strong>{r.ref}</strong> {r.title}
@@ -157,6 +181,7 @@ export function EstimateSuggest({
                         step={0.5}
                         aria-label={`Days for ${r.ref}`}
                         className="h-11 w-20 rounded-md border border-input bg-card px-2"
+                        aria-invalid={(r.keep && !inRange(r.days)) || undefined}
                         value={r.days}
                         onChange={(e) => set(r.ref, { days: e.target.value })}
                       />
@@ -168,6 +193,11 @@ export function EstimateSuggest({
             </table>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {outOfRange.length > 0 && (
+              <span className="text-sm text-warn-ink">
+                {outOfRange.map((r) => r.ref).join(", ")}: between 0.125 and 60 days, or untick it.
+              </span>
+            )}
             {canApply ? (
               <Button
                 className="min-h-11"

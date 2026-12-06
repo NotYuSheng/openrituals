@@ -222,7 +222,11 @@ const estimatesRoute = createRoute({
     query,
     body: { required: true, content: { "application/json": { schema: EstimatesInputSchema } } },
   },
-  responses: { 200: json(EstimatesResultSchema, "Each ticket's result"), ...errors },
+  responses: {
+    202: drafted,
+    200: json(EstimatesResultSchema, "Each ticket's result"),
+    ...errors,
+  },
 });
 
 const readyRoute = createRoute({
@@ -914,18 +918,24 @@ export function registerSessionRoutes(
       const results: { ref: string; ok: boolean; error: string | null }[] = [];
       for (const e of estimates) {
         try {
-          let allowed = refs.includes(e.ref);
-          if (!allowed && sortLabels) {
-            const g = await readIssue(session, e.ref);
-            allowed = Boolean(
-              g &&
+          // As GitLab has it now: in refinement, and (#341) still without an estimate, so one
+          // someone set meanwhile is never replaced.
+          const g = await readIssue(session, e.ref);
+          const allowed =
+            refs.includes(e.ref) ||
+            Boolean(
+              sortLabels &&
+                g &&
                 g.state === "opened" &&
                 !g.milestone &&
                 toRefine(g.labels ?? [], sortLabels, readyLabels),
             );
-          }
-          if (!allowed) {
+          if (!allowed || !g) {
             results.push({ ref: e.ref, ok: false, error: "Not in refinement" });
+            continue;
+          }
+          if ((g.time_stats?.time_estimate ?? 0) > 0) {
+            results.push({ ref: e.ref, ok: false, error: "Already estimated" });
             continue;
           }
           const t = ticketPath(e.ref);

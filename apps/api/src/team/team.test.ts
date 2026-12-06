@@ -4446,7 +4446,7 @@ describe("ritual assistance (#145)", () => {
     const { llm, sent } = fake(
       '{"estimates":[{"ref":"my-team/core#11","days":2.3,"reason":"A parser change plus tests"},{"ref":"my-team/core#99","days":1}]}',
     );
-    const { as, backlog, gl } = await setup({ llm });
+    const { as, backlog, gl, app } = await setup({ llm });
     await on(as, { planning: true });
     // One backlog issue to refine, with no estimate (#339).
     backlog.push({
@@ -4491,6 +4491,34 @@ describe("ritual assistance (#145)", () => {
     expect(gl.state.estimates).toEqual([
       "/api/v4/projects/my-team%2Fcore/issues/11/time_estimate?duration=20h",
     ]);
+    // Set meanwhile in GitLab (by whoever does the work): never replaced.
+    gl.state.issueFields[11] = {
+      labels: ["status::In Refinement"],
+      time_stats: { time_estimate: 3600 },
+    };
+    const again = await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+      estimates: [{ ref: "my-team/core#11", days: 4 }],
+    });
+    expect((await again.json()).results).toEqual([
+      { ref: "my-team/core#11", ok: false, error: "Already estimated" },
+    ]);
+    gl.state.issueFields[11] = { labels: ["status::In Refinement"] };
+    // From an agent whose GitLab writes the team drafts: a draft, waiting for its person.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", {
+          name: "agent",
+          scopes: ["write:drafts"],
+        })
+      ).json()
+    ).token as string;
+    const drafted = await app.request(`/api/v1/sessions/refinement/estimates?${q}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ estimates: [{ ref: "my-team/core#11", days: 2 }] }),
+    });
+    expect(drafted.status).toBe(202);
+    expect(gl.state.estimates).toHaveLength(1);
     // Not a lead: refused.
     expect(
       (

@@ -745,7 +745,8 @@ export function registerAssistRoutes(
         ...tickets.map((t) =>
           [
             `## ${t.ref} ${hide(t.title)}`,
-            t.labels.length ? `Labels: ${t.labels.join(", ")}` : "",
+            // Labels can name people too (owner::Alex).
+            t.labels.length ? `Labels: ${t.labels.map(hide).join(", ")}` : "",
             hide(t.description.slice(0, 1500)) || "(no description)",
           ]
             .filter(Boolean)

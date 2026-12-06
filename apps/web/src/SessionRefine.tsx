@@ -185,6 +185,8 @@ export function RefinePanel({
           {r.backlogNote && <p className="text-sm text-muted-foreground">{r.backlogNote}</p>}
           {assist?.available && assist.planning && r.lead && (
             <EstimateSuggest
+              // A new sprint starts afresh: no suggestions carried over (#341).
+              key={q}
               q={q}
               tickets={r.tickets.filter((t) => t.estimate === 0 && t.state === "open")}
               canApply={r.canWrite}
