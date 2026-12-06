@@ -34,6 +34,7 @@ import {
   buildGrid,
   type Cell,
   impactText,
+  patternNow,
   patternSummary,
   previewImpact,
   type Row,
@@ -287,6 +288,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
         <PatternDialog
           group={group}
           person={editing.person}
+          today={today}
           onClose={(changed) => {
             setEditing(null);
             if (changed) load();
@@ -374,7 +376,14 @@ function AvailabilityGrid({
                   )}
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {patternSummary(row.person.pattern)}
+                  {patternSummary(patternNow(row.person, today).days)}
+                  {(() => {
+                    // A change ahead (#315), as the patterns table shows it.
+                    const next = patternNow(row.person, today).next;
+                    return next?.from
+                      ? ` · from ${rangeText(next.from, next.from)}: ${patternSummary(next.days)}`
+                      : null;
+                  })()}
                 </span>
               </th>
               {cols.map(({ i }) => {
@@ -522,40 +531,52 @@ function Patterns({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.person.gitlabUserId} className="border-t border-[#eef0f3]">
-                <th scope="row" className="px-2 py-2 text-left font-semibold">
-                  <span className="flex items-center gap-2">
-                    <Avatar name={r.person.name} url={r.person.avatarUrl} size={28} />
-                    {r.person.name}
-                  </span>
-                </th>
-                {r.person.pattern.map((v, i) => (
-                  <td
-                    key={i}
-                    className={cn(
-                      "px-2 py-2",
-                      v === 0 ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    {mark(v)}
-                  </td>
-                ))}
-                <td className="px-2 py-2 text-ink-2">{patternSummary(r.person.pattern)}</td>
-                <td className="px-2 py-1 text-right">
-                  {r.canEdit && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onEdit(r.person)}
+            {rows.map((r) => {
+              // Today's, with any change set ahead (#315).
+              const now = patternNow(r.person, today);
+              return (
+                <tr key={r.person.gitlabUserId} className="border-t border-[#eef0f3]">
+                  <th scope="row" className="px-2 py-2 text-left font-semibold">
+                    <span className="flex items-center gap-2">
+                      <Avatar name={r.person.name} url={r.person.avatarUrl} size={28} />
+                      {r.person.name}
+                    </span>
+                  </th>
+                  {now.days.map((v, i) => (
+                    <td
+                      key={i}
+                      className={cn(
+                        "px-2 py-2",
+                        v === 0 ? "text-muted-foreground" : "text-foreground",
+                      )}
                     >
-                      Change<span className="sr-only"> working days for {r.person.name}</span>
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                      {mark(v)}
+                    </td>
+                  ))}
+                  <td className="px-2 py-2 text-ink-2">
+                    {patternSummary(now.days)}
+                    {now.next?.from && (
+                      <span className="block text-xs">
+                        From {rangeText(now.next.from, now.next.from)}:{" "}
+                        {patternSummary(now.next.days)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1 text-right">
+                    {r.canEdit && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onEdit(r.person)}
+                      >
+                        Change<span className="sr-only"> working days for {r.person.name}</span>
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -981,13 +1002,22 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 function PatternDialog({
   group,
   person,
+  today,
   onClose,
 }: {
   group: string;
   person: TeamMember;
+  today: string;
   onClose: (changed: boolean) => void;
 }) {
-  const [days, setDays] = useState<WorkingPattern>(person.pattern);
+  const id = useId();
+  const [days, setDays] = useState<WorkingPattern>(patternNow(person, today).days);
+  // From when (#315): a date, so earlier sprints keep the pattern they had, or from the start.
+  // Someone's first pattern applies from the start anyway.
+  const [when, setWhen] = useState<"date" | "start">("date");
+  const [from, setFrom] = useState(today);
+  // A date is needed to save "from a date".
+  const missingDate = person.patternSet && when === "date" && !from;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -998,7 +1028,7 @@ function PatternDialog({
       await send(
         "PUT",
         `/api/v1/availability/patterns/${person.gitlabUserId}?group=${encodeURIComponent(group)}`,
-        { days },
+        { days, from: person.patternSet && when === "date" ? from : null },
       );
       onClose(true);
     } catch (err) {
@@ -1045,6 +1075,51 @@ function PatternDialog({
           <p aria-live="polite" className="text-sm text-ink-2">
             {patternSummary(days)}
           </p>
+          {person.patternSet ? (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-sm font-semibold">Applies</legend>
+              <RadioGroup
+                value={when}
+                onValueChange={(v) => setWhen(v as "date" | "start")}
+                className="flex flex-col gap-1"
+              >
+                <div className="flex min-h-11 flex-wrap items-center gap-2">
+                  {/* The radio's whole row height is its target (44px). */}
+                  <Label
+                    htmlFor={`${id}-date`}
+                    className="flex min-h-11 cursor-pointer items-center gap-2 pr-1 font-normal"
+                  >
+                    <RadioGroupItem id={`${id}-date`} value="date" />
+                    From
+                  </Label>
+                  <Input
+                    type="date"
+                    aria-label="First day it applies"
+                    className="h-11 w-auto"
+                    value={from}
+                    disabled={when !== "date"}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                  <span className="text-sm text-muted-foreground">
+                    {missingDate
+                      ? "Choose the first day it applies."
+                      : "Earlier days, and past sprints, keep the pattern they had."}
+                  </span>
+                </div>
+                <Label
+                  htmlFor={`${id}-start`}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 font-normal"
+                >
+                  <RadioGroupItem id={`${id}-start`} value="start" />
+                  From the start: every day, past sprints too (to correct a mistake)
+                </Label>
+              </RadioGroup>
+            </fieldset>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Their first pattern applies from the start. Later changes can start from a date.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-sm text-warn-ink">
               {error}
@@ -1054,7 +1129,7 @@ function PatternDialog({
             <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || missingDate}>
               {busy ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>

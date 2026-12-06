@@ -19,6 +19,79 @@ export type WorkingPattern = z.infer<typeof WorkingPatternSchema>;
 
 export const DEFAULT_PATTERN: WorkingPattern = [1, 1, 1, 1, 1, 0, 0];
 
+/**
+ * A working pattern and the date it applies from (#315), until the next one; `from` null is from
+ * the start (someone's first pattern, or one set without a date).
+ */
+export const DatedPatternSchema = z
+  .object({
+    from: z.iso.date().nullable().meta({
+      description: "First day it applies; null for from the start",
+      example: "2026-12-08",
+    }),
+    days: WorkingPatternSchema,
+  })
+  .meta({ id: "DatedPattern" });
+export type DatedPattern = z.infer<typeof DatedPatternSchema>;
+
+/** One pattern for every day, or someone's patterns over time, oldest first (#315). */
+export type Patterns = WorkingPattern | readonly DatedPattern[];
+
+const isDated = (p: Patterns): p is readonly DatedPattern[] =>
+  p.length === 0 || typeof p[0] === "object";
+
+/** The pattern in effect on `date` (#315): the latest one from on or before it; else the default. */
+export function patternOn(p: Patterns, date: string): WorkingPattern {
+  if (!isDated(p)) return p;
+  let out: WorkingPattern | null = null;
+  for (const c of p) if (c.from === null || c.from <= date) out = c.days;
+  return out ?? p[0]?.days ?? DEFAULT_PATTERN;
+}
+
+/**
+ * Someone's patterns once a new one is set (#315). From a date: it applies from then, replacing
+ * any set for later, and earlier days keep theirs. Without a date, or someone's first: from the
+ * start, the only one.
+ */
+export function withPattern(
+  changes: readonly DatedPattern[],
+  days: WorkingPattern,
+  from: string | null,
+): DatedPattern[] {
+  if (from === null || !changes.length) return [{ from: null, days: [...days] }];
+  const kept = changes.filter((c) => c.from === null || c.from < from);
+  // The same as already in effect then: nothing new to keep.
+  if (kept.length && patternOn(kept, from).every((d, i) => d === days[i])) return kept;
+  return [...kept, { from, days: [...days] }];
+}
+
+/**
+ * Days a week someone works from `from` to `to` (#315): each weekday's pattern averaged over its
+ * occurrences there, so a change part-way through counts for the part it covers. Without dates,
+ * or for one pattern, it's that pattern's week.
+ */
+export function daysPerWeekIn(p: Patterns, from: string | null, to: string | null): number {
+  if (!from || !to || from > to)
+    return patternOn(p, to ?? from ?? "9999-12-31").reduce<number>((a, d) => a + d, 0);
+  const sums = [0, 0, 0, 0, 0, 0, 0];
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  for (const d of eachDay(from, to)) {
+    const w = weekdayIndex(d);
+    sums[w] = (sums[w] ?? 0) + (patternOn(p, d)[w] ?? 0);
+    counts[w] = (counts[w] ?? 0) + 1;
+  }
+  // A weekday the range doesn't reach counts as in the pattern on its last day.
+  const last = patternOn(p, to);
+  const week = sums.reduce((t, s, w) => t + (counts[w] ? s / (counts[w] ?? 1) : (last[w] ?? 0)), 0);
+  return Math.round(week * 10) / 10;
+}
+
+/** Someone's patterns over time if known (#315), else the one they have. */
+export const patternsOf = (m: {
+  pattern: WorkingPattern;
+  changes?: readonly DatedPattern[] | undefined;
+}) => (m.changes?.length ? m.changes : m.pattern);
+
 // ---------- Time-off types (#95) ----------
 
 /**
@@ -294,8 +367,13 @@ export const TeamMemberSchema = z
     lead: z.boolean().meta({
       description: "Maintainer or Owner of the group: can edit other people's availability",
     }),
+    // A $ref to WorkingPattern: what `pattern` is here is said on `changes`.
     pattern: WorkingPatternSchema,
     patternSet: z.boolean().meta({ description: "False when the default (Mon–Fri) is used" }),
+    changes: z.array(DatedPatternSchema).optional().meta({
+      description:
+        "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day; `pattern` is the one in effect on the range's first day (Availability) or the sprint's (capacity)",
+    }),
   })
   .meta({ id: "TeamMember" });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
@@ -451,7 +529,7 @@ const NO_HOLIDAYS: HolidayDates = new Set<string>();
  */
 export function dayAvailability(
   date: string,
-  pattern: WorkingPattern,
+  pattern: Patterns,
   timeOff: readonly TimeOffLike[],
   holidays: HolidayDates = NO_HOLIDAYS,
 ): DayAvailability {
@@ -463,14 +541,14 @@ export function dayAvailability(
     if (t.portion !== "pm") am = true;
     if (t.portion !== "am") pm = true;
   }
-  const usual = pattern[weekdayIndex(date)] ?? 0;
+  const usual = patternOn(pattern, date)[weekdayIndex(date)] ?? 0;
   const off = (am ? 0.5 : 0) + (pm ? 0.5 : 0);
   return { usual, holiday, off, available: Math.max(0, usual - off) };
 }
 
 /** Days a person can work from `from` to `to` inclusive. */
 export function availableDays(
-  pattern: WorkingPattern,
+  pattern: Patterns,
   timeOff: readonly TimeOffLike[],
   from: string,
   to: string,

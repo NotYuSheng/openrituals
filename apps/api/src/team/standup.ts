@@ -11,6 +11,8 @@ import {
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
+  type Patterns,
+  patternOn,
   RECORD_DAYS,
   type RefContext,
   readTeamSettings,
@@ -360,9 +362,11 @@ const longDate = (iso: string) =>
  * The last RECORD_DAYS days up to today that someone in the team works (by their patterns),
  * always including today, so weekend teams and weekend posts show.
  */
-export function recordDays(todayIso: string, patterns: readonly (readonly number[])[]): string[] {
+export function recordDays(todayIso: string, patterns: readonly Patterns[]): string[] {
   const out: string[] = [];
-  const anyoneWorks = (d: string) => patterns.some((p) => (p[weekdayIndex(d)] ?? 0) > 0);
+  // Each day with the pattern in effect then (#315).
+  const anyoneWorks = (d: string) =>
+    patterns.some((p) => (patternOn(p, d)[weekdayIndex(d)] ?? 0) > 0);
   for (let i = 0, d = todayIso; out.length < RECORD_DAYS && i < 21; i++, d = addDays(d, -1)) {
     if (d === todayIso || anyoneWorks(d)) out.unshift(d);
   }
@@ -952,7 +956,7 @@ export function registerStandupRoutes(
       const scope = await scopeOf(availability, team);
       const ids = team.members.map((m) => m.gitlabUserId);
       const [patterns, ownDays, settings] = await Promise.all([
-        stored(availability.store.patterns(scope, ids)),
+        stored(availability.store.patternChanges(scope, ids)),
         // Yours too, even if the team lists you as not a person (#132).
         stored(availability.store.standupDays(team.group.id, [...ids, me.gitlabUserId])),
         settingsOf(availability, team),
@@ -968,7 +972,7 @@ export function registerStandupRoutes(
       // post made on one anyway still has its column.
       const days = recordDays(
         day,
-        ids.map((id) => patterns.get(id) ?? DEFAULT_PATTERN),
+        ids.map((id) => patterns.get(id) ?? []),
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);
@@ -1010,7 +1014,9 @@ export function registerStandupRoutes(
       const marks = standupMarks({
         people: team.members.map((m) => ({
           gitlabUserId: m.gitlabUserId,
-          pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
+          pattern: DEFAULT_PATTERN,
+          // Each day with the pattern in effect then (#315).
+          changes: patterns.get(m.gitlabUserId) ?? [],
         })),
         timeOff,
         holidays: new Set(holidays.map((h) => h.date)),
@@ -1732,7 +1738,7 @@ async function standupDaysIn(
   const { paths, own } = await teamHolidays(availability, team);
   const [patterns, ownDays, timeOff, holidays] = await stored(
     Promise.all([
-      availability.store.patterns(scope, [userId]),
+      availability.store.patternChanges(scope, [userId]),
       availability.store.standupDays(team.group.id, [userId]),
       availability.store.timeOff(scope, [userId], first, last),
       availability.store.holidays(paths, own, first, last),

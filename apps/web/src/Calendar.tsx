@@ -6,6 +6,7 @@ import {
   type CalendarResponse,
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
+  patternsOf,
   type TeamEvent,
   type TeamMember,
   type TimeOff,
@@ -586,7 +587,7 @@ export function CalendarView({
                       const outside = !inSprint(d.date);
                       // The chosen person's usual day (#264): shaded when they don't work it,
                       // marked when only half.
-                      const usual = chosenPerson ? usualOn(chosenPerson.pattern, d.date) : 1;
+                      const usual = chosenPerson ? usualOn(patternsOf(chosenPerson), d.date) : 1;
                       return (
                         <div
                           key={d.date}
