@@ -1219,6 +1219,21 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await store.update(r.id, { hideAuthors: true })).hideAuthors).toBe(true);
     expect((await store.update(r.id, { hideAuthors: false })).hideAuthors).toBe(false);
     expect((await store.update(r.id, {})).hideAuthors).toBe(false); // kept when not given
+    // A paused timer keeps its time left and length (#281); left out, they're kept.
+    const paused = await store.update(r.id, {
+      timerEndsAt: null,
+      timerPausedLeft: 95,
+      timerTotal: 300,
+    });
+    expect([paused.timerEndsAt, paused.timerPausedLeft, paused.timerTotal]).toEqual([
+      null,
+      95,
+      300,
+    ]);
+    expect((await store.update(r.id, {})).timerPausedLeft).toBe(95);
+    expect(
+      (await store.update(r.id, { timerPausedLeft: null, timerTotal: null })).timerTotal,
+    ).toBeNull();
     const hidden = await store.open(5, { ...m1, id: "gid://gitlab/Milestone/9" }, 4, true);
     expect(hidden.hideAuthors).toBe(true);
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);

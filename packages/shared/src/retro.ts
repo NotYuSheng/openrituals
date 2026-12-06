@@ -79,7 +79,15 @@ export const RetroSchema = z
     group: z.string(),
     milestone: z.object({ id: z.string(), title: z.string() }),
     phase: RetroPhaseSchema,
-    timerEndsAt: z.iso.datetime({ offset: true }).nullable(),
+    timerEndsAt: z.iso.datetime({ offset: true }).nullable().meta({
+      description: "When a running timer ends; null when paused or not set",
+    }),
+    timerPausedLeft: z.number().int().nullable().default(null).meta({
+      description: "Seconds left on a paused timer (#281); null when it isn't paused",
+    }),
+    timerTotal: z.number().int().nullable().default(null).meta({
+      description: "The timer's length in seconds, for its progress (#281); null with no timer",
+    }),
     hideAuthors: z.boolean().meta({
       description:
         "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)",
@@ -121,6 +129,12 @@ export const RetroChangeSchema = z
     phase: RetroPhaseSchema.optional(),
     timerMinutes: z.number().int().min(0).max(120).optional().meta({
       description: "Start a timer for this many minutes; 0 stops it",
+    }),
+    timer: z.enum(["pause", "resume", "stop"]).optional().meta({
+      description: "Pause a running timer, resume a paused one, or stop it (#281)",
+    }),
+    timerAdjustSeconds: z.number().int().min(-600).max(600).optional().meta({
+      description: "Add (or, negative, take away) seconds on a running or paused timer (#281)",
     }),
     hideAuthors: z.boolean().optional().meta({
       description:
@@ -191,4 +205,68 @@ export function sprintFacts(h: {
   }
   for (const r of h.team.reasons) facts.push(r.message);
   return facts;
+}
+
+/** A retro timer as stored (#281): running (endsAt), paused (pausedLeft), or none. */
+export interface RetroTimer {
+  endsAt: string | null;
+  pausedLeft: number | null;
+  total: number | null;
+}
+
+export const NO_TIMER: RetroTimer = { endsAt: null, pausedLeft: null, total: null };
+
+/** Seconds left now: from a running timer's end, or a paused one's; null with no timer. */
+export function timerLeft(t: RetroTimer, now: number): number | null {
+  if (t.pausedLeft !== null) return t.pausedLeft;
+  if (!t.endsAt) return null;
+  return Math.max(0, Math.round((Date.parse(t.endsAt) - now) / 1000));
+}
+
+/**
+ * The timer after a lead's change (#281). Starting sets a fresh length; pause keeps the time
+ * left; resume carries on from it; stop clears it; a nudge moves the time left (never below
+ * zero) and grows the length if it goes past it. A change that doesn't apply (pausing a paused
+ * timer) leaves it as it is.
+ */
+export function timerAfter(
+  t: RetroTimer,
+  change: {
+    minutes?: number;
+    action?: "pause" | "resume" | "stop";
+    adjustSeconds?: number;
+  },
+  now: number,
+): RetroTimer {
+  let next = { ...t };
+  const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+  if (change.minutes !== undefined) {
+    next =
+      change.minutes === 0
+        ? { ...NO_TIMER }
+        : {
+            endsAt: at(change.minutes * 60),
+            pausedLeft: null,
+            total: change.minutes * 60,
+          };
+  }
+  if (change.action === "stop") next = { ...NO_TIMER };
+  if (change.action === "pause" && next.endsAt) {
+    next = { ...next, endsAt: null, pausedLeft: timerLeft(next, now) ?? 0 };
+  }
+  if (change.action === "resume" && next.pausedLeft !== null) {
+    next = { ...next, endsAt: at(next.pausedLeft), pausedLeft: null };
+  }
+  if (change.adjustSeconds) {
+    const left = timerLeft(next, now);
+    if (left !== null) {
+      const moved = Math.max(0, left + change.adjustSeconds);
+      next = {
+        ...next,
+        ...(next.pausedLeft !== null ? { pausedLeft: moved } : { endsAt: at(moved) }),
+        total: Math.max(next.total ?? 0, moved),
+      };
+    }
+  }
+  return next;
 }

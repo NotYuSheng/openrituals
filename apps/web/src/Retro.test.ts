@@ -51,3 +51,14 @@ describe("action due dates", () => {
     expect(overdue(null, "2026-12-15")).toBe(false);
   });
 });
+
+describe("retro timer controls (#281)", () => {
+  it("knows whether the timer is idle, running, paused or up", async () => {
+    const { timerState } = await import("./RetroTimer.js");
+    expect(timerState(null, false)).toBe("idle");
+    expect(timerState(90, false)).toBe("running");
+    expect(timerState(90, true)).toBe("paused");
+    expect(timerState(0, false)).toBe("up");
+    expect(timerState(0, true)).toBe("paused");
+  });
+});

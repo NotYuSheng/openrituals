@@ -459,7 +459,9 @@ change went through.
 
 Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
 (with their issues' state in GitLab now), write, vote, actions, done. Leads move the phases
-and start a shared timer; a lead moves to any phase by pressing its name in the row of phases
+and run a shared timer (#281: a length of 1 to 30 minutes set with a slider, then pause, resume,
+five seconds more or less, and stop; paused, it keeps the time left; everyone sees the time and
+a progress bar; another phase stops it); a lead moves to any phase by pressing its name in the row of phases
 (#279), and a retro can be held for any of the group's milestones, closed ones included. New
 retros show who wrote each card, unless the team ticks "New retros hide who wrote each card"
 (Settings → Retros & sessions, `cadence.retroAnonymous`). Authors are always stored (to edit

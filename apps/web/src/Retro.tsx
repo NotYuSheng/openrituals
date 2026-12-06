@@ -27,6 +27,7 @@ import { IconAction } from "./IconAction.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
+import { RetroTimer } from "./RetroTimer.js";
 import { COLUMN_LOOK } from "./retroLook.js";
 
 /** Seconds left on a timer, or null when there's none. */
@@ -35,7 +36,7 @@ export function secondsLeft(endsAt: string | null, now: number): number | null {
   return Math.max(0, Math.round((Date.parse(endsAt) - now) / 1000));
 }
 
-export const clockText = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+export { clockText } from "./RetroTimer.js";
 
 /** Group heads with the cards grouped under them, most votes first once they're counted. */
 export function grouped(cards: readonly RetroCard[], column: RetroColumn) {
@@ -221,7 +222,6 @@ function Board({ group, id }: { group: string; id: string }) {
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
   const phaseIndex = RETRO_PHASES.indexOf(s.retro.phase);
-  const left = secondsLeft(s.retro.timerEndsAt, now);
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (
@@ -261,20 +261,15 @@ function Board({ group, id }: { group: string; id: string }) {
         })}
       </ol>
       <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
-        {left !== null && (
-          <span
-            className={cn("text-xl font-bold tabular-nums", left === 0 && "text-warn-ink")}
-            role="timer"
-            aria-label="Time left"
-          >
-            {left === 0 ? "Time's up" : clockText(left)}
-          </span>
-        )}
+        <RetroTimer
+          retro={s.retro}
+          lead={s.lead}
+          busy={busy}
+          now={now}
+          onChange={(body) => void act("PATCH", "", body)}
+        />
         {s.lead && (
           <span className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 5 })}>
-              5 min timer
-            </button>
             <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm [&_input]:size-5">
               <input
                 type="checkbox"
@@ -294,11 +289,6 @@ function Board({ group, id }: { group: string; id: string }) {
               />
               Hide authors
             </label>
-            {left !== null && (
-              <button type="button" onClick={() => act("PATCH", "", { timerMinutes: 0 })}>
-                Stop timer
-              </button>
-            )}
           </span>
         )}
       </div>

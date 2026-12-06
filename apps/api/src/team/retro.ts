@@ -6,6 +6,7 @@ import {
   DraftSchema,
   NewActionSchema,
   NewCardSchema,
+  NO_TIMER,
   RETRO_PHASES,
   type RetroAction,
   type RetroCard,
@@ -13,9 +14,11 @@ import {
   RetroListSchema,
   type RetroPhase,
   RetroStateSchema,
+  type RetroTimer,
   readTeamSettings,
   sprintFacts,
   sprintHealth,
+  timerAfter,
   VOTES_EACH,
 } from "@openrituals/shared";
 import { streamSSE } from "hono/streaming";
@@ -381,6 +384,8 @@ export function registerRetroRoutes(
         milestone: { id: r.milestoneId, title: r.milestoneTitle },
         phase: r.phase,
         timerEndsAt: r.timerEndsAt,
+        timerPausedLeft: r.timerPausedLeft,
+        timerTotal: r.timerTotal,
         hideAuthors: r.hideAuthors,
         createdAt: r.createdAt,
         version: r.version,
@@ -450,6 +455,8 @@ export function registerRetroRoutes(
             milestone: { id: r.milestoneId, title: r.milestoneTitle },
             phase: r.phase,
             timerEndsAt: r.timerEndsAt,
+            timerPausedLeft: r.timerPausedLeft,
+            timerTotal: r.timerTotal,
             hideAuthors: r.hideAuthors,
             createdAt: r.createdAt,
             version: r.version,
@@ -522,22 +529,40 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
-        const timerEndsAt =
-          body.timerMinutes === undefined
-            ? undefined
-            : body.timerMinutes === 0
-              ? null
-              : new Date(clock().getTime() + body.timerMinutes * 60_000).toISOString();
-        // A new phase stops the timer unless one is set at the same time.
+        // The timer after this change (#281); a new phase stops it unless one is set with it.
+        const touched =
+          body.timerMinutes !== undefined ||
+          body.timer !== undefined ||
+          body.timerAdjustSeconds !== undefined;
+        const now: RetroTimer = {
+          endsAt: r.timerEndsAt,
+          pausedLeft: r.timerPausedLeft,
+          total: r.timerTotal,
+        };
+        const timer = touched
+          ? timerAfter(
+              now,
+              {
+                ...(body.timerMinutes !== undefined && { minutes: body.timerMinutes }),
+                ...(body.timer && { action: body.timer }),
+                ...(body.timerAdjustSeconds !== undefined && {
+                  adjustSeconds: body.timerAdjustSeconds,
+                }),
+              },
+              clock().getTime(),
+            )
+          : body.phase && body.phase !== r.phase
+            ? NO_TIMER
+            : null;
         await stored(
           d.retros.update(r.id, {
             ...(body.phase && { phase: body.phase }),
             ...(body.hideAuthors !== undefined && { hideAuthors: body.hideAuthors }),
-            ...(timerEndsAt !== undefined
-              ? { timerEndsAt }
-              : body.phase && body.phase !== r.phase
-                ? { timerEndsAt: null }
-                : {}),
+            ...(timer && {
+              timerEndsAt: timer.endsAt,
+              timerPausedLeft: timer.pausedLeft,
+              timerTotal: timer.total,
+            }),
           }),
         );
       });

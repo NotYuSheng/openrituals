@@ -9,6 +9,10 @@ export interface RetroRow {
   milestoneDue: string | null;
   phase: RetroPhase;
   timerEndsAt: string | null;
+  /** Seconds left on a paused timer (#281). */
+  timerPausedLeft: number | null;
+  /** The timer's length in seconds (#281). */
+  timerTotal: number | null;
   hideAuthors: boolean;
   version: number;
   createdAt: string;
@@ -44,6 +48,8 @@ export interface ActionRow {
 export type RetroUpdate = {
   phase?: RetroPhase;
   timerEndsAt?: string | null;
+  timerPausedLeft?: number | null;
+  timerTotal?: number | null;
   hideAuthors?: boolean;
 };
 
@@ -120,6 +126,8 @@ interface RetroDbRow {
   milestone_due: string | null;
   phase: RetroPhase;
   timer_ends_at: Date | null;
+  timer_paused_left: number | null;
+  timer_total: number | null;
   hide_authors: boolean;
   version: number;
   created_at: Date;
@@ -133,13 +141,15 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
   milestoneDue: r.milestone_due,
   phase: r.phase,
   timerEndsAt: r.timer_ends_at?.toISOString() ?? null,
+  timerPausedLeft: r.timer_paused_left,
+  timerTotal: r.timer_total,
   hideAuthors: r.hide_authors,
   version: r.version,
   createdAt: r.created_at.toISOString(),
 });
 
 const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
-  phase, timer_ends_at, hide_authors, version, created_at`;
+  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, version, created_at`;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
@@ -195,6 +205,10 @@ export class PgRetroStore implements RetroStore {
         phase = coalesce(${change.phase ?? null}, phase),
         timer_ends_at = case when ${change.timerEndsAt !== undefined}
           then ${change.timerEndsAt ?? null}::timestamptz else timer_ends_at end,
+        timer_paused_left = case when ${change.timerPausedLeft !== undefined}
+          then ${change.timerPausedLeft ?? null}::integer else timer_paused_left end,
+        timer_total = case when ${change.timerTotal !== undefined}
+          then ${change.timerTotal ?? null}::integer else timer_total end,
         hide_authors = coalesce(${change.hideAuthors ?? null}::boolean, hide_authors),
         version = version + 1
       where id = ${id}::uuid
@@ -420,6 +434,8 @@ export class MemoryRetroStore implements RetroStore {
       milestoneDue: milestone.dueDate,
       phase: "last_actions",
       timerEndsAt: null,
+      timerPausedLeft: null,
+      timerTotal: null,
       hideAuthors,
       version: 1,
       // Strictly increasing, so "previous" is well defined even within one millisecond.
@@ -455,6 +471,8 @@ export class MemoryRetroStore implements RetroStore {
     if (!r) throw new Error("No such retro");
     if (change.phase) r.phase = change.phase;
     if (change.timerEndsAt !== undefined) r.timerEndsAt = change.timerEndsAt;
+    if (change.timerPausedLeft !== undefined) r.timerPausedLeft = change.timerPausedLeft;
+    if (change.timerTotal !== undefined) r.timerTotal = change.timerTotal;
     if (change.hideAuthors !== undefined) r.hideAuthors = change.hideAuthors;
     r.version++;
     return { ...r };
