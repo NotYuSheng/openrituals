@@ -16,6 +16,8 @@ import {
   PRODUCT_GOAL_CRITERIA,
   ProductGoalCheckInputSchema,
   ProductGoalCheckSchema,
+  RetroCardRefineInputSchema,
+  RetroCardRefineSchema,
   RetroNotesSchema,
   RetroStateSchema,
   SessionStateSchema,
@@ -134,6 +136,38 @@ const retroNotesRoute = createRoute({
   },
   responses: { 200: json(RetroNotesSchema, "Draft cards, for you alone"), ...failures },
 });
+
+const retroCardRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/retro/card",
+  tags: ["rituals"],
+  summary:
+    "Suggest a clearer retro card (#277): only its text and column are sent, keeping every reference and mention; nothing is added (LLM)",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: RetroCardRefineInputSchema } },
+    },
+  },
+  responses: { 200: json(RetroCardRefineSchema, "The clearer card, not added"), ...failures },
+});
+
+/** What each retro column is for, as the model is told it (#277). */
+const RETRO_COLUMN_MEANING = {
+  keep: "Keep: something that went well and is worth keeping",
+  change: "Change: something that went badly or got in the way",
+  try: "Try: something new the team could do better next sprint",
+} as const;
+
+const CARD_COACH = `You help someone write one card for a sprint retrospective. Rewrite their note as a clear card:
+- ONE point; if the note has several, keep the main one;
+- say what happened and its effect on the team or the work (and for Try, what to do differently);
+- concrete and short: at most three sentences, plain words, no headings or bullet lists;
+- blameless: about the work and the process, never a person's fault;
+- keep the writer's meaning and voice; NEVER add facts, numbers, tickets, people or dates that aren't in the note;
+- keep every reference (#12, !34, core#5, my-team/core#5) and mention (@name) exactly as written.
+Answer with JSON only.`;
 
 class AssistFailure extends Error {
   constructor(
@@ -795,6 +829,40 @@ export function registerAssistRoutes(
               .slice(0, 4)
           : [];
       return c.json({ ...out, missing, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(retroCardRoute, async (c) => {
+    const { group } = c.req.valid("query");
+    const input = c.req.valid("json");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "retros");
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const sent = `${RETRO_COLUMN_MEANING[input.column]}\nNote: ${names.hide(input.text)}`;
+      const answer = (await ask(
+        llm,
+        CARD_COACH,
+        `${sent}\n\nReply as JSON: {"text":"the card"}`,
+        "text",
+      )) as { text?: unknown };
+      const text =
+        typeof answer.text === "string" ? names.show(answer.text.trim()).slice(0, 500) : "";
+      if (!text) {
+        throw new AssistFailure(502, "model_failed", "The model gave no card; try again");
+      }
+      // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
+      if (keptTokens(input.text).join(" ") !== keptTokens(text).join(" ")) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model changed a reference or mention, so its suggestion was dropped; try again",
+        );
+      }
+      return c.json({ text, sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

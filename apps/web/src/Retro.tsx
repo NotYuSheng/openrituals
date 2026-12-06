@@ -1,4 +1,5 @@
 import {
+  type AssistStatus,
   COLUMN_NAMES,
   type Milestone,
   MilestonesResponseSchema,
@@ -7,16 +8,22 @@ import {
   RETRO_PHASES,
   type Retro,
   type RetroCard,
+  type RetroCardRefine,
+  RetroCardRefineSchema,
   type RetroColumn,
   RetroListSchema,
   type RetroPhase,
   type RetroState,
   RetroStateSchema,
 } from "@openrituals/shared";
+import { Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
+import { IconAction } from "./IconAction.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
@@ -364,6 +371,7 @@ function LastActions({ s }: { s: RetroState }) {
 
 function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
   const [factColumn, setFactColumn] = useState<RetroColumn>("change");
+  const assist = useAssist(group);
   return (
     <>
       <RetroHelp
@@ -388,6 +396,8 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
             <ColumnHead id={`col-${col}`} col={col} />
             <NewCard
               column={col}
+              group={group}
+              assist={assist}
               onAdd={(text) =>
                 act("POST", "/cards", { column: col, text, named: !s.retro.hideAuthors })
               }
@@ -461,34 +471,118 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
 
 function NewCard({
   column,
+  group,
+  assist,
   onAdd,
 }: {
   column: RetroColumn;
+  group: string;
+  /** The team's assistance: Refine shows when it's on for retros (#277). */
+  assist: AssistStatus | null;
   onAdd: (text: string) => Promise<boolean>;
 }) {
   const id = useId();
   const [text, setText] = useState("");
+  const [refined, setRefined] = useState<RetroCardRefine | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canRefine = Boolean(assist?.available && assist.retros);
+  const refine = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setRefined(
+        RetroCardRefineSchema.parse(
+          await send("POST", `/api/v1/assist/retro/card?group=${encodeURIComponent(group)}`, {
+            column,
+            text: text.trim(),
+          }),
+        ),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <form
-      className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (!text.trim()) return;
-        if (await onAdd(text.trim())) setText("");
-      }}
-    >
-      <label htmlFor={id} className="sr-only">
-        New {COLUMN_NAMES[column]} card
-      </label>
-      <textarea
-        id={id}
-        rows={2}
-        maxLength={500}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <button type="submit">Add</button>
-    </form>
+    <div className="flex flex-col gap-2">
+      <form
+        className="flex items-end gap-1 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          if (await onAdd(text.trim())) {
+            setText("");
+            setRefined(null);
+          }
+        }}
+      >
+        <label htmlFor={id} className="sr-only">
+          New {COLUMN_NAMES[column]} card
+        </label>
+        <textarea
+          id={id}
+          rows={2}
+          maxLength={500}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            // A suggestion is for the words it was made from.
+            setRefined(null);
+          }}
+        />
+        {canRefine && (
+          <IconAction
+            icon={Sparkles}
+            label={busy ? "Refining…" : "Refine with assistance"}
+            disabled={busy || !text.trim()}
+            onClick={() => void refine()}
+          />
+        )}
+        <IconAction icon={Plus} label="Add card" type="submit" disabled={!text.trim()} />
+      </form>
+      <p aria-live="polite" className="sr-only">
+        {busy ? "Asking the model…" : refined ? "A clearer card is ready below." : ""}
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {refined && (
+        <section
+          aria-label="Suggested card"
+          className="flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-2.5 text-sm"
+        >
+          <p className="font-semibold">Suggested (not added until you add it)</p>
+          <p className="whitespace-pre-line">{refined.text}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              onClick={() => {
+                setText(refined.text);
+                setRefined(null);
+              }}
+            >
+              Use this
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setRefined(null)}
+            >
+              Keep mine
+            </Button>
+          </div>
+          <SentToModel sent={refined.sent} model={assist?.model ?? null} />
+        </section>
+      )}
+    </div>
   );
 }
 
