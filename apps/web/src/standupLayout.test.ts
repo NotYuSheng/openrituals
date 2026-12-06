@@ -1,7 +1,14 @@
 import { type AvailabilityResponse, LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { responsesForMe, unhelpedAsks } from "./StandupResponses.js";
-import { asksFor, currentSprint, MARK, offReason, ticketChoices } from "./standupLayout.js";
+import {
+  asksFor,
+  currentSprint,
+  MARK,
+  offReason,
+  openingSprint,
+  ticketChoices,
+} from "./standupLayout.js";
 import { writesRef } from "./Today.js";
 
 const data = (over: Partial<AvailabilityResponse> = {}): AvailabilityResponse => ({
@@ -102,6 +109,21 @@ describe("currentSprint", () => {
     expect(currentSprint(list, "2026-11-28")?.title).toBe("Sprint 13");
     expect(currentSprint([m("Undated", null, null)], "2026-11-23")?.title).toBe("Undated");
     expect(currentSprint([], "2026-11-23")).toBeNull();
+  });
+  it("opens pages on the running sprint once the next is created (#311)", () => {
+    // The next sprint created early, active, listed first.
+    const list = [
+      m("Sprint 3", "2026-12-08", "2026-12-31"),
+      m("Sprint 2", "2026-11-11", "2026-12-07"),
+      m("Sprint 1", "2026-10-26", "2026-11-06", "closed"),
+    ];
+    expect(openingSprint(list, "2026-12-06")?.title).toBe("Sprint 2");
+    expect(openingSprint(list, "2026-12-08")?.title).toBe("Sprint 3");
+    // Only closed ones: the first.
+    expect(openingSprint([m("Sprint 1", null, null, "closed")], "2026-12-06")?.title).toBe(
+      "Sprint 1",
+    );
+    expect(openingSprint([], "2026-12-06")).toBeNull();
   });
 });
 

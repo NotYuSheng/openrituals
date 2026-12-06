@@ -39,6 +39,7 @@ import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLay
 import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
+import { openingSprint } from "./standupLayout.js";
 import { longDay } from "./Today.js";
 
 /**
@@ -200,7 +201,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       .then((v) => {
         if (!live) return;
         setMilestones({ kind: "ok", value: v.milestones });
-        const first = v.milestones.find((m) => m.state === "active") ?? v.milestones[0];
+        const first = openingSprint(v.milestones, localToday());
         setMilestone(first?.id ?? "");
       })
       .catch((err: Error) => live && setMilestones({ kind: "error", message: err.message }));

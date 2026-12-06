@@ -66,6 +66,16 @@ export function currentSprint<
   return upcoming[0] ?? active[0] ?? null;
 }
 
+/**
+ * The sprint a page opens on (#311): the one running today, else the soonest upcoming active one,
+ * else the first milestone (closed ones only).
+ */
+export function openingSprint<
+  M extends { state: string; startDate: string | null; dueDate: string | null },
+>(milestones: readonly M[], today: string): M | null {
+  return currentSprint(milestones, today) ?? milestones[0] ?? null;
+}
+
 /** "Mon", for the record's squares (#182). */
 export const weekdayShort = (iso: string) =>
   iso
