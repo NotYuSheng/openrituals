@@ -241,19 +241,23 @@ export function whoIsOut(
   data: AvailabilityResponse,
   date: string,
 ): { person: TeamMember; why: string }[] {
-  const holiday = data.holidays.find((h) => h.date === date);
-  const holidays = new Set(holiday ? [date] : []);
+  // Every holiday that day, and every time off entry: as the grid shows them.
+  const holidays = data.holidays.filter((h) => h.date === date).map((h) => h.name);
+  const holidaySet = new Set(holidays.length ? [date] : []);
   return data.people.flatMap((p) => {
     const offs = data.timeOff.filter(
       (t) => t.gitlabUserId === p.gitlabUserId && t.startDate <= date && t.endDate >= date,
     );
-    const d = dayAvailability(date, p.pattern, offs, holidays);
+    const d = dayAvailability(date, p.pattern, offs, holidaySet);
     if (d.usual === 0) return [{ person: p, why: "Doesn't work this day" }];
-    if (holiday) return [{ person: p, why: `Public holiday: ${holiday.name}` }];
-    const off = offs[0];
-    if (off && d.available < d.usual) {
-      const half = off.portion === "am" ? " (morning)" : off.portion === "pm" ? " (afternoon)" : "";
-      return [{ person: p, why: `${timeOffType(data.types, off.kind).name}${half}` }];
+    if (holidays.length) return [{ person: p, why: `Public holiday: ${holidays.join(", ")}` }];
+    if (offs.length && d.available < d.usual) {
+      const kinds = [...new Set(offs.map((t) => timeOffType(data.types, t.kind).name))];
+      // Which half, from all the day's entries together: both halves is the whole day.
+      const am = offs.some((t) => t.portion !== "pm");
+      const pm = offs.some((t) => t.portion !== "am");
+      const half = am && pm ? "" : am ? " (morning)" : " (afternoon)";
+      return [{ person: p, why: `${kinds.join(" and ")}${half}` }];
     }
     if (d.usual < 1) return [{ person: p, why: "Works half this day" }];
     return [];

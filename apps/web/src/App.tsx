@@ -259,7 +259,7 @@ export function App() {
       case "availability":
         return <TeamPage key={reload} group={group} view="availability" />;
       case "calendar":
-        return <CalendarPage key={`${reload}:${group}`} group={group} myId={myId} />;
+        return <CalendarPage key={`${reload}:${group}`} group={group} />;
       case "planning":
         return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
       case "retro":

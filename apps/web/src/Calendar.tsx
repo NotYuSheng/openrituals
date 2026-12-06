@@ -20,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -126,7 +126,7 @@ export function entryView(
 }
 
 /** The Calendar page: the team for the people chips, then the month. */
-export function CalendarPage({ group, myId = null }: { group: string; myId?: number | null }) {
+export function CalendarPage({ group }: { group: string }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
   useEffect(() => {
     let live = true;
@@ -143,7 +143,7 @@ export function CalendarPage({ group, myId = null }: { group: string; myId?: num
   }, [group]);
   return (
     <>
-      <CalendarView group={group} people={people} myId={myId} />
+      <CalendarView group={group} people={people} />
       {/* Holidays count in capacity (#141); they're managed in Settings (#258). */}
       <HolidaySummary group={group} />
     </>
@@ -154,18 +154,14 @@ export function CalendarView({
   group,
   people,
   refresh = 0,
-  myId = null,
 }: {
   group: string;
   people: TeamMember[];
-  /** You, so the time-off link shows only to someone in the team (#222). */
-  myId?: number | null;
   /** Changes when something shown (holidays) changed elsewhere on the page. */
   refresh?: number;
 }) {
   const today = localToday();
   const [month, setMonth] = useState(today.slice(0, 7));
-  const awayWeek = month === today.slice(0, 7) ? undefined : { week: `${month}-01` };
   const [person, setPerson] = useState("");
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +179,8 @@ export function CalendarView({
   /** Time off being added (entry null) or changed, from the Calendar (#264). */
   const [offDialog, setOffDialog] = useState<{ entry: TimeOff | null; date: string } | null>(null);
   /** The month's availability (#264): patterns, time off and holidays, for who's out. */
-  const [avail, setAvail] = useState<AvailabilityResponse | null>(null);
+  const [availLoaded, setAvail] = useState<AvailabilityResponse | null>(null);
+  const [availFailed, setAvailFailed] = useState(false);
   /** Kinds this viewer hides, remembered in this browser. */
   const [hidden, setHidden] = useState<Set<FilterKind>>(() => {
     try {
@@ -251,8 +248,12 @@ export function CalendarView({
     fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
       AvailabilityResponseSchema.parse(v),
     )
-      .then((v) => live && setAvail(v))
-      .catch(() => live && setAvail(null));
+      .then((v) => {
+        if (!live) return;
+        setAvail(v);
+        setAvailFailed(false);
+      })
+      .catch(() => live && setAvailFailed(true));
     return () => {
       live = false;
     };
@@ -269,6 +270,9 @@ export function CalendarView({
     dayDone();
     addDone();
   }, [wantedDay, wantedAdd, dayDone, addDone]);
+  // Only the month in view's: never the last month's while the new one loads.
+  const avail =
+    availLoaded && availLoaded.from === from && availLoaded.to === to ? availLoaded : null;
   const meInTeam = avail?.people.find((p) => p.gitlabUserId === avail.me.gitlabUserId) ?? null;
   // Who you may add time off for: yourself, and anyone if you're a lead (as in Availability).
   const canAddOff = Boolean(avail && (avail.me.lead || meInTeam));
@@ -604,7 +608,8 @@ export function CalendarView({
                             type="button"
                             onClick={() => setDayOpen(d.date)}
                             className={cn(
-                              "inline-flex min-h-6 flex-wrap items-center gap-x-1 rounded px-1 text-left text-xs font-semibold hover:bg-muted",
+                              // 44px to tap (AGENTS.md) without moving the bars: the hit area reaches past the text.
+                              "relative inline-flex min-h-6 flex-wrap items-center gap-x-1 rounded px-1 text-left text-xs font-semibold before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] hover:bg-muted",
                               d.inMonth && !outside ? "text-foreground" : "text-muted-foreground",
                             )}
                           >
@@ -894,6 +899,13 @@ export function CalendarView({
               </span>
             </Button>
           </div>
+          {!avail && (
+            <p className="text-sm text-muted-foreground">
+              {availFailed
+                ? "Who's in the team couldn't be loaded, so time off can't be added just now. Try again in a moment."
+                : "Loading who's in the team…"}
+            </p>
+          )}
           {avail && !canAddOff && (
             <p className="text-sm text-muted-foreground">
               Time off can be added by the team's people for themselves, and by its leads.
@@ -914,6 +926,8 @@ export function CalendarView({
           entry={offDialog.entry}
           date={offDialog.date}
           multi={avail.me.lead}
+          // A lead who isn't one of the team's people: nobody ticked to start.
+          startEmpty={!offDialog.entry && !meInTeam}
           onClose={(changed) => {
             setOffDialog(null);
             if (changed) setReload((n) => n + 1);

@@ -253,8 +253,13 @@ describe("whoIsOut (#264)", () => {
       whoIsOut(data(over), date).map((o) => `${o.person.name}: ${o.why}`);
     // Mon 16: everyone in.
     expect(say("2026-11-16")).toEqual([]);
-    // Tue 17: Alex on leave (the first entry is the exam that morning).
-    expect(say("2026-11-17")[0]).toMatch(/^Alex: .*\(morning\)$/);
+    // Tue 17: Alex has an exam that morning and leave all day: out all day, both named.
+    const name = (id: string) => LEGACY_TIME_OFF_TYPES.find((t) => t.id === id)?.name;
+    expect(say("2026-11-17")).toEqual([`Alex: ${name("exam")} and ${name("leave")}`]);
+    // Only the exam: the morning.
+    expect(say("2026-11-17", { timeOff: [off("a", 2, { kind: "exam", portion: "am" })] })).toEqual([
+      `Alex: ${name("exam")} (morning)`,
+    ]);
     // Fri 20: Sam's study day (Sam only works half on Fridays anyway).
     expect(say("2026-11-20")).toEqual([
       `Sam: ${LEGACY_TIME_OFF_TYPES.find((t) => t.id === "study")?.name}`,
@@ -270,6 +275,15 @@ describe("whoIsOut (#264)", () => {
     expect(
       say("2026-11-16", { holidays: [{ date: "2026-11-16", name: "Founders' Day" }] as never }),
     ).toEqual(["Alex: Public holiday: Founders' Day", "Sam: Public holiday: Founders' Day"]);
+    // Two holidays the same day: both named.
+    expect(
+      say("2026-11-16", {
+        holidays: [
+          { date: "2026-11-16", name: "Founders' Day" },
+          { date: "2026-11-16", name: "Harvest" },
+        ] as never,
+      })[0],
+    ).toBe("Alex: Public holiday: Founders' Day, Harvest");
     expect(usualOn([1, 1, 1, 1, 0.5, 0, 0], "2026-11-20")).toBe(0.5);
   });
 });

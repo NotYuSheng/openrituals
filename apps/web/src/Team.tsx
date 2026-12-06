@@ -205,7 +205,10 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             // that's on.
             <Button asChild>
               <a
-                href={pageHref("calendar", group, { day: today < from ? from : today })}
+                href={pageHref("calendar", group, {
+                  day: today < from ? from : today,
+                  add: "time-off",
+                })}
                 onClick={(e) => {
                   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
@@ -571,6 +574,7 @@ export function TimeOffDialog({
   onClose,
   onSwitch,
   multi = false,
+  startEmpty = false,
 }: {
   data: AvailabilityResponse;
   group: string;
@@ -581,11 +585,16 @@ export function TimeOffDialog({
   onSwitch: (entry: TimeOff | null) => void;
   /** New time off for several people at once (the Calendar's Add, #264); leads only. */
   multi?: boolean;
+  /** Nobody chosen to start (a lead who isn't one of the team's people, #264). */
+  startEmpty?: boolean;
 }) {
   const id = useId();
   const [personId, setPersonId] = useState(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
   // For several people: who's chosen (the first is the one whose capacity is previewed).
-  const [chosen, setChosen] = useState<number[]>([initialPerson.gitlabUserId]);
+  const firstChosen = () => (startEmpty ? [] : [initialPerson.gitlabUserId]);
+  const [chosen, setChosen] = useState<number[]>(firstChosen);
+  // Some people's time off was added though others' failed: closing still reloads (#264).
+  const [addedAny, setAddedAny] = useState(false);
   const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? data.types[0]?.id ?? "leave");
   const [startDate, setStart] = useState(entry?.startDate ?? date);
   const [endDate, setEnd] = useState(entry?.endDate ?? date);
@@ -598,14 +607,15 @@ export function TimeOffDialog({
   // Re-seed the form when switching between entries on the same day.
   useEffect(() => {
     setPersonId(entry?.gitlabUserId ?? initialPerson.gitlabUserId);
-    setKind(entry?.kind ?? "leave");
+    setKind(entry?.kind ?? data.types[0]?.id ?? "leave");
+    setChosen(startEmpty ? [] : [initialPerson.gitlabUserId]);
     setStart(entry?.startDate ?? date);
     setEnd(entry?.endDate ?? date);
     setPortion(entry?.portion ?? "full");
     setReachable(entry?.reachable ?? false);
     setNote(entry?.note ?? "");
     setError(null);
-  }, [entry, date, initialPerson]);
+  }, [entry, date, initialPerson, data.types, startEmpty]);
 
   const editable = data.people.filter(
     (p) => data.me.lead || p.gitlabUserId === data.me.gitlabUserId,
@@ -690,6 +700,7 @@ export function TimeOffDialog({
       return;
     }
     const added = ids.length - failed.length;
+    if (added) setAddedAny(true);
     // Added for some: only the others stay chosen, so trying again doesn't add anyone twice.
     if (added) setChosen(failed.map((f) => f.who));
     const name = (who: number) =>
@@ -717,7 +728,7 @@ export function TimeOffDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(addedAny)}>
       <DialogContent
         aria-describedby={undefined}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
@@ -941,7 +952,12 @@ export function TimeOffDialog({
                 Remove
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onClose(addedAny)}
+              disabled={busy}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !impact || (many && chosen.length === 0)}>
