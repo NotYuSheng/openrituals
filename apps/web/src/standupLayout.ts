@@ -11,6 +11,7 @@ import {
   type StandupFeed,
   type StandupMark,
   timeOffType,
+  weekdayIndex,
 } from "@openrituals/shared";
 
 /** Each mark in words and a symbol, so the record never relies on colour. */
@@ -384,9 +385,14 @@ export function rosterGroups(
     notPosted: [] as RosterRow[],
     off: [] as RosterRow[],
   };
+  const weekday = weekdayIndex(day);
   for (const p of feed.people) {
     const entry =
       feed.entries.find((e) => e.gitlabUserId === p.gitlabUserId && e.date === day) ?? null;
+    // Someone who posts no standups (no standup days) isn't listed, unless they posted (#317).
+    if (!entry && !p.standupDays.some(Boolean)) continue;
+    // Not one of their standup days: off, whether or not the record has the day (#317).
+    const notTheirDay = !p.standupDays[weekday];
     const mark = col >= 0 ? (p.marks[col] ?? null) : null;
     const late = col >= 0 ? (p.late[col] ?? null) : null;
     const viewedAt = viewedAtOf(feed, p.gitlabUserId, day);
@@ -427,10 +433,12 @@ export function rosterGroups(
         summary: firstLine(asking && entry.blockers ? entry.blockers : entry.done || entry.next),
       };
       (asking ? out.help : out.posted).push(row);
-    } else if (entry?.notWorking || mark === "off" || mark === "not_working") {
+    } else if (entry?.notWorking || mark === "off" || mark === "not_working" || notTheirDay) {
       out.off.push({
         ...base,
-        summary: entry?.notWorking ? "Not working" : (offReasonFor(p.gitlabUserId) ?? "Off"),
+        summary: entry?.notWorking
+          ? "Not working"
+          : (offReasonFor(p.gitlabUserId) ?? (notTheirDay ? "Not a standup day" : "Off")),
       });
     } else {
       const last = feed.entries
