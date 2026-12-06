@@ -80,7 +80,10 @@ export const RetroSchema = z
     milestone: z.object({ id: z.string(), title: z.string() }),
     phase: RetroPhaseSchema,
     timerEndsAt: z.iso.datetime({ offset: true }).nullable(),
-    hideAuthors: z.boolean().meta({ description: "Cards are anonymous (the default)" }),
+    hideAuthors: z.boolean().meta({
+      description:
+        "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)",
+    }),
     createdAt: z.iso.datetime({ offset: true }),
     version: z.number().int().meta({ description: "Changes on every update; events carry it" }),
   })

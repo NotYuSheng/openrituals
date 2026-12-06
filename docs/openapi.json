@@ -6414,7 +6414,7 @@
           },
           "hideAuthors": {
             "type": "boolean",
-            "description": "Cards are anonymous (the default)"
+            "description": "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)"
           },
           "createdAt": {
             "type": "string",

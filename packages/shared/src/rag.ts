@@ -619,13 +619,12 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "standup",
     dropped,
   );
-  const cadence = lenient(
-    CadenceSettingsSchema,
-    DEFAULT_CADENCE,
-    section("cadence"),
-    "cadence",
-    dropped,
-  );
+  const savedCadence = section("cadence");
+  // Before #279 every retro started anonymous: a team that has saved settings keeps that until
+  // it chooses otherwise; only a new team starts with authors shown.
+  const savedAny = Boolean(raw && typeof raw === "object" && Object.keys(raw).length > 0);
+  if (savedAny && !("retroAnonymous" in savedCadence)) savedCadence.retroAnonymous = true;
+  const cadence = lenient(CadenceSettingsSchema, DEFAULT_CADENCE, savedCadence, "cadence", dropped);
   const assist = lenient(
     AssistSettingsSchema,
     DEFAULT_ASSIST,

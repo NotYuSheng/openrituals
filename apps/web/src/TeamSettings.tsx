@@ -670,7 +670,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
       {cadence("retro", "Retro")}
       <Check
         label="New retros hide who wrote each card"
-        hint="Off: cards show their author. The lead can change it during a retro; cards already written keep how they were."
+        hint="Off: cards show their author. The lead can change it during a retro: showing names applies to cards written from then on; hiding them hides every name."
         checked={draft.retroAnonymous}
         onChange={(v) => set({ retroAnonymous: v })}
       />

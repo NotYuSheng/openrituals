@@ -332,6 +332,17 @@ describe("sprintHealth", () => {
     expect(saved[0]?.text).toBe(DEFAULT_PREP_ITEMS.find((d) => d.id === "retro-actions")?.text);
   });
 
+  it("keeps retros anonymous for teams from before #279; new teams show authors", () => {
+    expect(readTeamSettings({}).settings.cadence.retroAnonymous).toBe(false);
+    expect(readTeamSettings(null).settings.cadence.retroAnonymous).toBe(false);
+    expect(readTeamSettings({ rag: { amberLoad: 1.2 } }).settings.cadence.retroAnonymous).toBe(
+      true,
+    );
+    expect(
+      readTeamSettings({ cadence: { retroAnonymous: false } }).settings.cadence.retroAnonymous,
+    ).toBe(false);
+  });
+
   it("gives teams from before #273 a Waiting status that keeps their own labels", () => {
     expect(readTeamSettings({}).settings.statusLabels.waiting).toEqual([
       "status::waiting",

@@ -49,7 +49,6 @@ export type RetroUpdate = {
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
 export interface RetroStore {
-  /** The team's retro for a milestone, made if there isn't one yet. */
   /** Opens a milestone's retro, or returns the one there is; a new one hides authors if asked. */
   open(
     groupId: number,

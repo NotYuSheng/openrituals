@@ -239,13 +239,12 @@ function Board({ group, id }: { group: string; id: string }) {
           );
           return (
             <li key={p}>
-              {s.lead ? (
+              {s.lead && i !== phaseIndex ? (
                 <button
                   type="button"
-                  className={cn(look, "min-h-11 px-3.5", i !== phaseIndex && "hover:bg-muted")}
-                  aria-current={i === phaseIndex ? "step" : undefined}
+                  className={cn(look, "min-h-11 px-3.5 hover:bg-muted")}
                   disabled={busy}
-                  onClick={() => i !== phaseIndex && go(p)}
+                  onClick={() => go(p)}
                 >
                   {PHASE_NAMES[p]}
                 </button>
@@ -306,8 +305,9 @@ function Board({ group, id }: { group: string; id: string }) {
       {error && <p role="alert">{error}</p>}
       {!s.retro.hideAuthors && (
         <p className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground" role="status">
-          Authors are shown: cards written while they're shown carry their author's name. Cards
-          written while authors were hidden stay anonymous.
+          Authors are shown: cards written while they're shown carry their author's name.
+          {s.cards.some((c) => !c.mine && !c.hidden && !c.author && !c.fact) &&
+            " Cards written while authors were hidden stay anonymous."}
         </p>
       )}
 
@@ -997,8 +997,7 @@ function ActionFields({
   );
 }
 
-/** Column names in the draft's colours (differing in lightness too), with what each is for. */
-
+/** A column's name in its colour, with what it's for. */
 function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
   return (
     <h4 className="flex items-baseline gap-2">
