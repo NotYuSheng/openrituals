@@ -195,14 +195,14 @@ const membersField = {
     }),
   reportersAreStakeholders: z.boolean().meta({
     description:
-      "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); teams from before keep them as developers",
+      "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it",
   }),
 };
 export const MemberSettingsSchema = z
   .object({
     notPeople: membersField.notPeople.default([]),
     roles: membersField.roles.default({}),
-    reportersAreStakeholders: membersField.reportersAreStakeholders.default(true),
+    reportersAreStakeholders: membersField.reportersAreStakeholders.default(false),
   })
   .meta({ id: "MemberSettings" });
 
@@ -214,7 +214,7 @@ const MAINTAINER_ACCESS = 40;
 /**
  * Someone's OpenRituals roles (#298): the ones a lead set for them, or else what their GitLab role
  * gives (Maintainer and Owner: product owner and facilitator; Developer: developer; Reporter and
- * Guest: stakeholder, or developer for a team from before #298).
+ * Guest: developer, or stakeholder when the team says so).
  */
 export function rolesOf(
   m: { username: string; accessLevel: number },
@@ -614,13 +614,7 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
   const dropped: string[] = [];
   const savedRag = section("rag");
   const savedLabels = section("statusLabels");
-  // Before #298, GitLab Reporters and Guests counted as the team's people: a team that has saved
-  // settings keeps them so until it chooses otherwise.
   const savedMembers = section("members");
-  const hadSettings = Boolean(raw && typeof raw === "object" && Object.keys(raw).length > 0);
-  if (hadSettings && !("reportersAreStakeholders" in savedMembers)) {
-    savedMembers.reportersAreStakeholders = false;
-  }
   // Before #23, blocked labels were a RAG setting.
   if ("blockedLabels" in savedRag) {
     if (!("blocked" in savedLabels)) savedLabels.blocked = savedRag.blockedLabels;

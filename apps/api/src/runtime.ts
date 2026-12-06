@@ -193,8 +193,11 @@ export const checkMember: MemberCheck | undefined =
           const { team: t, me } = await team.directory.team(session, sub.groupPath, {
             fresh: true,
           });
-          // An account the team says isn't a person (#132) gets no reminders.
-          return t.members.some((m) => m.gitlabUserId === me.gitlabUserId) ? "member" : "gone";
+          // An account the team says isn't a person (#132) gets no reminders. A stakeholder (#298)
+          // isn't one of the team's people either, but keeps their subscription: they're still in
+          // the team, and their role can change back.
+          if (t.members.some((m) => m.gitlabUserId === me.gitlabUserId)) return "member";
+          return me.roles.includes("stakeholder") ? "skip" : "gone";
         } catch (err) {
           if (err instanceof NotAMemberError) return "gone";
           throw err; // GitLab unreachable: try again next run

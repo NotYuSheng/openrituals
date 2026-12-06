@@ -585,14 +585,14 @@ describe("team roles (#298)", () => {
     });
     expect(rolesOf({ username: "d", accessLevel: 30 }, m).roles).toEqual(["developer"]);
     expect(rolesOf({ username: "r", accessLevel: 20 }, m).roles).toEqual(["stakeholder"]);
-    // Teams from before #298 keep Reporters as developers.
+    // Off by default for every team, saved settings or not: Reporters stay developers.
     expect(
       rolesOf({ username: "r", accessLevel: 20 }, { ...m, reportersAreStakeholders: false }).roles,
     ).toEqual(["developer"]);
     expect(
       readTeamSettings({ rag: { amberLoad: 1.2 } }).settings.members.reportersAreStakeholders,
     ).toBe(false);
-    expect(readTeamSettings({}).settings.members.reportersAreStakeholders).toBe(true);
+    expect(readTeamSettings({}).settings.members.reportersAreStakeholders).toBe(false);
     // Set by a lead, any case, in the roles' own order.
     expect(
       rolesOf(

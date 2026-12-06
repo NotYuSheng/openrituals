@@ -2049,14 +2049,14 @@
           },
           "reportersAreStakeholders": {
             "type": "boolean",
-            "default": true,
-            "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); teams from before keep them as developers"
+            "default": false,
+            "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
           }
         },
         "default": {
           "notPeople": [],
           "roles": {},
-          "reportersAreStakeholders": true
+          "reportersAreStakeholders": false
         }
       },
       "TeamRole": {
@@ -3688,7 +3688,7 @@
               },
               "reportersAreStakeholders": {
                 "type": "boolean",
-                "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); teams from before keep them as developers"
+                "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
               }
             },
             "additionalProperties": false

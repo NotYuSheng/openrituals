@@ -6168,6 +6168,16 @@ describe("push reminders", () => {
       (x.gitlabUserId === 3 ? "gone" : "member") as "gone" | "member";
     expect(await remindStandups(store, pushSender, new Date("2026-11-23T10:01:00Z"), left)).toBe(0);
     expect((await store.allPush()).map((x) => x.gitlabUserId)).toEqual([2]);
+    // A stakeholder (#298) isn't reminded, and keeps the subscription.
+    await as("sam").send("POST", P, sub("https://push.example.com/send/sam", "10:00"));
+    const stakeholder = async (x: { gitlabUserId: number }) =>
+      (x.gitlabUserId === 3 ? "skip" : "member") as "skip" | "member";
+    const before = pushed.length;
+    await remindStandups(store, pushSender, new Date("2026-11-24T10:01:00Z"), stakeholder);
+    expect(pushed.slice(before).map((x) => x.endpoint)).not.toContain(
+      "https://push.example.com/send/sam",
+    );
+    expect((await store.allPush()).map((x) => x.gitlabUserId).sort()).toEqual([2, 3]);
   });
 
   it("only accepts public https push endpoints", () => {

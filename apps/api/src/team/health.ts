@@ -69,6 +69,7 @@ const reportRoute = createRoute({
 
 /** GitLab's name for an access level. */
 const GITLAB_ROLE: Record<number, string> = {
+  5: "Minimal access",
   10: "Guest",
   15: "Planner",
   20: "Reporter",

@@ -158,7 +158,7 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
       </Group>
       <Group
         title="Roles"
-        hint="Who's asked to do what around the rituals; see the Roles guide. By default from GitLab: Maintainers and Owners are product owner and facilitator, Developers are developers, Reporters and Guests stakeholders. Stakeholders are left out of standups, capacity and the retro, and offered the review. What people may do stays GitLab's."
+        hint="Who's asked to do what around the rituals; see the Roles guide. By default from GitLab: Maintainers and Owners are product owner and facilitator, everyone else a developer (Reporters and Guests can count as stakeholders, below). Stakeholders are left out of standups, capacity and the retro, and offered the review. What people may do stays GitLab's."
       >
         {editable && accounts === null && (
           <p className="text-sm text-muted-foreground">Loading the group's members…</p>
@@ -168,11 +168,17 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
             {accounts
               .filter((a) => !listed.has(a.username.toLowerCase()))
               .map((a, i) => {
-                const own = draft.roles[a.username];
-                const roles = own ?? a.defaultRoles;
+                // Usernames match in any case, as on the server.
+                const own = Object.entries(draft.roles).find(
+                  ([u]) => u.toLowerCase() === a.username.toLowerCase(),
+                )?.[1];
+                const roles =
+                  own ?? gitlabDefaultRoles(a.gitlabRole, draft.reportersAreStakeholders);
                 const setRoles = (next: TeamRole[] | null) => {
                   const rest = Object.fromEntries(
-                    Object.entries(draft.roles).filter(([u]) => u !== a.username),
+                    Object.entries(draft.roles).filter(
+                      ([u]) => u.toLowerCase() !== a.username.toLowerCase(),
+                    ),
                   );
                   set({ roles: next?.length ? { ...rest, [a.username]: next } : rest });
                 };
@@ -226,7 +232,7 @@ export function TeamPeopleSection({ group, settings, editable, onSaved }: Sectio
         )}
         <Check
           label="GitLab Reporters and Guests are stakeholders unless set here"
-          hint="Off: they count as developers, as before roles existed."
+          hint="Off (the default): they count as developers. On: they're left out of standups, capacity and the retro, and offered the review."
           checked={draft.reportersAreStakeholders}
           onChange={(v) => set({ reportersAreStakeholders: v })}
         />
@@ -706,6 +712,17 @@ const dayCount = (v: string, saved: number) => {
   const n = Number(v);
   return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 30 ? n : saved;
 };
+
+/**
+ * The roles someone's GitLab role gives (#298), with the draft's Reporters-and-Guests choice, so
+ * the list follows that checkbox before it's saved. As `rolesOf` on the server.
+ */
+function gitlabDefaultRoles(gitlabRole: string, reportersAreStakeholders: boolean): TeamRole[] {
+  if (gitlabRole === "Owner" || gitlabRole === "Maintainer")
+    return ["product_owner", "facilitator"];
+  if (gitlabRole === "Developer" || !reportersAreStakeholders) return ["developer"];
+  return ["stakeholder"];
+}
 
 const DAY_OPTIONS = (
   <>

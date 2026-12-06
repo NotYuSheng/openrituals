@@ -264,7 +264,12 @@ const paths = (groupPath: string) => {
 };
 
 /** Whether the person behind a subscription may still get reminders for its team. */
-export type MemberCheck = (sub: StoredPush) => Promise<"member" | "gone">;
+/**
+ * Whether a subscription's person is still one of the team's people: "member"; "skip", still in
+ * the team but not one of its people (a stakeholder, #298), so no standup reminder but the
+ * subscription stays; or "gone", which drops it.
+ */
+export type MemberCheck = (sub: StoredPush) => Promise<"member" | "skip" | "gone">;
 
 /**
  * Sends today's standup reminders that are due: once a day per subscription, at or after
@@ -288,10 +293,13 @@ export async function remindStandups(
     if (local.time < sub.standupTime || sub.lastRemindedOn === local.date) continue;
     if (!(await store.claimReminder(sub.id, local.date).catch(() => false))) continue;
     try {
-      if (checkMember && (await checkMember(sub)) === "gone") {
+      const member = checkMember ? await checkMember(sub) : "member";
+      if (member === "gone") {
         await store.deletePush(sub.gitlabUserId, sub.groupId, sub.endpoint);
         continue;
       }
+      // A stakeholder posts no standup: no reminder, and the subscription stays.
+      if (member === "skip") continue;
       if (!(await due(store, sub, local.date))) continue;
       const result = await push.send(sub, {
         title: "Standup due",

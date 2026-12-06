@@ -6,12 +6,14 @@ import {
   DEFAULT_PATTERN,
   dayAvailability,
   latenessOf,
+  type MemberSettings,
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
   RECORD_DAYS,
   type RefContext,
   readTeamSettings,
+  rolesOf,
   type Standup,
   type StandupConversation,
   StandupDaysChangeSchema,
@@ -34,7 +36,6 @@ import {
   standupMarks,
   TeamIntegrationsChangeSchema,
   TeamIntegrationsSchema,
-  type TeamRole,
   updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
@@ -751,7 +752,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         );
     for (const a of await stored(availability.store.allAhead())) {
       try {
-        const { standup } = readTeamSettings(
+        const { standup, members } = readTeamSettings(
           await stored(availability.store.getSettings(a.groupId)),
         ).settings;
         // The team's time zone, as when it was written (the author's for a team without one).
@@ -761,9 +762,22 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         const roster = (await stored(availability.store.rosters())).find(
           (r) => r.groupId === a.groupId,
         );
-        const rosterTeam = roster ? teamFromRoster(roster) : null;
+        const rosterTeam = roster ? teamFromRoster(roster, members) : null;
         const rosterMe = rosterTeam?.members.find((m) => m.gitlabUserId === a.gitlabUserId);
-        if (!rosterTeam || !rosterMe) continue; // nobody has loaded the team: next run
+        if (!rosterTeam) continue; // nobody has loaded the team: next run
+        // Not one of the team's people any more (a stakeholder or an account that isn't a
+        // person): not posted, and dropped, said so.
+        if (!rosterMe) {
+          if (await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date))) {
+            await audit(
+              a,
+              "",
+              "refused",
+              `standup ${a.date} written ahead not posted: the author isn't one of the team's people any more`,
+            );
+          }
+          continue;
+        }
         // Posted by hand that day meanwhile: that one stands, and this is dropped (said so).
         const already = (await stored(availability.store.standups(a.groupId, a.date, a.date))).some(
           (e) => e.gitlabUserId === a.gitlabUserId,
@@ -1741,15 +1755,13 @@ const aheadDaysFor = (
   );
 
 /** The team as last seen (#183), for work done with nobody signed in (#214). */
-function teamFromRoster(roster: Roster): Team {
-  const people = roster.members.map((m) => ({
-    ...m,
-    avatarUrl: null,
-    accessLevel: m.lead ? 40 : 30,
-    // The roster lists the team's people (stakeholders aren't in it): roles as GitLab gives them.
-    roles: (m.lead ? ["product_owner", "facilitator"] : ["developer"]) as TeamRole[],
-    rolesFrom: "gitlab" as const,
-  }));
+function teamFromRoster(roster: Roster, members: MemberSettings): Team {
+  const people = roster.members.map((m) => {
+    const accessLevel = m.lead ? 40 : 30;
+    // Roles as the team set them, or as GitLab gives them (#298).
+    const r = rolesOf({ username: m.username, accessLevel }, members);
+    return { ...m, avatarUrl: null, accessLevel, roles: r.roles, rolesFrom: r.from };
+  });
   return {
     group: { id: roster.groupId, path: roster.groupPath, name: roster.groupPath },
     scope: roster.scope,
