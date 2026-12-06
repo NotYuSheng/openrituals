@@ -2042,6 +2042,65 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await back.json()).toEqual({ standupDays: MWF, ownDays: false });
   });
 
+  it("keeps standups and capacity to developers when the team says so (#313)", async () => {
+    const { as } = await setup();
+    const settings = (members: object) =>
+      as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", { members });
+    const feed = async () =>
+      (await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json())
+        .people as {
+        username: string;
+        standupDays: boolean[];
+        ownDays: boolean;
+        marks: string[];
+      }[];
+    const capacity = async () =>
+      (
+        await (
+          await as("jordan").get(
+            "/api/v1/capacity?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+          )
+        ).json()
+      ).people as { username: string; inGroup: boolean }[];
+    const weekdays = [true, true, true, true, true, false, false];
+    const none = Array(7).fill(false);
+    // Off (the default): Jordan, a Maintainer (product owner and facilitator), is asked too.
+    expect((await feed()).find((p) => p.username === "jordan")?.standupDays).toEqual(weekdays);
+    expect((await capacity()).map((p) => p.username)).toContain("jordan");
+    // Only leads change it.
+    expect(
+      (
+        await as("sam").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          members: { developersOnly: true },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await settings({ developersOnly: true })).status).toBe(200);
+    // On: Jordan isn't asked for standups (never missed) or counted in capacity; Sam is.
+    const jordan = (await feed()).find((p) => p.username === "jordan");
+    expect(jordan).toMatchObject({ standupDays: none, ownDays: false });
+    expect(jordan?.marks.includes("missed")).toBe(false);
+    expect((await feed()).find((p) => p.username === "sam")?.standupDays).toEqual(weekdays);
+    const people = await capacity();
+    expect(people.filter((p) => p.inGroup).map((p) => p.username)).not.toContain("jordan");
+    expect(people.find((p) => p.username === "sam")?.inGroup).toBe(true);
+    // Days Jordan chooses still stand.
+    const tue = [false, true, false, false, false, false, false];
+    const own = await as("jordan").send("PUT", "/api/v1/standups/days?group=my-team", {
+      days: tue,
+    });
+    expect(await own.json()).toEqual({ standupDays: tue, ownDays: true });
+    // Back to the team's: none, while the setting is on.
+    const back = await as("jordan").send("PUT", "/api/v1/standups/days?group=my-team", {
+      days: null,
+    });
+    expect(await back.json()).toEqual({ standupDays: none, ownDays: false });
+    // Made a developer too, Jordan is asked and counted again.
+    await settings({ roles: { jordan: ["product_owner", "developer"] } });
+    expect((await feed()).find((p) => p.username === "jordan")?.standupDays).toEqual(weekdays);
+    expect((await capacity()).find((p) => p.username === "jordan")?.inGroup).toBe(true);
+  });
+
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
     const { as, gl } = await setup();
     const titles = async (refs: string) =>

@@ -440,11 +440,17 @@ export function standupMarks(input: {
   return out;
 }
 
-/** Someone's standup days: their own if set (#133), else the team's. */
+const NO_DAYS: readonly boolean[] = [false, false, false, false, false, false, false];
+
+/**
+ * Someone's standup days: their own if set (#133), else the team's; none for someone who doesn't
+ * do the sprint's work (#313, `doesTheWork`) and hasn't chosen days.
+ */
 export const standupDaysFor = (
   team: readonly boolean[],
   own: readonly boolean[] | null | undefined,
-): readonly boolean[] => own ?? team;
+  works = true,
+): readonly boolean[] => own ?? (works ? team : NO_DAYS);
 
 const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

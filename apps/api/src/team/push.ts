@@ -12,6 +12,7 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { browserOnly, json, unauthenticated } from "../http.js";
+import { worksIn } from "./deadline.js";
 import { isPrivateAddress } from "./fetch-ics.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, scopeOf, stored } from "./routes.js";
 import type { AvailabilityStore, StoredPush } from "./store.js";
@@ -327,7 +328,12 @@ async function due(store: AvailabilityStore, sub: StoredPush, date: string) {
     store.getSettings(sub.groupId),
     store.standupDays(sub.groupId, [uid]),
   ]);
-  const days = standupDaysFor(readTeamSettings(settings).settings.standup.days, own.get(uid));
+  const { standup, members } = readTeamSettings(settings).settings;
+  // As the team was last seen (#313); someone not on it is reminded as before.
+  const kept = (await store.rosters())
+    .find((r) => r.groupId === sub.groupId)
+    ?.members.find((m) => m.gitlabUserId === uid);
+  const days = standupDaysFor(standup.days, own.get(uid), kept ? worksIn(kept, members) : true);
   if (!days[weekdayIndex(date)]) return false;
   const [patterns, timeOff, holidays, standups] = await Promise.all([
     store.patterns(sub.scope, [uid]),

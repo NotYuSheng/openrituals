@@ -79,15 +79,18 @@ export async function loadSprintInput(
           ]),
         )
       : [new Map(), [], []];
-  const people: TeamMember[] = team.members.map((m) => ({
-    gitlabUserId: m.gitlabUserId,
-    username: m.username,
-    name: m.name,
-    avatarUrl: m.avatarUrl,
-    lead: m.lead,
-    pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
-    patternSet: patterns.has(m.gitlabUserId),
-  }));
+  // Only people who do the sprint's work (#313); work assigned to anyone else still shows.
+  const people: TeamMember[] = team.members
+    .filter((m) => m.works)
+    .map((m) => ({
+      gitlabUserId: m.gitlabUserId,
+      username: m.username,
+      name: m.name,
+      avatarUrl: m.avatarUrl,
+      lead: m.lead,
+      pattern: patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
+      patternSet: patterns.has(m.gitlabUserId),
+    }));
   const input: CapacityInput = {
     sprint: dated
       ? sprint

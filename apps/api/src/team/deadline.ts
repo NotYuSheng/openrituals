@@ -1,7 +1,10 @@
 import {
   DEFAULT_PATTERN,
   dayAvailability,
+  doesTheWork,
+  type MemberSettings,
   readTeamSettings,
+  rolesOf,
   standupDaysFor,
   weekdayIndex,
   zonedNow,
@@ -29,12 +32,24 @@ const paths = (groupPath: string) => {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 };
 
+/**
+ * Whether someone on a kept roster does the sprint's work (#313); a roster kept before access
+ * levels says only whether they lead, as `teamFromRoster` reads it.
+ */
+export const worksIn = (m: Roster["members"][number], members: MemberSettings) =>
+  doesTheWork(
+    rolesOf({ username: m.username, accessLevel: m.accessLevel ?? (m.lead ? 40 : 30) }, members)
+      .roles,
+    members,
+  );
+
 /** Whether someone was due to post that day and hasn't: a standup day they work, no update. */
 async function lateToday(
   store: AvailabilityStore,
   roster: Roster,
   date: string,
   teamDays: readonly boolean[],
+  members: MemberSettings,
 ): Promise<Roster["members"]> {
   const ids = roster.members.map((m) => m.gitlabUserId);
   const [own, patterns, timeOff, holidays, standups] = await Promise.all([
@@ -53,7 +68,11 @@ async function lateToday(
   const holidaySet = new Set(holidays.map((h) => h.date));
   return roster.members.filter((m) => {
     if (posted.has(m.gitlabUserId)) return false;
-    if (!standupDaysFor(teamDays, own.get(m.gitlabUserId))[weekdayIndex(date)]) return false;
+    if (
+      !standupDaysFor(teamDays, own.get(m.gitlabUserId), worksIn(m, members))[weekdayIndex(date)]
+    ) {
+      return false;
+    }
     const day = dayAvailability(
       date,
       patterns.get(m.gitlabUserId) ?? DEFAULT_PATTERN,
@@ -85,7 +104,9 @@ export async function noteLateStandups(
       if (roster.updatedAt && now.getTime() - Date.parse(roster.updatedAt) > ROSTER_MAX_AGE_MS) {
         continue;
       }
-      const { standup } = readTeamSettings(await store.getSettings(roster.groupId)).settings;
+      const { standup, members } = readTeamSettings(
+        await store.getSettings(roster.groupId),
+      ).settings;
       if (!standup.postBy || !standup.timeZone) continue;
       const here = zonedNow(standup.timeZone, now);
       // Just after the deadline only: not hours later (a deadline set mid-afternoon, an API
@@ -95,7 +116,7 @@ export async function noteLateStandups(
       if (standup.postByFrom && here.date < standup.postByFrom) continue;
       if (!(await store.claimDeadline(roster.groupId, here.date))) continue;
       claimed = here.date;
-      const late = await lateToday(store, roster, here.date, standup.days);
+      const late = await lateToday(store, roster, here.date, standup.days, members);
       if (!late.length) continue;
       const base = {
         groupId: roster.groupId,

@@ -58,6 +58,42 @@ describe("standup deadlines (#183)", () => {
     expect(await noteLateStandups(store, new Date("2026-11-28T10:00:00Z"))).toBe(0);
   });
 
+  it("leaves out people who don't do the work when the team says so (#313)", async () => {
+    const store = await team({ postBy: "09:30" });
+    // Jordan leads (product owner and facilitator, not a developer).
+    await store.setSettings(
+      5,
+      { standup: { timeZone: "UTC", postBy: "09:30" }, members: { developersOnly: true } },
+      2,
+    );
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"))).toBe(1);
+    expect(await kinds(store, 1)).toEqual(["late: Due by 09:30"]);
+    expect(await kinds(store, 2)).toEqual([]);
+    // Days Jordan chooses still count; so does a reminder on one.
+    await store.setStandupDays(5, 2, [false, true, false, false, false, false, false], 2);
+    // Alex and Sam (who posted only on Monday) too.
+    expect(await noteLateStandups(store, new Date("2026-11-24T09:31:00Z"))).toBe(3);
+    expect(await kinds(store, 2)).toEqual(["late: Due by 09:30"]);
+    const sub = {
+      gitlabUserId: 2,
+      groupId: 5,
+      groupPath: "my-team",
+      scope: "my-team",
+      endpoint: "https://push.example.com/jordan",
+      p256dh: "K",
+      auth: "A",
+      standupTime: "09:00",
+      timeZone: "UTC",
+      activity: false,
+    };
+    await store.savePush(sub);
+    const push = { publicKey: "K", send: async () => "sent" as const };
+    expect(await remindStandups(store, push, new Date("2026-11-24T09:05:00Z"))).toBe(1);
+    // Without them, no reminder on Wednesday.
+    await store.setStandupDays(5, 2, null, 2);
+    expect(await remindStandups(store, push, new Date("2026-11-25T09:05:00Z"))).toBe(0);
+  });
+
   it("does nothing without a deadline", async () => {
     const store = await team({});
     expect(await noteLateStandups(store, new Date("2026-11-23T23:00:00Z"))).toBe(0);

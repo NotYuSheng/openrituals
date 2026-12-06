@@ -20,6 +20,13 @@ different people, say. Roles choose who's asked to do what: the get-ready checkl
 owner items go to the product owner. **Stakeholders** are left out of standups, capacity and the
 retro, and can still sign in and see the review.
 
+A lead who doesn't build (an opportunistic product owner, a facilitator from another team) is
+still asked for standups and counted in capacity by default. Turn on **Standups and capacity are
+for developers only** (Settings → Team & people, #313) and anyone without the developer role isn't
+asked for standups (unless they choose their own standup days) or counted in capacity; work
+assigned to them still shows. Give a lead who also builds the developer role too. For one person
+alone, set their standup days to none and a working pattern with no days instead.
+
 What people may do stays GitLab's: changing the team's settings, moving the retro and the session
 on, marking tickets Ready and approving actions take a GitLab Maintainer or Owner. Anyone can add
 tickets to the backlog; the product owner decides their order.

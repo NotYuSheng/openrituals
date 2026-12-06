@@ -2061,12 +2061,18 @@
             "type": "boolean",
             "default": false,
             "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
+          },
+          "developersOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "Standups and capacity are for developers only (#313): someone without the developer role isn't asked for standups (unless they chose their own standup days) and isn't counted in capacity. Off by default"
           }
         },
         "default": {
           "notPeople": [],
           "roles": {},
-          "reportersAreStakeholders": false
+          "reportersAreStakeholders": false,
+          "developersOnly": false
         }
       },
       "TeamRole": {
@@ -3718,6 +3724,10 @@
               "reportersAreStakeholders": {
                 "type": "boolean",
                 "description": "GitLab Reporters and Guests count as stakeholders unless set otherwise (#298); off by default, so nobody leaves a team's people without a lead choosing it"
+              },
+              "developersOnly": {
+                "type": "boolean",
+                "description": "Standups and capacity are for developers only (#313): someone without the developer role isn't asked for standups (unless they chose their own standup days) and isn't counted in capacity. Off by default"
               }
             },
             "additionalProperties": false

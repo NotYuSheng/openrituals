@@ -5,6 +5,7 @@ import {
   clip,
   DEFAULT_PATTERN,
   dayAvailability,
+  doesTheWork,
   latenessOf,
   type MemberSettings,
   type MergeRequestChoice,
@@ -958,7 +959,10 @@ export function registerStandupRoutes(
       ]);
       // Each person's standup days (#133): their own, else the team's.
       const standupDays = new Map(
-        ids.map((id) => [id, standupDaysFor(settings.standup.days, ownDays.get(id))]),
+        team.members.map((m) => [
+          m.gitlabUserId,
+          standupDaysFor(settings.standup.days, ownDays.get(m.gitlabUserId), m.works),
+        ]),
       );
       // The record's days: ones someone works. A day without a standup shows as off, and a
       // post made on one anyway still has its column.
@@ -1021,7 +1025,9 @@ export function registerStandupRoutes(
           today: day,
           me: {
             gitlabUserId: me.gitlabUserId,
-            standupDays: [...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId))],
+            standupDays: [
+              ...standupDaysFor(settings.standup.days, ownDays.get(me.gitlabUserId), me.works),
+            ],
             ownDays: ownDays.has(me.gitlabUserId),
             nextDay: aheadDays[0] ?? null,
             ahead: aheads[0] ? shown(aheads[0]) : null,
@@ -1497,7 +1503,10 @@ export function registerStandupRoutes(
       );
       const { standup } = await settingsOf(availability, team);
       return c.json(
-        { standupDays: [...standupDaysFor(standup.days, days)], ownDays: days !== null },
+        {
+          standupDays: [...standupDaysFor(standup.days, days, who.works)],
+          ownDays: days !== null,
+        },
         200,
       );
     } catch (err) {
@@ -1727,7 +1736,9 @@ async function standupDaysIn(
       availability.store.holidays(paths, own, first, last),
     ]),
   );
-  const days = standupDaysFor(teamDays, ownDays.get(userId));
+  // Someone not in the team's people (#132) is asked as before.
+  const works = team.members.find((m) => m.gitlabUserId === userId)?.works ?? true;
+  const days = standupDaysFor(teamDays, ownDays.get(userId), works);
   const holidaySet = new Set(holidays.map((h) => h.date));
   for (let d = first; d <= last; d = addDays(d, 1)) {
     if (!days[weekdayIndex(d)]) continue;
@@ -1766,7 +1777,14 @@ function teamFromRoster(roster: Roster, members: MemberSettings): Team {
     const accessLevel = m.accessLevel ?? (m.lead ? 40 : 30);
     // Roles as the team set them, or as GitLab gives them (#298).
     const r = rolesOf({ username: m.username, accessLevel }, members);
-    return { ...m, avatarUrl: null, accessLevel, roles: r.roles, rolesFrom: r.from };
+    return {
+      ...m,
+      avatarUrl: null,
+      accessLevel,
+      roles: r.roles,
+      rolesFrom: r.from,
+      works: doesTheWork(r.roles, members),
+    };
   });
   return {
     group: { id: roster.groupId, path: roster.groupPath, name: roster.groupPath },
