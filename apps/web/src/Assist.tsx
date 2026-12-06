@@ -83,6 +83,8 @@ export function GoalCoach({
   const [check, setCheck] = useState<GoalCheck | null>(null);
   const [busy, setBusy] = useState<"suggest" | "check" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Questions sent without an answer (#337): said, not silently refused.
+  const [missing, setMissing] = useState<string[]>([]);
   const q = new URLSearchParams({ group, milestone, today }).toString();
 
   const run = async (what: "suggest" | "check", given: GoalAnswer[] = answers) => {
@@ -159,6 +161,14 @@ export function GoalCoach({
           className="flex flex-col gap-3 text-sm"
           onSubmit={(e) => {
             e.preventDefault();
+            // Each question needs an answer: say which, and go to the first (#337).
+            const open = options.questions.filter((x) => !(draft[x.id] ?? "").trim());
+            if (open.length) {
+              setMissing(open.map((x) => x.id));
+              document.getElementById(`${id}-${open[0]?.id}`)?.focus();
+              return;
+            }
+            setMissing([]);
             const more = options.questions
               .filter((x) => (draft[x.id] ?? "").trim())
               .map((x) => ({ id: x.id, question: x.question, answer: (draft[x.id] ?? "").trim() }));
@@ -167,10 +177,21 @@ export function GoalCoach({
             void run("suggest", all);
           }}
         >
-          <p className="text-ink-2">A few things first, so the suggestions fit:</p>
-          {options.questions.map((x) => (
+          <p className="text-ink-2">
+            {options.questions.length === 1
+              ? "One thing first, so the suggestions fit:"
+              : `${options.questions.length} things first, so the suggestions fit. Answer each, then Suggest goals:`}
+          </p>
+          {options.questions.map((x, i) => (
             <fieldset key={x.id} className="flex flex-col gap-1.5">
-              <legend className="mb-1 font-semibold">{x.question}</legend>
+              <legend className="mb-1 font-semibold">
+                {options.questions.length > 1 && (
+                  <span className="text-muted-foreground">
+                    {i + 1} of {options.questions.length}:{" "}
+                  </span>
+                )}
+                {x.question}
+              </legend>
               {x.choices.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {x.choices.map((choice) => (
@@ -203,17 +224,33 @@ export function GoalCoach({
                 }
                 maxLength={GOAL_ANSWER_MAX}
                 value={draft[x.id] ?? ""}
-                onChange={(e) => setDraft({ ...draft, [x.id]: e.target.value })}
+                aria-invalid={missing.includes(x.id) || undefined}
+                aria-describedby={missing.includes(x.id) ? `${id}-${x.id}-need` : undefined}
+                onChange={(e) => {
+                  setDraft({ ...draft, [x.id]: e.target.value });
+                  if (e.target.value.trim()) setMissing(missing.filter((m) => m !== x.id));
+                }}
+                // Enter makes a new line; Ctrl or Cmd+Enter sends (#337).
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
               />
+              {missing.includes(x.id) && (
+                <span id={`${id}-${x.id}-need`} className="text-warn-ink">
+                  {x.choices.length ? "Pick one, or answer in your words." : "Answer this one too."}
+                </span>
+              )}
             </fieldset>
           ))}
-          <Button
-            type="submit"
-            className="min-h-11 self-start"
-            disabled={busy !== null || options.questions.some((x) => !(draft[x.id] ?? "").trim())}
-          >
+          <Button type="submit" className="min-h-11 self-start" disabled={busy !== null}>
             {busy === "suggest" ? "Thinking…" : "Suggest goals"}
           </Button>
+          <span className="text-muted-foreground">
+            Enter adds a line; Ctrl+Enter (⌘+Enter) sends.
+          </span>
         </form>
       )}
       {options && options.options.length > 0 && (
