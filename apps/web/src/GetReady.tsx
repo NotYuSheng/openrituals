@@ -21,7 +21,11 @@ export function GetReadyPage({ group }: { group: string }) {
     fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today, timeZone: tz })}`, (v) =>
       PrepSchema.parse(v),
     )
-      .then((v) => n === seq.current && setPrep(v))
+      .then((v) => {
+        if (n !== seq.current) return;
+        setPrep(v);
+        setError(null);
+      })
       .catch((err: Error) => n === seq.current && setError(err.message));
   }, [group, today]);
   useEffect(load, [load]);
@@ -30,7 +34,10 @@ export function GetReadyPage({ group }: { group: string }) {
       const n = ++seq.current;
       try {
         const v = await save();
-        if (n === seq.current) setPrep(v);
+        if (n === seq.current) {
+          setPrep(v);
+          setError(null);
+        }
       } catch (err) {
         load();
         throw err;

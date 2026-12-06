@@ -2046,7 +2046,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(200);
-    // Not after the ritual's day.
+    // Not once the ritual is past: the next one is another sprint's.
     expect(
       (
         await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-28", {

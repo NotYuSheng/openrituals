@@ -76,12 +76,12 @@ export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
 ];
 
 /** A session agenda part's own page (#293); a team's own parts have none. */
-const PART_PAGE: Record<string, Page> = {
-  review: "review",
-  retro: "retro",
-  refine: "refine",
-  plan: "planning",
-};
+const PART_PAGE = new Map<string, Page>([
+  ["review", "review"],
+  ["retro", "retro"],
+  ["refine", "refine"],
+  ["plan", "planning"],
+]);
 
 /**
  * The Rituals pages in groups (#293): every day; before the sprint session (getting ready, and
@@ -94,7 +94,8 @@ export function ritualGroups(
   const ids = agenda ?? ["review", "retro", "refine", "plan"];
   const inSession: Page[] = [];
   for (const id of ids) {
-    const p = PART_PAGE[id];
+    // A Map: a team's own part named "constructor" or "toString" is just another part.
+    const p = PART_PAGE.get(id);
     if (p && !inSession.includes(p)) inSession.push(p);
   }
   const before: Page[] = [

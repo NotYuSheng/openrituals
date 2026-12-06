@@ -280,6 +280,8 @@ const Brand = ({ page, group, go }: { page: Page; group: string; go: Go }) => (
 function useAgenda(group: string): string[] | null {
   const [agenda, setAgenda] = useState<string[] | null>(null);
   useEffect(() => {
+    // Another team: the default order until its own agenda loads (or if it doesn't).
+    setAgenda(null);
     if (!group) return;
     let live = true;
     const load = () =>

@@ -136,7 +136,7 @@ export function SessionSection({
   const g = encodeURIComponent(group);
 
   // A link can ask for a sprint (?milestone=, e.g. from a draft in the Inbox): open it.
-  const [wanted, done] = useUrlRequest("milestone", "session");
+  const [wanted, done] = useUrlRequest("milestone", part ?? "session");
   useEffect(() => {
     if (!wanted || !milestones) return;
     if (milestones.some((m) => m.id === wanted)) setMilestone(wanted);

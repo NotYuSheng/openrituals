@@ -123,6 +123,11 @@ describe("ritual groups (#293)", () => {
       ["Before the session", ["prep", "refine", "retro"]],
       ["In the session", ["session", "review", "planning"]],
     ]);
+    // Names like built-in object keys are parts like any other.
+    expect(pages(["constructor", "toString", "__proto__", "plan"])[2]).toEqual([
+      "In the session",
+      ["session", "planning", "review"],
+    ]);
     // A team's own parts have no page; review and planning are always listed.
     expect(pages(["demo", "retro"])).toEqual([
       ["Every day", ["standup"]],

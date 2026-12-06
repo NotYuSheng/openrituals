@@ -30,6 +30,9 @@ mkdirSync(out, { recursive: true });
 const PAGES = {
   today: "/today",
   standup: "/rituals/standup",
+  prep: "/rituals/prep",
+  refine: "/rituals/refinement",
+  review: "/rituals/review",
   roadmap: "/",
   health: "/health",
   calendar: "/calendar",

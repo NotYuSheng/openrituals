@@ -943,11 +943,21 @@ export function PrepCard({
     try {
       await tickPrep(async () =>
         PrepSchema.parse(
-          await send("PUT", `/api/v1/prep/ticks?${new URLSearchParams({ group, today })}`, {
-            milestone: ritual.milestone.id,
-            item,
-            done: value,
-          }),
+          // The same time zone as the checklist was read with, so a scheduled session's day
+          // agrees (a team with no time zone of its own).
+          await send(
+            "PUT",
+            `/api/v1/prep/ticks?${new URLSearchParams({
+              group,
+              today,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            })}`,
+            {
+              milestone: ritual.milestone.id,
+              item,
+              done: value,
+            },
+          ),
         ),
       );
     } catch (err) {

@@ -159,9 +159,10 @@ export function registerPrepRoutes(
       const day = q.today ?? clock().toISOString().slice(0, 10);
       // Which checklist is in hand, without checking it: that's for the answer.
       const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone, false);
-      // Only the checklist in hand: the next ritual's sprint, up to its day (before it shows on
-      // Today too, from the Get ready page, #293), and an item that's yours.
-      if (!now.ritual || day > now.ritual.date || now.ritual.milestone.id !== body.milestone) {
+      // Only the checklist in hand: the next ritual's sprint (any time before it, also before it
+      // shows on Today, from the Get ready page, #293; a past ritual is never the next one), and
+      // an item that's yours.
+      if (!now.ritual || now.ritual.milestone.id !== body.milestone) {
         return c.json(
           { error: "not_found", message: "That sprint has no checklist to tick just now" },
           404,
