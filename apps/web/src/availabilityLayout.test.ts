@@ -308,3 +308,37 @@ describe("patterns over time (#315)", () => {
     expect(patternNow(person(2, "Sam"), "2026-12-06").next).toBeNull();
   });
 });
+
+describe("availability by sprint (#347)", () => {
+  const m = (id: string, startDate: string | null, dueDate: string | null) => ({
+    id,
+    state: "active",
+    startDate,
+    dueDate,
+  });
+
+  it("keeps milestones with both dates, in order", async () => {
+    const { datedSprints } = await import("./availabilityLayout.js");
+    const list = [
+      m("s3", "2026-12-08", "2026-12-31"),
+      m("none", null, "2026-12-31"),
+      m("s2", "2026-11-11", "2026-12-07"),
+      m("backwards", "2026-12-10", "2026-12-01"),
+      m("year", "2026-01-01", "2026-12-31"),
+    ];
+    expect(datedSprints(list).map((x) => x.id)).toEqual(["s2", "s3"]);
+  });
+
+  it("finds the sprint a day falls in, a sprint before a longer milestone", async () => {
+    const { datedSprints, sprintOn } = await import("./availabilityLayout.js");
+    const list = datedSprints([
+      m("q4", "2026-10-01", "2026-12-31"),
+      m("s2", "2026-11-11", "2026-12-07"),
+      m("s3", "2026-12-08", "2026-12-31"),
+    ]);
+    expect(sprintOn(list, "2026-12-07")?.id).toBe("s2");
+    expect(sprintOn(list, "2026-12-08")?.id).toBe("s3");
+    expect(sprintOn(list, "2026-10-05")?.id).toBe("q4");
+    expect(sprintOn(list, "2027-01-04")).toBeNull();
+  });
+});
