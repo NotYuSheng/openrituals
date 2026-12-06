@@ -9,6 +9,71 @@ import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
  * and the milestone it fills.
  */
 
+/** Where an open issue is (#335): not sorted yet, in the backlog, or blocked. */
+export const PLACES = ["unsorted", "backlog", "blocked"] as const;
+export const PlacesSchema = z.enum(PLACES).meta({ id: "PlanPlace" });
+export type Place = z.infer<typeof PlacesSchema>;
+
+/** What the team's labels say about sorting (#335), from its settings. */
+export const SortLabelsSchema = z
+  .object({
+    backlog: z.string().nullable().meta({ description: "The label sorting into the backlog adds" }),
+    blocked: z.string().nullable().meta({ description: "The label moving to Blocked adds" }),
+    blockedAll: z.array(z.string()).meta({ description: "Every label meaning blocked (any case)" }),
+    unsorted: z.array(z.string()).meta({ description: "Labels meaning not sorted yet" }),
+    sorted: z.array(z.string()).meta({
+      description: "Labels meaning it's been sorted already: Ready, and the other status labels",
+    }),
+  })
+  .meta({ id: "SortLabels" });
+export type SortLabels = z.infer<typeof SortLabelsSchema>;
+
+const lower = (xs: readonly string[]) => new Set(xs.map((x) => x.toLowerCase()));
+
+/** Where an issue's labels put it (#335). */
+export function placeOf(labels: readonly string[], s: SortLabels): Place {
+  const mine = lower(labels);
+  const has = (xs: readonly (string | null)[]) => xs.some((x) => x && mine.has(x.toLowerCase()));
+  if (has([s.blocked, ...s.blockedAll])) return "blocked";
+  if (!s.backlog) return "backlog";
+  if (has([s.backlog, ...s.sorted])) return "backlog";
+  return "unsorted";
+}
+
+/**
+ * The labels to add and take off an issue to move it (#335). Off takes the issue's own
+ * spelling, as GitLab needs; on uses the team's.
+ */
+export function sortLabelChange(
+  labels: readonly string[],
+  to: Place,
+  s: SortLabels,
+): { add: string[]; remove: string[] } {
+  const own = (xs: readonly (string | null)[]) => {
+    const want = lower(xs.filter((x): x is string => Boolean(x)));
+    return labels.filter((l) => want.has(l.toLowerCase()));
+  };
+  const blocked = own([s.blocked, ...s.blockedAll]);
+  const mine = lower(labels);
+  if (to === "blocked") {
+    return { add: s.blocked && !mine.has(s.blocked.toLowerCase()) ? [s.blocked] : [], remove: [] };
+  }
+  if (to === "backlog") {
+    const sortedAlready = own([s.backlog, ...s.sorted]).length > 0;
+    return {
+      add: s.backlog && !sortedAlready ? [s.backlog] : [],
+      remove: [...blocked, ...own(s.unsorted)],
+    };
+  }
+  return { add: [], remove: [...blocked, ...own([s.backlog])] };
+}
+
+const PLACE_NAME: Record<Place, string> = {
+  unsorted: "Unsorted",
+  backlog: "Backlog",
+  blocked: "Blocked",
+};
+
 /** Share of available days a person can be planned to, before the plan warns. */
 export const DEFAULT_LOAD_LIMIT = 0.8;
 
@@ -29,11 +94,23 @@ export const PlanItemInputSchema = z
   .meta({ id: "PlanItemInput" });
 export type PlanItemInput = z.infer<typeof PlanItemInputSchema>;
 
+export const PlanSortSchema = z
+  .object({
+    ref: z.string().min(1).max(300),
+    to: PlacesSchema.meta({ description: "Where it's sorted to" }),
+  })
+  .meta({ id: "PlanSort" });
+export type PlanSort = z.infer<typeof PlanSortSchema>;
+
 export const PlanInputSchema = z
   .object({
     goal: z.string().trim().max(1000).default(""),
     items: z.array(PlanItemInputSchema).max(300).meta({
       description: "Planned tickets, most important first; the last are dropped first",
+    }),
+    sorting: z.array(PlanSortSchema).max(500).default([]).meta({
+      description:
+        "Tickets moved between Unsorted, Backlog and Blocked (#335), written to GitLab as labels with the plan",
     }),
   })
   .meta({ id: "PlanInput" });
@@ -59,6 +136,10 @@ export const PlanTicketSchema = z
       .boolean()
       .default(false)
       .meta({ description: "Carries one of the team's Ready labels (#239, set in refinement)" }),
+    place: PlacesSchema.default("backlog").meta({
+      description:
+        "Where its labels put it (#335): not sorted yet, in the backlog, or blocked; always backlog (or blocked) when the team doesn't sort",
+    }),
   })
   .meta({ id: "PlanTicket" });
 export type PlanTicket = z.infer<typeof PlanTicketSchema>;
@@ -67,7 +148,7 @@ export const PlanChangeSchema = z
   .object({
     ref: z.string(),
     title: z.string(),
-    kind: z.enum(["add", "remove", "assignee", "dates"]),
+    kind: z.enum(["add", "remove", "assignee", "dates", "label"]),
     from: z.string(),
     to: z.string(),
   })
@@ -183,6 +264,13 @@ export const PlanningResponseSchema = z
       description: "The backlog has more open tickets than are listed (planned ones still are)",
     }),
     hoursPerDay: z.number(),
+    sorting: z.array(PlanSortSchema).default([]).meta({
+      description: "The saved plan's sorting (#335), still to be written with it",
+    }),
+    sortLabels: SortLabelsSchema.nullable().default(null).meta({
+      description:
+        "The team's sorting labels (#335), for previewing changes; null when it doesn't sort (no backlog label)",
+    }),
     lastSprint: LastSprintSchema.nullable()
       .default(null)
       .meta({ description: "The sprint before, closed out; null when there's none" }),
@@ -217,6 +305,7 @@ export function planTicket(
   inSprint: boolean,
   carryOver = false,
   readyLabels: readonly string[] = [],
+  sortLabels: SortLabels | null = null,
 ): PlanTicket {
   const ready = new Set(readyLabels.map((l) => l.toLowerCase()));
   return {
@@ -233,6 +322,12 @@ export function planTicket(
     dueDate: i.dueDate,
     remaining: Math.max(0, i.timeEstimate - i.timeSpent),
     ready: i.labels.some((l) => ready.has(l.toLowerCase())),
+    // In the sprint, or carried over: sorted already, wherever its labels say (#335).
+    place: sortLabels
+      ? inSprint || carryOver
+        ? placeOf(i.labels, { ...sortLabels, sorted: [...sortLabels.sorted, ...i.labels] })
+        : placeOf(i.labels, sortLabels)
+      : "backlog",
   };
 }
 
@@ -334,9 +429,25 @@ const span = (start: string | null, due: string | null) =>
 export function planChanges(
   items: readonly PlanItemInput[],
   tickets: ReadonlyMap<string, PlanTicket>,
+  sorting: readonly PlanSort[] = [],
+  labels: SortLabels | null = null,
 ): PlanChange[] {
   const changes: PlanChange[] = [];
   const planned = new Set(items.map((i) => i.ref));
+  // Sorting (#335): labels, for tickets not planned into the sprint.
+  for (const s of sorting) {
+    const t = tickets.get(s.ref);
+    if (!t || !labels || planned.has(s.ref) || t.place === s.to) continue;
+    const { add, remove } = sortLabelChange(t.labels, s.to, labels);
+    if (!add.length && !remove.length) continue;
+    changes.push({
+      ref: t.ref,
+      title: t.title,
+      kind: "label",
+      from: `${PLACE_NAME[t.place]}${remove.length ? ` (${remove.join(", ")})` : ""}`,
+      to: `${PLACE_NAME[s.to]}${add.length ? ` (${add.join(", ")})` : ""}`,
+    });
+  }
   for (const item of items) {
     const t = tickets.get(item.ref);
     if (!t) continue;

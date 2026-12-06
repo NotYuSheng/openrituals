@@ -1957,12 +1957,51 @@
             "maxLength": 500,
             "default": "",
             "description": "What the product is working towards now (#225): sprint goals should serve it; empty when not set"
+          },
+          "backlogLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "default": null,
+            "description": "The label an issue gets when it's sorted into the backlog in Planning (#335), as GitLab spells it (e.g. status::In Refinement); null: no sorting, every open issue is in the backlog",
+            "example": "status::In Refinement"
+          },
+          "unsortedLabels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "Labels meaning an issue isn't sorted yet (#335), e.g. status::New; one with none of the team's status, Ready, backlog or blocked labels is unsorted too",
+            "example": [
+              "status::New"
+            ]
+          },
+          "blockedLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "default": null,
+            "description": "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
+            "example": "status::Blocked"
           }
         },
         "default": {
           "loadLimit": 0.8,
           "spikeCapDays": null,
-          "productGoal": ""
+          "productGoal": "",
+          "backlogLabel": null,
+          "unsortedLabels": [],
+          "blockedLabel": null
         }
       },
       "AgentSettings": {
@@ -3663,6 +3702,39 @@
                 "type": "string",
                 "maxLength": 500,
                 "description": "What the product is working towards now (#225): sprint goals should serve it; empty when not set"
+              },
+              "backlogLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "The label an issue gets when it's sorted into the backlog in Planning (#335), as GitLab spells it (e.g. status::In Refinement); null: no sorting, every open issue is in the backlog",
+                "example": "status::In Refinement"
+              },
+              "unsortedLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "maxItems": 20,
+                "description": "Labels meaning an issue isn't sorted yet (#335), e.g. status::New; one with none of the team's status, Ready, backlog or blocked labels is unsorted too",
+                "example": [
+                  "status::New"
+                ]
+              },
+              "blockedLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
+                "example": "status::Blocked"
               }
             },
             "additionalProperties": false
@@ -4114,6 +4186,66 @@
           "hoursPerDay": {
             "type": "number"
           },
+          "sorting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanSort"
+            },
+            "default": [],
+            "description": "The saved plan's sorting (#335), still to be written with it"
+          },
+          "sortLabels": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "backlog": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The label sorting into the backlog adds"
+              },
+              "blocked": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The label moving to Blocked adds"
+              },
+              "blockedAll": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Every label meaning blocked (any case)"
+              },
+              "unsorted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Labels meaning not sorted yet"
+              },
+              "sorted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Labels meaning it's been sorted already: Ready, and the other status labels"
+              }
+            },
+            "default": null,
+            "required": [
+              "backlog",
+              "blocked",
+              "blockedAll",
+              "unsorted",
+              "sorted"
+            ],
+            "description": "The team's sorting labels (#335), for previewing changes; null when it doesn't sort (no backlog label)"
+          },
           "lastSprint": {
             "type": [
               "object",
@@ -4431,6 +4563,16 @@
             "type": "boolean",
             "default": false,
             "description": "Carries one of the team's Ready labels (#239, set in refinement)"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "unsorted",
+              "backlog",
+              "blocked"
+            ],
+            "default": "backlog",
+            "description": "Where its labels put it (#335): not sorted yet, in the backlog, or blocked; always backlog (or blocked) when the team doesn't sort"
           }
         },
         "required": [
@@ -4633,7 +4775,8 @@
               "add",
               "remove",
               "assignee",
-              "dates"
+              "dates",
+              "label"
             ]
           },
           "from": {
@@ -4648,6 +4791,29 @@
           "title",
           "kind",
           "from",
+          "to"
+        ]
+      },
+      "PlanSort": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "unsorted",
+              "backlog",
+              "blocked"
+            ],
+            "description": "Where it's sorted to"
+          }
+        },
+        "required": [
+          "ref",
           "to"
         ]
       },
@@ -4678,6 +4844,15 @@
             },
             "maxItems": 300,
             "description": "Planned tickets, most important first; the last are dropped first"
+          },
+          "sorting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanSort"
+            },
+            "maxItems": 500,
+            "default": [],
+            "description": "Tickets moved between Unsorted, Backlog and Blocked (#335), written to GitLab as labels with the plan"
           }
         },
         "required": [

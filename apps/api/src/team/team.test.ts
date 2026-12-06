@@ -362,6 +362,10 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
       await planning.onWrite();
       writes.push({ id, change });
     },
+    // Labels by name (#335), recorded under the ticket's ref.
+    changeLabels: async (_s: Session, ref: string, change: unknown) => {
+      writes.push({ id: ref, change: { labels: change } });
+    },
     sprint: async (_s: Session, group: string, milestoneId?: string) =>
       // Sprint 1 (added by some tests) left core#9 open.
       milestoneId === "gid://gitlab/Milestone/0"
@@ -452,6 +456,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     chat,
     writes,
     planning,
+    backlog,
     pushed,
     pushSender,
   };
@@ -2510,6 +2515,109 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     await post("jordan", { text: "Housekeeping, any sprint" });
     expect((await list("gid://gitlab/Milestone/99")).map((m) => m.text)).toEqual([
       "Housekeeping, any sprint",
+    ]);
+  });
+
+  it("sorts open issues into the backlog or blocked, written as labels (#335)", async () => {
+    const { as, writes, backlog } = await setup();
+    // Two more open issues: one new, one with no labels.
+    backlog.push(
+      {
+        ...backlog[0],
+        workItemId: "gid://gitlab/WorkItem/11",
+        ref: "my-team/core#11",
+        iid: 11,
+        title: "New one",
+        labels: ["status::New"],
+      },
+      {
+        ...backlog[0],
+        workItemId: "gid://gitlab/WorkItem/12",
+        ref: "my-team/core#12",
+        iid: 12,
+        title: "Bare",
+        labels: [],
+      },
+    );
+    const url =
+      "/api/v1/plans?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23";
+    const placeOfRef = (body: { candidates: { ref: string; place: string }[] }, ref: string) =>
+      body.candidates.find((c) => c.ref === ref)?.place;
+    // Not sorting (no backlog label): everything is in the backlog, and sorting is refused.
+    const off = await (await as("jordan").get(url)).json();
+    expect(off.sortLabels).toBeNull();
+    expect(placeOfRef(off, "my-team/core#11")).toBe("backlog");
+    const items = off.items;
+    expect(
+      (
+        await as("jordan").send("PUT", url, {
+          goal: "",
+          items,
+          sorting: [{ ref: "my-team/core#11", to: "backlog" }],
+        })
+      ).status,
+    ).toBe(400);
+    // The team sorts: unsorted until sorted; Ready counts as sorted.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: {
+        backlogLabel: "status::In Refinement",
+        unsortedLabels: ["status::New"],
+        blockedLabel: "status::Blocked",
+      },
+    });
+    const on = await (await as("jordan").get(url)).json();
+    expect(on.sortLabels).toMatchObject({
+      backlog: "status::In Refinement",
+      blocked: "status::Blocked",
+    });
+    expect(placeOfRef(on, "my-team/core#11")).toBe("unsorted");
+    expect(placeOfRef(on, "my-team/core#12")).toBe("unsorted");
+    expect(placeOfRef(on, "my-team/core#7")).toBe("backlog");
+    // Sorted and saved: previewed as label changes, nothing written yet.
+    const saved = await (
+      await as("jordan").send("PUT", url, {
+        goal: "",
+        items,
+        sorting: [
+          { ref: "my-team/core#11", to: "backlog" },
+          { ref: "my-team/core#12", to: "blocked" },
+        ],
+      })
+    ).json();
+    expect(saved.sorting).toHaveLength(2);
+    expect(saved.changes.filter((c: { kind: string }) => c.kind === "label")).toEqual([
+      expect.objectContaining({
+        ref: "my-team/core#11",
+        from: "Unsorted (status::New)",
+        to: "Backlog (status::In Refinement)",
+      }),
+      expect.objectContaining({
+        ref: "my-team/core#12",
+        from: "Unsorted",
+        to: "Blocked (status::Blocked)",
+      }),
+    ]);
+    expect(writes.filter((w) => "labels" in (w.change as object))).toEqual([]);
+    // A ticket sorted twice, or not there, is refused.
+    expect(
+      (
+        await as("jordan").send("PUT", url, {
+          goal: "",
+          items,
+          sorting: [{ ref: "my-team/core#99", to: "backlog" }],
+        })
+      ).status,
+    ).toBe(400);
+    // Written: the labels go with the plan.
+    const commit = url.replace("/plans?", "/plans/commit?");
+    const res = await as("jordan").send("POST", commit, { overrideReason: "testing sorting" });
+    expect(res.status).toBe(200);
+    expect(writes.filter((w) => "labels" in (w.change as object))).toEqual([
+      {
+        id: "my-team/core#11",
+        change: { labels: { add: ["status::In Refinement"], remove: ["status::New"] } },
+      },
+      { id: "my-team/core#12", change: { labels: { add: ["status::Blocked"], remove: [] } } },
     ]);
   });
 

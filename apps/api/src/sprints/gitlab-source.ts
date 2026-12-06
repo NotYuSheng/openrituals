@@ -2,6 +2,7 @@ import {
   goalFromDescription,
   type Milestone,
   type Person,
+  parseFullRef,
   type Sprint,
   type SprintItem,
 } from "@openrituals/shared";
@@ -327,6 +328,33 @@ export class GitLabSprintSource {
     );
     const errors = data.workItemUpdate?.errors ?? ["GitLab didn't update it"];
     if (errors.length) throw new GitLabError(errors.join("; "), 422);
+  }
+
+  /**
+   * Adds and takes off an issue's labels by name (#335; REST, as Mark ready does). Names to take
+   * off are the issue's own spelling.
+   */
+  async changeLabels(
+    session: Session,
+    ref: string,
+    change: { add: readonly string[]; remove: readonly string[] },
+  ): Promise<void> {
+    const p = parseFullRef(ref);
+    if (!p || p.kind === "mr") throw new GitLabError(`${ref} isn't an issue`, 422);
+    const body: Record<string, string> = {};
+    if (change.add.length) body.add_labels = change.add.join(",");
+    if (change.remove.length) body.remove_labels = change.remove.join(",");
+    if (!Object.keys(body).length) return;
+    const res = await this.client.fetch(
+      session,
+      `/api/v4/projects/${encodeURIComponent(p.projectPath)}/issues/${p.iid}`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
   }
 
   /**

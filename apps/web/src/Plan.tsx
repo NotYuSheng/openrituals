@@ -4,10 +4,13 @@ import {
   type LastSprint,
   type Milestone,
   MilestonesResponseSchema,
+  PLACES,
+  type Place,
   type PlanItemInput,
   type PlanLoad,
   type PlanningResponse,
   PlanningResponseSchema,
+  type PlanSort,
   type PlanTicket,
   planChanges,
   planChecks,
@@ -139,6 +142,9 @@ export function PlanView({ group }: { group: string }) {
   const [goal, setGoal] = useState("");
   const assist = useAssist(group);
   const [items, setItems] = useState<PlanItemInput[]>([]);
+  // Issues moved between Unsorted, Backlog and Blocked (#335), saved with the plan.
+  const [sorting, setSorting] = useState<PlanSort[]>([]);
+  const [overArea, setOverArea] = useState<Place | null>(null);
   // The ticket last taken out, with where it was, to put back as it was (#319).
   const [removed, setRemoved] = useState<{ item: PlanItemInput; index: number } | null>(null);
   const [overBacklog, setOverBacklog] = useState(false);
@@ -189,6 +195,7 @@ export function PlanView({ group }: { group: string }) {
     setData(v);
     setGoal(v.goal);
     setItems(v.items);
+    setSorting(v.sorting);
   }, []);
 
   useEffect(() => {
@@ -239,16 +246,22 @@ export function PlanView({ group }: { group: string }) {
       hoursPerDay: data.hoursPerDay,
       spikeCapDays: data.checks.spikeCapDays,
     });
-  const changes = data ? planChanges(items, tickets) : [];
+  const sortLabels = data?.sortLabels ?? null;
+  const changes = data ? planChanges(items, tickets, sorting, sortLabels) : [];
   const dirty =
-    data !== null && (goal !== data.goal || JSON.stringify(items) !== JSON.stringify(data.items));
+    data !== null &&
+    (goal !== data.goal ||
+      JSON.stringify(items) !== JSON.stringify(data.items) ||
+      JSON.stringify(sorting) !== JSON.stringify(data.sorting));
 
   const save = async () => {
     setBusy(true);
     setStatus("");
     try {
       accept(
-        PlanningResponseSchema.parse(await send("PUT", `/api/v1/plans?${q}`, { goal, items })),
+        PlanningResponseSchema.parse(
+          await send("PUT", `/api/v1/plans?${q}`, { goal, items, sorting }),
+        ),
       );
       setStatus("Plan saved. Nothing has been written to GitLab yet.");
     } catch (err) {
@@ -339,13 +352,62 @@ export function PlanView({ group }: { group: string }) {
   };
 
   const planned = new Set(items.map((i) => i.ref));
+  /** Where a ticket is now (#335): as sorted here, else where its labels put it. */
+  const placeNow = (t: PlanTicket): Place => sorting.find((x) => x.ref === t.ref)?.to ?? t.place;
+  /** Sorts a ticket (#335), taking it out of the plan if it was in it. */
+  const setSort = (ref: string, to: Place) => {
+    const t = tickets.get(ref);
+    if (!t || !sortLabels) return;
+    if (planned.has(ref)) takeOut(ref);
+    const next = sorting.filter((x) => x.ref !== ref);
+    if (t.place !== to) next.push({ ref, to });
+    setSorting(next);
+  };
+  /** A sorting area as a drop target (#335). */
+  const dropArea = (to: Place) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!lead) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOverArea(to);
+    },
+    onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverArea(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setOverArea(null);
+      const [ref = ""] = e.dataTransfer.getData("text/plain").split("\n");
+      if (lead && ref) setSort(ref, to);
+    },
+  });
   // Ready first (#239): marked ready in refinement, then estimated but not marked, then the
-  // ones with no estimate (folded away).
+  // ones with no estimate (folded away). With sorting (#335), only what's in the backlog;
+  // unsorted and blocked issues have their own areas.
   const open = (data?.candidates ?? []).filter((t) => !planned.has(t.ref));
-  const ready = open.filter((t) => t.ready);
-  const notReady = open.filter((t) => !t.ready && t.remaining > 0);
-  const unrefined = open.filter((t) => !t.ready && !t.remaining);
+  const unsorted = sortLabels ? open.filter((t) => placeNow(t) === "unsorted") : [];
+  const blocked = sortLabels ? open.filter((t) => placeNow(t) === "blocked") : [];
+  const inBacklog = sortLabels ? open.filter((t) => placeNow(t) === "backlog") : open;
+  const ready = inBacklog.filter((t) => t.ready);
+  const notReady = inBacklog.filter((t) => !t.ready && t.remaining > 0);
+  const unrefined = inBacklog.filter((t) => !t.ready && !t.remaining);
   const days = (sec: number) => Math.round((sec / 3600 / (data?.hoursPerDay ?? 8)) * 10) / 10;
+  const backlogCard = (t: PlanTicket) => (
+    <BacklogCard
+      key={t.ref}
+      t={t}
+      est={t.remaining ? `${days(t.remaining)} d` : "no estimate"}
+      people={people}
+      lead={lead}
+      place={placeNow(t)}
+      onMove={sortLabels ? (to) => setSort(t.ref, to) : undefined}
+      onAssign={(u) => {
+        assign(t.ref, u);
+        requestAnimationFrame(() => document.getElementById(colHeadId(u))?.focus());
+      }}
+    />
+  );
   const nameOf = (u: string) => data?.checks.people.find((p) => p.username === u)?.name ?? u;
   // Steps done so far, for the progress row.
   const steps = checks
@@ -490,143 +552,211 @@ export function PlanView({ group }: { group: string }) {
           )}
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
-            <section
-              className={cn(
-                "rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold",
-                overBacklog && "border-dashed border-primary ring-2 ring-primary/40",
-              )}
-              aria-labelledby="plan-ready-h"
-              // A planned ticket dragged back here leaves the plan (#319), with an undo.
-              onDragOver={(e) => {
-                if (!lead) return;
-                e.preventDefault();
-                setOverBacklog(true);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                  setOverBacklog(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setOverBacklog(false);
-                const [ref = ""] = e.dataTransfer.getData("text/plain").split("\n");
-                if (lead && planned.has(ref)) takeOut(ref);
-              }}
-            >
-              <h4 id="plan-ready-h">
-                Ready{" "}
-                <span className="text-sm text-muted-foreground">marked ready in refinement</span>
-              </h4>
-              {overBacklog && (
-                <p className="mb-2 text-sm font-semibold text-primary">Drop here to take it out</p>
-              )}
-              {removed && (
-                <p aria-live="polite" className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-                  Took {removed.item.ref} out of the plan.
-                  <Button
-                    ref={undoRef}
-                    type="button"
-                    variant="outline"
-                    className="min-h-11"
-                    onClick={undoTakeOut}
-                  >
-                    Undo
-                  </Button>
-                </p>
-              )}
-              {data.backlogTruncated && (
-                <p className="text-sm text-muted-foreground">
-                  The backlog has more open tickets than are listed; planned ones always show.
-                </p>
-              )}
-              {ready.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {notReady.length || unrefined.length
-                    ? "None marked ready yet: mark them in the sprint session's backlog refinement."
-                    : "Nothing left to plan."}
-                </p>
-              )}
-              <ul className="mt-2 flex flex-col gap-2">
-                {ready.map((t) => (
-                  <BacklogCard
-                    key={t.ref}
-                    t={t}
-                    est={t.remaining ? `${days(t.remaining)} d` : "no estimate"}
-                    people={people}
-                    lead={lead}
-                    onAssign={(u) => {
-                      assign(t.ref, u);
-                      // The card leaves the backlog: focus goes where it went (#333).
-                      requestAnimationFrame(() => document.getElementById(colHeadId(u))?.focus());
-                    }}
-                  />
-                ))}
-              </ul>
-              {notReady.length > 0 && (
-                <>
-                  <h5 className="mt-4 mb-1 font-semibold" id="plan-notready-h">
-                    Not ready{" "}
+            <div className="flex flex-col gap-4">
+              {sortLabels && (
+                // Open issues nobody has sorted yet (#335): into the backlog on purpose.
+                <section
+                  aria-labelledby="plan-unsorted-h"
+                  className={cn(
+                    "rounded-xl border border-border bg-card p-3",
+                    overArea === "unsorted" &&
+                      "border-dashed border-primary ring-2 ring-primary/40",
+                  )}
+                  {...dropArea("unsorted")}
+                >
+                  <h4 id="plan-unsorted-h" className="mb-1 font-bold">
+                    Unsorted{" "}
                     <span className="text-sm font-normal text-muted-foreground">
-                      estimated, not marked ready
+                      ({unsorted.length})
                     </span>
-                  </h5>
-                  <ul className="flex flex-col gap-2" aria-labelledby="plan-notready-h">
-                    {notReady.map((t) => (
-                      <BacklogCard
-                        key={t.ref}
-                        t={t}
-                        est={`${days(t.remaining)} d`}
-                        people={people}
-                        lead={lead}
-                        onAssign={(u) => {
-                          assign(t.ref, u);
-                          // The card leaves the backlog: focus goes where it went (#333).
-                          requestAnimationFrame(() =>
-                            document.getElementById(colHeadId(u))?.focus(),
-                          );
-                        }}
-                      />
-                    ))}
-                  </ul>
-                </>
+                  </h4>
+                  <p className="mb-2 text-sm text-muted-foreground">
+                    Open issues nobody has sorted yet. Drag one into the backlog (or Blocked), or
+                    straight onto someone.
+                  </p>
+                  {unsorted.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Everything is sorted.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-2">{unsorted.map(backlogCard)}</ul>
+                  )}
+                </section>
               )}
-              {lead && (
-                <p className="text-sm text-muted-foreground">
-                  Drag a ticket onto a person to assign it.
-                </p>
-              )}
-              {unrefined.length > 0 && (
-                <details className="mt-3 [&_summary]:flex [&_summary]:min-h-11 [&_summary]:cursor-pointer [&_summary]:items-center">
-                  <summary className="group">
-                    <span
-                      aria-hidden="true"
-                      className="mr-1.5 inline-block transition-transform [[open]>summary_&]:rotate-90"
+              <section
+                className={cn(
+                  "rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold",
+                  overBacklog && "border-dashed border-primary ring-2 ring-primary/40",
+                )}
+                aria-labelledby="plan-ready-h"
+                // A planned ticket dragged back here leaves the plan (#319), with an undo.
+                onDragOver={(e) => {
+                  if (!lead) return;
+                  e.preventDefault();
+                  setOverBacklog(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                    setOverBacklog(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setOverBacklog(false);
+                  const [ref = ""] = e.dataTransfer.getData("text/plain").split("\n");
+                  if (!lead || !ref) return;
+                  // With sorting (#335), dropped here is in the backlog; otherwise out of the plan.
+                  if (sortLabels) setSort(ref, "backlog");
+                  else if (planned.has(ref)) takeOut(ref);
+                }}
+              >
+                {sortLabels && <h3 className="mb-2 text-base font-bold">Backlog</h3>}
+                <h4 id="plan-ready-h">
+                  Ready{" "}
+                  <span className="text-sm text-muted-foreground">marked ready in refinement</span>
+                </h4>
+                {overBacklog && (
+                  <p className="mb-2 text-sm font-semibold text-primary">
+                    Drop here to take it out
+                  </p>
+                )}
+                {removed && (
+                  <p aria-live="polite" className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                    Took {removed.item.ref} out of the plan.
+                    <Button
+                      ref={undoRef}
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={undoTakeOut}
                     >
-                      ▸
-                    </span>
-                    Not ready, no estimate ({unrefined.length})
-                  </summary>
-                  <ul className="mt-2 flex flex-col gap-2">
-                    {unrefined.map((t) => (
-                      <BacklogCard
-                        key={t.ref}
-                        t={t}
-                        est="no estimate"
-                        people={people}
-                        lead={lead}
-                        onAssign={(u) => {
-                          assign(t.ref, u);
-                          // The card leaves the backlog: focus goes where it went (#333).
-                          requestAnimationFrame(() =>
-                            document.getElementById(colHeadId(u))?.focus(),
-                          );
-                        }}
-                      />
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
+                      Undo
+                    </Button>
+                  </p>
+                )}
+                {data.backlogTruncated && (
+                  <p className="text-sm text-muted-foreground">
+                    The backlog has more open tickets than are listed; planned ones always show.
+                  </p>
+                )}
+                {ready.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {notReady.length || unrefined.length
+                      ? "None marked ready yet: mark them in the sprint session's backlog refinement."
+                      : "Nothing left to plan."}
+                  </p>
+                )}
+                <ul className="mt-2 flex flex-col gap-2">
+                  {ready.map((t) => (
+                    <BacklogCard
+                      key={t.ref}
+                      t={t}
+                      est={t.remaining ? `${days(t.remaining)} d` : "no estimate"}
+                      people={people}
+                      lead={lead}
+                      place={placeNow(t)}
+                      onMove={sortLabels ? (to) => setSort(t.ref, to) : undefined}
+                      onAssign={(u) => {
+                        assign(t.ref, u);
+                        // The card leaves the backlog: focus goes where it went (#333).
+                        requestAnimationFrame(() => document.getElementById(colHeadId(u))?.focus());
+                      }}
+                    />
+                  ))}
+                </ul>
+                {notReady.length > 0 && (
+                  <>
+                    <h5 className="mt-4 mb-1 font-semibold" id="plan-notready-h">
+                      Not ready{" "}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        estimated, not marked ready
+                      </span>
+                    </h5>
+                    <ul className="flex flex-col gap-2" aria-labelledby="plan-notready-h">
+                      {notReady.map((t) => (
+                        <BacklogCard
+                          key={t.ref}
+                          t={t}
+                          est={`${days(t.remaining)} d`}
+                          people={people}
+                          lead={lead}
+                          place={placeNow(t)}
+                          onMove={sortLabels ? (to) => setSort(t.ref, to) : undefined}
+                          onAssign={(u) => {
+                            assign(t.ref, u);
+                            // The card leaves the backlog: focus goes where it went (#333).
+                            requestAnimationFrame(() =>
+                              document.getElementById(colHeadId(u))?.focus(),
+                            );
+                          }}
+                        />
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {lead && (
+                  <p className="text-sm text-muted-foreground">
+                    Drag a ticket onto a person to assign it.
+                  </p>
+                )}
+                {unrefined.length > 0 && (
+                  <details className="mt-3 [&_summary]:flex [&_summary]:min-h-11 [&_summary]:cursor-pointer [&_summary]:items-center">
+                    <summary className="group">
+                      <span
+                        aria-hidden="true"
+                        className="mr-1.5 inline-block transition-transform [[open]>summary_&]:rotate-90"
+                      >
+                        ▸
+                      </span>
+                      Not ready, no estimate ({unrefined.length})
+                    </summary>
+                    <ul className="mt-2 flex flex-col gap-2">
+                      {unrefined.map((t) => (
+                        <BacklogCard
+                          key={t.ref}
+                          t={t}
+                          est="no estimate"
+                          people={people}
+                          lead={lead}
+                          place={placeNow(t)}
+                          onMove={sortLabels ? (to) => setSort(t.ref, to) : undefined}
+                          onAssign={(u) => {
+                            assign(t.ref, u);
+                            // The card leaves the backlog: focus goes where it went (#333).
+                            requestAnimationFrame(() =>
+                              document.getElementById(colHeadId(u))?.focus(),
+                            );
+                          }}
+                        />
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {sortLabels && (
+                  // Parked: can't move until something outside changes (#335).
+                  <section
+                    aria-labelledby="plan-blocked-h"
+                    className={cn(
+                      "mt-3 rounded-lg border border-dashed border-warn p-2.5",
+                      overArea === "blocked" && "border-primary ring-2 ring-primary/40",
+                    )}
+                    {...dropArea("blocked")}
+                  >
+                    <h4 id="plan-blocked-h" className="mb-1 font-bold">
+                      Blocked{" "}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        ({blocked.length})
+                      </span>
+                    </h4>
+                    {blocked.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        Drop an issue here to mark it blocked
+                        {sortLabels.blocked ? ` (${sortLabels.blocked})` : ""}.
+                      </p>
+                    ) : (
+                      <ul className="flex flex-col gap-2">{blocked.map(backlogCard)}</ul>
+                    )}
+                  </section>
+                )}
+              </section>
+            </div>
 
             <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
               {cards.map(({ key, person }) => {
@@ -913,6 +1043,7 @@ const CHANGE_NAME = {
   remove: "Take out of sprint",
   assignee: "Assignee",
   dates: "Dates",
+  label: "Sorted (labels)",
 } as const;
 
 /** Planned work against available days, with a mark at the limit. */
@@ -988,6 +1119,13 @@ function RefLabel({ value, className }: { value: string; className?: string }) {
   );
 }
 
+/** How the sorting areas are named (#335). */
+const PLACE_LABEL: Record<Place, string> = {
+  unsorted: "Unsorted",
+  backlog: "Backlog",
+  blocked: "Blocked",
+};
+
 /** The id of a person's column name, to move focus to (#319). */
 const colHeadId = (username: string | null) => `plan-col-${username ?? "nobody"}`;
 
@@ -998,12 +1136,17 @@ function BacklogCard({
   people,
   lead,
   onAssign,
+  place,
+  onMove,
 }: {
   t: PlanTicket;
   est: string;
   people: readonly { username: string; name: string }[];
   lead: boolean;
   onAssign: (username: string | null) => void;
+  /** Where it is (#335), and moving it between Unsorted, Backlog and Blocked when sorting. */
+  place: Place;
+  onMove: ((to: Place) => void) | undefined;
 }) {
   return (
     <li
@@ -1043,6 +1186,17 @@ function BacklogCard({
               <DropdownMenuItem className="min-h-11" onSelect={() => onAssign(null)}>
                 Nobody yet
               </DropdownMenuItem>
+              {onMove && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Move to</DropdownMenuLabel>
+                  {PLACES.filter((x) => x !== place).map((x) => (
+                    <DropdownMenuItem key={x} className="min-h-11" onSelect={() => onMove(x)}>
+                      {PLACE_LABEL[x]}
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

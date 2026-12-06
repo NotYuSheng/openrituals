@@ -99,6 +99,24 @@ const planningField = {
     description:
       "What the product is working towards now (#225): sprint goals should serve it; empty when not set",
   }),
+  backlogLabel: z.string().trim().min(1).max(255).nullable().meta({
+    description:
+      "The label an issue gets when it's sorted into the backlog in Planning (#335), as GitLab spells it (e.g. status::In Refinement); null: no sorting, every open issue is in the backlog",
+    example: "status::In Refinement",
+  }),
+  unsortedLabels: z
+    .array(z.string().trim().min(1).max(255))
+    .max(20)
+    .meta({
+      description:
+        "Labels meaning an issue isn't sorted yet (#335), e.g. status::New; one with none of the team's status, Ready, backlog or blocked labels is unsorted too",
+      example: ["status::New"],
+    }),
+  blockedLabel: z.string().trim().min(1).max(255).nullable().meta({
+    description:
+      "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
+    example: "status::Blocked",
+  }),
 };
 
 export const PlanningSettingsSchema = z
@@ -106,6 +124,9 @@ export const PlanningSettingsSchema = z
     loadLimit: planningField.loadLimit.default(DEFAULT_LOAD_LIMIT),
     spikeCapDays: planningField.spikeCapDays.default(null),
     productGoal: planningField.productGoal.default(""),
+    backlogLabel: planningField.backlogLabel.default(null),
+    unsortedLabels: planningField.unsortedLabels.default([]),
+    blockedLabel: planningField.blockedLabel.default(null),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
