@@ -49,6 +49,17 @@ describe("retro timer (#281)", () => {
       total: 180,
     });
     expect(timerAfter(NO_TIMER, { totalMinutes: 3 }, T0)).toEqual(NO_TIMER);
+    // Paused, made shorter than the time used: it's up, not "Paused 0:00".
+    const late = timerAfter(
+      timerAfter(started, { action: "pause" }, s(240)),
+      { totalMinutes: 1 },
+      s(300),
+    );
+    expect(late).toEqual({ endsAt: "2026-12-07T10:05:00.000Z", pausedLeft: null, total: 60 });
+    expect(timerLeft(late, s(300))).toBe(0);
+    // Run out: a new length doesn't restart it.
+    const up = timerAfter(started, { totalMinutes: 7 }, s(400));
+    expect(up).toEqual(started);
   });
 
   it("leaves a timer alone when a change doesn't apply", () => {

@@ -260,7 +260,7 @@ function Board({ group, id }: { group: string; id: string }) {
         lead={s.lead}
         busy={busy}
         now={now}
-        onChange={(body) => void act("PATCH", "", body)}
+        onChange={(body) => act("PATCH", "", body)}
       />
       <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {s.lead && (

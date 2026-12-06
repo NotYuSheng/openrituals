@@ -30,12 +30,15 @@ export function RetroTimer({
   lead: boolean;
   busy: boolean;
   now: number;
-  onChange: (body: Record<string, unknown>) => void;
+  /** Sends a change; settles when the retro has answered, whether it applied or not. */
+  onChange: (body: Record<string, unknown>) => Promise<unknown> | void;
 }) {
   const id = useId();
   const [minutes, setMinutes] = useState(5);
   // The length while it runs (#283): moved freely, sent when let go.
   const totalMinutes = Math.max(1, Math.round((retro.timerTotal ?? 0) / 60));
+  // The API takes up to 120 minutes.
+  const maxMinutes = Math.min(120, Math.max(30, totalMinutes));
   const [length, setLength] = useState<number | null>(null);
   const shownLength = length ?? totalMinutes;
   const sent = useRef<number | null>(null);
@@ -43,9 +46,14 @@ export function RetroTimer({
   const commitLength = () => {
     if (wait.current) clearTimeout(wait.current);
     wait.current = null;
-    if (length !== null && length !== totalMinutes && length !== sent.current) {
+    // Compared with the exact length: a nudged 5:30 can be set to 6 minutes.
+    if (length !== null && length * 60 !== retro.timerTotal && length !== sent.current) {
       sent.current = length;
-      onChange({ timerTotalMinutes: length });
+      // Once answered, the slider follows the timer again, whether or not it applied.
+      void Promise.resolve(onChange({ timerTotalMinutes: length })).finally(() => {
+        sent.current = null;
+        setLength(null);
+      });
     }
   };
   // Arrow keys: sent once they pause, so several presses make one change.
@@ -53,13 +61,10 @@ export function RetroTimer({
     if (wait.current) clearTimeout(wait.current);
     wait.current = setTimeout(commitLength, 600);
   };
-  // The slider shows what was chosen until the timer has it.
+  // A timer started, stopped or changed by someone else: the slider follows it.
   useEffect(() => {
-    if (length !== null && length === totalMinutes) {
-      setLength(null);
-      sent.current = null;
-    }
-  }, [length, totalMinutes]);
+    if (sent.current === null) setLength(null);
+  }, [retro.timerEndsAt, retro.timerTotal]);
   useEffect(
     () => () => {
       if (wait.current) clearTimeout(wait.current);
@@ -144,7 +149,7 @@ export function RetroTimer({
               />
             </div>
           </div>
-          {lead && (
+          {lead && state !== "up" && (
             <div className="flex items-center gap-2">
               <label htmlFor={`${id}-length`} className="text-sm text-ink-2">
                 Length
@@ -153,12 +158,14 @@ export function RetroTimer({
                 id={`${id}-length`}
                 type="range"
                 min={1}
-                max={Math.max(30, totalMinutes)}
+                max={maxMinutes}
                 step={1}
                 value={shownLength}
                 disabled={busy}
                 onChange={(e) => setLength(Number(e.target.value))}
                 onPointerUp={commitLength}
+                onPointerCancel={commitLength}
+                onTouchEnd={commitLength}
                 onKeyUp={commitSoon}
                 onBlur={commitLength}
                 aria-valuetext={shownLength === 1 ? "1 minute" : `${shownLength} minutes`}

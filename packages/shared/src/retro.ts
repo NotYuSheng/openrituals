@@ -266,15 +266,17 @@ export function timerAfter(
   }
   if (change.totalMinutes !== undefined) {
     const left = timerLeft(next, now);
-    if (left !== null) {
+    const paused = next.pausedLeft !== null;
+    // A timer that has run out stays "Time's up": a new length doesn't restart it.
+    if (left !== null && (paused || left > 0)) {
       const total = change.totalMinutes * 60;
       const used = Math.max(0, (next.total ?? left) - left);
       const moved = Math.max(0, total - used);
-      next = {
-        ...next,
-        ...(next.pausedLeft !== null ? { pausedLeft: moved } : { endsAt: at(moved) }),
-        total,
-      };
+      next =
+        paused && moved > 0
+          ? { ...next, pausedLeft: moved, total }
+          : // Running, or shorter than the time used: it runs out ("Time's up" at none left).
+            { endsAt: at(moved), pausedLeft: null, total };
     }
   }
   if (change.adjustSeconds) {
