@@ -73,6 +73,9 @@
   --bar-strong: #3b4350;
   --hatch-a: #e6e9ee;
   --hatch-b: #f4f5f7;
+  --hatch-mark: #c9ced6; /* stripes of a day nobody works */
+  --over-a: #8a3a0b; /* stripes of a load over the limit */
+  --over-b: #b85a1e;
   --person-1: #0f766e;
   --person-2: #7c3aed;
   --person-3: #b45309;
@@ -140,6 +143,9 @@
   --bar-strong: #c3cad4;
   --hatch-a: #232932;
   --hatch-b: #1a1f26;
+  --hatch-mark: #3d4551;
+  --over-a: #ffb37a;
+  --over-b: #e07a3c;
   --person-1: #2dd4bf;
   --person-2: #b794ff;
   --person-3: #f5a54a;

@@ -65,8 +65,9 @@ const RAG_NAME = { green: "Green", amber: "Amber", red: "Red" } as const;
 const DOT: Record<StandupMark, string> = {
   posted: "bg-primary",
   missed: "border-[1.5px] border-line-stronger",
-  not_working: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
-  off: "bg-[repeating-linear-gradient(135deg,#c9ced6_0_3px,#f4f5f7_3px_6px)]",
+  not_working:
+    "bg-[repeating-linear-gradient(135deg,var(--hatch-mark)_0_3px,var(--hatch-b)_3px_6px)]",
+  off: "bg-[repeating-linear-gradient(135deg,var(--hatch-mark)_0_3px,var(--hatch-b)_3px_6px)]",
   due: "border-[1.5px] border-dashed border-line-stronger",
   upcoming: "bg-muted",
 };

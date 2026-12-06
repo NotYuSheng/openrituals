@@ -42,6 +42,8 @@ const TEXT: [string, string][] = [
   ["accent-foreground", "primary-soft"],
   ["secondary-foreground", "secondary"],
   ["destructive", "card"],
+  // Destructive buttons and badges: the page's ground colour on solid destructive.
+  ["background", "destructive"],
   ["destructive", "danger-soft"],
   ["ok-ink", "ok-soft"],
   ["warn-ink", "warn-soft"],
@@ -64,6 +66,9 @@ const MARKS: [string, string][] = [
   ["warn", "card"],
   ["line-stronger", "card"],
   ["bar-strong", "surface-sunk"],
+  ["over-a", "muted"],
+  ["over-b", "muted"],
+  ["destructive", "background"],
   ...[1, 2, 3, 4, 5, 6].map((n) => [`person-${n}`, "card"] as [string, string]),
 ];
 

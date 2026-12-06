@@ -15,10 +15,18 @@ export const THEME_NAMES: Record<ThemeChoice, string> = {
 const KEY = "openrituals:theme";
 const EVENT = "openrituals:theme";
 
+const valid = (c: string | null | undefined): ThemeChoice =>
+  c === "light" || c === "dark" ? c : "system";
+
+/**
+ * The choice: as set on this page (kept on the root element, which public/theme.js reads too,
+ * so it holds even where storage is blocked), else as stored.
+ */
 export function themeChoice(): ThemeChoice {
+  const here = document.documentElement.dataset.theme;
+  if (here) return valid(here);
   try {
-    const c = localStorage.getItem(KEY);
-    return c === "light" || c === "dark" ? c : "system";
+    return valid(localStorage.getItem(KEY));
   } catch {
     return "system";
   }
@@ -37,6 +45,7 @@ function apply(choice: ThemeChoice) {
 }
 
 export function setThemeChoice(choice: ThemeChoice) {
+  document.documentElement.dataset.theme = choice;
   try {
     if (choice === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, choice);

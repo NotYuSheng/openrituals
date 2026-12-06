@@ -660,7 +660,11 @@ function AvatarMenu({
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Theme
         </DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemeChoice)}>
+        <DropdownMenuRadioGroup
+          aria-label="Theme"
+          value={theme}
+          onValueChange={(v) => setTheme(v as ThemeChoice)}
+        >
           {THEME_CHOICES.map((c) => (
             <DropdownMenuRadioItem key={c} value={c} className="min-h-11">
               {THEME_NAMES[c]}

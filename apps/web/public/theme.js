@@ -6,7 +6,10 @@
 (() => {
   const KEY = "openrituals:theme";
   const system = window.matchMedia("(prefers-color-scheme: dark)");
+  // As set on this page (src/theme.ts), so a choice holds where storage is blocked.
   const choice = () => {
+    const here = document.documentElement.dataset.theme;
+    if (here) return here;
     try {
       return localStorage.getItem(KEY) || "system";
     } catch {
@@ -23,6 +26,9 @@
   apply();
   system.addEventListener("change", apply);
   window.addEventListener("storage", (e) => {
-    if (e.key === KEY) apply();
+    if (e.key !== KEY) return;
+    // Another tab chose: that choice wins over this page's.
+    delete document.documentElement.dataset.theme;
+    apply();
   });
 })();

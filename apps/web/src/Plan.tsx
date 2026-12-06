@@ -1070,7 +1070,7 @@ function LoadBar({ load, limit }: { load: number | null; limit: number }) {
         className={cn(
           "block h-full rounded-md",
           load > limit
-            ? "bg-[repeating-linear-gradient(135deg,#8a3a0b_0_6px,#b85a1e_6px_12px)]"
+            ? "bg-[repeating-linear-gradient(135deg,var(--over-a)_0_6px,var(--over-b)_6px_12px)]"
             : "bg-primary",
         )}
         style={{ width: `${Math.min(100, (load / scale) * 100)}%` }}
