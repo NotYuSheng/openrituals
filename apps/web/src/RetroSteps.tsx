@@ -1,4 +1,10 @@
-import { PHASE_GUIDE, PHASE_NAMES, RETRO_PHASES, type RetroPhase } from "@openrituals/shared";
+import {
+  phaseGuide,
+  phaseName,
+  RETRO_PHASES,
+  type RetroPhase,
+  type RetroVoting,
+} from "@openrituals/shared";
 import { Check, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -11,11 +17,13 @@ export function RetroSteps({
   lead,
   busy,
   onGo,
+  voting = "dots",
 }: {
   phase: RetroPhase;
   lead: boolean;
   busy: boolean;
   onGo: (phase: RetroPhase) => void;
+  voting?: RetroVoting;
 }) {
   const at = RETRO_PHASES.indexOf(phase);
   return (
@@ -44,7 +52,7 @@ export function RetroSteps({
             >
               {done ? <Check className="size-3.5" /> : i + 1}
             </span>
-            {PHASE_NAMES[p]}
+            {phaseName(p, voting)}
             {done && <span className="sr-only"> (done)</span>}
           </>
         );
@@ -76,8 +84,8 @@ export function RetroSteps({
 }
 
 /** What the current step is, what it's for and what to do (#289). */
-export function StepGuide({ phase }: { phase: RetroPhase }) {
-  const g = PHASE_GUIDE[phase];
+export function StepGuide({ phase, voting = "dots" }: { phase: RetroPhase; voting?: RetroVoting }) {
+  const g = phaseGuide(phase, voting);
   const n = RETRO_PHASES.indexOf(phase) + 1;
   return (
     <section
@@ -85,7 +93,7 @@ export function StepGuide({ phase }: { phase: RetroPhase }) {
       className="flex flex-col gap-1 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
     >
       <h4 id="step-guide-h" className="font-bold">
-        Step {n} of {RETRO_PHASES.length}: {PHASE_NAMES[phase]}
+        Step {n} of {RETRO_PHASES.length}: {phaseName(phase, voting)}
       </h4>
       <p>
         {g.what} <span className="text-ink-2">{g.why}</span>

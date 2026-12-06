@@ -854,6 +854,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     sessionEvery: String(c.sessionEvery),
     sessionDay: String(c.sessionDay),
     retroAnonymous: c.retroAnonymous,
+    retroVoting: c.retroVoting,
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
   });
@@ -904,6 +905,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               sessionEvery: everyOf(draft.sessionEvery),
               sessionDay: ritualDay(draft.sessionDay),
               retroAnonymous: draft.retroAnonymous,
+              retroVoting: draft.retroVoting,
             },
             prep: {
               // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
@@ -924,6 +926,37 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         checked={draft.retroAnonymous}
         onChange={(v) => set({ retroAnonymous: v })}
       />
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-sm font-semibold">The retro's third step (#345)</legend>
+        {(
+          [
+            [
+              "decide",
+              "Decide together",
+              "Face to face: someone presents each card, the team talks it through, and a lead records whether the team agrees.",
+            ],
+            [
+              "dots",
+              "Dot votes",
+              "Each person has 3 votes for what to discuss first. Suits larger teams with more cards than time.",
+            ],
+          ] as const
+        ).map(([value, label, hint]) => (
+          <label key={value} className="flex min-h-11 cursor-pointer items-start gap-2 py-1">
+            <input
+              type="radio"
+              name="retro-voting"
+              className="mt-1 size-5"
+              checked={draft.retroVoting === value}
+              onChange={() => set({ retroVoting: value })}
+            />
+            <span>
+              <span className="font-medium">{label}</span>
+              <span className="block text-sm text-muted-foreground">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       {cadence("session", "Sprint session")}
       <Group
         title="Getting ready for the sprint session"

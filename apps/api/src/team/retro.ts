@@ -354,6 +354,8 @@ export function registerRetroRoutes(
         votes: counted
           ? votes.filter((v) => v.cardId === c.id).reduce((t, v) => t + v.votes, 0)
           : null,
+        // Decided in the open, so shown as soon as it's recorded (#345).
+        decision: c.decision ?? null,
         myVotes: votes.find((v) => v.cardId === c.id && v.userId === me.gitlabUserId)?.votes ?? 0,
       };
     });
@@ -403,6 +405,7 @@ export function registerRetroRoutes(
         timerPausedLeft: r.timerPausedLeft,
         timerTotal: r.timerTotal,
         hideAuthors: r.hideAuthors,
+        voting: r.voting,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -475,6 +478,7 @@ export function registerRetroRoutes(
             timerPausedLeft: r.timerPausedLeft,
             timerTotal: r.timerTotal,
             hideAuthors: r.hideAuthors,
+            voting: r.voting,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -512,6 +516,7 @@ export function registerRetroRoutes(
           { id: m.id, title: m.title, dueDate: m.dueDate },
           me.gitlabUserId,
           settings.cadence.retroAnonymous,
+          settings.cadence.retroVoting,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);
@@ -654,6 +659,27 @@ export function registerRetroRoutes(
             throw new Refusal(403, "forbidden", "You can only edit your own cards");
           }
         }
+        if (body.decision !== undefined) {
+          // The facilitator records what the team decided, face to face (#345).
+          leadOnly(me, team);
+          if (r.voting !== "decide") {
+            throw new Refusal(400, "invalid_request", "This retro uses dot votes");
+          }
+          if (r.phase !== "vote" && r.phase !== "actions") {
+            throw new Refusal(
+              400,
+              "wrong_phase",
+              "The team decides cards once everyone can see them",
+            );
+          }
+          if (card.groupedUnder) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              "Decide on the card this one is grouped with",
+            );
+          }
+        }
         if (body.groupedUnder !== undefined) {
           leadOnly(me, team);
           if (phaseAt(r.phase) < phaseAt("vote")) {
@@ -679,6 +705,9 @@ export function registerRetroRoutes(
           d.retros.updateCard(r.id, cardId, {
             ...(body.text !== undefined && { text: body.text }),
             ...(body.groupedUnder !== undefined && { groupedUnder: body.groupedUnder }),
+            ...(body.decision !== undefined && { decision: body.decision }),
+            // A grouped card's own decision would come back on ungrouping, never made.
+            ...(body.groupedUnder && { decision: null }),
           }),
         );
         // Votes go with the card to the group's head, so nobody's votes are stuck.
@@ -724,6 +753,9 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, me, r }) => {
         inPhase(r, "vote", "Voting");
+        if (r.voting === "decide") {
+          throw new Refusal(400, "invalid_request", "This retro decides each card instead");
+        }
         const card = (await stored(d.retros.cards(r.id))).find((x) => x.id === cardId);
         if (!card) throw new Refusal(404, "not_found", "No such card");
         if (card.groupedUnder) {

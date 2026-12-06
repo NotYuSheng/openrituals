@@ -1,4 +1,4 @@
-import type { RetroColumn, RetroPhase } from "@openrituals/shared";
+import type { RetroColumn, RetroPhase, RetroVoting } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
 export interface RetroRow {
@@ -14,6 +14,8 @@ export interface RetroRow {
   /** The timer's length in seconds (#281). */
   timerTotal: number | null;
   hideAuthors: boolean;
+  /** Dot votes or deciding each card (#345), fixed when the retro opens. */
+  voting: RetroVoting;
   version: number;
   createdAt: string;
 }
@@ -27,6 +29,8 @@ export interface CardRow {
   /** Written while authors were shown. */
   named: boolean;
   groupedUnder: string | null;
+  /** The team's decision on it (#345), recorded by a lead. */
+  decision?: "agree" | "disagree" | null;
 }
 
 export interface VoteRow {
@@ -61,6 +65,7 @@ export interface RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
     hideAuthors?: boolean,
+    voting?: RetroVoting,
   ): Promise<RetroRow>;
   get(id: string): Promise<RetroRow | null>;
   list(groupId: number): Promise<RetroRow[]>;
@@ -79,7 +84,7 @@ export interface RetroStore {
   updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ): Promise<boolean>;
   deleteCard(retroId: string, cardId: string): Promise<boolean>;
   votes(retroId: string): Promise<VoteRow[]>;
@@ -134,6 +139,7 @@ interface RetroDbRow {
   timer_paused_left: number | null;
   timer_total: number | null;
   hide_authors: boolean;
+  voting: RetroVoting;
   version: number;
   created_at: Date;
 }
@@ -149,12 +155,13 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
   timerPausedLeft: r.timer_paused_left,
   timerTotal: r.timer_total,
   hideAuthors: r.hide_authors,
+  voting: r.voting,
   version: r.version,
   createdAt: r.created_at.toISOString(),
 });
 
 const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
-  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, version, created_at`;
+  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, voting, version, created_at`;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
@@ -164,12 +171,13 @@ export class PgRetroStore implements RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
     hideAuthors = false,
+    voting: RetroVoting = "dots",
   ) {
     const [row] = await this.sql<RetroDbRow[]>`
       insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by,
-        hide_authors)
+        hide_authors, voting)
       values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by},
-        ${hideAuthors})
+        ${hideAuthors}, ${voting})
       on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
         milestone_due = excluded.milestone_due
       returning ${this.sql.unsafe(RETRO)}`;
@@ -243,9 +251,10 @@ export class PgRetroStore implements RetroStore {
         fact: boolean;
         named: boolean;
         grouped_under: string | null;
+        decision: "agree" | "disagree" | null;
       }[]
     >`
-      select id, column_name, text, author_id, fact, named, grouped_under from retro_cards
+      select id, column_name, text, author_id, fact, named, grouped_under, decision from retro_cards
       where retro_id = ${retroId}::uuid order by created_at`;
     return rows.map((r) => ({
       id: r.id,
@@ -255,6 +264,7 @@ export class PgRetroStore implements RetroStore {
       fact: r.fact,
       named: r.named,
       groupedUnder: r.grouped_under,
+      decision: r.decision,
     }));
   }
 
@@ -269,14 +279,20 @@ export class PgRetroStore implements RetroStore {
   async updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ) {
     if (!UUID.test(cardId)) return false;
     const res = await this.sql`
       update retro_cards set
         text = coalesce(${change.text ?? null}, text),
         grouped_under = case when ${change.groupedUnder !== undefined}
-          then ${change.groupedUnder ?? null}::uuid else grouped_under end
+          then ${change.groupedUnder ?? null}::uuid else grouped_under end,
+        -- Never a decision on a grouped card, even if another request just grouped it (#345).
+        decision = case
+          when (case when ${change.groupedUnder !== undefined}
+            then ${change.groupedUnder ?? null}::uuid else grouped_under end) is not null then null
+          when ${change.decision !== undefined} then ${change.decision ?? null}
+          else decision end
       where id = ${cardId}::uuid and retro_id = ${retroId}::uuid`;
     return res.count > 0;
   }
@@ -434,6 +450,7 @@ export class MemoryRetroStore implements RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     _by = 0,
     hideAuthors = false,
+    voting: RetroVoting = "dots",
   ) {
     const found = [...this.#retros.values()].find(
       (r) => r.groupId === groupId && r.milestoneId === milestone.id,
@@ -450,6 +467,7 @@ export class MemoryRetroStore implements RetroStore {
       timerPausedLeft: null,
       timerTotal: null,
       hideAuthors,
+      voting,
       version: 1,
       // Strictly increasing, so "previous" is well defined even within one millisecond.
       createdAt: new Date(Date.UTC(2026, 0, 1) + ++this.#clock * 1000).toISOString(),
@@ -511,12 +529,14 @@ export class MemoryRetroStore implements RetroStore {
   async updateCard(
     retroId: string,
     cardId: string,
-    change: Partial<Pick<CardRow, "text" | "groupedUnder">>,
+    change: Partial<Pick<CardRow, "text" | "groupedUnder" | "decision">>,
   ) {
     const c = this.#cards.get(cardId);
     if (!c || c.retroId !== retroId) return false;
     if (change.text !== undefined) c.text = change.text;
     if (change.groupedUnder !== undefined) c.groupedUnder = change.groupedUnder;
+    if (change.decision !== undefined) c.decision = change.decision;
+    if (c.groupedUnder) c.decision = null;
     return true;
   }
   async deleteCard(retroId: string, cardId: string) {

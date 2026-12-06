@@ -48,6 +48,10 @@ export const RetroCardSchema = z
     groupedUnder: z.string().nullable().meta({ description: "The card it's grouped with" }),
     votes: z.number().int().nullable().meta({ description: "Shown once voting ends" }),
     myVotes: z.number().int(),
+    decision: z.enum(["agree", "disagree"]).nullable().default(null).meta({
+      description:
+        "The team's decision on it (#345), recorded by a lead when the team decides each card; null until decided",
+    }),
   })
   .meta({ id: "RetroCard" });
 export type RetroCard = z.infer<typeof RetroCardSchema>;
@@ -92,6 +96,9 @@ export const RetroSchema = z
     hideAuthors: z.boolean().meta({
       description:
         "Cards don't show their authors; a new retro follows the team's cadence.retroAnonymous (#279)",
+    }),
+    voting: z.enum(["dots", "decide"]).default("dots").meta({
+      description: "How the vote step goes (#345), from the team's cadence.retroVoting",
     }),
     createdAt: z.iso.datetime({ offset: true }),
     version: z.number().int().meta({ description: "Changes on every update; events carry it" }),
@@ -191,6 +198,10 @@ export const CardChangeSchema = z
   .object({
     text: z.string().trim().min(1).max(500).optional().meta({ description: "Your own cards only" }),
     groupedUnder: z.string().nullable().optional().meta({ description: "Leads only" }),
+    decision: z.enum(["agree", "disagree"]).nullable().optional().meta({
+      description:
+        "The team's decision on it (#345), when it decides each card; null clears it. Leads only, while voting or agreeing actions",
+    }),
   })
   .meta({ id: "RetroCardChange" });
 
@@ -477,3 +488,39 @@ export const PHASE_GUIDE: Record<
     minutes: null,
   },
 };
+
+/** How a team's retro votes (#345). */
+export type RetroVoting = "dots" | "decide";
+
+/** A step's name, as the team runs it (#345): Vote, or Decide when the team decides each card. */
+export const phaseName = (phase: RetroPhase, voting: RetroVoting = "dots") =>
+  phase === "vote" && voting === "decide" ? "Decide" : PHASE_NAMES[phase];
+
+/** A step's guidance, as the team runs it (#345). */
+export function phaseGuide(phase: RetroPhase, voting: RetroVoting = "dots") {
+  if (voting !== "decide") return PHASE_GUIDE[phase];
+  if (phase === "vote") {
+    return {
+      what: "Go through the cards together, face to face, and decide each one.",
+      why: "So the team agrees, out loud, which changes it backs before anyone commits to them.",
+      everyone:
+        "Someone presents each card; say whether you agree with it and why. Disagreeing is useful: say what you'd do instead.",
+      lead: "Present each card, group the ones that say the same thing, and press Agree or Disagree for what the team decided; move to Actions when every card is decided.",
+      minutes: PHASE_GUIDE.vote.minutes === null ? null : 15,
+    };
+  }
+  if (phase === "write") {
+    return {
+      ...PHASE_GUIDE.write,
+      lead: "Start the timer; move to Decide when people have written what they want to.",
+    };
+  }
+  if (phase === "actions") {
+    return {
+      ...PHASE_GUIDE.actions,
+      what: "Turn the cards the team agreed into actions.",
+      everyone: "Propose concrete actions for the agreed cards, each with an owner and a due date.",
+    };
+  }
+  return PHASE_GUIDE[phase];
+}
