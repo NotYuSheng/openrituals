@@ -982,7 +982,7 @@ function BacklogCard({
         <span className="text-sm text-muted-foreground">
           {t.ref} · {t.type}
         </span>
-        <span className="font-semibold">{est}</span>
+        <span className="shrink-0 font-semibold whitespace-nowrap">{est}</span>
       </div>
       <a
         href={t.webUrl}
@@ -1088,8 +1088,11 @@ function PlannedCard({
       onDragStart={(e) => e.dataTransfer.setData("text/plain", `${item.ref}\n${from}`)}
     >
       <div className="flex items-center justify-between gap-2 text-[13px]">
-        <strong>{item.ref}</strong>
-        <span className="ml-auto font-semibold">{est}</span>
+        {/* The estimate never wraps; a long reference shortens instead (#324). */}
+        <strong className="min-w-0 truncate" title={item.ref}>
+          {item.ref}
+        </strong>
+        <span className="ml-auto shrink-0 font-semibold whitespace-nowrap">{est}</span>
         {lead && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
