@@ -6269,6 +6269,34 @@ describe("sprint session API", () => {
     expect((await patch(as, "sam", { stakeholders: false })).status).toBe(403);
   });
 
+  it("refines the issues sorted into the backlog too, when the team sorts (#339)", async () => {
+    const { as, backlog } = await setup();
+    backlog.push({
+      ...backlog[0],
+      workItemId: "gid://gitlab/WorkItem/11",
+      ref: "my-team/core#11",
+      iid: 11,
+      title: "Sorted in",
+      labels: ["status::In Refinement"],
+    } as never);
+    const R = S.replace("/sessions?", "/sessions/refinement?");
+    const refs = async () =>
+      (await (await as("jordan").get(R)).json()).tickets as { ref: string; inBacklog: boolean }[];
+    // Not sorting: only proposed and flagged.
+    expect((await refs()).some((t) => t.ref === "my-team/core#11")).toBe(false);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::In Refinement" },
+    });
+    const sorted = (await refs()).find((t) => t.ref === "my-team/core#11");
+    expect(sorted).toMatchObject({ inBacklog: true, proposed: false });
+    // It can be marked ready like the rest.
+    const ready = await as("jordan").send("POST", R.replace("/refinement?", "/refinement/ready?"), {
+      ref: "my-team/core#11",
+      ready: true,
+    });
+    expect(ready.status).toBe(200);
+  });
+
   it("refines the next sprint's tickets: what each lacks, marking ready, notes (#238)", async () => {
     const { as, app, gl, milestones, clock } = await setup();
     milestones.push({

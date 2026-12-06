@@ -5404,7 +5404,7 @@
             "items": {
               "$ref": "#/components/schemas/RefineTicket"
             },
-            "description": "Proposed tickets in the lead's order, then flagged ones not proposed"
+            "description": "Proposed tickets in the lead's order, then flagged ones not proposed, then (when the team sorts, #339) the backlog's"
           },
           "unread": {
             "type": "array",
@@ -5482,6 +5482,11 @@
           "flagged": {
             "type": "boolean",
             "description": "Flagged in the review (#236)"
+          },
+          "inBacklog": {
+            "type": "boolean",
+            "default": false,
+            "description": "In the backlog to refine (#339): carries the team's backlog label (#335)"
           },
           "ready": {
             "type": "boolean",

@@ -642,12 +642,23 @@ export function registerSessionRoutes(
     }
     // The cap is on the proposed ones: what the review flagged is always looked at.
     const shownProposed = proposed.slice(0, REFINE_CAP);
-    const refs = [...new Set([...shownProposed, ...flagged])];
+    // When the team sorts (#335), the issues it put in the backlog are there to refine (#339).
+    const { planning } = await settingsOf(d.availability, team);
+    const label = planning.backlogLabel?.toLowerCase();
+    const inBacklog = label
+      ? (await d.sprints.backlog(session, team.group.path)).items
+          .filter((i) => i.state === "open" && i.labels.some((l) => l.toLowerCase() === label))
+          .map((i) => i.ref)
+          .filter((ref) => !shownProposed.includes(ref) && !flagged.has(ref))
+          .slice(0, REFINE_CAP)
+      : [];
+    const refs = [...new Set([...shownProposed, ...flagged, ...inBacklog])];
     return {
       next,
       order,
       proposed: new Set(shownProposed),
       flagged,
+      backlog: new Set(inBacklog),
       refs,
       truncated: proposed.length > REFINE_CAP,
     };
@@ -685,6 +696,7 @@ export function registerSessionRoutes(
     proposed: boolean,
     flagged: boolean,
     ready: ReadySettings,
+    inBacklog = false,
   ): RefineTicket => {
     const labels = g.labels ?? [];
     const estimate = g.time_stats?.time_estimate ?? 0;
@@ -702,6 +714,7 @@ export function registerSessionRoutes(
       estimate,
       proposed,
       flagged,
+      inBacklog,
       ...readiness({ description: g.description ?? null, labels, estimate }, ready),
       // Filled in across the tickets together (#295).
       hints: [],
@@ -715,7 +728,7 @@ export function registerSessionRoutes(
     me: Member,
     m: Milestone,
   ): Promise<Refinement> {
-    const { next, order, proposed, flagged, refs, truncated } = await refineRefs(
+    const { next, order, proposed, flagged, backlog, refs, truncated } = await refineRefs(
       d,
       session,
       team,
@@ -741,7 +754,9 @@ export function registerSessionRoutes(
         return;
       }
       readable.push({ ref, g });
-      tickets.push(refineTicket(ref, g, proposed.has(ref), flagged.has(ref), ready));
+      tickets.push(
+        refineTicket(ref, g, proposed.has(ref), flagged.has(ref), ready, backlog.has(ref)),
+      );
     });
     // Hints across the tickets together (#295): near-identical ones are found by comparing them.
     const hints = refineHints(
@@ -799,9 +814,13 @@ export function registerSessionRoutes(
     const ctx = await asLead(session, q.group, q.milestone, true, kind);
     if (!ctx || !deps.gitlab) return null;
     // Only what refinement shows (the capped proposed ones, and the flagged).
-    const { refs, proposed, flagged } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
+    const { refs, proposed, flagged, backlog } = await refineRefs(ctx.d, session, ctx.team, ctx.m);
     if (!refs.includes(ref)) {
-      throw new Refusal(400, "invalid_request", `${ref} isn't proposed or flagged for refinement`);
+      throw new Refusal(
+        400,
+        "invalid_request",
+        `${ref} isn't proposed, flagged or in the backlog for refinement`,
+      );
     }
     return {
       ...ctx,
@@ -809,6 +828,7 @@ export function registerSessionRoutes(
       t: ticketPath(ref),
       proposed: proposed.has(ref),
       flagged: flagged.has(ref),
+      inBacklog: backlog.has(ref),
     };
   }
 
@@ -853,7 +873,10 @@ export function registerSessionRoutes(
       c.set("auditDetail", `${body.ref} marked ${body.ready ? "ready" : "not ready"}`);
       // Only this ticket is read again: the rest of the list hasn't changed.
       const after = (change && (await readIssue(session, body.ref))) || now;
-      return c.json(refineTicket(body.ref, after, ctx.proposed, ctx.flagged, readySettings), 200);
+      return c.json(
+        refineTicket(body.ref, after, ctx.proposed, ctx.flagged, readySettings, ctx.inBacklog),
+        200,
+      );
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

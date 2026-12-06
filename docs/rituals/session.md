@@ -28,7 +28,7 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
   numbers, roadmap impact) and stakeholders invited or a summary planned; the backlog refined
   (background, acceptance criteria, priority, in order); a draft sprint goal (Planning sets it)
   checked against the product goal; capacity looked over. See [Roles and the order of
-things](roles.md) for who does what, and in what order.
+  things](roles.md) for who does what, and in what order.
 
 ```{image} ../screenshots/guide-prep.png
 :alt: Today's checklist to get ready for the retro, with each item linking to where it's done
@@ -101,7 +101,8 @@ with owners.
 **3. Backlog refinement (~20 min).**
 
 The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
-order, or its milestone's tickets) and those flagged in the review, and says plainly what each
+order, or its milestone's tickets), those flagged in the review, and (when your team sorts issues
+into the backlog, #339) the backlog's issues, and says plainly what each
 still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
 priority. What counts as ready is the team's (Settings → Sprints → Ready for a sprint).
 

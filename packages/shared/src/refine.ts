@@ -193,6 +193,9 @@ export const RefineTicketSchema = z
     estimate: z.number().int().meta({ description: "Seconds" }),
     proposed: z.boolean().meta({ description: "Proposed for the next sprint" }),
     flagged: z.boolean().meta({ description: "Flagged in the review (#236)" }),
+    inBacklog: z.boolean().default(false).meta({
+      description: "In the backlog to refine (#339): carries the team's backlog label (#335)",
+    }),
     ready: z.boolean().meta({ description: "Carries one of the team's Ready labels" }),
     checks: z.array(z.object({ check: ReadyCheckSchema, ok: z.boolean() })),
     missing: z.array(ReadyCheckSchema).meta({ description: "The checks it fails" }),
@@ -213,7 +216,8 @@ export const RefinementSchema = z
       description: "Where the proposed order comes from: its saved plan, or its milestone",
     }),
     tickets: z.array(RefineTicketSchema).meta({
-      description: "Proposed tickets in the lead's order, then flagged ones not proposed",
+      description:
+        "Proposed tickets in the lead's order, then flagged ones not proposed, then (when the team sorts, #339) the backlog's",
     }),
     unread: z
       .array(z.string())
