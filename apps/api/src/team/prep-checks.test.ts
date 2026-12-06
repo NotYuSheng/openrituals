@@ -1,6 +1,6 @@
 import { DEFAULT_TEAM_SETTINGS, type SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { notUpToDate } from "./prep-checks.js";
+import { firstLine, notUpToDate } from "./prep-checks.js";
 
 const ticket = (over: Partial<SprintItem> = {}): SprintItem => ({
   ref: "my-team/core#5",
@@ -57,5 +57,26 @@ describe("notUpToDate", () => {
       rag: { ...DEFAULT_TEAM_SETTINGS.rag, amberWaitingDays: 0 },
     };
     expect(why({ ...waiting, updatedAt: "2026-11-07T10:00:00Z" }, never)).toBeNull();
+  });
+});
+
+describe("a retro card's title in the checklist (#351)", () => {
+  it("keeps the words, dropping only Markdown", () => {
+    expect(firstLine("**What:** pairing on the [parser](https://x.dev/p)")).toBe(
+      "What: pairing on the parser",
+    );
+    // Not markup: kept as written.
+    expect(firstLine("Fix #123 in parse_args -> retry")).toBe("Fix #123 in parse_args -> retry");
+    expect(firstLine("![screenshot](a.png) build broke")).toBe("screenshot build broke");
+    expect(firstLine("[wiki](https://en.wikipedia.org/wiki/Foo_(bar)) notes")).toBe("wiki notes");
+    expect(firstLine("## Heading\nbody")).toBe("Heading");
+    expect(firstLine("- [ ] a *small* `step`")).toBe("a small step");
+  });
+
+  it("skips lines that are only markup, and cuts by character", () => {
+    expect(firstLine("```ts\nconst x = 1\n```\nReal point")).toBe("Real point");
+    expect(firstLine("***\n\nReal point")).toBe("Real point");
+    const long = `${"a".repeat(78)}😀😀😀`;
+    expect(firstLine(long)).toBe(`${"a".repeat(78)}😀…`);
   });
 });

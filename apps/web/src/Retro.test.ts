@@ -104,30 +104,26 @@ describe("cardMarkdown (#343)", () => {
 });
 
 describe("which retro the page opens (#351)", () => {
-  const m = (id: string, startDate: string, dueDate: string, state = "active") =>
-    ({ id, title: id, state, startDate, dueDate, webUrl: null }) as never;
-  // GitLab's order: newest due first.
-  const milestones = [
-    m("s3", "2026-12-08", "2026-12-31"),
-    m("s2", "2026-11-11", "2026-12-07"),
-    m("s1", "2026-10-14", "2026-11-10", "closed"),
-  ];
+  const m = (id: string) =>
+    ({ id, title: id, state: "active", startDate: null, dueDate: null, webUrl: null }) as never;
+  const milestones = [m("s3"), m("s2"), m("s1")];
   const retro = (id: string, milestone: string) => ({
     id,
     milestone: { id: milestone, title: "" },
   });
 
-  it("opens the sprint being closed, not the newest retro", async () => {
+  it("opens the closing sprint's retro, not the newest", async () => {
     const { retroToOpen } = await import("./Retro.js");
     const retros = [retro("r1", "s1"), retro("r2", "s2")];
-    expect(retroToOpen(retros, milestones, "2026-12-06")).toBe("r2");
-    expect(retroToOpen([retro("r1", "s1")], milestones, "2026-12-06")).toBe("r1");
-    expect(retroToOpen([], milestones, "2026-12-06")).toBeNull();
+    expect(retroToOpen(retros, "s2")).toBe("r2");
+    // The closing sprint has none yet: the newest.
+    expect(retroToOpen(retros, "s3")).toBe("r1");
+    expect(retroToOpen([], "s2")).toBeNull();
   });
 
-  it("suggests the sprint being closed first for a new retro", async () => {
+  it("offers the closing sprint first for a new retro", async () => {
     const { startable } = await import("./Retro.js");
-    expect(startable(milestones, [], "2026-12-06").map((x) => x.id)).toEqual(["s2", "s3", "s1"]);
-    expect(startable(milestones, [retro("r2", "s2")], "2026-12-06")[0]?.id).toBe("s3");
+    expect(startable(milestones, [], "s2").map((x) => x.id)).toEqual(["s2", "s3", "s1"]);
+    expect(startable(milestones, [retro("r2", "s2")], "s2").map((x) => x.id)).toEqual(["s3", "s1"]);
   });
 });

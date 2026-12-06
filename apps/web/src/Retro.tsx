@@ -5,6 +5,7 @@ import {
   factCard,
   type Milestone,
   MilestonesResponseSchema,
+  NextRitualsSchema,
   phaseName,
   RETRO_COLUMNS,
   type Retro,
@@ -71,6 +72,10 @@ export function RetroSection({ group }: { group: string }) {
   const [retros, setRetros] = useState<Retro[] | null>(null);
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Chosen by the person (or a link): the page never moves away from it by itself.
+  const [picked, setPicked] = useState(false);
+  // The sprint the next retro closes, as the team's cadence says (#351); undefined until known.
+  const [retroSprint, setRetroSprint] = useState<string | null | undefined>(undefined);
   const [lead, setLead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
@@ -78,7 +83,10 @@ export function RetroSection({ group }: { group: string }) {
   const [wanted, done] = useUrlRequest("retro", "retro");
   useEffect(() => {
     if (!wanted || !retros) return;
-    if (retros.some((r) => r.id === wanted)) setOpen(wanted);
+    if (retros.some((r) => r.id === wanted)) {
+      setOpen(wanted);
+      setPicked(true);
+    }
     done();
   }, [wanted, done, retros]);
 
@@ -100,14 +108,26 @@ export function RetroSection({ group }: { group: string }) {
     )
       .then(setLead)
       .catch(() => undefined);
-  }, [g, load]);
+    const q = new URLSearchParams({ group, today: localToday() });
+    fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
+      .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
+      .catch(() => setRetroSprint(null));
+  }, [g, group, load]);
 
-  // Opens on the retro for the sprint being closed (#351), as other pages choose it; else the
-  // newest one.
+  // The sprint being closed (#351): as the cadence says, else as other pages choose it.
+  const closing =
+    retroSprint ?? (milestones ? (openingSprint(milestones, localToday())?.id ?? null) : null);
+  // The newest retro at once; then, unless the person chose one, the closing sprint's.
   useEffect(() => {
-    if (!retros || milestones === null) return;
-    setOpen((current) => current ?? retroToOpen(retros, milestones, localToday()));
-  }, [retros, milestones]);
+    if (!retros) return;
+    if (picked) return;
+    setOpen((current) => {
+      const best = retroToOpen(retros, closing);
+      // Until the closing sprint is known, keep whatever is open.
+      if (retroSprint === undefined && milestones === null) return current ?? best;
+      return best ?? current;
+    });
+  }, [retros, closing, picked, retroSprint, milestones]);
 
   const start = async (milestone: string) => {
     try {
@@ -115,6 +135,7 @@ export function RetroSection({ group }: { group: string }) {
         await send("POST", `/api/v1/retros?group=${g}`, { milestone }),
       );
       setOpen(s.retro.id);
+      setPicked(true);
       load();
     } catch (err) {
       setError((err as Error).message);
@@ -134,7 +155,13 @@ export function RetroSection({ group }: { group: string }) {
         {retros.length > 0 && (
           <label className="inline-flex items-center gap-2 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <span>Retro</span>
-            <select value={open ?? ""} onChange={(e) => setOpen(e.target.value)}>
+            <select
+              value={open ?? ""}
+              onChange={(e) => {
+                setOpen(e.target.value);
+                setPicked(true);
+              }}
+            >
               {retros.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.milestone.title} · {phaseName(r.phase, r.voting)}
@@ -143,7 +170,14 @@ export function RetroSection({ group }: { group: string }) {
             </select>
           </label>
         )}
-        {lead && <StartRetro milestones={milestones ?? []} retros={retros} onStart={start} />}
+        {lead && (
+          <StartRetro
+            milestones={milestones ?? []}
+            retros={retros}
+            closing={closing}
+            onStart={start}
+          />
+        )}
       </div>
       {retros.length === 0 && (
         <p className="text-sm text-muted-foreground">
@@ -159,14 +193,17 @@ export function RetroSection({ group }: { group: string }) {
 function StartRetro({
   milestones,
   retros,
+  closing,
   onStart,
 }: {
   milestones: Milestone[];
   retros: Retro[];
+  /** The sprint being closed (#351), offered first. */
+  closing: string | null;
   onStart: (milestone: string) => void;
 }) {
   const id = useId();
-  const fresh = startable(milestones, retros, localToday());
+  const fresh = startable(milestones, retros, closing);
   const [pick, setPick] = useState("");
   // A milestone that got its retro drops out of the list; don't keep sending it.
   const chosen = fresh.some((m) => m.id === pick) ? pick : (fresh[0]?.id ?? "");
@@ -1314,23 +1351,21 @@ function Decision({
   );
 }
 
-/** The retro a page opens on (#351): the sprint being closed's, else the newest. */
+/** The retro a page opens on (#351): the closing sprint's, else the newest. */
 export function retroToOpen(
   retros: readonly Pick<Retro, "id" | "milestone">[],
-  milestones: readonly Milestone[],
-  today: string,
+  closing: string | null,
 ): string | null {
-  const sprint = openingSprint(milestones, today);
-  return retros.find((r) => r.milestone.id === sprint?.id)?.id ?? retros[0]?.id ?? null;
+  return retros.find((r) => r.milestone.id === closing)?.id ?? retros[0]?.id ?? null;
 }
 
-/** Milestones without a retro yet, the sprint being closed first (#351). */
+/** Milestones without a retro yet, the closing sprint first (#351). */
 export function startable(
   milestones: readonly Milestone[],
   retros: readonly Pick<Retro, "milestone">[],
-  today: string,
+  closing: string | null,
 ): Milestone[] {
   const fresh = milestones.filter((m) => !retros.some((r) => r.milestone.id === m.id));
-  const first = openingSprint(fresh, today);
+  const first = fresh.find((m) => m.id === closing);
   return first ? [first, ...fresh.filter((m) => m !== first)] : fresh;
 }
