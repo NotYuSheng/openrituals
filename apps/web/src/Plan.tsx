@@ -554,7 +554,11 @@ export function PlanView({ group }: { group: string }) {
                     est={t.remaining ? `${days(t.remaining)} d` : "no estimate"}
                     people={people}
                     lead={lead}
-                    onAssign={(u) => assign(t.ref, u)}
+                    onAssign={(u) => {
+                      assign(t.ref, u);
+                      // The card leaves the backlog: focus goes where it went (#333).
+                      requestAnimationFrame(() => document.getElementById(colHeadId(u))?.focus());
+                    }}
                   />
                 ))}
               </ul>
@@ -574,7 +578,13 @@ export function PlanView({ group }: { group: string }) {
                         est={`${days(t.remaining)} d`}
                         people={people}
                         lead={lead}
-                        onAssign={(u) => assign(t.ref, u)}
+                        onAssign={(u) => {
+                          assign(t.ref, u);
+                          // The card leaves the backlog: focus goes where it went (#333).
+                          requestAnimationFrame(() =>
+                            document.getElementById(colHeadId(u))?.focus(),
+                          );
+                        }}
                       />
                     ))}
                   </ul>
@@ -604,7 +614,13 @@ export function PlanView({ group }: { group: string }) {
                         est="no estimate"
                         people={people}
                         lead={lead}
-                        onAssign={(u) => assign(t.ref, u)}
+                        onAssign={(u) => {
+                          assign(t.ref, u);
+                          // The card leaves the backlog: focus goes where it went (#333).
+                          requestAnimationFrame(() =>
+                            document.getElementById(colHeadId(u))?.focus(),
+                          );
+                        }}
                       />
                     ))}
                   </ul>
@@ -998,12 +1014,12 @@ function BacklogCard({
       draggable={lead}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", t.ref)}
     >
-      <div className="flex justify-between gap-2 text-[13px]">
+      <div className="flex items-center gap-2 text-[13px]">
         <span className="flex min-w-0 text-sm text-muted-foreground">
           <RefLabel value={t.ref} />
           <span className="shrink-0 whitespace-nowrap">&nbsp;· {t.type}</span>
         </span>
-        <span className="shrink-0 font-semibold whitespace-nowrap">{est}</span>
+        <span className="ml-auto shrink-0 font-semibold whitespace-nowrap">{est}</span>
         {/* Drag it onto someone, or plan it from here without dragging (#333). */}
         {lead && (
           <DropdownMenu>
