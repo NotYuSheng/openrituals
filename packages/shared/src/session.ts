@@ -93,7 +93,7 @@ export const DEFAULT_AGENDA: AgendaItem[] = [
     steps: [
       step("retro-actions", "Check the last retro's actions were done", "retro"),
       step("retro-read", "Read the notes written beforehand", "retro"),
-      step("retro-vote", "Group the notes and vote", "retro"),
+      step("retro-vote", "Group the notes and agree what to change", "retro"),
       step("retro-discuss", "Discuss the top few, a few minutes each"),
       step("retro-act", "Agree actions, each with an owner and a due date", "retro"),
     ],
