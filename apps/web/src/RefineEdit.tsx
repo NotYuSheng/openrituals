@@ -1,0 +1,389 @@
+import {
+  HOURS_PER_DAY,
+  NEW_ISSUE_TEMPLATE,
+  type Refinement,
+  type RefineTicket,
+  RefineTicketSchema,
+} from "@openrituals/shared";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
+import { send } from "./api.js";
+import { Field } from "./ui.js";
+
+/**
+ * Refinement before the session (#349): the team fixes what an issue lacks, and creates the
+ * ones that don't exist yet, without leaving the list. Everything is written to GitLab as the
+ * person, so GitLab's own permissions apply.
+ */
+
+const SELECT = "h-11 rounded-md border border-input bg-card px-3";
+
+/** Seconds of estimate as days of 8 hours, to a quarter day. */
+export const estimateDays = (seconds: number) =>
+  Math.round((seconds / 3600 / HOURS_PER_DAY) * 4) / 4;
+
+type Draft = {
+  title: string;
+  description: string;
+  estimate: string;
+  priority: string;
+  assignee: string;
+  dueDate: string;
+};
+
+const draftOf = (t: RefineTicket): Draft => ({
+  title: t.title,
+  description: t.description,
+  estimate: t.estimate ? String(estimateDays(t.estimate)) : "",
+  priority: t.priority ?? "",
+  assignee: t.assignees[0]?.username ?? "",
+  dueDate: t.dueDate ?? "",
+});
+
+/** What the form changes, as the edit API takes it; only fields that differ. */
+export function editBody(t: RefineTicket, d: Draft): Record<string, unknown> {
+  const was = draftOf(t);
+  const body: Record<string, unknown> = {};
+  if (d.title.trim() !== was.title) body.title = d.title.trim();
+  if (!t.descriptionCut && d.description !== was.description) body.description = d.description;
+  if (d.estimate !== was.estimate) body.estimateDays = Number(d.estimate || 0);
+  if (d.priority !== was.priority) body.priority = d.priority || null;
+  if (d.assignee !== was.assignee) body.assignee = d.assignee || null;
+  if (d.dueDate !== was.dueDate) body.dueDate = d.dueDate || null;
+  return body;
+}
+
+/** The choices plus the current value, when the list doesn't hold it. */
+const withCurrent = (list: readonly string[], current: string) =>
+  current && !list.includes(current) ? [current, ...list] : list;
+
+export function RefineEditForm({
+  t,
+  r,
+  q,
+  onSaved,
+  onCancel,
+}: {
+  t: RefineTicket;
+  r: Refinement;
+  q: string;
+  onSaved: (t: RefineTicket, said: string) => void;
+  onCancel: () => void;
+}) {
+  const [d, setD] = useState(() => draftOf(t));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k: keyof Draft) => (v: string) => setD((x) => ({ ...x, [k]: v }));
+  const people =
+    r.people.some((p) => p.username === d.assignee) || !d.assignee
+      ? r.people
+      : [{ username: d.assignee, name: d.assignee }, ...r.people];
+  return (
+    <form
+      aria-label={`Edit ${t.ref}`}
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const body = editBody(t, d);
+        if (!Object.keys(body).length) {
+          onCancel();
+          return;
+        }
+        if (body.title === "") {
+          setError("The title can't be empty.");
+          return;
+        }
+        setBusy(true);
+        setError("");
+        send("PATCH", `/api/v1/sessions/refinement/issue?${q}`, { ref: t.ref, ...body })
+          .then((v) => onSaved(RefineTicketSchema.parse(v), `Saved ${t.ref} to GitLab.`))
+          .catch((err: Error) => setError(err.message))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <Field label="Title">
+        {(id) => (
+          <Input
+            id={id}
+            value={d.title}
+            maxLength={255}
+            onChange={(e) => set("title")(e.target.value)}
+          />
+        )}
+      </Field>
+      {t.descriptionCut ? (
+        <p className="text-sm text-ink-2">
+          The description is long, so it's edited{" "}
+          <a
+            href={t.webUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-primary underline"
+          >
+            in GitLab<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+          .
+        </p>
+      ) : (
+        <Field label="Description: why, and the acceptance criteria as a task list">
+          {(id) => (
+            <Textarea
+              id={id}
+              rows={8}
+              className="font-mono text-sm"
+              value={d.description}
+              onChange={(e) => set("description")(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Estimate (days)">
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={100}
+              step={0.25}
+              inputMode="decimal"
+              value={d.estimate}
+              onChange={(e) => set("estimate")(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Priority">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={d.priority}
+              onChange={(e) => set("priority")(e.target.value)}
+            >
+              <option value="">None</option>
+              {withCurrent(r.priorities, d.priority).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Assignee">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={d.assignee}
+              onChange={(e) => set("assignee")(e.target.value)}
+            >
+              <option value="">Nobody</option>
+              {people.map((p) => (
+                <option key={p.username} value={p.username}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Due date">
+          {(id) => (
+            <Input
+              id={id}
+              type="date"
+              value={d.dueDate}
+              onChange={(e) => set("dueDate")(e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" className="min-h-11" disabled={busy}>
+          {busy ? "Saving…" : "Save to GitLab"}
+        </Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function NewIssueForm({
+  r,
+  q,
+  onMade,
+  onCancel,
+}: {
+  r: Refinement;
+  q: string;
+  onMade: (t: RefineTicket, said: string) => void;
+  onCancel: () => void;
+}) {
+  const places = [
+    ...(r.backlogLabel ? (["backlog"] as const) : []),
+    ...(r.next ? (["next"] as const) : []),
+  ];
+  const [project, setProject] = useState(r.projects[0] ?? "");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState(NEW_ISSUE_TEMPLATE);
+  const [priority, setPriority] = useState("");
+  const [estimate, setEstimate] = useState("");
+  const [place, setPlace] = useState<"backlog" | "next" | "">(places[0] ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!r.projects.length || !places.length) {
+    return (
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+        <p>
+          {!r.projects.length
+            ? "No projects in this group could be read, so an issue can't be created here."
+            : "There's nowhere for a new issue to go yet: set the team's backlog label (Settings → Planning), or create the next sprint's milestone."}
+        </p>
+        <Button type="button" variant="ghost" className="min-h-11 self-start" onClick={onCancel}>
+          Close
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <form
+      aria-label="New issue"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!title.trim()) {
+          setError("Give it a title.");
+          return;
+        }
+        setBusy(true);
+        setError("");
+        send("POST", `/api/v1/sessions/refinement/issues?${q}`, {
+          project,
+          title: title.trim(),
+          // The untouched template says nothing: left empty rather than as headings alone.
+          description: description === NEW_ISSUE_TEMPLATE ? "" : description,
+          ...(priority && { priority }),
+          ...(estimate && Number(estimate) > 0 && { estimateDays: Number(estimate) }),
+          place,
+        })
+          .then((v) => {
+            const t = RefineTicketSchema.parse(v);
+            onMade(t, `Created ${t.ref} in GitLab.`);
+          })
+          .catch((err: Error) => setError(err.message))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Project">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+            >
+              {r.projects.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Title">
+          {(id) => (
+            <Input
+              id={id}
+              value={title}
+              maxLength={255}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label="Description: why, and the acceptance criteria as a task list">
+        {(id) => (
+          <Textarea
+            id={id}
+            rows={8}
+            className="font-mono text-sm"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        )}
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Priority">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option value="">None</option>
+              {r.priorities.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Estimate (days)">
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={100}
+              step={0.25}
+              inputMode="decimal"
+              value={estimate}
+              onChange={(e) => setEstimate(e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-sm font-semibold">Where it goes</legend>
+        <RadioGroup value={place} onValueChange={(v) => setPlace(v as "backlog" | "next")}>
+          {places.map((p) => (
+            <div key={p} className="flex min-h-11 items-center gap-2">
+              <RadioGroupItem id={`new-place-${p}`} value={p} />
+              <Label htmlFor={`new-place-${p}`}>
+                {p === "backlog"
+                  ? `The backlog (${r.backlogLabel})`
+                  : `The next sprint (${r.next?.title ?? ""})`}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+      </fieldset>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" className="min-h-11" disabled={busy}>
+          {busy ? "Creating…" : "Create in GitLab"}
+        </Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}

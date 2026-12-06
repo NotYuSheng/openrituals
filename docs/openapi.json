@@ -5447,6 +5447,50 @@
             "type": "string",
             "description": "The label marking a ticket ready adds"
           },
+          "priorities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The group's labels that give a priority (#349), to pick from"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The group's projects a new issue can go in (#349), as paths"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "name"
+              ]
+            },
+            "default": [],
+            "description": "The team's people, to assign (#349)"
+          },
+          "backlogLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "The team's backlog label (#335): a new issue gets it, to be refined"
+          },
           "lead": {
             "type": "boolean"
           },
@@ -5502,9 +5546,30 @@
             "default": "",
             "description": "Its description, as written (#341, cut at 4000 characters)"
           },
+          "descriptionCut": {
+            "type": "boolean",
+            "default": false,
+            "description": "The description is longer than shown, so it's edited in GitLab (#349)"
+          },
           "estimate": {
             "type": "integer",
             "description": "Seconds"
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Its label giving it a priority (#349), as the team's priority labels say"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null
           },
           "proposed": {
             "type": "boolean",
@@ -5683,6 +5748,107 @@
         "required": [
           "ref",
           "ready"
+        ]
+      },
+      "RefineEditInput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "estimateDays": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "In days of 8 hours; 0 for none"
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "A priority label; null for none"
+          },
+          "assignee": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A username in the team; null for nobody"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      },
+      "RefineNewInput": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "example": "my-team/core"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 50000,
+            "default": ""
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "estimateDays": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "In days of 8 hours; 0 for none"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "backlog",
+              "next"
+            ],
+            "description": "Where it goes to be refined: the backlog (the team's backlog label) or the next sprint (its milestone)"
+          }
+        },
+        "required": [
+          "project",
+          "title",
+          "place"
         ]
       },
       "RefineNoteInput": {
@@ -14872,6 +15038,304 @@
         "responses": {
           "200": {
             "description": "The ticket, as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefineTicket"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/refinement/issue": {
+      "patch": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Change an issue in refinement (#349): its title, description, estimate, priority, assignee or due date, as you; anyone in the team, with the api scope",
+        "description": "Only the fields given change. The priority replaces the issue's other priority labels. GitLab's own permissions apply.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineEditInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The issue, as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefineTicket"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/refinement/issues": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Create an issue to refine (#349), in one of the group's projects, as you; anyone in the team, with the api scope",
+        "description": "It goes in the backlog (the team's backlog label) or in the next sprint's milestone, so refinement lists it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineNewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new issue",
             "content": {
               "application/json": {
                 "schema": {

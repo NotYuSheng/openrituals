@@ -74,6 +74,14 @@ function fakeGitLab() {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     state.calls++;
     // A ticket's description (#236): its task list is the acceptance criteria.
+    if (/\/issues\/\d+\/reset_time_estimate$/.test(url.pathname) && init?.method === "POST") {
+      state.estimates.push(`${url.pathname}`);
+      return Response.json({ time_estimate: 0 });
+    }
+    // The group's labels (#349): two priorities and a bug label.
+    if (url.pathname === "/api/v4/groups/5/labels") {
+      return Response.json([{ name: "bug" }, { name: "Priority::2" }, { name: "Priority::1" }]);
+    }
     if (/\/issues\/\d+\/time_estimate$/.test(url.pathname) && init?.method === "POST") {
       state.estimates.push(`${url.pathname}?${url.searchParams}`);
       return Response.json({ time_estimate: 1 });
@@ -6581,7 +6589,7 @@ describe("sprint session API", () => {
     });
     await as("jordan").send("POST", READY, { ref: "my-team/core#1", ready: false });
     expect(gl.state.labelPuts.at(-1)?.body).toEqual({ remove_labels: "Ready" });
-    // Only tickets up for refinement, only leads.
+    // Only tickets up for refinement; Sam's sign-in can't write (no api scope).
     expect(
       (await as("jordan").send("POST", READY, { ref: "my-team/core#99", ready: true })).status,
     ).toBe(400);
@@ -6616,6 +6624,123 @@ describe("sprint session API", () => {
     expect(viaToken.status).toBe(202);
     expect((await viaToken.json()).title).toBe("Ready for a sprint: my-team/core#2");
     expect(gl.state.labelPuts.length).toBe(puts);
+  });
+
+  it("lets the team edit and create issues while refining, before the session (#349)", async () => {
+    const { as, app, gl, milestones, clock } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      state: "active",
+      startDate: "2026-11-27",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    await patch(as, "jordan", { flag: { ref: "my-team/core#2", on: true } });
+    const R = S.replace("/sessions?", "/sessions/refinement?");
+    const r = await (await as("sam").get(R)).json();
+    // What editing and creating offer: the group's priority labels, projects and people.
+    expect(r).toMatchObject({
+      priorities: ["Priority::1", "Priority::2"],
+      projects: ["my-team/core", "my-team/infra"],
+      backlogLabel: null,
+    });
+    expect(r.people.map((p: { username: string }) => p.username)).toContain("sam");
+
+    const EDIT = S.replace("/sessions?", "/sessions/refinement/issue?");
+    const edit = (body: Record<string, unknown>, who: Who = "jordan") =>
+      as(who).send("PATCH", EDIT, { ref: "my-team/core#2", ...body });
+    gl.state.issueFields[2] = { labels: ["Priority::1", "bug"] };
+    const done = await edit({
+      title: "Export rows",
+      priority: "Priority::2",
+      assignee: "sam",
+      dueDate: "2026-12-10",
+      estimateDays: 1.5,
+    });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ ref: "my-team/core#2", flagged: true });
+    // One PUT: the other priority off, the new one on, the rest as given.
+    expect(gl.state.labelPuts.at(-1)).toEqual({
+      path: "/api/v4/projects/my-team%2Fcore/issues/2",
+      body: {
+        title: "Export rows",
+        due_date: "2026-12-10",
+        assignee_ids: [3],
+        remove_labels: "Priority::1",
+        add_labels: "Priority::2",
+      },
+    });
+    expect(gl.state.estimates.at(-1)).toContain("duration=12h");
+    // Clearing: no estimate, no priority, nobody, no due date.
+    await edit({ estimateDays: 0, priority: null, assignee: null, dueDate: null });
+    expect(gl.state.estimates.at(-1)).toMatch(/reset_time_estimate$/);
+    expect(gl.state.labelPuts.at(-1)?.body).toEqual({
+      due_date: "",
+      assignee_ids: [],
+      remove_labels: "Priority::1",
+    });
+    // Refused: not a priority label, someone outside the team, nothing to change, a ticket
+    // not up for refinement, and a sign-in that can't write.
+    expect((await edit({ priority: "bug" })).status).toBe(400);
+    expect((await edit({ assignee: "mallory" })).status).toBe(400);
+    expect((await edit({})).status).toBe(400);
+    expect(
+      (await as("jordan").send("PATCH", EDIT, { ref: "my-team/core#99", title: "x" })).status,
+    ).toBe(400);
+    const sam = await edit({ title: "x" }, "sam");
+    expect(sam.status).toBe(403);
+    expect((await sam.json()).message).not.toContain("Maintainers");
+
+    // A new issue: in the next sprint, or the backlog once the team has a backlog label.
+    const NEW = S.replace("/sessions?", "/sessions/refinement/issues?");
+    const made = await as("jordan").send("POST", NEW, {
+      project: "my-team/core",
+      title: "Export to CSV",
+      description: "## Why\nPeople ask.\n\n## Acceptance criteria\n\n- [ ] A CSV",
+      priority: "Priority::1",
+      estimateDays: 2,
+      place: "next",
+    });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({ ref: "my-team/core#41", proposed: true });
+    expect(gl.state.issues.at(-1)).toMatchObject({
+      path: "/api/v4/projects/my-team%2Fcore/issues",
+      body: { title: "Export to CSV", labels: "Priority::1", milestone_id: 2 },
+    });
+    expect(gl.state.estimates.at(-1)).toContain("issues/41/time_estimate?duration=16h");
+    const make = (body: Record<string, unknown>) =>
+      as("jordan").send("POST", NEW, { project: "my-team/core", title: "T", ...body });
+    expect((await make({ place: "backlog" })).status).toBe(400);
+    expect((await make({ place: "next", project: "elsewhere/x" })).status).toBe(400);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::In Refinement" },
+    });
+    expect((await make({ place: "backlog" })).status).toBe(200);
+    expect(gl.state.issues.at(-1)?.body).toEqual({
+      title: "T",
+      description: "",
+      labels: "status::In Refinement",
+    });
+
+    // From a token: drafted, nothing written.
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const before = gl.state.issues.length;
+    const viaToken = await app.request(NEW, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ project: "my-team/core", title: "From a bot", place: "backlog" }),
+    });
+    expect(viaToken.status).toBe(202);
+    expect((await viaToken.json()).title).toBe(
+      "Create an issue to refine in my-team/core: From a bot",
+    );
+    expect(gl.state.issues.length).toBe(before);
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

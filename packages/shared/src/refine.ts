@@ -193,7 +193,14 @@ export const RefineTicketSchema = z
     description: z.string().default("").meta({
       description: "Its description, as written (#341, cut at 4000 characters)",
     }),
+    descriptionCut: z.boolean().default(false).meta({
+      description: "The description is longer than shown, so it's edited in GitLab (#349)",
+    }),
     estimate: z.number().int().meta({ description: "Seconds" }),
+    priority: z.string().nullable().default(null).meta({
+      description: "Its label giving it a priority (#349), as the team's priority labels say",
+    }),
+    dueDate: z.iso.date().nullable().default(null),
     proposed: z.boolean().meta({ description: "Proposed for the next sprint" }),
     flagged: z.boolean().meta({ description: "Flagged in the review (#236)" }),
     inBacklog: z.boolean().meta({
@@ -231,6 +238,19 @@ export const RefinementSchema = z
         "About the backlog's issues (#339), when they're not all here: more than are checked, or the backlog couldn't be read",
     }),
     readyLabel: z.string().meta({ description: "The label marking a ticket ready adds" }),
+    priorities: z.array(z.string()).default([]).meta({
+      description: "The group's labels that give a priority (#349), to pick from",
+    }),
+    projects: z.array(z.string()).default([]).meta({
+      description: "The group's projects a new issue can go in (#349), as paths",
+    }),
+    people: z
+      .array(z.object({ username: z.string(), name: z.string() }))
+      .default([])
+      .meta({ description: "The team's people, to assign (#349)" }),
+    backlogLabel: z.string().nullable().default(null).meta({
+      description: "The team's backlog label (#335): a new issue gets it, to be refined",
+    }),
     lead: z.boolean(),
     canWrite: z.boolean(),
   })
@@ -282,3 +302,51 @@ export const RefineNoteInputSchema = z
   .meta({ id: "RefineNoteInput" });
 
 export { readyField };
+
+const days = z.number().min(0).max(100).meta({ description: "In days of 8 hours; 0 for none" });
+
+/** Changes to an issue in refinement (#349); only the fields given change. */
+export const RefineEditInputSchema = z
+  .object({
+    ref: z.string().min(1).max(300),
+    title: z.string().trim().min(1).max(255).optional(),
+    description: z.string().max(50_000).optional(),
+    estimateDays: days.optional(),
+    priority: label.nullable().optional().meta({ description: "A priority label; null for none" }),
+    assignee: z
+      .string()
+      .min(1)
+      .max(255)
+      .nullable()
+      .optional()
+      .meta({ description: "A username in the team; null for nobody" }),
+    dueDate: z.iso.date().nullable().optional(),
+  })
+  .refine(
+    (e) =>
+      [e.title, e.description, e.estimateDays, e.priority, e.assignee, e.dueDate].some(
+        (v) => v !== undefined,
+      ),
+    { message: "Nothing to change" },
+  )
+  .meta({ id: "RefineEditInput" });
+export type RefineEditInput = z.infer<typeof RefineEditInputSchema>;
+
+/** A new issue from refinement (#349), in one of the group's projects. */
+export const RefineNewInputSchema = z
+  .object({
+    project: z.string().min(1).max(300).meta({ example: "my-team/core" }),
+    title: z.string().trim().min(1).max(255),
+    description: z.string().max(50_000).default(""),
+    priority: label.nullable().optional(),
+    estimateDays: days.optional(),
+    place: z.enum(["backlog", "next"]).meta({
+      description:
+        "Where it goes to be refined: the backlog (the team's backlog label) or the next sprint (its milestone)",
+    }),
+  })
+  .meta({ id: "RefineNewInput" });
+export type RefineNewInput = z.infer<typeof RefineNewInputSchema>;
+
+/** How a new issue's description starts (#349): the Ready checks look for both. */
+export const NEW_ISSUE_TEMPLATE = "## Why\n\n\n## Acceptance criteria\n\n- [ ] ";

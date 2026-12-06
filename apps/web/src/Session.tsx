@@ -296,7 +296,7 @@ export function SessionSection({
               {part === "review"
                 ? `What was delivered against the goal, what slipped, what happens to each ticket, and what's next. For ${AUDIENCE_NAMES[audienceOf(s.agenda.find((a) => a.id === "review") ?? { id: "review" })].toLowerCase()}.`
                 : part === "refine"
-                  ? "The tickets proposed for the next sprint, checked for what makes them ready, before the session."
+                  ? "Before the session: go through these issues, fix what each is missing, and create the ones that don't exist yet. Everything is saved to GitLab as you."
                   : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
             </span>
           )}
@@ -336,9 +336,12 @@ export function SessionSection({
               Export notes to milestone
             </Button>
           )}
-          <Button aria-pressed={present} onClick={() => setPresent(!present)}>
-            {present ? "Leave present mode" : "Present"}
-          </Button>
+          {/* Refinement is the team's work before the session (#349): nothing to present. */}
+          {part !== "refine" && (
+            <Button aria-pressed={present} onClick={() => setPresent(!present)}>
+              {present ? "Leave present mode" : "Present"}
+            </Button>
+          )}
         </div>
       </div>
       {s && !part && (

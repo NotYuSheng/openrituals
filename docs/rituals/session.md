@@ -106,6 +106,13 @@ into the backlog, #339) the backlog's issues, and says plainly what each
 still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
 priority. What counts as ready is the team's (Settings → Sprints → Ready for a sprint).
 
+Most of refinement happens **before the session** (#349), on **Rituals → Refinement**: everyone
+in the team goes through the issues and fixes what each lacks (**Edit**: title, description,
+estimate, priority, assignee, due date), and creates the ones that don't exist yet (**New
+issue**, in the backlog or the next sprint, its description started as Why / Acceptance
+criteria). Everything is saved to GitLab as the person, so GitLab's own permissions apply. In the
+session, this part is a short check of what's still not ready.
+
 1. Present the tickets proposed for the next sprint.
 2. For each: why we're doing it, its link to the goal and roadmap, acceptance criteria (its
    definition of done), actions needed (**Add a note** comments on the ticket), an estimate
