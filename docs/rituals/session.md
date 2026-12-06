@@ -66,6 +66,12 @@ saving an edited agenda stops the running part.
 
 **1. Sprint Review (~30 min).** Stakeholders join if they can.
 
+The Review ends looking ahead: **What's next** (#305) shows the product goal and the next sprint's
+proposed tickets in priority order, each with its estimate and whether it's Ready, against the
+team's capacity (people's available days at the load limit), with a line where they stop fitting.
+Stakeholders say what matters most; a lead moves tickets up or down, and that order becomes the
+next sprint's plan order, which Refinement and Planning follow. Nothing changes in GitLab.
+
 1. Restate the sprint goal, and what was committed to (the delivery numbers and the goal are
    on the page).
 2. Demo the Done tickets against their acceptance criteria; note any deviation from the

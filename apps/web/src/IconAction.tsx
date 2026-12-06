@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * Edit or Delete on a card (#223): an icon like React's. Its name is read by screen readers
@@ -13,6 +14,7 @@ export function IconAction({
   disabled,
   editFor,
   type = "button",
+  softDisabled = false,
 }: {
   icon: LucideIcon;
   label: string;
@@ -20,6 +22,11 @@ export function IconAction({
   disabled?: boolean;
   /** "submit" for a form's own action (#277), e.g. adding a retro card. */
   type?: "button" | "submit";
+  /**
+   * Unavailable but still focusable (#305): pressing does nothing, so keyboard focus stays put
+   * (a disabled button drops it), e.g. "move up" on the first row.
+   */
+  softDisabled?: boolean;
   /** Marks an Edit button, so focus can come back to it when editing ends. */
   editFor?: string;
 }) {
@@ -29,9 +36,13 @@ export function IconAction({
         type={type}
         variant="ghost"
         size="sm"
-        className="h-auto min-h-11 min-w-11 rounded-full px-2.5 text-muted-foreground"
         disabled={disabled}
-        onClick={onClick}
+        aria-disabled={softDisabled || undefined}
+        className={cn(
+          "h-auto min-h-11 min-w-11 rounded-full px-2.5 text-muted-foreground",
+          softDisabled && "opacity-50",
+        )}
+        onClick={softDisabled ? undefined : onClick}
         data-edit-for={editFor}
       >
         <Icon aria-hidden="true" />

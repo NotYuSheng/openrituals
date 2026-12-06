@@ -4015,6 +4015,11 @@
             },
             "description": "What writing the plan would change"
           },
+          "saved": {
+            "type": "boolean",
+            "default": false,
+            "description": "A plan has been saved for this milestone (#305); otherwise `items` is the milestone's open tickets as they are"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -5413,6 +5418,26 @@
               "null"
             ],
             "description": "Where 'move' sends tickets"
+          },
+          "upcoming": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "default": null,
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The next sprint (#305): the one chosen for 'move', else the team's first starting after this one; the same one Refinement uses"
           },
           "decisions": {
             "type": "object",
@@ -12980,6 +13005,26 @@
                         "null"
                       ],
                       "description": "Where 'move' sends tickets"
+                    },
+                    "upcoming": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "default": null,
+                      "required": [
+                        "id",
+                        "title"
+                      ],
+                      "description": "The next sprint (#305): the one chosen for 'move', else the team's first starting after this one; the same one Refinement uses"
                     },
                     "decisions": {
                       "type": "object",

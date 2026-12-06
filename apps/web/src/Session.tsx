@@ -32,6 +32,7 @@ import { localToday } from "./Roadmap.js";
 import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
+import { WhatsNext } from "./WhatsNext.js";
 
 /** Seconds left in the running agenda item; negative once it overruns. */
 export function itemSecondsLeft(
@@ -62,6 +63,13 @@ export function scheduleText(scheduledAt: string | null, minutes: number, timeZo
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", ...opts });
   return `${day}, ${time} · ${length}`;
 }
+
+/**
+ * What What's next follows (#305): the next sprint, and the tickets' state, so carrying out
+ * decisions (tickets moved into the next sprint) reloads it.
+ */
+const whatsNextKey = (s: SessionState) =>
+  `${s.upcoming?.id ?? ""}|${s.tickets.map((t) => `${t.ref}:${t.state}:${t.inMilestone}`).join(",")}`;
 
 /** A page's title before its sprint loads (#293). */
 const PART_TITLE = {
@@ -357,6 +365,13 @@ export function SessionSection({
             onApply={apply}
           />
           <ReviewPanel s={s} q={q} busy={busy} present={present} onChange={change} onPost={post} />
+          <WhatsNext
+            group={group}
+            next={s.upcoming}
+            lead={s.lead}
+            present={present}
+            reloadKey={whatsNextKey(s)}
+          />
         </div>
       )}
       {s && part === "refine" && (
@@ -386,6 +401,14 @@ export function SessionSection({
               present={present}
               onChange={change}
               onPost={post}
+            />
+            {/* What's next (#305), right after the look back. */}
+            <WhatsNext
+              group={group}
+              next={s.upcoming}
+              lead={s.lead}
+              present={present}
+              reloadKey={whatsNextKey(s)}
             />
             <RefinePanel
               q={q}

@@ -316,6 +316,7 @@ function respond(group: string, session: Session, p: Awaited<ReturnType<typeof l
     candidates: [...p.tickets.values()],
     checks: p.checks,
     changes: p.changes,
+    saved: Boolean(p.saved),
     status: p.saved?.status ?? ("draft" as const),
     committedAt: p.saved?.committedAt ?? null,
     overrideReason: p.saved?.overrideReason ?? null,

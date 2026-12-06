@@ -305,6 +305,10 @@ export const SessionStateSchema = z
     itemStartedAt: z.iso.datetime({ offset: true }).nullable(),
     notes: z.string(),
     nextMilestone: z.string().nullable().meta({ description: "Where 'move' sends tickets" }),
+    upcoming: z.object({ id: z.string(), title: z.string() }).nullable().default(null).meta({
+      description:
+        "The next sprint (#305): the one chosen for 'move', else the team's first starting after this one; the same one Refinement uses",
+    }),
     decisions: z.record(z.string(), DecisionSchema).meta({ description: "By ticket reference" }),
     stepsDone: z
       .array(z.string())

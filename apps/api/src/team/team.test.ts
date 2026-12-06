@@ -4333,6 +4333,14 @@ describe("planning API", () => {
     ],
   });
 
+  it("says whether a plan has been saved (#305)", async () => {
+    const { as } = await setup();
+    expect((await (await as("jordan").get(plans)).json()).saved).toBe(false);
+    const put = await as("jordan").send("PUT", plans, plan("2026-11-26"));
+    expect((await put.json()).saved).toBe(true);
+    expect((await (await as("sam").get(plans)).json()).saved).toBe(true);
+  });
+
   it("starts from the milestone as it is, with the backlog to choose from", async () => {
     const { as } = await setup();
     const res = await as("sam").get(plans);
@@ -6365,5 +6373,33 @@ describe("time-off types API (#95)", () => {
       types: [...legacy, { name: "Sick leave", mark: "S", colour: "rose", pattern: "solid" }],
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("the next sprint in a session (#305)", () => {
+  it("is the one Refinement uses: after this one, the team's own", async () => {
+    const { as, milestones } = await setup();
+    // Sprint 1 ended before Sprint 2: its session's next sprint is Sprint 2.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/0",
+      title: "Sprint 1",
+      state: "closed",
+      startDate: "2026-11-02",
+      dueDate: "2026-11-13",
+    } as never);
+    const s1 = await (
+      await as("jordan").get(
+        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F0",
+      )
+    ).json();
+    expect(s1.upcoming).toEqual({ id: "gid://gitlab/Milestone/1", title: "Sprint 2" });
+    // The last sprint has none yet.
+    const s2 = await (
+      await as("jordan").get(
+        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+      )
+    ).json();
+    expect(s2.upcoming).toBeNull();
   });
 });
