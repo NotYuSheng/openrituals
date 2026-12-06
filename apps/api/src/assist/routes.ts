@@ -259,6 +259,32 @@ export function aliasNames(people: readonly { username: string; name: string }[]
   };
 }
 
+/** Names as the team chose (#145): replaced for the model and put back in what it says. */
+const namesFor = (includeNames: boolean, people: readonly { username: string; name: string }[]) =>
+  includeNames ? { hide: (t: string) => t, show: (t: string) => t } : aliasNames(people);
+
+/**
+ * A goal check's answer, for people (#263): each criterion's verdict, the summary, and a
+ * rewrite only if it says something new. All with real names back in, never "Person 2".
+ */
+export function goalReply<I extends string>(
+  answer: { criteria?: unknown; summary?: unknown; rewrite?: unknown },
+  ids: readonly I[],
+  goal: string,
+  names: { hide: (t: string) => string; show: (t: string) => string },
+  max: number,
+): { criteria: { id: I; ok: boolean; note: string }[]; summary: string; rewrite: string | null } {
+  const criteria = ids.map((id) => {
+    const got = criterionIn(answer, id);
+    return { id, ok: got.ok, note: names.show(got.note ?? "The model didn't say.") };
+  });
+  // What the model saw was the goal with names hidden: an echo of that is no rewrite.
+  const raw = typeof answer.rewrite === "string" ? answer.rewrite.trim() : "";
+  const shown = names.show(raw).slice(0, max);
+  const rewrite = raw && raw !== names.hide(goal) && shown !== goal ? shown : null;
+  return { criteria, summary: names.show(String(answer.summary ?? "").trim()), rewrite };
+}
+
 /** "single focus", "Single-Focus" → "single_focus". */
 const key = (v: unknown) =>
   String(v ?? "")
@@ -673,7 +699,8 @@ export function registerAssistRoutes(
     const { goal, items, answers } = c.req.valid("json");
     try {
       const { llm, includeNames, productGoal, people } = await ready(c, q.group, "planning");
-      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
+      const names = namesFor(includeNames, people);
+      const hide = names.hide;
       // The coach's answers (#225), so "aligned" is judged with the direction the lead gave.
       const sent = `${describeSprint(
         await plan(c, q),
@@ -694,17 +721,7 @@ export function registerAssistRoutes(
         summary?: unknown;
         rewrite?: unknown;
       };
-      const criteria = GOAL_CRITERIA.map((id) => {
-        const got = criterionIn(answer, id);
-        return { id, ok: got.ok, note: got.note ?? "The model didn't say." };
-      });
-      const rewrite =
-        typeof answer.rewrite === "string" &&
-        answer.rewrite.trim() &&
-        answer.rewrite.trim() !== goal
-          ? answer.rewrite.trim()
-          : null;
-      return c.json({ criteria, summary: String(answer.summary ?? "").trim(), rewrite, sent }, 200);
+      return c.json({ ...goalReply(answer, GOAL_CRITERIA, goal, names, 1000), sent }, 200);
     } catch (err) {
       return fail(c, err);
     }
@@ -716,25 +733,15 @@ export function registerAssistRoutes(
     try {
       // The goal coach's switch: the product goal is what sprint goals serve.
       const { llm, includeNames, people } = await ready(c, group, "planning");
-      const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
-      const sent = `Product goal to check: ${hide(goal)}`;
+      const names = namesFor(includeNames, people);
+      const sent = `Product goal to check: ${names.hide(goal)}`;
       const answer = (await ask(
         llm,
         PRODUCT_COACH,
         `${sent}\n\nCheck it on each of: outcome (an outcome for users or the business, not a list of features), single_focus (one goal, not several), measurable (the team could tell when it's met), horizon (months of work: bigger than one sprint, smaller than a vision), guides (it helps the team choose each sprint's goal). Reply as JSON: {"criteria":[{"id":"outcome","ok":true,"note":"one sentence"}, …all five…],"summary":"one or two sentences","rewrite":"a clearer product goal in one sentence, or null if it's already good"}`,
         "criteria",
       )) as { criteria?: unknown; summary?: unknown; rewrite?: unknown };
-      const criteria = PRODUCT_GOAL_CRITERIA.map((id) => {
-        const got = criterionIn(answer, id);
-        return { id, ok: got.ok, note: got.note ?? "The model didn't say." };
-      });
-      const rewrite =
-        typeof answer.rewrite === "string" &&
-        answer.rewrite.trim() &&
-        answer.rewrite.trim() !== goal
-          ? answer.rewrite.trim().slice(0, 500)
-          : null;
-      return c.json({ criteria, summary: String(answer.summary ?? "").trim(), rewrite, sent }, 200);
+      return c.json({ ...goalReply(answer, PRODUCT_GOAL_CRITERIA, goal, names, 500), sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

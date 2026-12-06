@@ -3766,6 +3766,34 @@ describe("ritual assistance (#145)", () => {
     expect(sent[0]).not.toContain("Sprint:");
   });
 
+  it("puts real names back in a goal check's answer, and offers no echo as a rewrite (#263)", async () => {
+    let echo = false;
+    const { llm, sent } = fake(() => {
+      const last = sent.at(-1) ?? "";
+      const alias = /with (Person \d+)/.exec(last)?.[1] ?? "Person ?";
+      const hidden = /Product goal to check: (.*)/.exec(last)?.[1] ?? "";
+      return JSON.stringify({
+        criteria: [{ id: "outcome", ok: true, note: `${alias} owns it.` }],
+        summary: `Ask ${alias}.`,
+        rewrite: echo ? hidden : `${alias}'s customers trust imports`,
+      });
+    });
+    const { as } = await setup({ llm });
+    await on(as, { planning: true });
+    const P = "/api/v1/assist/product-goal/check?group=my-team";
+    const check = async () =>
+      (await as("jordan").send("POST", P, { goal: "Imports customers trust, with Sam" })).json();
+    const first = await check();
+    // The model saw an alias; people see the name.
+    expect(sent[0]).toMatch(/with Person \d+/);
+    expect(first.rewrite).toBe("Sam's customers trust imports");
+    expect(first.summary).toBe("Ask Sam.");
+    expect(first.criteria[0].note).toBe("Sam owns it.");
+    // The goal given back unchanged (as the model saw it) is no rewrite.
+    echo = true;
+    expect((await check()).rewrite).toBeNull();
+  });
+
   it("asks nothing once the team has its product goal and priorities, and keeps only real tickets (#225)", async () => {
     const { llm, sent } = fake(
       '{"options":[{"goal":"Our focus is reliable imports","why":"Customers lose data","measure":"We’ll know it’s met when a 10k-row import survives a network drop","serves":["my-team/core#1","core#2","my-team/nope#9"]}]}',

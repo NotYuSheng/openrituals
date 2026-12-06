@@ -418,26 +418,32 @@ export function ProductGoalCheck({
 }) {
   const status = useAssist(group);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [check, setCheck] = useState<ProductGoalCheck | null>(null);
+  // A failure, with the goal it was for: hidden once the goal is edited.
+  const [failure, setFailure] = useState<{ goal: string; message: string } | null>(null);
+  const error = failure && failure.goal === goal.trim() ? failure.message : null;
+  // The result, with the goal it was for: once the goal is edited, it no longer applies.
+  const [result, setResult] = useState<{ goal: string; check: ProductGoalCheck } | null>(null);
+  const check = result && result.goal === goal.trim() ? result.check : null;
   // Only where it can work: a model, and the team's goal coach on (no dead button).
   if (!status?.available || !status.planning || status.problem) return null;
   const run = async () => {
     setBusy(true);
-    setError(null);
-    setCheck(null);
+    setFailure(null);
+    setResult(null);
+    const checked = goal.trim();
     try {
-      setCheck(
-        ProductGoalCheckSchema.parse(
+      setResult({
+        goal: checked,
+        check: ProductGoalCheckSchema.parse(
           await send(
             "POST",
             `/api/v1/assist/product-goal/check?group=${encodeURIComponent(group)}`,
-            { goal: goal.trim() },
+            { goal: checked },
           ),
         ),
-      );
+      });
     } catch (err) {
-      setError((err as Error).message);
+      setFailure({ goal: checked, message: (err as Error).message });
     } finally {
       setBusy(false);
     }

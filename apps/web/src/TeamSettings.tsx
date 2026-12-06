@@ -424,14 +424,15 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
         );
       }}
     >
-      <Group
-        title="Product goal"
-        hint="One long-term objective for the product, shared by the whole team and all its projects. Every sprint goal should move towards it, and the goal coach checks sprint goals against it."
-      >
-        <Field label="What the product is working towards now">
-          {(id) => (
+      <Group title="Product goal">
+        <Field
+          label="What the product is working towards now"
+          hint="One long-term objective for the product, shared by the whole team and all its projects. Every sprint goal should move towards it, and the goal coach checks sprint goals against it."
+        >
+          {(id, hint) => (
             <Input
               id={id}
+              aria-describedby={hint}
               maxLength={500}
               placeholder="e.g. Teams can move their data in without help, by the spring release"
               value={draft.productGoal}
