@@ -989,7 +989,6 @@ function BacklogCard({
   lead: boolean;
   onAssign: (username: string | null) => void;
 }) {
-  const id = useId();
   return (
     <li
       className={cn(
@@ -1005,6 +1004,32 @@ function BacklogCard({
           <span className="shrink-0 whitespace-nowrap">&nbsp;· {t.type}</span>
         </span>
         <span className="shrink-0 font-semibold whitespace-nowrap">{est}</span>
+        {/* Drag it onto someone, or plan it from here without dragging (#333). */}
+        {lead && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="-my-2 size-11 shrink-0">
+                <Ellipsis aria-hidden="true" />
+                <span className="sr-only">Plan {t.ref}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Plan for</DropdownMenuLabel>
+              {people.map((p) => (
+                <DropdownMenuItem
+                  key={p.username}
+                  className="min-h-11"
+                  onSelect={() => onAssign(p.username)}
+                >
+                  {p.name}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuItem className="min-h-11" onSelect={() => onAssign(null)}>
+                Nobody yet
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       <a
         href={t.webUrl}
@@ -1035,26 +1060,6 @@ function BacklogCard({
           </span>
         )}
       </div>
-      {lead && (
-        <div className="[&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
-          <label htmlFor={`${id}-for`} className="sr-only">
-            Plan {t.ref} for
-          </label>
-          <select
-            id={`${id}-for`}
-            value="-"
-            onChange={(e) => e.target.value !== "-" && onAssign(e.target.value || null)}
-          >
-            <option value="-">Plan for…</option>
-            {people.map((p) => (
-              <option key={p.username} value={p.username}>
-                {p.name}
-              </option>
-            ))}
-            <option value="">Nobody yet</option>
-          </select>
-        </div>
-      )}
     </li>
   );
 }
