@@ -516,6 +516,24 @@ describe("availability API", () => {
     expect(await people("sam")).toEqual(["alex", "jordan", "sam"]);
   });
 
+  it("says whether a team has been set up yet (#299)", async () => {
+    const { as } = await setup();
+    const read = async (who: Who) =>
+      (await (await as(who).get("/api/v1/team-settings?group=my-team")).json()) as {
+        configured: boolean;
+        editable: boolean;
+      };
+    // On the defaults: a lead is offered setup, others see it isn't set up.
+    expect(await read("jordan")).toMatchObject({ configured: false, editable: true });
+    expect(await read("sam")).toMatchObject({ configured: false, editable: false });
+    // Once a lead saves anything, it's set up.
+    const saved = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { timeZone: "Asia/Singapore" },
+    });
+    expect((await saved.json()).configured).toBe(true);
+    expect((await read("sam")).configured).toBe(true);
+  });
+
   it("gives people roles from GitLab or as a lead sets them; stakeholders leave the team (#298)", async () => {
     const { as } = await setup();
     const accounts = async () =>

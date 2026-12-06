@@ -313,6 +313,8 @@ export function TodayPage({
   const [viewing, setViewing] = useState<string | null>(null);
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [context, setContext] = useState<Context | null>(null);
+  // A team still on the defaults (#299): a lead is offered setup; others told a lead can.
+  const [setupState, setSetupState] = useState<"done" | "offer" | "ask-a-lead">("done");
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const feedSeq = useRef(0);
@@ -403,9 +405,12 @@ export function TodayPage({
           fetchParsed(`/api/v1/standups/references?group=${g}`, (v) =>
             StandupReferencesSchema.parse(v),
           ).catch(() => null),
-          fetchParsed(`/api/v1/team-settings?group=${g}`, (v) =>
-            TeamSettingsSchema.parse((v as { settings: unknown }).settings),
-          ).catch(() => null),
+          fetchParsed(`/api/v1/team-settings?group=${g}`, (v) => {
+            // Whether the team has been set up yet (#299), with the settings.
+            const r = v as { settings: unknown; configured?: boolean; editable?: boolean };
+            setSetupState(r.configured === false ? (r.editable ? "offer" : "ask-a-lead") : "done");
+            return TeamSettingsSchema.parse(r.settings);
+          }).catch(() => null),
         ]);
         if (n !== seq.current) return;
         setContext({
@@ -822,6 +827,37 @@ export function TodayPage({
                   </ul>
                 )}
               </TodoCard>
+            )}
+            {todo && setupState !== "done" && (
+              <section
+                aria-labelledby="setup-offer-h"
+                className="flex flex-col gap-2 rounded-xl border border-primary/40 bg-accent/40 px-4 py-3.5"
+              >
+                <h3 id="setup-offer-h" className="font-bold">
+                  {setupState === "offer"
+                    ? "Set up OpenRituals for this team"
+                    : "This team isn't set up yet"}
+                </h3>
+                <p className="text-sm text-ink-2">
+                  {setupState === "offer"
+                    ? "A few short steps: your time zone and roles, standups, when retros and sessions happen, your product goal, and assistance. Skip any; you can come back from Settings."
+                    : "Everything runs on OpenRituals' defaults until a lead (a GitLab Maintainer or Owner) sets it up for the team."}
+                </p>
+                {setupState === "offer" && (
+                  <a
+                    href={pageHref("settings", group, { section: "team", setup: "1" })}
+                    onClick={(e) => {
+                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+                        return;
+                      e.preventDefault();
+                      openPage("settings", group, { section: "team", setup: "1" });
+                    }}
+                    className="inline-flex min-h-11 items-center self-start rounded-md bg-primary px-4 font-semibold text-primary-foreground no-underline"
+                  >
+                    Start setup
+                  </a>
+                )}
+              </section>
             )}
             {todo && extras.drafts > 0 && (
               <TodoCard

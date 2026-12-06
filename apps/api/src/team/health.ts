@@ -122,6 +122,10 @@ const SettingsResponseSchema = z
   .object({
     settings: TeamSettingsSchema,
     editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
+    configured: z.boolean().default(true).meta({
+      description:
+        "The team has saved settings; false for a team still on the defaults, which a lead can set up (#299)",
+    }),
   })
   .meta({ id: "TeamSettingsResponse" });
 
@@ -269,7 +273,11 @@ export function registerHealthRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group);
-      return c.json({ settings: await settingsOf(availability, team), editable: me.lead }, 200);
+      const configured = (await stored(availability.store.getSettings(team.group.id))) !== null;
+      return c.json(
+        { settings: await settingsOf(availability, team), editable: me.lead, configured },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -364,7 +372,7 @@ export function registerHealthRoutes(
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       // Who counts as a person may have changed (#132).
       if (change.members) availability.directory.forget(team.group.id);
-      return c.json({ settings, editable: true }, 200);
+      return c.json({ settings, editable: true, configured: true }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

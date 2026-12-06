@@ -3457,6 +3457,11 @@
           "editable": {
             "type": "boolean",
             "description": "True for the group's Maintainers and Owners"
+          },
+          "configured": {
+            "type": "boolean",
+            "default": true,
+            "description": "The team has saved settings; false for a team still on the defaults, which a lead can set up (#299)"
           }
         },
         "required": [
