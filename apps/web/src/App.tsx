@@ -14,6 +14,7 @@ import { AuditPage } from "./Audit.js";
 import { AvatarPolicyContext } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
+import { GetReadyPage } from "./GetReady.js";
 import { DOCS_URL, DocsUrlContext } from "./GuideLink.js";
 import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
@@ -264,6 +265,18 @@ export function App() {
         return titled("Planning", <PlanView key={`${reload}:${group}`} group={group} />);
       case "retro":
         return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
+      case "prep":
+        return titled("Get ready", <GetReadyPage key={`${reload}:${group}`} group={group} />);
+      case "review":
+        return titled(
+          "Review",
+          <SessionSection key={`${reload}:${group}:review`} group={group} part="review" />,
+        );
+      case "refine":
+        return titled(
+          "Refinement",
+          <SessionSection key={`${reload}:${group}:refine`} group={group} part="refine" />,
+        );
       case "session":
         return titled(
           "Sprint session",

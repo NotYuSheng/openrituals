@@ -903,7 +903,7 @@ const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
  * Getting ready for the next retro or sprint session (#204): a checklist each person ticks off
  * in the days before it. Done, it folds to one line; the list is still there to look at.
  */
-function PrepCard({
+export function PrepCard({
   prep,
   group,
   today,
