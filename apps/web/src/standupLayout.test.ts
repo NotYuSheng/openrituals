@@ -642,3 +642,36 @@ describe("Today's late reminder (#261)", () => {
     expect(lateReminder({ ...at930, from: "2026-11-24" })).toBeNull();
   });
 });
+
+describe("Today's cards (#265)", () => {
+  it("lists overdue tickets most overdue first, with days overdue", async () => {
+    const { overdueRows, overdueText } = await import("./standupLayout.js");
+    const rows = overdueRows(
+      [
+        { ref: "core#1", dueDate: "2026-12-04" },
+        { ref: "core#2", dueDate: "2026-11-27" },
+        { ref: "core#3", dueDate: null },
+      ],
+      "2026-12-06",
+    );
+    expect(rows.map((r) => `${r.ref} ${r.daysOver}`)).toEqual(["core#2 9", "core#1 2"]);
+    expect(overdueText(1)).toBe("1 day overdue");
+    expect(overdueText(9)).toBe("9 days overdue");
+  });
+
+  it("groups the checklist by part, in the session's order, splitting done from to do", async () => {
+    const { prepGroups } = await import("./standupLayout.js");
+    const groups = prepGroups([
+      { id: "a", part: "retro", done: true },
+      { id: "b", part: "review", done: false },
+      { id: "c", part: null, done: false },
+      { id: "d", part: "review", done: true },
+    ]);
+    expect(
+      groups.map(
+        (g) =>
+          `${g.title}: ${g.todo.map((i) => i.id).join("")}|${g.done.map((i) => i.id).join("")} of ${g.total}`,
+      ),
+    ).toEqual(["Sprint Review: b|d of 2", "Retro: |a of 1", "The whole session: c| of 1"]);
+  });
+});
