@@ -71,7 +71,14 @@ export function RefinePanel({
       const after = RefineTicketSchema.parse(
         await send("POST", `/api/v1/sessions/refinement/ready?${q}`, { ref: t.ref, ready }),
       );
-      setR((r) => r && { ...r, tickets: r.tickets.map((x) => (x.ref === after.ref ? after : x)) });
+      // Marking changes its label, not its size or wording: its hints stay (#295).
+      setR(
+        (r) =>
+          r && {
+            ...r,
+            tickets: r.tickets.map((x) => (x.ref === after.ref ? { ...after, hints: x.hints } : x)),
+          },
+      );
       setStatus(`${t.ref} marked ${ready ? "ready" : "not ready"}.`);
     } catch (err) {
       setStatus((err as Error).message);
@@ -147,6 +154,7 @@ export function RefinePanel({
               <RefineRow
                 key={t.ref}
                 t={t}
+                urlOf={(ref) => r.tickets.find((x) => x.ref === ref)?.webUrl ?? null}
                 lead={r.lead && !present}
                 canWrite={r.canWrite}
                 busy={busy}
@@ -179,6 +187,7 @@ export function RefinePanel({
 
 function RefineRow({
   t,
+  urlOf,
   lead,
   canWrite,
   busy,
@@ -186,6 +195,8 @@ function RefineRow({
   onNote,
 }: {
   t: RefineTicket;
+  /** Another listed ticket's address, to link it from a hint. */
+  urlOf: (ref: string) => string | null;
   lead: boolean;
   canWrite: boolean;
   busy: boolean;
@@ -254,7 +265,34 @@ function RefineRow({
               <span>
                 {h.text}
                 {h.refs.length > 0 && (
-                  <> ({h.refs.map((r) => r.split("/").at(-1) ?? r).join(", ")})</>
+                  <>
+                    {" ("}
+                    {h.refs.map((r, i) => {
+                      // Short when it's in the same group as this ticket; whole otherwise.
+                      const sameGroup = r.split("/")[0] === t.ref.split("/")[0];
+                      const name = sameGroup ? (r.split("/").at(-1) ?? r) : r;
+                      const url = urlOf(r);
+                      return (
+                        <span key={r}>
+                          {i > 0 && ", "}
+                          {url ? (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-primary underline"
+                            >
+                              {name}
+                              <span className="sr-only"> (opens GitLab in a new tab)</span>
+                            </a>
+                          ) : (
+                            name
+                          )}
+                        </span>
+                      );
+                    })}
+                    {")"}
+                  </>
                 )}
               </span>
             </li>

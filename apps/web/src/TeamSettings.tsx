@@ -419,7 +419,10 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
                   ? splitLabels(draft.priorityLabels)
                   : DEFAULT_READY.priorityLabels,
                 whyLength: wholeIn(draft.whyLength, 1, 1000, ready.whyLength),
-                splitDays: dayCount(draft.splitDays, ready.splitDays),
+                // Only when changed, and as typed (#295): never rounded or silently turned off.
+                ...(draft.splitDays !== String(ready.splitDays) && {
+                  splitDays: dayCount(draft.splitDays, ready.splitDays),
+                }),
               },
             },
           }),
@@ -589,7 +592,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               type="number"
               min={0}
               max={30}
-              step={0.5}
+              step="any"
               inputMode="decimal"
               className="max-w-40"
               aria-describedby={hint}
@@ -603,10 +606,10 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
   );
 }
 
-/** Days from a field (0 to 30, halves allowed); a cleared or bad one keeps what was saved. */
+/** Days from a field (0 to 30); a cleared or out-of-range one keeps what was saved. */
 const dayCount = (v: string, saved: number) => {
   const n = Number(v);
-  return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 30 ? Math.round(n * 2) / 2 : saved;
+  return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 30 ? n : saved;
 };
 
 const DAY_OPTIONS = (

@@ -93,18 +93,29 @@ export const RefineHintSchema = z
   .meta({ id: "RefineHint" });
 export type RefineHint = z.infer<typeof RefineHintSchema>;
 
-/** A title as near-identical tickets share it: no [TAG]s, no (names), no case or punctuation. */
+/**
+ * A title as near-identical tickets share it: a leading [TAG] and a trailing (name) set aside,
+ * any script's letters and digits kept, case and punctuation ignored. A trailing version, such as
+ * "(v18)", stays: those are different tickets.
+ */
 const titleKey = (title: string) =>
   title
     .toLowerCase()
-    .replace(/\[[^\]]*\]/g, " ")
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/^\s*\[[^\]]*\]\s*/u, " ")
+    .replace(/\((?!\s*v?\d+(?:\.\d+)*\s*\))[^)]*\)\s*$/u, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+
+/** Says a question, or names the decision or answer it informs (#295): links aside. */
+const asksAQuestion = (description: string) => {
+  const prose = description.replace(/https?:\/\/\S+/g, " ");
+  return /\?(\s|$)/.test(prose) || /\b(decid|decision|question|answer)/i.test(prose);
+};
 
 /**
  * Hints for the proposed tickets (#295): too big for a few days' work; a spike over the team's
- * timebox, or not saying what question it answers; and tickets near-identical to one another.
+ * timebox (its remaining time, as planning counts it), or not saying what question it answers;
+ * and tickets near-identical to one another.
  */
 export function refineHints(
   tickets: readonly {
@@ -113,37 +124,41 @@ export function refineHints(
     labels: string[];
     type?: string;
     estimate: number;
+    spent?: number;
     description: string | null;
   }[],
   opts: { splitDays: number; spikeCapDays: number | null; hoursPerDay: number },
   isSpike: (t: { title: string; labels: string[]; type: string }) => boolean,
 ): Map<string, RefineHint[]> {
   const out = new Map<string, RefineHint[]>(tickets.map((t) => [t.ref, []]));
-  const days = (s: number) => Math.round((s / (opts.hoursPerDay * 3600)) * 10) / 10;
+  const day = opts.hoursPerDay * 3600;
+  // Compared unrounded; rounded only to say it.
+  const shown = (s: number) => Math.round((s / day) * 10) / 10;
   const plural = (n: number) => (n === 1 ? "day" : "days");
   const keys = new Map<string, string[]>();
   for (const t of tickets) {
     const hints = out.get(t.ref) as RefineHint[];
-    const d = days(t.estimate);
     const spike = isSpike({ title: t.title, labels: t.labels, type: t.type ?? "issue" });
-    if (spike && opts.spikeCapDays !== null && d > opts.spikeCapDays) {
+    const left = Math.max(0, t.estimate - (t.spent ?? 0));
+    if (spike && opts.spikeCapDays !== null && left > opts.spikeCapDays * day) {
       hints.push({
         kind: "spike_over",
-        text: `Estimated ${d} ${plural(d)}, over the team's ${opts.spikeCapDays}-day spike timebox: narrow the question, or split it.`,
+        text: `${shown(left)} ${plural(shown(left))} left on it, over the team's ${opts.spikeCapDays}-day spike timebox: narrow the question, or split it.`,
         refs: [],
       });
-    } else if (!spike && opts.splitDays > 0 && d > opts.splitDays) {
+    } else if (
+      (!spike || opts.spikeCapDays === null) &&
+      opts.splitDays > 0 &&
+      t.estimate > opts.splitDays * day
+    ) {
+      // A spike without a timebox is judged by size like any ticket.
       hints.push({
         kind: "too_big",
-        text: `Estimated ${d} ${plural(d)}: work this size is hard to finish and review in a sprint; consider splitting it into smaller tickets.`,
+        text: `Estimated ${shown(t.estimate)} ${plural(shown(t.estimate))}: work this size is hard to finish and review in a sprint; consider splitting it into smaller tickets.`,
         refs: [],
       });
     }
-    if (
-      spike &&
-      !(t.description ?? "").includes("?") &&
-      !/\b(decid|decision|question|answer)/i.test(t.description ?? "")
-    ) {
+    if (spike && !asksAQuestion(t.description ?? "")) {
       hints.push({
         kind: "spike_question",
         text: "A spike should answer a question or inform a decision: say which, so the team knows when it's done.",

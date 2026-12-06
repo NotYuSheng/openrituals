@@ -82,6 +82,47 @@ describe("refinement hints (#295)", () => {
       refs: ["my-team/app#4"],
     });
     expect(kinds("my-team/app#6")).toEqual([]);
+    // A spike with no timebox is judged by size; the time already spent counts against its timebox.
+    const nocap = refineHints(
+      [t("a#1", "Spike: caching", 10, "Which cache?")],
+      { splitDays: 3, spikeCapDays: null, hoursPerDay: 8 },
+      isSpike,
+    );
+    expect(nocap.get("a#1")?.map((h) => h.kind)).toEqual(["too_big"]);
+    const spent = refineHints(
+      [{ ...t("a#2", "Spike: queue", 3, "Which queue?"), spent: 2 * 8 * H }],
+      { splitDays: 3, spikeCapDays: 2, hoursPerDay: 8 },
+      isSpike,
+    );
+    expect(spent.get("a#2")).toEqual([]);
+    // Unrounded: just over the cap counts.
+    const just = refineHints(
+      [t("a#3", "Spike: x", 2.04, "Why?")],
+      { splitDays: 9, spikeCapDays: 2, hoursPerDay: 8 },
+      isSpike,
+    );
+    expect(just.get("a#3")?.map((h) => h.kind)).toEqual(["spike_over"]);
+    // A link's "?" isn't a question.
+    const link = refineHints(
+      [t("a#4", "[SPIKE] y", 1, "See https://x.test/a?tab=1")],
+      { splitDays: 3, spikeCapDays: null, hoursPerDay: 8 },
+      isSpike,
+    );
+    expect(link.get("a#4")?.map((h) => h.kind)).toEqual(["spike_question"]);
+    // Other scripts, and versions, aren't near-identical; names are.
+    const titles = refineHints(
+      [
+        t("b#1", "API 修复登录", 1),
+        t("b#2", "API 修复注册", 1),
+        t("b#3", "Upgrade Node (v18)", 1),
+        t("b#4", "Upgrade Node (v20)", 1),
+        t("b#5", "Café menu", 1),
+        t("b#6", "Caf menu", 1),
+      ],
+      { splitDays: 3, spikeCapDays: null, hoursPerDay: 8 },
+      isSpike,
+    );
+    expect([...titles.values()].flat()).toEqual([]);
     // 0 turns the size hint off; no timebox, no spike-over hint.
     const off = refineHints(
       [t("a#1", "Rewrite", 9), t("a#2", "[SPIKE] x", 9, "Decide?")],

@@ -654,7 +654,7 @@ export function registerSessionRoutes(
     description?: string | null;
     labels?: string[];
     assignees?: { username: string; name: string; avatar_url?: string | null }[];
-    time_stats?: { time_estimate?: number };
+    time_stats?: { time_estimate?: number; total_time_spent?: number };
     issue_type?: string;
   };
 
@@ -745,6 +745,7 @@ export function registerSessionRoutes(
         labels: g.labels ?? [],
         type: g.issue_type ?? "issue",
         estimate: g.time_stats?.time_estimate ?? 0,
+        spent: g.time_stats?.total_time_spent ?? 0,
         description: g.description ?? null,
       })),
       {
