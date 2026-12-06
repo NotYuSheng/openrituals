@@ -122,6 +122,10 @@ const SettingsResponseSchema = z
   .object({
     settings: TeamSettingsSchema,
     editable: z.boolean().meta({ description: "True for the group's Maintainers and Owners" }),
+    configured: z.boolean().meta({
+      description:
+        "The team has saved settings; false for a team still on the defaults, which a lead can set up (#299)",
+    }),
   })
   .meta({ id: "TeamSettingsResponse" });
 
@@ -269,7 +273,9 @@ export function registerHealthRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group);
-      return c.json({ settings: await settingsOf(availability, team), editable: me.lead }, 200);
+      const settings = await settingsOf(availability, team);
+      // Set up (#299): finished, or settings it covers saved (one read of the stored row).
+      return c.json({ settings, editable: me.lead, configured: settings.setup.done }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
@@ -298,6 +304,7 @@ export function registerHealthRoutes(
       if (
         (change.agents ||
           change.members ||
+          change.setup ||
           change.standup ||
           change.cadence ||
           change.assist ||
@@ -352,6 +359,21 @@ export function registerHealthRoutes(
           ...change.session,
           ready: { ...current.session.ready, ...change.session?.ready },
         },
+        // Set up once a lead finishes setup (#299), or saves any of the settings it covers.
+        setup: {
+          done:
+            change.setup?.done ??
+            (current.setup.done ||
+              Boolean(
+                change.members ||
+                  change.standup ||
+                  change.cadence ||
+                  change.planning ||
+                  change.assist ||
+                  change.rag ||
+                  change.prep,
+              )),
+        },
       });
       if (!merged.success) {
         return c.json({ error: "invalid_request", message: z.prettifyError(merged.error) }, 400);
@@ -364,7 +386,7 @@ export function registerHealthRoutes(
       await stored(availability.store.setSettings(team.group.id, settings, me.gitlabUserId));
       // Who counts as a person may have changed (#132).
       if (change.members) availability.directory.forget(team.group.id);
-      return c.json({ settings, editable: true }, 200);
+      return c.json({ settings, editable: true, configured: settings.setup.done }, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

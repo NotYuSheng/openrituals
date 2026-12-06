@@ -120,3 +120,28 @@ function canonical(v: unknown): string {
       : x,
   );
 }
+
+/**
+ * First-time setup (#299): the sections a new team goes through, in order, each with its own
+ * Save; any can be skipped. Settings with `?setup=1` shows them as steps.
+ */
+export const SETUP_STEPS: readonly SettingsSection[] = [
+  "team",
+  "standups",
+  "rituals",
+  "sprints",
+  "assistance",
+];
+
+/** What each setup step is for, in a line. */
+export const SETUP_STEP_HINT: Record<string, string> = {
+  team: "Your time zone, and who's who: roles come from GitLab, and you can change them.",
+  standups: "Which days the team posts its update, when, and what it asks.",
+  rituals:
+    "When retros and sprint sessions happen, and the session's agenda (hold the retro the day before to keep stakeholders for one block).",
+  sprints: "Your product goal, and what makes a ticket ready for a sprint.",
+  assistance: "Optionally, a language model that suggests; people decide.",
+};
+
+/** Whether Settings is in setup mode (#299). */
+export const inSetup = (search: string) => new URLSearchParams(search).get("setup") === "1";

@@ -534,6 +534,15 @@ export const TeamSettingsSchema = z
     assist: AssistSettingsSchema.default(DEFAULT_ASSIST),
     prep: PrepSettingsSchema.default(DEFAULT_PREP),
     session: SessionSettingsSchema.default(DEFAULT_SESSION),
+    setup: z
+      .object({
+        done: z.boolean().default(false).meta({
+          description:
+            "A lead finished first-time setup (#299), or the team set itself up before it",
+        }),
+      })
+      .default({ done: false })
+      .meta({ id: "SetupState" }),
   })
   .meta({ id: "TeamSettings" });
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -579,6 +588,8 @@ export const TeamSettingsChangeSchema = z
         ready: z.strictObject(readyField).partial().optional(),
       })
       .optional(),
+    // Finishing first-time setup (#299).
+    setup: z.strictObject({ done: z.boolean() }).optional(),
   })
   .strict()
   .meta({ id: "TeamSettingsChange" });
@@ -731,9 +742,25 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
       assist,
       prep,
       session,
+      setup: { done: setupDone(raw) },
     },
     dropped,
   };
+}
+
+/** The settings sections first-time setup covers (#299); saving any of them sets a team up. */
+const SETUP_SECTIONS = ["members", "standup", "cadence", "planning", "assist", "rag", "prep"];
+
+/**
+ * Whether a team is set up (#299): a lead finished setup, or (before it existed) saved any of the
+ * settings it covers. A row holding only a session agenda saved from a sprint session isn't.
+ */
+function setupDone(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const r = raw as Record<string, unknown>;
+  const setup = r.setup as { done?: unknown } | undefined;
+  if (setup && typeof setup.done === "boolean") return setup.done;
+  return SETUP_SECTIONS.some((s) => s in r);
 }
 
 export const RAG_RULES = [

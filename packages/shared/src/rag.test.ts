@@ -616,3 +616,19 @@ describe("team roles (#298)", () => {
     expect(prepItemFor("leads", { lead: true, roles: [] })).toBe(true);
   });
 });
+
+describe("whether a team is set up (#299)", () => {
+  it("is set up once setup is finished, or settings it covers were saved before it", async () => {
+    const { readTeamSettings } = await import("./rag.js");
+    const done = (raw: unknown) => readTeamSettings(raw).settings.setup.done;
+    expect(done(null)).toBe(false);
+    expect(done({})).toBe(false);
+    // Only a session agenda, saved from a session: not set up.
+    expect(done({ session: { agenda: [] } })).toBe(false);
+    // From before setup existed: anything it covers counts.
+    expect(done({ standup: { timeZone: "UTC" } })).toBe(true);
+    // Said outright either way.
+    expect(done({ standup: { timeZone: "UTC" }, setup: { done: false } })).toBe(false);
+    expect(done({ setup: { done: true } })).toBe(true);
+  });
+});

@@ -1728,6 +1728,9 @@
           },
           "session": {
             "$ref": "#/components/schemas/SessionSettings"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupState"
           }
         }
       },
@@ -3126,6 +3129,19 @@
           "priority"
         ]
       },
+      "SetupState": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "default": false,
+            "description": "A lead finished first-time setup (#299), or the team set itself up before it"
+          }
+        },
+        "default": {
+          "done": false
+        }
+      },
       "RagLevel": {
         "type": "string",
         "enum": [
@@ -3457,11 +3473,16 @@
           "editable": {
             "type": "boolean",
             "description": "True for the group's Maintainers and Owners"
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "The team has saved settings; false for a team still on the defaults, which a lead can set up (#299)"
           }
         },
         "required": [
           "settings",
-          "editable"
+          "editable",
+          "configured"
         ]
       },
       "TeamSettingsChange": {
@@ -3934,6 +3955,18 @@
                 "additionalProperties": false
               }
             },
+            "additionalProperties": false
+          },
+          "setup": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ],
             "additionalProperties": false
           }
         },

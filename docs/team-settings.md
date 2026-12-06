@@ -5,6 +5,11 @@ dropdown on a phone). Each section has its own address (`/team/settings?section=
 example), so it can be linked, and its own **Save**, which saves only that section. Leaving a
 section with unsaved changes asks first.
 
+**First-time setup** (#299): a team still on OpenRituals' defaults gets an offer on Today, for its
+leads, to set it up: Team & people, Standups, Retros & sessions, Sprints and Assistance as five
+steps, each saved with its own Save and any skipped. **Run setup** at the top of Settings walks
+through them again. Everyone else is told a lead can set it up.
+
 Team sections are changed by the team's leads: the group's GitLab Maintainers and Owners.
 Everyone else sees the same sections, read-only. Settings that shape how people work change only
 from a signed-in browser, never from an API token.

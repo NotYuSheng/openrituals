@@ -16,12 +16,15 @@ import { ChatSetting } from "./ChatSetting.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { LlmConnectionCard } from "./LlmConnection.js";
-import { pageOf, setLeaveGuard, settingsChanged } from "./nav.js";
+import { openPage, pageOf, setLeaveGuard, settingsChanged } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
-import { CARD, DirtyContext, type SectionProps } from "./SettingsFields.js";
+import { CARD, DirtyContext, patchSettings, type SectionProps } from "./SettingsFields.js";
 import { StandupDaysSetting } from "./StandupDays.js";
 import {
+  inSetup,
+  SETUP_STEP_HINT,
+  SETUP_STEPS,
   type SettingsSection,
   settingsMenu,
   settingsSectionInfo,
@@ -92,6 +95,8 @@ export function SettingsPage({
   const go = useCallback((s: SettingsSection) => {
     const url = new URL(window.location.href);
     url.searchParams.set("section", s);
+    // A section setup doesn't cover leaves setup (#299); Run setup brings it back.
+    if (!SETUP_STEPS.includes(s)) url.searchParams.delete("setup");
     window.history.pushState(null, "", url);
     here.current = url.href;
     setSection(s);
@@ -174,6 +179,8 @@ export function SettingsPage({
   };
 
   const info = settingsSectionInfo(section);
+  // In setup (#299) while the address says so.
+  const setup = inSetup(window.location.search);
   const props: SectionProps | null = settings
     ? {
         group,
@@ -193,9 +200,31 @@ export function SettingsPage({
 
   return (
     <section aria-labelledby="settings-h" className="flex flex-col gap-4 pt-2">
-      <h2 id="settings-h" className="text-[26px] font-bold">
-        Settings
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="settings-h" className="text-[26px] font-bold">
+          Settings
+        </h2>
+        {/* First-time setup (#299), to walk through the main sections again. */}
+        {settings?.editable && !(setup && SETUP_STEPS.includes(section)) && (
+          <a
+            href={`?${new URLSearchParams({ ...(group && { group }), section: SETUP_STEPS[0] ?? "team", setup: "1" })}`}
+            className="inline-flex min-h-11 items-center text-sm text-primary underline"
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              if (!confirmLeave()) return;
+              const url = new URL(window.location.href);
+              url.searchParams.set("setup", "1");
+              url.searchParams.set("section", SETUP_STEPS[0] ?? "team");
+              window.history.pushState(null, "", url);
+              here.current = url.href;
+              setSection(SETUP_STEPS[0] ?? "team");
+            }}
+          >
+            Run setup
+          </a>
+        )}
+      </div>
       {!group && <p className="text-muted-foreground">Choose a team with the team switcher.</p>}
       <div className="grid items-start gap-6 md:grid-cols-[210px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="md:sticky md:top-4">
@@ -262,6 +291,36 @@ export function SettingsPage({
           </div>
         </nav>
         <div className="flex min-w-0 flex-col gap-4">
+          {/* First-time setup (#299): these sections as steps, each saved on its own. */}
+          {setup && SETUP_STEPS.includes(section) && (
+            <SetupSteps
+              section={section}
+              editable={settings ? settings.editable : null}
+              onGo={choose}
+              onSkip={(next) => {
+                // Skipping drops this step's unsaved changes without asking.
+                discard();
+                setNotice("");
+                go(next);
+              }}
+              onFinish={async () => {
+                if (!confirmLeave()) return;
+                // Set up, even with every step skipped: the defaults are the team's choice.
+                if (settings?.editable) {
+                  try {
+                    await patchSettings(group, { setup: { done: true } });
+                  } catch (err) {
+                    setError((err as Error).message);
+                    return;
+                  }
+                }
+                const url = new URL(window.location.href);
+                url.searchParams.delete("setup");
+                window.history.replaceState(null, "", url);
+                openPage("today", group);
+              }}
+            />
+          )}
           <div className="flex flex-col gap-1">
             <h3 id={`${id}-h`} tabIndex={-1} className="text-xl font-bold outline-none">
               {info.name}
@@ -476,5 +535,85 @@ function About({ group, meta }: { group: string; meta: Meta }) {
       </section>
       <EditionFeatures edition={ed.edition} />
     </>
+  );
+}
+
+/**
+ * First-time setup's steps (#299): where you are, what this step is for, and Back, Skip (drop this
+ * step's unsaved changes and move on) or Next.
+ * Each step is the Settings section itself, saved with its own Save; moving on with unsaved
+ * changes asks first.
+ */
+function SetupSteps({
+  section,
+  editable,
+  onGo,
+  onSkip,
+  onFinish,
+}: {
+  section: SettingsSection;
+  /** Null while settings load: neither message shows yet. */
+  editable: boolean | null;
+  onGo: (s: SettingsSection) => void;
+  onSkip: (s: SettingsSection) => void;
+  onFinish: () => void;
+}) {
+  const at = SETUP_STEPS.indexOf(section);
+  const prev = SETUP_STEPS[at - 1];
+  const next = SETUP_STEPS[at + 1];
+  return (
+    <section
+      aria-labelledby="setup-h"
+      className="flex flex-col gap-2 rounded-xl border border-primary/40 bg-accent/40 px-4 py-3"
+    >
+      <h3 id="setup-h" className="font-bold">
+        Setting up OpenRituals · step {at + 1} of {SETUP_STEPS.length}:{" "}
+        {settingsSectionInfo(section).name}
+      </h3>
+      <ol className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label="Setup steps">
+        {SETUP_STEPS.map((s, i) => (
+          <li
+            key={s}
+            aria-current={s === section ? "step" : undefined}
+            className={cn(s === section ? "font-semibold" : "text-ink-2")}
+          >
+            {i + 1}. {settingsSectionInfo(s).name}
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm">{SETUP_STEP_HINT[section]}</p>
+      {editable === true && (
+        <p className="text-sm text-ink-2">
+          Change what you want and press <strong>Save</strong> below, or <strong>Skip</strong> to
+          keep the defaults. You can come back to any step with Run setup in Settings.
+        </p>
+      )}
+      {editable === false && (
+        <p className="text-sm text-ink-2">
+          Only a lead (a GitLab Maintainer or Owner) can change these; here's how they're set.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {prev && (
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => onGo(prev)}>
+            Back
+          </Button>
+        )}
+        {next && (
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => onSkip(next)}>
+            Skip<span className="sr-only"> {settingsSectionInfo(section).name}</span>
+          </Button>
+        )}
+        {next ? (
+          <Button type="button" className="min-h-11" onClick={() => onGo(next)}>
+            Next: {settingsSectionInfo(next).name}
+          </Button>
+        ) : (
+          <Button type="button" className="min-h-11" onClick={onFinish}>
+            Finish
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }

@@ -42,3 +42,16 @@ describe("settings sections (#258)", () => {
     expect(changed({ a: { x: "" } }, { a: { x: " " } })).toBe(true);
   });
 });
+
+describe("first-time setup (#299)", () => {
+  it("walks the main sections in order, while the address says so", async () => {
+    const { SETUP_STEPS, SETUP_STEP_HINT, inSetup, settingsSectionOf } = await import(
+      "./settingsLayout.js"
+    );
+    expect(SETUP_STEPS).toEqual(["team", "standups", "rituals", "sprints", "assistance"]);
+    for (const s of SETUP_STEPS) expect(SETUP_STEP_HINT[s]?.length).toBeGreaterThan(10);
+    expect(inSetup("?section=team&setup=1")).toBe(true);
+    expect(inSetup("?section=team")).toBe(false);
+    expect(settingsSectionOf("?section=rituals&setup=1")).toBe("rituals");
+  });
+});
