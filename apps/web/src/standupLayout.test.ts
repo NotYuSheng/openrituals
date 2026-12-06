@@ -601,9 +601,10 @@ describe("Team today's roster (#199)", () => {
       offByReason([
         row("Alex", "not a working day"),
         row("Sam", "annual leave"),
-        row("Jordan", "not a working day"),
+        row("Jordan", "Not a working day"),
+        row("Riley", "Off"),
       ]).map((g) => `${g.reason}: ${g.rows.map((r) => r.name).join(", ")}`),
-    ).toEqual(["Not a working day: Alex, Jordan", "Annual leave: Sam"]);
+    ).toEqual(["Not a working day: Alex, Jordan", "Annual leave: Sam", "null: Riley"]);
     // New to you: Sam's (never opened); never your own.
     expect(g.help[0]?.fresh).toBe("new");
     expect(g.posted[0]?.fresh).toBeNull();

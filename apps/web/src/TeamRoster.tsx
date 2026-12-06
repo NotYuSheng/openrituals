@@ -257,27 +257,30 @@ export function TeamRoster({
               >
                 Off
               </h4>
-              <dl className="flex flex-col gap-2">
+              <ul aria-labelledby={`${id}-off`} className="flex flex-col gap-2">
                 {offByReason(groups.off).map((g) => (
-                  <div key={g.reason} className="flex flex-col gap-1">
-                    <dt className="text-[13px] text-ink-2">{g.reason}</dt>
-                    <dd className="flex flex-wrap gap-x-3 gap-y-1.5">
+                  <li key={g.reason ?? ""} className="flex flex-col gap-1">
+                    {/* No reason known (another day): the heading says enough. */}
+                    {g.reason && <span className="text-[13px] text-ink-2">{g.reason}</span>}
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
                       {g.rows.map((r) => (
-                        <span
+                        <li
                           key={r.gitlabUserId}
                           className="inline-flex items-center gap-1.5 text-sm"
                         >
                           <Avatar name={r.name} url={r.avatarUrl} size={22} />
-                          {r.name}
-                          {r.gitlabUserId === feed.me.gitlabUserId && (
-                            <span className="text-muted-foreground">(you)</span>
-                          )}
-                        </span>
+                          <span>
+                            {r.name}
+                            {r.gitlabUserId === feed.me.gitlabUserId && (
+                              <span className="text-muted-foreground"> (you)</span>
+                            )}
+                          </span>
+                        </li>
                       ))}
-                    </dd>
-                  </div>
+                    </ul>
+                  </li>
                 ))}
-              </dl>
+              </ul>
             </section>
           )}
         </nav>
