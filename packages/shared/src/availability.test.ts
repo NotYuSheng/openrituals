@@ -4,6 +4,7 @@ import {
   DEFAULT_PATTERN,
   DEFAULT_TIME_OFF_TYPES,
   dayAvailability,
+  daysPerWeekIn,
   eachDay,
   freeMark,
   HolidayImportSchema,
@@ -291,6 +292,17 @@ describe("working patterns over time (#315)", () => {
     // Mon 7 and Tue 8 at five days a week, then nothing.
     expect(availableDays(changes, [], "2026-12-07", "2026-12-11")).toBe(2);
     expect(dayAvailability("2026-12-09", changes, []).usual).toBe(0);
+  });
+
+  it("averages days a week over a range, a change counting for its part", () => {
+    const changes = [
+      { from: null, days: WEEK },
+      { from: "2026-11-23", days: [...MON_WED] },
+    ];
+    // 16–27 Nov: Thu and Fri worked one week of two.
+    expect(daysPerWeekIn(changes, "2026-11-16", "2026-11-27")).toBe(4);
+    expect(daysPerWeekIn(changes, null, null)).toBe(3);
+    expect(daysPerWeekIn([1, 1, 1, 1, 0.5, 0, 0], "2026-11-16", "2026-11-27")).toBe(4.5);
   });
 
   it("sets a pattern from a date, keeping earlier days' patterns", () => {

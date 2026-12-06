@@ -376,7 +376,14 @@ function AvailabilityGrid({
                   )}
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {patternSummary(row.person.pattern)}
+                  {patternSummary(patternNow(row.person, today).days)}
+                  {(() => {
+                    // A change ahead (#315), as the patterns table shows it.
+                    const next = patternNow(row.person, today).next;
+                    return next?.from
+                      ? ` · from ${rangeText(next.from, next.from)}: ${patternSummary(next.days)}`
+                      : null;
+                  })()}
                 </span>
               </th>
               {cols.map(({ i }) => {
@@ -1009,6 +1016,8 @@ function PatternDialog({
   // Someone's first pattern applies from the start anyway.
   const [when, setWhen] = useState<"date" | "start">("date");
   const [from, setFrom] = useState(today);
+  // A date is needed to save "from a date".
+  const missingDate = person.patternSet && when === "date" && !from;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1075,8 +1084,12 @@ function PatternDialog({
                 className="flex flex-col gap-1"
               >
                 <div className="flex min-h-11 flex-wrap items-center gap-2">
-                  <RadioGroupItem id={`${id}-date`} value="date" />
-                  <Label htmlFor={`${id}-date`} className="font-normal">
+                  {/* The radio's whole row height is its target (44px). */}
+                  <Label
+                    htmlFor={`${id}-date`}
+                    className="flex min-h-11 cursor-pointer items-center gap-2 pr-1 font-normal"
+                  >
+                    <RadioGroupItem id={`${id}-date`} value="date" />
                     From
                   </Label>
                   <Input
@@ -1088,7 +1101,9 @@ function PatternDialog({
                     onChange={(e) => setFrom(e.target.value)}
                   />
                   <span className="text-sm text-muted-foreground">
-                    Earlier days, and past sprints, keep the pattern they had.
+                    {missingDate
+                      ? "Choose the first day it applies."
+                      : "Earlier days, and past sprints, keep the pattern they had."}
                   </span>
                 </div>
                 <Label
@@ -1114,7 +1129,7 @@ function PatternDialog({
             <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || missingDate}>
               {busy ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>

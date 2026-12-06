@@ -803,39 +803,7 @@
             "description": "Maintainer or Owner of the group: can edit other people's availability"
           },
           "pattern": {
-            "type": "array",
-            "items": {
-              "anyOf": [
-                {
-                  "type": "number",
-                  "enum": [
-                    0
-                  ]
-                },
-                {
-                  "type": "number",
-                  "enum": [
-                    0.5
-                  ]
-                },
-                {
-                  "type": "number",
-                  "enum": [
-                    1
-                  ]
-                }
-              ]
-            },
-            "description": "The pattern in effect on the range's first day (or today, where there's no range)",
-            "example": [
-              1,
-              1,
-              1,
-              1,
-              0.5,
-              0,
-              0
-            ]
+            "$ref": "#/components/schemas/WorkingPattern"
           },
           "patternSet": {
             "type": "boolean",
@@ -846,7 +814,7 @@
             "items": {
               "$ref": "#/components/schemas/DatedPattern"
             },
-            "description": "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day"
+            "description": "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day; `pattern` is the one in effect on the range's first day (Availability) or the sprint's (capacity)"
           }
         },
         "required": [
@@ -857,27 +825,6 @@
           "lead",
           "pattern",
           "patternSet"
-        ]
-      },
-      "DatedPattern": {
-        "type": "object",
-        "properties": {
-          "from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "First day it applies; null for from the start",
-            "example": "2026-12-08"
-          },
-          "days": {
-            "$ref": "#/components/schemas/WorkingPattern"
-          }
-        },
-        "required": [
-          "from",
-          "days"
         ]
       },
       "WorkingPattern": {
@@ -913,6 +860,27 @@
           0.5,
           0,
           0
+        ]
+      },
+      "DatedPattern": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First day it applies; null for from the start",
+            "example": "2026-12-08"
+          },
+          "days": {
+            "$ref": "#/components/schemas/WorkingPattern"
+          }
+        },
+        "required": [
+          "from",
+          "days"
         ]
       },
       "TimeOff": {

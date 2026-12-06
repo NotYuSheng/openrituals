@@ -11,6 +11,7 @@ import {
   type MergeRequestChoice,
   mentionsIn,
   notificationRecipients,
+  type Patterns,
   patternOn,
   RECORD_DAYS,
   type RefContext,
@@ -361,9 +362,11 @@ const longDate = (iso: string) =>
  * The last RECORD_DAYS days up to today that someone in the team works (by their patterns),
  * always including today, so weekend teams and weekend posts show.
  */
-export function recordDays(todayIso: string, patterns: readonly (readonly number[])[]): string[] {
+export function recordDays(todayIso: string, patterns: readonly Patterns[]): string[] {
   const out: string[] = [];
-  const anyoneWorks = (d: string) => patterns.some((p) => (p[weekdayIndex(d)] ?? 0) > 0);
+  // Each day with the pattern in effect then (#315).
+  const anyoneWorks = (d: string) =>
+    patterns.some((p) => (patternOn(p, d)[weekdayIndex(d)] ?? 0) > 0);
   for (let i = 0, d = todayIso; out.length < RECORD_DAYS && i < 21; i++, d = addDays(d, -1)) {
     if (d === todayIso || anyoneWorks(d)) out.unshift(d);
   }
@@ -969,7 +972,7 @@ export function registerStandupRoutes(
       // post made on one anyway still has its column.
       const days = recordDays(
         day,
-        ids.map((id) => patternOn(patterns.get(id) ?? [], day)),
+        ids.map((id) => patterns.get(id) ?? []),
       );
       const from = days[0] ?? day;
       const { paths, own } = await teamHolidays(availability, team);

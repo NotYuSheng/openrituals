@@ -65,6 +65,27 @@ export function withPattern(
   return [...kept, { from, days: [...days] }];
 }
 
+/**
+ * Days a week someone works from `from` to `to` (#315): each weekday's pattern averaged over its
+ * occurrences there, so a change part-way through counts for the part it covers. Without dates,
+ * or for one pattern, it's that pattern's week.
+ */
+export function daysPerWeekIn(p: Patterns, from: string | null, to: string | null): number {
+  if (!from || !to || from > to)
+    return patternOn(p, to ?? from ?? "9999-12-31").reduce<number>((a, d) => a + d, 0);
+  const sums = [0, 0, 0, 0, 0, 0, 0];
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  for (const d of eachDay(from, to)) {
+    const w = weekdayIndex(d);
+    sums[w] = (sums[w] ?? 0) + (patternOn(p, d)[w] ?? 0);
+    counts[w] = (counts[w] ?? 0) + 1;
+  }
+  // A weekday the range doesn't reach counts as in the pattern on its last day.
+  const last = patternOn(p, to);
+  const week = sums.reduce((t, s, w) => t + (counts[w] ? s / (counts[w] ?? 1) : (last[w] ?? 0)), 0);
+  return Math.round(week * 10) / 10;
+}
+
 /** Someone's patterns over time if known (#315), else the one they have. */
 export const patternsOf = (m: {
   pattern: WorkingPattern;
@@ -346,14 +367,12 @@ export const TeamMemberSchema = z
     lead: z.boolean().meta({
       description: "Maintainer or Owner of the group: can edit other people's availability",
     }),
-    pattern: WorkingPatternSchema.meta({
-      description:
-        "The pattern in effect on the range's first day (or today, where there's no range)",
-    }),
+    // A $ref to WorkingPattern: what `pattern` is here is said on `changes`.
+    pattern: WorkingPatternSchema,
     patternSet: z.boolean().meta({ description: "False when the default (Mon–Fri) is used" }),
     changes: z.array(DatedPatternSchema).optional().meta({
       description:
-        "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day",
+        "Every pattern set, oldest first, each from its date until the next (#315); absent or empty when none is set. Count a day with the one in effect that day; `pattern` is the one in effect on the range's first day (Availability) or the sprint's (capacity)",
     }),
   })
   .meta({ id: "TeamMember" });

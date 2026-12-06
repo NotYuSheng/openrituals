@@ -32,6 +32,27 @@ import type { Sql } from "postgres";
 /** How "from the start" is kept in working_patterns.from_date (#315). */
 const PATTERN_START = "0001-01-01";
 const utcToday = () => new Date().toISOString().slice(0, 10);
+/** Everyone's patterns over time (#315), oldest first, on the connection given. */
+async function readPatternChanges(q: Sql, scope: string, userIds: number[]) {
+  const out = new Map<number, DatedPattern[]>();
+  if (!userIds.length) return out;
+  const rows = await q<{ gitlab_user_id: string; from_date: string; days: number[] }[]>`
+    select gitlab_user_id, to_char(from_date, 'YYYY-MM-DD') as from_date, days
+    from working_patterns
+    where scope = ${scope} and gitlab_user_id = any(${userIds}::bigint[])
+    order by from_date`;
+  for (const r of rows) {
+    const id = Number(r.gitlab_user_id);
+    const list = out.get(id) ?? [];
+    list.push({
+      from: r.from_date === PATTERN_START ? null : r.from_date,
+      days: r.days as WorkingPattern,
+    });
+    out.set(id, list);
+  }
+  return out;
+}
+
 /** Each person's pattern in effect on a date (#315). */
 const inEffect = (changes: Map<number, DatedPattern[]>, on: string) =>
   new Map([...changes].map(([id, list]) => [id, patternOn(list, on)]));
@@ -1554,23 +1575,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async patternChanges(scope: string, userIds: number[]) {
-    const out = new Map<number, DatedPattern[]>();
-    if (!userIds.length) return out;
-    const rows = await this.sql<{ gitlab_user_id: string; from_date: string; days: number[] }[]>`
-      select gitlab_user_id, to_char(from_date, 'YYYY-MM-DD') as from_date, days
-      from working_patterns
-      where scope = ${scope} and gitlab_user_id = any(${userIds}::bigint[])
-      order by from_date`;
-    for (const r of rows) {
-      const id = Number(r.gitlab_user_id);
-      const list = out.get(id) ?? [];
-      list.push({
-        from: r.from_date === PATTERN_START ? null : r.from_date,
-        days: r.days as WorkingPattern,
-      });
-      out.set(id, list);
-    }
-    return out;
+    return readPatternChanges(this.sql, scope, userIds);
   }
 
   async setPattern(
@@ -1584,13 +1589,24 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const q = tx as unknown as Sql;
       // One write at a time per person, so two changes can't interleave.
       await q`select pg_advisory_xact_lock(hashtext(${`pattern:${scope}:${userId}`}))`;
-      const before = (await this.patternChanges(scope, [userId])).get(userId) ?? [];
+      // Read in the transaction, on its connection: never a second one from the pool.
+      const before = (await readPatternChanges(q, scope, [userId])).get(userId) ?? [];
       const after = withPattern(before, days, from);
-      await q`delete from working_patterns where scope = ${scope} and gitlab_user_id = ${userId}`;
+      const key = (c: DatedPattern) => c.from ?? PATTERN_START;
+      const same = (a: DatedPattern, b: DatedPattern) =>
+        key(a) === key(b) && a.days.every((d, i) => d === b.days[i]);
+      // Rows that stay as they were keep who set them and when (scope merges compare it).
+      for (const c of before) {
+        if (after.some((x) => same(x, c))) continue;
+        await q`
+          delete from working_patterns
+          where scope = ${scope} and gitlab_user_id = ${userId} and from_date = ${key(c)}`;
+      }
       for (const c of after) {
+        if (before.some((x) => same(x, c))) continue;
         await q`
           insert into working_patterns (scope, gitlab_user_id, from_date, days, updated_by)
-          values (${scope}, ${userId}, ${c.from ?? PATTERN_START}, ${c.days}::real[], ${by})`;
+          values (${scope}, ${userId}, ${key(c)}, ${c.days}::real[], ${by})`;
       }
     });
   }
@@ -1847,15 +1863,33 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 }
 
-/** Moves one scope's data into another; where both have a pattern, the newer one wins. */
+/**
+ * Moves one scope's data into another; where both have someone's patterns, the set changed last
+ * wins whole.
+ */
 async function mergeScope(q: Sql, from: string, into: string) {
-  await q`
-    insert into working_patterns (scope, gitlab_user_id, from_date, days, updated_by, updated_at)
-    select ${into}, gitlab_user_id, from_date, days, updated_by, updated_at
-    from working_patterns where scope = ${from}
-    on conflict (scope, gitlab_user_id, from_date) do update
-    set days = excluded.days, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-    where excluded.updated_at > working_patterns.updated_at`;
+  // Per person, the whole set of patterns from whichever scope was changed last (#315): never a
+  // mix of two people's histories.
+  const winners = await q<{ gitlab_user_id: string }[]>`
+    with f as (
+      select gitlab_user_id, max(updated_at) as t from working_patterns
+      where scope = ${from} group by gitlab_user_id
+    ), i as (
+      select gitlab_user_id, max(updated_at) as t from working_patterns
+      where scope = ${into} group by gitlab_user_id
+    )
+    select f.gitlab_user_id from f left join i using (gitlab_user_id)
+    where i.t is null or f.t > i.t`;
+  const ids = winners.map((w) => w.gitlab_user_id);
+  if (ids.length) {
+    await q`
+      delete from working_patterns
+      where scope = ${into} and gitlab_user_id = any(${ids}::bigint[])`;
+    await q`
+      insert into working_patterns (scope, gitlab_user_id, from_date, days, updated_by, updated_at)
+      select ${into}, gitlab_user_id, from_date, days, updated_by, updated_at
+      from working_patterns where scope = ${from} and gitlab_user_id = any(${ids}::bigint[])`;
+  }
   await q`delete from working_patterns where scope = ${from}`;
   // Types come along (see planTypeMerge): same names fold, clashing ids and marks are renamed.
   const theirs = await q<TimeOffType[]>`

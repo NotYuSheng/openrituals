@@ -5,6 +5,7 @@ import {
   DEFAULT_PATTERN,
   DraftSchema,
   dayAvailability,
+  daysPerWeekIn,
   eachDay,
   HOURS_PER_DAY,
   type LastSprint,
@@ -12,6 +13,7 @@ import {
   type PlanItemInput,
   PlanningResponseSchema,
   type PlanTicket,
+  patternsOf,
   planChanges,
   planChecks,
   planTicket,
@@ -209,14 +211,14 @@ async function loadPlanning(
     .filter((p) => p.counted)
     .map((p) => {
       const member = byUsername.get(p.username);
-      const pattern = member?.pattern ?? DEFAULT_PATTERN;
       return {
         username: p.username,
         name: p.name,
         avatarUrl: p.avatarUrl,
         availableDays: p.availableDays,
-        // Half days count as half: Friday mornings make 4.5 days a week.
-        daysPerWeek: pattern.reduce<number>((a, d) => a + d, 0),
+        // Half days count as half: Friday mornings make 4.5 days a week. Over the sprint, so a
+        // change part-way through agrees with the available days (#315).
+        daysPerWeek: daysPerWeekIn(member ? patternsOf(member) : DEFAULT_PATTERN, from, to),
         // Without sprint dates no patterns are read, so there's nothing to say about them.
         patternSet: from && to ? (member?.patternSet ?? false) : true,
         // Time off in the sprint, clipped to it, for "exams 16–18 Dec".

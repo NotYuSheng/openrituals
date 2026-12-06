@@ -180,6 +180,15 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await store.patterns("my-team", [3], "2026-12-08")).get(3)).toEqual([
       0, 0, 0, 0, 0, 0, 0,
     ]);
+    // More saves at once than the pool has connections: each reads on its own transaction.
+    await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        store.setPattern("my-team", 100 + (i % 6), [1, 1, 0, 0, 0, 0, 0], 4, "2026-12-08"),
+      ),
+    );
+    expect((await store.patternChanges("my-team", [100])).get(100)).toEqual([
+      { from: null, days: [1, 1, 0, 0, 0, 0, 0] },
+    ]);
     // Without a date: from the start, the only one again.
     await store.setPattern("my-team", 3, [1, 1, 1, 0.5, 0, 0, 0], 4);
     expect((await store.patternChanges("my-team", [3])).get(3)).toEqual([
@@ -321,10 +330,18 @@ describe.skipIf(!url)("Postgres", () => {
     expect(sub).toBe("group:510");
     await store.createTimeOff(sub, entry(2));
     await store.setPattern(sub, 3, [1, 1, 1, 0, 0, 0, 0], 2);
+    // Person 4 has a dated history in acme, then a newer pattern in the subgroup (#315).
+    await store.setPattern(top, 4, [1, 1, 1, 1, 1, 0, 0], 2);
+    await store.setPattern(top, 4, [0, 0, 0, 0, 0, 0, 0], 2, "2026-12-08");
+    await store.setPattern(sub, 4, [1, 1, 1, 0, 0, 0, 0], 2);
     // Someone who can see acme opens the subgroup: merged, and shared from then on.
     expect(await store.resolveScope({ groupId: 510, topGroupId: 500, topPath: "acme" })).toBe(top);
     expect(await store.timeOff(top, [3], ...range)).toHaveLength(2);
     expect(await store.patterns(top, [3])).toEqual(new Map([[3, [1, 1, 1, 0, 0, 0, 0]]]));
+    // The newer set wins whole: not acme's 8 Dec change on top of the subgroup's.
+    expect((await store.patternChanges(top, [4])).get(4)).toEqual([
+      { from: null, days: [1, 1, 1, 0, 0, 0, 0] },
+    ]);
     expect(await store.resolveScope({ groupId: 510, topGroupId: null, topPath: "acme" })).toBe(top);
     // A new group at the old path (another ID) starts empty: nothing is keyed by path.
     const squat = await store.resolveScope({ groupId: 999, topGroupId: 999, topPath: "acme" });

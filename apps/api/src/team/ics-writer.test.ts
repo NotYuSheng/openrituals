@@ -1,3 +1,4 @@
+import type { WorkingPattern } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { nearestSprints } from "./calendar.js";
 import { parseIcs } from "./ics.js";
@@ -76,7 +77,7 @@ describe("nearestSprints", () => {
 
 describe("recordDays", () => {
   it("uses the days someone in the team works, and always today", () => {
-    const monFri = [1, 1, 1, 1, 1, 0, 0];
+    const monFri = [1, 1, 1, 1, 1, 0, 0] as WorkingPattern;
     expect(recordDays("2026-11-23", [monFri])).toEqual([
       "2026-11-17",
       "2026-11-18",
@@ -85,7 +86,7 @@ describe("recordDays", () => {
       "2026-11-23",
     ]);
     // A Sunday–Thursday team: Sundays count, Fridays don't.
-    const sunThu = [1, 1, 1, 1, 0, 0, 1];
+    const sunThu = [1, 1, 1, 1, 0, 0, 1] as WorkingPattern;
     expect(recordDays("2026-11-23", [sunThu])).toEqual([
       "2026-11-17",
       "2026-11-18",
@@ -95,6 +96,12 @@ describe("recordDays", () => {
     ]);
     // Posting on a Saturday: today shows even though nobody works Saturdays.
     expect(recordDays("2026-11-21", [monFri]).at(-1)).toBe("2026-11-21");
+    // Each day with its own pattern (#315): Mon–Thu from today keeps last Friday.
+    const changed = [
+      { from: null, days: monFri },
+      { from: "2026-11-23", days: [1, 1, 1, 1, 0, 0, 0] as WorkingPattern },
+    ];
+    expect(recordDays("2026-11-23", [changed])).toContain("2026-11-20");
   });
 });
 
