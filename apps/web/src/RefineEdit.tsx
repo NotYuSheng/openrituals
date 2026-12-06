@@ -74,7 +74,11 @@ export function RefineEditForm({
   onSaved: (t: RefineTicket, said: string) => void;
   onCancel: () => void;
 }) {
+  // The ticket as it was when the form opened: only what the person changed is sent, so a
+  // reload meanwhile never sends a teammate's change back (review).
+  const [base] = useState(t);
   const [d, setD] = useState(() => draftOf(t));
+  const isMr = t.ref.includes("!");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof Draft) => (v: string) => setD((x) => ({ ...x, [k]: v }));
@@ -88,7 +92,7 @@ export function RefineEditForm({
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const body = editBody(t, d);
+        const body = editBody(base, d);
         if (!Object.keys(body).length) {
           onCancel();
           return;
@@ -148,7 +152,6 @@ export function RefineEditForm({
               id={id}
               type="number"
               min={0}
-              max={100}
               step={0.25}
               inputMode="decimal"
               value={d.estimate}
@@ -173,7 +176,13 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
-        <Field label="Assignee">
+        <Field
+          label={
+            t.assignees.length > 1
+              ? `Assignee (first of ${t.assignees.length}; the others stay)`
+              : "Assignee"
+          }
+        >
           {(id) => (
             <select
               id={id}
@@ -190,16 +199,19 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
-        <Field label="Due date">
-          {(id) => (
-            <Input
-              id={id}
-              type="date"
-              value={d.dueDate}
-              onChange={(e) => set("dueDate")(e.target.value)}
-            />
-          )}
-        </Field>
+        {/* A merge request has no due date. */}
+        {!isMr && (
+          <Field label="Due date">
+            {(id) => (
+              <Input
+                id={id}
+                type="date"
+                value={d.dueDate}
+                onChange={(e) => set("dueDate")(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -278,7 +290,8 @@ export function NewIssueForm({
         })
           .then((v) => {
             const t = RefineTicketSchema.parse(v);
-            onMade(t, `Created ${t.ref} in GitLab.`);
+            const warning = (v as { warning?: string | null }).warning;
+            onMade(t, `Created ${t.ref} in GitLab.${warning ? ` ${warning}.` : ""}`);
           })
           .catch((err: Error) => setError(err.message))
           .finally(() => setBusy(false));

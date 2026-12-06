@@ -15339,7 +15339,140 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RefineTicket"
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "example": "my-team/core#5"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "webUrl": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    },
+                    "assignees": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      }
+                    },
+                    "labels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "string",
+                      "default": "",
+                      "description": "Its description, as written (#341, cut at 4000 characters)"
+                    },
+                    "descriptionCut": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "The description is longer than shown, so it's edited in GitLab (#349)"
+                    },
+                    "estimate": {
+                      "type": "integer",
+                      "description": "Seconds"
+                    },
+                    "priority": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "Its label giving it a priority (#349), as the team's priority labels say"
+                    },
+                    "dueDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null
+                    },
+                    "proposed": {
+                      "type": "boolean",
+                      "description": "Proposed for the next sprint"
+                    },
+                    "flagged": {
+                      "type": "boolean",
+                      "description": "Flagged in the review (#236)"
+                    },
+                    "inBacklog": {
+                      "type": "boolean",
+                      "description": "In the backlog to refine (#339): carries the team's backlog label (#335)"
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "Carries one of the team's Ready labels"
+                    },
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "check": {
+                            "$ref": "#/components/schemas/ReadyCheck"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "check",
+                          "ok"
+                        ]
+                      }
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ReadyCheck"
+                      },
+                      "description": "The checks it fails"
+                    },
+                    "hints": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RefineHint"
+                      },
+                      "default": [],
+                      "description": "Advice beside the Ready checks (#295); never blocks the ticket"
+                    },
+                    "warning": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Created, but something after it didn't take (the estimate)"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "webUrl",
+                    "state",
+                    "assignees",
+                    "labels",
+                    "estimate",
+                    "proposed",
+                    "flagged",
+                    "inBacklog",
+                    "ready",
+                    "checks",
+                    "missing",
+                    "warning"
+                  ]
                 }
               }
             }

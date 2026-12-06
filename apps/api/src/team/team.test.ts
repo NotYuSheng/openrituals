@@ -78,9 +78,21 @@ function fakeGitLab() {
       state.estimates.push(`${url.pathname}`);
       return Response.json({ time_estimate: 0 });
     }
+    // A project, read directly when an issue is created in it (#349).
+    if (
+      url.pathname === "/api/v4/projects/my-team%2Fcore" &&
+      (!init?.method || init.method === "GET")
+    ) {
+      return Response.json({ id: 11, path_with_namespace: "my-team/core" });
+    }
     // The group's labels (#349): two priorities and a bug label.
     if (url.pathname === "/api/v4/groups/5/labels") {
-      return Response.json([{ name: "bug" }, { name: "Priority::2" }, { name: "Priority::1" }]);
+      return Response.json([
+        { name: "bug" },
+        { name: "Priority::2" },
+        { name: "Priority::1" },
+        { name: "Priority-ish" },
+      ]);
     }
     if (/\/issues\/\d+\/time_estimate$/.test(url.pathname) && init?.method === "POST") {
       state.estimates.push(`${url.pathname}?${url.searchParams}`);
@@ -6627,7 +6639,7 @@ describe("sprint session API", () => {
   });
 
   it("lets the team edit and create issues while refining, before the session (#349)", async () => {
-    const { as, app, gl, milestones, clock } = await setup();
+    const { as, app, gl, milestones, clock, store } = await setup();
     milestones.push({
       ...milestones[0],
       id: "gid://gitlab/Milestone/2",
@@ -6651,7 +6663,13 @@ describe("sprint session API", () => {
     const EDIT = S.replace("/sessions?", "/sessions/refinement/issue?");
     const edit = (body: Record<string, unknown>, who: Who = "jordan") =>
       as(who).send("PATCH", EDIT, { ref: "my-team/core#2", ...body });
-    gl.state.issueFields[2] = { labels: ["Priority::1", "bug"] };
+    gl.state.issueFields[2] = {
+      labels: ["Priority::1", "bug", "Priority-ish"],
+      assignees: [
+        { id: 1, username: "alex", name: "Alex" },
+        { id: 9, username: "contractor", name: "Contractor" },
+      ],
+    };
     const done = await edit({
       title: "Export rows",
       priority: "Priority::2",
@@ -6667,7 +6685,9 @@ describe("sprint session API", () => {
       body: {
         title: "Export rows",
         due_date: "2026-12-10",
-        assignee_ids: [3],
+        // The first assignee replaced; the others stay.
+        assignee_ids: [3, 9],
+        // Only priority labels come off: not one that merely starts the same way.
         remove_labels: "Priority::1",
         add_labels: "Priority::2",
       },
@@ -6678,7 +6698,7 @@ describe("sprint session API", () => {
     expect(gl.state.estimates.at(-1)).toMatch(/reset_time_estimate$/);
     expect(gl.state.labelPuts.at(-1)?.body).toEqual({
       due_date: "",
-      assignee_ids: [],
+      assignee_ids: [9],
       remove_labels: "Priority::1",
     });
     // Refused: not a priority label, someone outside the team, nothing to change, a ticket
@@ -6704,7 +6724,11 @@ describe("sprint session API", () => {
       place: "next",
     });
     expect(made.status).toBe(200);
-    expect(await made.json()).toMatchObject({ ref: "my-team/core#41", proposed: true });
+    expect(await made.json()).toMatchObject({
+      ref: "my-team/core#41",
+      proposed: true,
+      warning: null,
+    });
     expect(gl.state.issues.at(-1)).toMatchObject({
       path: "/api/v4/projects/my-team%2Fcore/issues",
       body: { title: "Export to CSV", labels: "Priority::1", milestone_id: 2 },
@@ -6724,6 +6748,27 @@ describe("sprint session API", () => {
       labels: "status::In Refinement",
     });
 
+    // With a saved plan for the next sprint, its milestone's other open issues (one created
+    // here, say) are still proposed, after the plan's (review).
+    await store.savePlan(
+      5,
+      "gid://gitlab/Milestone/2",
+      {
+        goal: "",
+        items: [{ ref: "my-team/core#3", assignees: [], startDate: null, dueDate: null }],
+      },
+      4,
+    );
+    const planned = (await (await as("sam").get(R)).json()) as {
+      order: string;
+      tickets: { ref: string; proposed: boolean }[];
+    };
+    expect(planned.order).toBe("plan");
+    expect(planned.tickets.filter((t) => t.proposed).map((t) => t.ref)).toEqual([
+      "my-team/core#3",
+      "my-team/core#1",
+      "my-team/core#2",
+    ]);
     // From a token: drafted, nothing written.
     const tok = (
       await (

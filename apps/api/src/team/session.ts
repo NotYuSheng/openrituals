@@ -299,7 +299,14 @@ const refineNewRoute = createRoute({
   },
   responses: {
     202: drafted,
-    200: json(RefineTicketSchema, "The new issue"),
+    200: json(
+      RefineTicketSchema.extend({
+        warning: z.string().nullable().meta({
+          description: "Created, but something after it didn't take (the estimate)",
+        }),
+      }),
+      "The new issue",
+    ),
     ...errors,
   },
 });
@@ -710,6 +717,12 @@ export function registerSessionRoutes(
       if (plan?.items.length) {
         proposed = plan.items.map((i) => i.ref);
         order = "plan";
+        // Then the milestone's open issues the plan doesn't hold yet, such as one created in
+        // refinement (#349), so they're refined too.
+        const { data } = await d.sprints.sprint(session, team.group.path, next.id);
+        for (const i of data.items) {
+          if (i.state === "open" && !proposed.includes(i.ref)) proposed.push(i.ref);
+        }
       } else {
         const { data } = await d.sprints.sprint(session, team.group.path, next.id);
         proposed = data.items.filter((i) => i.state === "open").map((i) => i.ref);
@@ -765,7 +778,7 @@ export function registerSessionRoutes(
     state?: string;
     description?: string | null;
     labels?: string[];
-    assignees?: { username: string; name: string; avatar_url?: string | null }[];
+    assignees?: { id?: number; username: string; name: string; avatar_url?: string | null }[];
     time_stats?: { time_estimate?: number; total_time_spent?: number };
     issue_type?: string;
     milestone?: { id: number } | null;
@@ -811,7 +824,7 @@ export function registerSessionRoutes(
       description: (g.description ?? "").slice(0, 4000),
       descriptionCut: (g.description ?? "").length > 4000,
       estimate,
-      priority: labels.find((l) => isPriority(ready, l)) ?? null,
+      priority: labels.find((l) => isPriorityLabel(ready, l)) ?? null,
       dueDate: g.due_date ?? null,
       proposed,
       flagged,
@@ -896,20 +909,25 @@ export function registerSessionRoutes(
     const gitlab = deps.gitlab;
     if (!gitlab) return { priorities: [], projects: [] };
     const [priorities, projects] = await Promise.all([
-      gitlab
-        .json(
-          session,
-          `/api/v4/groups/${team.group.id}/labels?include_ancestor_groups=true&per_page=100`,
-        )
-        .then((list) =>
-          z
+      (async () => {
+        // Page by page, as many groups have more than 100 labels (review); a few pages at most.
+        const names: string[] = [];
+        for (let page = 1; page <= 5; page++) {
+          const list = z
             .array(z.object({ name: z.string() }))
-            .parse(list)
-            .map((l) => l.name)
-            .filter((l) => isPriority(ready, l))
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-        )
-        .catch(() => [] as string[]),
+            .parse(
+              await gitlab.json(
+                session,
+                `/api/v4/groups/${team.group.id}/labels?include_ancestor_groups=true&per_page=100&page=${page}`,
+              ),
+            );
+          names.push(...list.map((l) => l.name));
+          if (list.length < 100) break;
+        }
+        return [...new Set(names)]
+          .filter((l) => isPriorityLabel(ready, l))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      })().catch(() => [] as string[]),
       groupProjects(gitlab, session, team.group.id).catch(() => [] as string[]),
     ]);
     return { priorities, projects };
@@ -1141,19 +1159,29 @@ export function registerSessionRoutes(
       const put: Record<string, unknown> = {};
       if (body.title !== undefined) put.title = body.title;
       if (body.description !== undefined) put.description = body.description;
-      if (body.dueDate !== undefined) put.due_date = body.dueDate ?? "";
+      if (body.dueDate !== undefined) {
+        if (t.kind !== "issues") {
+          throw new Refusal(400, "invalid_request", "A merge request has no due date");
+        }
+        put.due_date = body.dueDate ?? "";
+      }
       if (body.assignee !== undefined) {
-        if (body.assignee === null) put.assignee_ids = [];
+        // The form shows the first assignee: that one is replaced, any others stay.
+        const others = (now.assignees ?? [])
+          .slice(1)
+          .map((a) => a.id)
+          .filter((id): id is number => typeof id === "number");
+        if (body.assignee === null) put.assignee_ids = others;
         else {
           const who = team.members.find((p) => p.username === body.assignee);
           if (!who) {
             throw new Refusal(400, "invalid_request", `${body.assignee} isn't in the team`);
           }
-          put.assignee_ids = [who.gitlabUserId];
+          put.assignee_ids = [who.gitlabUserId, ...others.filter((id) => id !== who.gitlabUserId)];
         }
       }
       if (body.priority !== undefined) {
-        if (body.priority !== null && !isPriority(readySettings, body.priority)) {
+        if (body.priority !== null && !isPriorityLabel(readySettings, body.priority)) {
           throw new Refusal(
             400,
             "invalid_request",
@@ -1162,7 +1190,7 @@ export function registerSessionRoutes(
         }
         // One priority: the issue's others come off.
         const on = now.labels ?? [];
-        const off = on.filter((l) => isPriority(readySettings, l) && l !== body.priority);
+        const off = on.filter((l) => isPriorityLabel(readySettings, l) && l !== body.priority);
         if (off.length) put.remove_labels = off.join(",");
         if (body.priority && !on.includes(body.priority)) put.add_labels = body.priority;
       }
@@ -1236,11 +1264,16 @@ export function registerSessionRoutes(
       const { d, team, m } = ctx;
       const settings = await settingsOf(d.availability, team);
       const readySettings = settings.session.ready;
-      // Only in the group's own projects, as the person sees them.
-      const project = (await groupProjects(gitlab, session, team.group.id)).find(
-        (p) => p.toLowerCase() === body.project.toLowerCase(),
-      );
-      if (!project) {
+      // Only in the group's own projects (or its subgroups'), as the person sees them; read
+      // directly, so a group with many projects isn't cut short (review).
+      const found = await gitlab
+        .json<{ path_with_namespace?: string }>(
+          session,
+          `/api/v4/projects/${encodeURIComponent(body.project)}`,
+        )
+        .catch(() => null);
+      const project = found?.path_with_namespace;
+      if (!project || !project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
         throw new Refusal(
           400,
           "invalid_request",
@@ -1249,7 +1282,7 @@ export function registerSessionRoutes(
       }
       const labels: string[] = [];
       if (body.priority) {
-        if (!isPriority(readySettings, body.priority)) {
+        if (!isPriorityLabel(readySettings, body.priority)) {
           throw new Refusal(
             400,
             "invalid_request",
@@ -1295,21 +1328,39 @@ export function registerSessionRoutes(
       }
       // GitLab has it now: nothing after this may read as "not created", or a retry would make
       // it twice. The estimate is set if it can be; the issue is answered either way.
-      const made = (await res.json()) as { iid: number };
-      const ref = `${project}#${made.iid}`;
       c.set("auditGroup", team.group.path);
+      const made = (await res.json().catch(() => null)) as { iid?: number } | null;
+      if (typeof made?.iid !== "number") {
+        c.set("auditDetail", `refinement: new issue in ${project} (answer unreadable)`);
+        throw new Refusal(
+          400,
+          "created_unread",
+          "GitLab created the issue but its answer couldn't be read: look in GitLab before trying again",
+        );
+      }
+      const ref = `${project}#${made.iid}`;
       c.set("auditDetail", `refinement: new issue ${ref}`);
       const t = { project: encodeURIComponent(project), kind: "issues", iid: made.iid };
-      if (body.estimateDays) {
-        await setEstimate(session, gitlab, t, body.estimateDays).catch(() => false);
-      }
+      const estimated =
+        !body.estimateDays ||
+        (await setEstimate(session, gitlab, t, body.estimateDays).catch(() => false));
       const g = (await readIssue(session, ref).catch(() => null)) ?? {
         title: body.title,
         description: body.description,
         labels,
       };
       return c.json(
-        refineTicket(ref, g, body.place === "next", false, readySettings, body.place === "backlog"),
+        {
+          ...refineTicket(
+            ref,
+            g,
+            body.place === "next",
+            false,
+            readySettings,
+            body.place === "backlog",
+          ),
+          warning: estimated ? null : "GitLab didn't take the estimate; set it again",
+        },
         200,
       );
     } catch (err) {
@@ -1633,8 +1684,15 @@ function toRefine(labels: readonly string[], sort: SortLabels, ready: readonly s
   return [sort.backlog, ...ready].some((l) => l && mine.has(l.toLowerCase()));
 }
 
-/** A label giving a ticket its priority, as the team's priority labels say (#349). */
-function isPriority(ready: ReadySettings, label: string): boolean {
+/**
+ * A label that is a priority, for changing one (#349): one of the team's priority labels, or it
+ * followed by a scope or a space ("priority::1", "Priority 2"). Stricter than readiness's prefix
+ * match, so changing a priority never takes off a label such as "Platform".
+ */
+function isPriorityLabel(ready: ReadySettings, label: string): boolean {
   const l = label.toLowerCase();
-  return ready.priorityLabels.some((p) => l.startsWith(p.toLowerCase()));
+  return ready.priorityLabels.some((p) => {
+    const q = p.toLowerCase();
+    return l === q || l.startsWith(`${q}::`) || l.startsWith(`${q}:`) || l.startsWith(`${q} `);
+  });
 }

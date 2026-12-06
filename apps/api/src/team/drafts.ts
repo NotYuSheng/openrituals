@@ -1041,8 +1041,25 @@ export async function describeWrite(
     if (e.assignee !== undefined) lines.push(`Assignee: ${e.assignee ?? "nobody"}`);
     if (e.dueDate !== undefined) lines.push(`Due: ${said(e.dueDate)}`);
     if (e.description !== undefined) lines.push("", "Description:", e.description);
-    // One title per ticket: a corrected edit replaces the older draft.
-    return { kind, title: `Edit ${e.ref} from refinement`, preview: lines.join("\n") };
+    // The fields in the title: a corrected edit of the same fields replaces the older draft,
+    // and an edit of other fields doesn't (review).
+    const fields = (
+      [
+        ["title", e.title],
+        ["description", e.description],
+        ["estimate", e.estimateDays],
+        ["priority", e.priority],
+        ["assignee", e.assignee],
+        ["due date", e.dueDate],
+      ] as const
+    )
+      .filter(([, v]) => v !== undefined)
+      .map(([name]) => name);
+    return {
+      kind,
+      title: `Edit ${e.ref} from refinement: ${fields.join(", ")}`,
+      preview: lines.join("\n"),
+    };
   }
   if (path.endsWith("/sessions/refinement/issues")) {
     const parsed = RefineNewInputSchema.safeParse(body);
