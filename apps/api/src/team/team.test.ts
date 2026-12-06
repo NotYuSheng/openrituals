@@ -2073,6 +2073,25 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(403);
   });
 
+  it("saves a checklist item's former shipped wording as today's (#275)", async () => {
+    const { as } = await setup();
+    const res = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      prep: {
+        items: [
+          {
+            id: "retro-actions",
+            text: "Check the actions you took on at the last retro are done",
+            who: "everyone",
+            link: "retro",
+          },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    const saved = (await res.json()).settings.prep.items;
+    expect(saved[0].text).toBe("Make sure the actions you agreed to at the last retro are done");
+  });
+
   it("lists someone's tickets waiting on others, quietest first (#273)", async () => {
     const { as } = await setup();
     const res = await as("sam").get("/api/v1/waiting?group=my-team");

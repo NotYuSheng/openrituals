@@ -9,7 +9,12 @@ import {
 } from "./capacity.js";
 import { DRAFT_KINDS, type DraftKind } from "./drafts.js";
 import { DEFAULT_LOAD_LIMIT } from "./planning.js";
-import { DEFAULT_PREP, PrepSettingsChangeSchema, PrepSettingsSchema } from "./prep.js";
+import {
+  DEFAULT_PREP,
+  PrepSettingsChangeSchema,
+  PrepSettingsSchema,
+  withCurrentWording,
+} from "./prep.js";
 import { DEFAULT_READY, ReadySettingsSchema, readyField } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
 import { PersonSchema, type SprintItem } from "./sprints.js";
@@ -623,7 +628,8 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "assist",
     dropped,
   );
-  const prep = lenient(PrepSettingsSchema, DEFAULT_PREP, section("prep"), "prep", dropped);
+  const savedPrep = lenient(PrepSettingsSchema, DEFAULT_PREP, section("prep"), "prep", dropped);
+  const prep = { ...savedPrep, items: withCurrentWording(savedPrep.items) };
   const session = lenient(
     SessionSettingsSchema,
     DEFAULT_SESSION,
