@@ -35,7 +35,13 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
-import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
+import {
+  dayStrip,
+  healthSummary,
+  LEVEL_LABEL,
+  listedPerson,
+  type StripDay,
+} from "./healthLayout.js";
 import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
@@ -418,7 +424,7 @@ function People({
   myId: number;
   onReport: (p: HealthPerson) => void;
 }) {
-  const people = health.people.filter((p) => p.inGroup);
+  const people = health.people.filter((p) => p.inGroup && listedPerson(p, myId));
   // One scale for every bar, so lengths compare across people.
   const scale = Math.max(
     1,

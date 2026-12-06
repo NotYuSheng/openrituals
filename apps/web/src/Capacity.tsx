@@ -7,6 +7,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
+import { listedPerson } from "./healthLayout.js";
 import { localToday } from "./Roadmap.js";
 
 /** Days to one decimal place, without a trailing ".0". */
@@ -73,7 +74,7 @@ export function CapacitySection({
   if (!data || data.milestone.id !== milestone)
     return <p className="mt-4 text-muted-foreground">Loading capacity…</p>;
   // People whose days aren't counted (#313) only with work, as outsiders.
-  const people = data.people.filter((p) => p.counted || p.items > 0);
+  const people = data.people.filter((p) => listedPerson(p));
 
   return (
     <section
