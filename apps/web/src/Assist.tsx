@@ -85,11 +85,20 @@ export function GoalCoach({
   const [error, setError] = useState<string | null>(null);
   // Questions sent without an answer (#337): said, not silently refused.
   const [missing, setMissing] = useState<string[]>([]);
+  // The first unanswered question, focused after its message is on the page.
+  const [focusTo, setFocusTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusTo) return;
+    document.getElementById(`${id}-${focusTo}`)?.focus();
+    setFocusTo(null);
+  }, [focusTo, id]);
   const q = new URLSearchParams({ group, milestone, today }).toString();
 
   const run = async (what: "suggest" | "check", given: GoalAnswer[] = answers) => {
     setBusy(what);
     setError(null);
+    // A new set of questions starts unmarked.
+    setMissing([]);
     try {
       if (what === "suggest") {
         setCheck(null);
@@ -142,13 +151,15 @@ export function GoalCoach({
       <p aria-live="polite" className="sr-only">
         {busy
           ? "Asking the model…"
-          : options?.questions.length
-            ? "A few questions first."
-            : options
-              ? "Suggestions ready."
-              : check
-                ? "Check ready."
-                : ""}
+          : missing.length
+            ? `${missing.length === 1 ? "One question still needs" : `${missing.length} questions still need`} an answer.`
+            : options?.questions.length
+              ? "A few questions first."
+              : options
+                ? "Suggestions ready."
+                : check
+                  ? "Check ready."
+                  : ""}
       </p>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
@@ -161,11 +172,14 @@ export function GoalCoach({
           className="flex flex-col gap-3 text-sm"
           onSubmit={(e) => {
             e.preventDefault();
-            // Each question needs an answer: say which, and go to the first (#337).
+            // Once at a time: Ctrl+Enter submits past the disabled button.
+            if (busy !== null) return;
+            // Each question needs an answer: say which, and go to the first (#337), once the
+            // messages are on the page (an effect), so they're read with the field.
             const open = options.questions.filter((x) => !(draft[x.id] ?? "").trim());
             if (open.length) {
               setMissing(open.map((x) => x.id));
-              document.getElementById(`${id}-${open[0]?.id}`)?.focus();
+              setFocusTo(open[0]?.id ?? null);
               return;
             }
             setMissing([]);
@@ -202,7 +216,10 @@ export function GoalCoach({
                       variant={draft[x.id] === choice ? "default" : "outline"}
                       aria-pressed={draft[x.id] === choice}
                       className="min-h-11"
-                      onClick={() => setDraft({ ...draft, [x.id]: choice })}
+                      onClick={() => {
+                        setDraft({ ...draft, [x.id]: choice });
+                        setMissing(missing.filter((m) => m !== x.id));
+                      }}
                     >
                       {choice}
                     </Button>
@@ -232,7 +249,7 @@ export function GoalCoach({
                 }}
                 // Enter makes a new line; Ctrl or Cmd+Enter sends (#337).
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     e.currentTarget.form?.requestSubmit();
                   }
@@ -240,7 +257,11 @@ export function GoalCoach({
               />
               {missing.includes(x.id) && (
                 <span id={`${id}-${x.id}-need`} className="text-warn-ink">
-                  {x.choices.length ? "Pick one, or answer in your words." : "Answer this one too."}
+                  {x.choices.length
+                    ? "Pick one, or answer in your words."
+                    : missing.length > 1
+                      ? "Answer this one too."
+                      : "Answer this one."}
                 </span>
               )}
             </fieldset>
