@@ -36,6 +36,7 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { dayStrip, healthSummary, LEVEL_LABEL, type StripDay } from "./healthLayout.js";
+import { SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { longDay } from "./Today.js";
@@ -236,6 +237,11 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       );
   }, [group, milestone]);
   useEffect(load, [load]);
+  // Rules changed in Settings (#258): shown with the new ones when you come back.
+  useEffect(() => {
+    window.addEventListener(SETTINGS_CHANGED, load);
+    return () => window.removeEventListener(SETTINGS_CHANGED, load);
+  }, [load]);
 
   const h = health.kind === "ok" ? health.value : null;
 
@@ -746,7 +752,7 @@ function Rules({
           <SettingsLink
             group={group}
             section="health"
-            className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground no-underline hover:bg-muted [&_svg]:size-4"
+            className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground no-underline hover:bg-muted [&_svg]:size-4"
           >
             <Settings aria-hidden="true" />
             Change in Settings

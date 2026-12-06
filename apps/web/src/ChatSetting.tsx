@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { send } from "./api.js";
+import { useReportDirty } from "./SettingsFields.js";
 
 /** For leads: the chat's incoming webhook (a secret: anyone with it can post). */
 export function ChatSetting({
@@ -16,6 +17,7 @@ export function ChatSetting({
 }) {
   const id = useId();
   const [url, setUrl] = useState(current ?? "");
+  useReportDirty(url.trim() !== (current ?? ""));
   const [status, setStatus] = useState("");
   const save = async (value: string | null) => {
     setStatus("");

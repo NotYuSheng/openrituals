@@ -435,6 +435,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
                 type="number"
                 min={10}
                 max={200}
+                step="any"
                 aria-describedby={hint}
                 value={draft.limitPct}
                 onChange={(e) => set({ limitPct: e.target.value })}
@@ -451,7 +452,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
                 type="number"
                 min={0.5}
                 max={30}
-                step={0.5}
+                step="any"
                 aria-describedby={hint}
                 value={draft.spikeCap}
                 onChange={(e) => set({ spikeCap: e.target.value })}
@@ -785,7 +786,7 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
           type="number"
           min={whole ? 1 : 0.1}
           max={whole ? 100 : 10}
-          step={whole ? 1 : 0.1}
+          step={whole ? 1 : "any"}
           required
           className="max-w-40"
           aria-describedby={h}

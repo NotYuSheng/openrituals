@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
+import { SETTINGS_CHANGED } from "./nav.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { Field } from "./ui.js";
 
@@ -379,10 +380,17 @@ export function holidaySummary(calendars: readonly Pick<HolidayCalendar, "name" 
 export function HolidaySummary({ group }: { group: string }) {
   const [calendars, setCalendars] = useState<HolidayCalendar[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Calendars changed in Settings (#258): loaded again.
+  const [stamp, setStamp] = useState(0);
+  useEffect(() => {
+    const changed = () => setStamp((n) => n + 1);
+    window.addEventListener(SETTINGS_CHANGED, changed);
+    return () => window.removeEventListener(SETTINGS_CHANGED, changed);
+  }, []);
   useEffect(() => {
     let live = true;
     // Another team: nothing of the last one's list may show.
-    setCalendars(null);
+    if (!stamp) setCalendars(null);
     setFailed(false);
     fetchParsed(`/api/v1/availability/holiday-calendars?group=${encodeURIComponent(group)}`, (v) =>
       HolidayCalendarsResponseSchema.parse(v),
@@ -392,7 +400,7 @@ export function HolidaySummary({ group }: { group: string }) {
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, stamp]);
   return (
     <p className="mt-4 rounded-xl border border-border bg-card px-4 py-2 text-sm text-ink-2 [&_a]:text-primary [&_a]:underline">
       <strong className="font-semibold">Public holidays:</strong>{" "}

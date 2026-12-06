@@ -16,6 +16,7 @@ import { ChatSetting } from "./ChatSetting.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
 import { LlmConnectionCard } from "./LlmConnection.js";
+import { pageOf, setLeaveGuard, settingsChanged } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { CARD, DirtyContext, type SectionProps } from "./SettingsFields.js";
@@ -39,43 +40,85 @@ import { TimeOffTypesCard } from "./TimeOffTypes.js";
 
 const LEAVE = "You have unsaved changes in this section. Leave without saving them?";
 
-/** The section in the address, following back and forward. */
-function useSection(): [SettingsSection, (s: SettingsSection) => void] {
-  const [section, setSection] = useState(() => settingsSectionOf(window.location.search));
-  useEffect(() => {
-    const on = () => setSection(settingsSectionOf(window.location.search));
-    window.addEventListener("popstate", on);
-    return () => window.removeEventListener("popstate", on);
-  }, []);
-  const go = useCallback((s: SettingsSection) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("section", s);
-    window.history.pushState(null, "", url);
-    setSection(s);
-  }, []);
-  return [section, go];
-}
-
 /**
  * Settings (#258): a menu of sections (a select on a phone), each edited in place with its own
  * Save. Leads edit; everyone else sees the same, read-only. Leaving with unsaved changes asks.
  */
-export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
+export function SettingsPage({
+  group,
+  meta,
+  active,
+}: {
+  group: string;
+  meta: Meta;
+  /** On screen: the app keeps pages mounted, so the leave guard runs only while it is. */
+  active: boolean;
+}) {
   const id = useId();
-  const [section, go] = useSection();
+  const [section, setSection] = useState(() => settingsSectionOf(window.location.search));
   const [settings, setSettings] = useState<{ value: TeamSettings; editable: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped on each save, so the section starts again from what was stored.
   const [version, setVersion] = useState(0);
+  // The parts with unsaved changes (a section's form, the chat webhook).
+  const dirtyParts = useRef(new Set<string>());
   const [dirty, setDirty] = useState(false);
-  const dirtyRef = useRef(false);
   // "Saved." for the section, kept on the page: the section itself starts again after a save.
   const [notice, setNotice] = useState("");
-  const report = useCallback((d: boolean) => {
-    dirtyRef.current = d;
-    setDirty(d);
+  const report = useCallback((key: string, d: boolean) => {
+    if (d) dirtyParts.current.add(key);
+    else dirtyParts.current.delete(key);
+    setDirty(dirtyParts.current.size > 0);
     if (d) setNotice("");
   }, []);
+  // Leaving without saving: the drafts go, and the section starts again from what's stored.
+  const discard = useCallback(() => {
+    dirtyParts.current.clear();
+    setDirty(false);
+    setVersion((v) => v + 1);
+  }, []);
+  /** Asks before unsaved changes are lost; true to go on (they're dropped). */
+  const confirmLeave = useCallback(() => {
+    if (dirtyParts.current.size === 0) return true;
+    if (!window.confirm(LEAVE)) return false;
+    discard();
+    return true;
+  }, [discard]);
+  // The address Settings is showing: where to go back to when someone presses Back but
+  // chooses to stay. Changed only here (not on render), so it's still the old one when Back
+  // is heard, whatever order the app's listeners run in.
+  const here = useRef(window.location.href);
+  const sectionRef = useRef<SettingsSection>(section);
+  const go = useCallback((s: SettingsSection) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", s);
+    window.history.pushState(null, "", url);
+    here.current = url.href;
+    setSection(s);
+  }, []);
+  // Back and forward: follow the address while it's Settings. Leaving the section shown with
+  // unsaved changes asks; staying puts the address back and tells the app to follow it again.
+  useEffect(() => {
+    const pop = () => {
+      const onSettings = pageOf(window.location.pathname, window.location.search) === "settings";
+      const next = settingsSectionOf(window.location.search);
+      const shown = settingsSectionOf(new URL(here.current).search);
+      if (dirtyParts.current.size > 0 && (!onSettings || next !== shown)) {
+        if (!window.confirm(LEAVE)) {
+          window.history.pushState(null, "", here.current);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          return;
+        }
+        discard();
+      }
+      if (onSettings) {
+        here.current = window.location.href;
+        setSection(next);
+      }
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, [discard]);
   const seq = useRef(0);
 
   const load = useCallback(() => {
@@ -92,30 +135,39 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
   }, [group]);
   useEffect(load, [load]);
 
-  // Unsaved changes: a reload or closing the tab asks, and so does a link elsewhere in the app.
+  sectionRef.current = section;
+  // Opened again from elsewhere (a link to a section, say): that's the address shown now.
   useEffect(() => {
-    if (!dirty) return;
+    if (!active) return;
+    here.current = window.location.href;
+    setSection(settingsSectionOf(window.location.search));
+  }, [active]);
+
+  // Unsaved changes, while Settings is on screen: a reload or closing the tab asks, and so do a
+  // link elsewhere in the app, Back and Forward, and switching team (through `mayLeave`).
+  useEffect(() => {
+    if (!dirty || !active) return;
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
     const click = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]");
       if (!a || a.closest("[data-settings-section]") || e.defaultPrevented) return;
-      if (!window.confirm(LEAVE)) {
+      if (!confirmLeave()) {
         e.preventDefault();
         e.stopImmediatePropagation();
       }
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", click, true);
+    setLeaveGuard(confirmLeave);
     return () => {
       window.removeEventListener("beforeunload", unload);
       document.removeEventListener("click", click, true);
+      setLeaveGuard(null);
     };
-  }, [dirty]);
+  }, [dirty, active, confirmLeave]);
 
   const choose = (next: SettingsSection) => {
-    if (next === section) return;
-    if (dirtyRef.current && !window.confirm(LEAVE)) return;
-    report(false);
+    if (next === section || !confirmLeave()) return;
     setNotice("");
     go(next);
     document.getElementById(`${id}-h`)?.focus();
@@ -129,12 +181,15 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
         editable: settings.editable,
         onSaved: (value) => {
           setSettings({ value, editable: settings.editable });
+          // Only if that section is still the one shown: a save that lands after someone moved
+          // on mustn't start the new section again (and lose what they're typing there).
+          if (sectionRef.current !== section) return;
           setVersion((v) => v + 1);
           setNotice(`Saved ${info.name.toLowerCase()}.`);
         },
       }
     : null;
-  const needsSettings = !["about", "you", "time-off"].includes(section);
+  const needsSettings = !["about", "time-off"].includes(section);
 
   return (
     <section aria-labelledby="settings-h" className="flex flex-col gap-4 pt-2">
@@ -251,11 +306,11 @@ export function SettingsPage({ group, meta }: { group: string; meta: Meta }) {
               {section === "time-off" && group && (
                 <TimeOffAndHolidays group={group} lead={settings?.editable ?? false} />
               )}
-              {section === "you" && group && settings && (
+              {section === "you" && group && (
                 <YourStandups
                   group={group}
-                  teamDays={settings.value.standup.days}
-                  lead={settings.editable}
+                  teamDays={settings?.value.standup.days ?? null}
+                  lead={settings?.editable ?? false}
                 />
               )}
               {section === "about" && <About group={group} meta={meta} />}
@@ -286,9 +341,10 @@ function TeamChat({ group }: { group: string }) {
     <ChatSetting
       group={group}
       current={integrations.chat.url}
-      onSaved={(url) =>
-        setIntegrations({ ...integrations, chat: { configured: Boolean(url), url } })
-      }
+      onSaved={(url) => {
+        setIntegrations({ ...integrations, chat: { configured: Boolean(url), url } });
+        settingsChanged();
+      }}
     />
   );
 }
@@ -297,7 +353,7 @@ function TimeOffAndHolidays({ group, lead }: { group: string; lead: boolean }) {
   return (
     <>
       <TimeOffTypesCard group={group} />
-      <HolidayCalendars group={group} lead={lead} onChange={() => undefined} />
+      <HolidayCalendars group={group} lead={lead} onChange={settingsChanged} />
     </>
   );
 }
@@ -309,7 +365,8 @@ function YourStandups({
   lead,
 }: {
   group: string;
-  teamDays: readonly boolean[];
+  /** The team's standup days; null until team settings load (reminders don't need them). */
+  teamDays: readonly boolean[] | null;
   lead: boolean;
 }) {
   const [feed, setFeed] = useState<StandupFeed | null>(null);
@@ -330,14 +387,17 @@ function YourStandups({
           {error}
         </p>
       )}
-      {feed && (
+      {feed && teamDays && (
         <StandupDaysSetting
           key={`${group}:${feed.me.gitlabUserId}`}
           group={group}
           feed={feed}
           teamDays={teamDays}
           lead={lead}
-          onSaved={load}
+          onSaved={() => {
+            load();
+            settingsChanged(); // Today follows your days
+          }}
         />
       )}
     </div>

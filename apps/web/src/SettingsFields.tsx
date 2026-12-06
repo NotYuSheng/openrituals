@@ -5,20 +5,35 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { send } from "./api.js";
-import { openPage, pageHref } from "./nav.js";
+import { openPage, pageHref, settingsChanged } from "./nav.js";
 import { changed, type SettingsSection } from "./settingsLayout.js";
 
 /** A native select, the kit's height and look. */
 export const SELECT = "h-11 rounded-md border border-input bg-card px-2 text-sm";
 export const CARD = "flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:p-5";
 
-/** Tells the page a section has unsaved changes, so leaving it asks first (#258). */
-export const DirtyContext = createContext<(dirty: boolean) => void>(() => undefined);
+/**
+ * Tells the page that a part of it (a section's form, the chat webhook) has unsaved changes, so
+ * leaving asks first (#258). Keyed, so one part saving doesn't hide another's changes.
+ */
+export const DirtyContext = createContext<(key: string, dirty: boolean) => void>(() => undefined);
+
+/** Reports `dirty` for one part of the page while it's shown. */
+export function useReportDirty(dirty: boolean) {
+  const key = useId();
+  const report = useContext(DirtyContext);
+  useEffect(() => {
+    report(key, dirty);
+    return () => report(key, false);
+  }, [key, dirty, report]);
+}
 
 /** Saves part of the team's settings; the API merges it into what's stored. */
 export async function patchSettings(group: string, body: unknown): Promise<TeamSettings> {
   const v = await send("PATCH", `/api/v1/team-settings?group=${encodeURIComponent(group)}`, body);
-  return TeamSettingsSchema.parse((v as { settings: unknown }).settings);
+  const saved = TeamSettingsSchema.parse((v as { settings: unknown }).settings);
+  settingsChanged(); // Health, Today and the rest show the new rules
+  return saved;
 }
 
 /** What a team section gets from the page. */
@@ -41,11 +56,7 @@ export function useDraft<T>(saved: T): {
 } {
   const [draft, setDraft] = useState(saved);
   const dirty = changed(draft, saved);
-  const report = useContext(DirtyContext);
-  useEffect(() => {
-    report(dirty);
-    return () => report(false);
-  }, [dirty, report]);
+  useReportDirty(dirty);
   return {
     draft,
     set: (change) => setDraft((d) => ({ ...d, ...change })),

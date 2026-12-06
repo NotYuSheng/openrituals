@@ -124,10 +124,6 @@ export function entryView(
 /** The Calendar page: the team for the people chips, then the month. */
 export function CalendarPage({ group, myId = null }: { group: string; myId?: number | null }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
-  /** Whether you can change the team's holidays; null until known. */
-  const [lead, setLead] = useState<boolean | null>(null);
-  /** Bumped when holiday calendars change, so the month shows them. */
-  const [holidaysChanged, setHolidaysChanged] = useState(0);
   useEffect(() => {
     let live = true;
     const today = localToday();
@@ -137,20 +133,13 @@ export function CalendarPage({ group, myId = null }: { group: string; myId?: num
     )
       .then((v) => live && setPeople(v.people))
       .catch(() => undefined); // the filter is a help; the calendar works without it
-    // Leads (as on every page): from team settings, which say whether you can change them.
-    setLead(null);
-    fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
-      Boolean((v as { editable?: boolean }).editable),
-    )
-      .then((e) => live && setLead(e))
-      .catch(() => live && setLead(false)); // the list still shows; changes need a lead
     return () => {
       live = false;
     };
   }, [group]);
   return (
     <>
-      <CalendarView group={group} people={people} refresh={holidaysChanged} myId={myId} />
+      <CalendarView group={group} people={people} myId={myId} />
       {/* Holidays count in capacity (#141); they're managed in Settings (#258). */}
       <HolidaySummary group={group} />
     </>

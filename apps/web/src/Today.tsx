@@ -53,7 +53,7 @@ import { GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
-import { openPage, type Page, pageHref, pageOf } from "./nav.js";
+import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
@@ -316,10 +316,24 @@ export function TodayPage({
     if (group) loadFeed();
   }, [group, loadFeed]);
 
+  // Bumped when settings are saved (#258): the context (the team's standup days, deadline…)
+  // and the feed (your days) are loaded again, keeping what's shown meanwhile.
+  const [settingsStamp, setSettingsStamp] = useState(0);
+  useEffect(() => {
+    const changed = () => setSettingsStamp((n) => n + 1);
+    window.addEventListener(SETTINGS_CHANGED, changed);
+    return () => window.removeEventListener(SETTINGS_CHANGED, changed);
+  }, []);
+  const contextGroup = useRef(group);
+  useEffect(() => {
+    if (settingsStamp) loadFeed();
+  }, [settingsStamp, loadFeed]);
   useEffect(() => {
     if (!group) return;
     const n = ++seq.current;
-    setContext(null);
+    // Another team: nothing of the last one's may show. The same team again: keep it meanwhile.
+    if (contextGroup.current !== group || !settingsStamp) setContext(null);
+    contextGroup.current = group;
     setError(null);
     // What the form needs: the sprint, your tickets in it, what the tickets say, and who is
     // working today. Each part is optional; the form works without it.
@@ -385,7 +399,7 @@ export function TodayPage({
         }
       }
     })();
-  }, [group, today, myId]);
+  }, [group, today, myId, settingsStamp]);
 
   const day = viewing && viewing < today ? viewing : today;
   const oldest = feed?.days[0] ?? today;

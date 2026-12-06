@@ -644,7 +644,7 @@ independently.
 
 Each team sets its standups (#133, Settings → Standups): which weekdays (Mon–Fri by
 default), the usual time and the team's time zone (optional), async or a meeting, and whether
-standups may be added as ticket comments. Anyone can set their own standup days on Today, or
+standups may be added as ticket comments. Anyone can set their own standup days in Settings → Your standups, or
 none (a stakeholder, or a lead who facilitates); a lead can set anyone's. A day that isn't
 someone's standup day is "off" in the record (never missed), gets no reminder, and Today says so
 (posting still works). The record shows the days someone works; days without a standup show
