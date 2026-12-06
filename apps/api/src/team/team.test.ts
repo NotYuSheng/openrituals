@@ -4446,8 +4446,10 @@ describe("ritual assistance (#145)", () => {
     const { llm, sent } = fake(
       '{"estimates":[{"ref":"my-team/core#11","days":2.3,"reason":"A parser change plus tests"},{"ref":"my-team/core#99","days":1}]}',
     );
-    const { as, backlog, gl, app } = await setup({ llm });
+    const { as, backlog, gl, app, planning } = await setup({ llm });
     await on(as, { planning: true });
+    // core#1, finished in the sprint with time logged: the calibration.
+    planning.closed = [1];
     // One backlog issue to refine, with no estimate (#339).
     backlog.push({
       ...backlog[0],
@@ -4474,6 +4476,16 @@ describe("ritual assistance (#145)", () => {
     expect(body.skipped).toEqual(["my-team/core#42"]);
     expect(sent[0]).toContain("my-team/core#11 Ticket 11");
     expect(sent[0]).toContain("Why: retries lose rows.");
+    // How long finished work really took, read from the sprint (review: its { sprint } answer).
+    expect(sent[0]).toMatch(/my-team\/core#1 .*estimated 2 d, took 0\.5 d/);
+    // Finer than GitLab keeps (quarter hours) is refused, not quietly rounded.
+    expect(
+      (
+        await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+          estimates: [{ ref: "my-team/core#11", days: 0.3 }],
+        })
+      ).status,
+    ).toBe(400);
     // Nothing written yet; a lead sets the kept ones, each checked to be in refinement.
     expect(gl.state.estimates).toEqual([]);
     const set = await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {

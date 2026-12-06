@@ -244,7 +244,16 @@ export const EstimatesInputSchema = z
       .array(
         z.object({
           ref: z.string().min(1).max(300),
-          days: z.number().min(0.125).max(60).meta({ description: "In days of 8 hours" }),
+          days: z
+            .number()
+            .min(0.125)
+            .max(60)
+            // GitLab keeps quarter hours: anything finer would be changed when written.
+            .refine(
+              (d) => Number.isInteger(Math.round(d * 32 * 1e6) / 1e6),
+              "In quarter hours (0.03125 days)",
+            )
+            .meta({ description: "In days of 8 hours, to the quarter hour" }),
         }),
       )
       .min(1)

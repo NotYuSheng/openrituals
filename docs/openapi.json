@@ -5633,7 +5633,7 @@
                   "type": "number",
                   "minimum": 0.125,
                   "maximum": 60,
-                  "description": "In days of 8 hours"
+                  "description": "In days of 8 hours, to the quarter hour"
                 }
               },
               "required": [

@@ -716,16 +716,19 @@ export function registerAssistRoutes(
         );
       }
       // Calibration: this sprint's finished tickets, with the time spent on them.
+      // The route answers { sprint, sync }.
       const sprint = (await internal(c, `/api/v1/sprint?${g}`)) as {
-        items?: {
-          ref: string;
-          title: string;
-          state: string;
-          timeEstimate: number;
-          timeSpent: number;
-        }[];
+        sprint?: {
+          items?: {
+            ref: string;
+            title: string;
+            state: string;
+            timeEstimate: number;
+            timeSpent: number;
+          }[];
+        };
       } | null;
-      const done = (sprint?.items ?? [])
+      const done = (sprint?.sprint?.items ?? [])
         .filter((i) => i.state === "closed" && i.timeSpent > 0)
         .slice(0, 15);
       const hide = includeNames ? (t: string) => t : aliasNames(people).hide;
@@ -785,7 +788,9 @@ export function registerAssistRoutes(
           "The model gave no usable estimates; try again",
         );
       }
-      return c.json({ estimates, skipped, sent }, 200);
+      // Asked about but not estimated by the model: said too.
+      const missed = tickets.map((t) => t.ref).filter((ref) => !seen.has(ref));
+      return c.json({ estimates, skipped: [...skipped, ...missed], sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

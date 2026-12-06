@@ -7,6 +7,7 @@ import {
   type DraftSource,
   type DraftStatus,
   DraftsResponseSchema,
+  EstimatesInputSchema,
   NewSprintSchema,
   scopesCanWrite,
   type TeamSettings,
@@ -644,13 +645,18 @@ export function registerDraftRoutes(
     const body = (await res.json().catch(() => null)) as {
       error?: string;
       message?: string;
-      results?: { ok: boolean }[];
+      results?: { ok: boolean; ref?: string; error?: string | null }[];
     } | null;
     if (res.ok) {
       const results = body?.results;
       if (!results) return { outcome: "sent", result: "Done in GitLab" };
       const ok = results.filter((r) => r.ok).length;
-      const said = `${ok} of ${results.length} done in GitLab`;
+      // Which failed and why, not only how many (#341).
+      const failed = results
+        .filter((r) => !r.ok)
+        .map((r) => (r.ref ? `${r.ref}${r.error ? ` (${r.error})` : ""}` : (r.error ?? "")))
+        .filter(Boolean);
+      const said = `${ok} of ${results.length} done in GitLab${failed.length ? `; not done: ${failed.join(", ")}` : ""}`;
       // Nothing went through: not "sent", whatever the status code.
       return { outcome: ok === 0 && results.length > 0 ? "failed" : "sent", result: said };
     }
@@ -1004,18 +1010,16 @@ export async function describeWrite(
   }
   if (path.endsWith("/sessions/refinement/estimates")) {
     // Checked again by the route when it's approved: each ticket in refinement, no estimate yet.
-    const list = Array.isArray(body.estimates) ? body.estimates : [];
-    const rows = list.flatMap((e) => {
-      const x = e as { ref?: unknown; days?: unknown };
-      return typeof x.ref === "string" && typeof x.days === "number"
-        ? [`${x.ref}: ${x.days} d`]
-        : [];
-    });
-    if (!milestone || !rows.length) return null;
+    // One the route would refuse isn't drafted: it says why at once.
+    const parsed = EstimatesInputSchema.safeParse(body);
+    if (!milestone || !parsed.success) return null;
+    const { estimates } = parsed.data;
+    const refs = estimates.map((e) => e.ref).sort();
     return {
       kind,
-      title: `Set ${rows.length} estimate${rows.length === 1 ? "" : "s"} from refinement`,
-      preview: rows.join("\n"),
+      // The sprint and the tickets: a corrected batch replaces its own, never another's.
+      title: excerpt(`Estimates (${milestoneLabel(milestone)}): ${refs.join(", ")}`, 300),
+      preview: estimates.map((e) => `${e.ref}: ${e.days} d`).join("\n"),
     };
   }
   if (path.endsWith("/sessions/feedback")) {
