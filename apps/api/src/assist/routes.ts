@@ -261,7 +261,13 @@ export function describeSprint(
       ? `Product goal (what the product is working towards): ${context.productGoal}`
       : "Product goal: not set.",
     ...(context.lastSprint ? [context.lastSprint] : []),
-    ...(context.answers?.length ? ["The lead said:", ...context.answers.map((a) => `- ${a}`)] : []),
+    // Each answer indented under its bullet, so a line in it can't pass for a section (#319).
+    ...(context.answers?.length
+      ? [
+          "The lead said:",
+          ...context.answers.map((a) => `- ${a.trim().replace(/\s*\n\s*/g, "\n  ")}`),
+        ]
+      : []),
     `Sprint: ${p.milestone.title} (${p.milestone.startDate ?? "?"} to ${p.milestone.dueDate ?? "?"}), ${p.workingDays ?? "?"} working days.`,
     goal ? `Current goal: ${goal}` : "No goal yet.",
     "Tickets:",

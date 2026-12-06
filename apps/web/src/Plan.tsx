@@ -139,6 +139,10 @@ export function PlanView({ group }: { group: string }) {
   const [goal, setGoal] = useState("");
   const assist = useAssist(group);
   const [items, setItems] = useState<PlanItemInput[]>([]);
+  // The ticket last taken out, with where it was, to put back as it was (#319).
+  const [removed, setRemoved] = useState<{ item: PlanItemInput; index: number } | null>(null);
+  const [overBacklog, setOverBacklog] = useState(false);
+  const undoRef = useRef<HTMLButtonElement>(null);
   const [lead, setLead] = useState(false);
   // A failure to list milestones replaces the view; a failure to load one plan doesn't.
   const [error, setError] = useState<string | null>(null);
@@ -294,21 +298,34 @@ export function PlanView({ group }: { group: string }) {
 
   const update = (ref: string, patch: Partial<PlanItemInput>) =>
     setItems(items.map((i) => (i.ref === ref ? { ...i, ...patch } : i)));
-  const toggle = (t: PlanTicket, on: boolean) =>
-    setItems(
-      on
-        ? [
-            ...items,
-            {
-              ref: t.ref,
-              assignees: t.assignees.map((a) => a.username),
-              startDate: t.startDate,
-              dueDate: t.dueDate,
-              dropFirst: false,
-            },
-          ]
-        : items.filter((i) => i.ref !== t.ref),
-    );
+  /** Takes a ticket out of the plan by its ref (#319), keeping it to undo; found or not. */
+  const takeOut = (ref: string) => {
+    const index = items.findIndex((i) => i.ref === ref);
+    const item = items[index];
+    if (!item) return;
+    setItems(items.filter((i) => i.ref !== ref));
+    setRemoved({ item, index });
+    // Focus somewhere that stays: the undo (#319).
+    requestAnimationFrame(() => undoRef.current?.focus());
+  };
+  const undoTakeOut = () => {
+    if (!removed) return;
+    const next = items.filter((i) => i.ref !== removed.item.ref);
+    next.splice(Math.min(removed.index, next.length), 0, removed.item);
+    setItems(next);
+    setRemoved(null);
+  };
+  /**
+   * A drop on someone's column (#319): a ticket shared by several moves only from the column it
+   * was dragged from, and nothing changes if they already have it.
+   */
+  const dropOn = (data: string, username: string | null) => {
+    const [ref = "", from = ""] = data.split("\n");
+    const item = items.find((i) => i.ref === ref);
+    if (!item) return assign(ref, username);
+    const next = droppedAssignees(item.assignees, from, username);
+    if (next) update(ref, { assignees: next });
+  };
   /** Plans a ticket for someone (or nobody), adding it to the plan if needed. */
   const assign = (ref: string, username: string | null) => {
     const assignees = username ? [username] : [];
@@ -474,20 +491,49 @@ export function PlanView({ group }: { group: string }) {
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
             <section
-              className="rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold"
+              className={cn(
+                "rounded-xl border border-border bg-card p-3 [&_h4]:mb-2 [&_h4]:font-bold",
+                overBacklog && "border-dashed border-primary ring-2 ring-primary/40",
+              )}
               aria-labelledby="plan-ready-h"
-              // A planned ticket dragged back here leaves the plan (#319).
-              onDragOver={(e) => lead && e.preventDefault()}
+              // A planned ticket dragged back here leaves the plan (#319), with an undo.
+              onDragOver={(e) => {
+                if (!lead) return;
+                e.preventDefault();
+                setOverBacklog(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                  setOverBacklog(false);
+              }}
               onDrop={(e) => {
                 e.preventDefault();
-                const t = tickets.get(e.dataTransfer.getData("text/plain"));
-                if (lead && t && planned.has(t.ref)) toggle(t, false);
+                setOverBacklog(false);
+                const [ref = ""] = e.dataTransfer.getData("text/plain").split("\n");
+                if (lead && planned.has(ref)) takeOut(ref);
               }}
             >
               <h4 id="plan-ready-h">
                 Ready{" "}
                 <span className="text-sm text-muted-foreground">marked ready in refinement</span>
               </h4>
+              {overBacklog && (
+                <p className="mb-2 text-sm font-semibold text-primary">Drop here to take it out</p>
+              )}
+              {removed && (
+                <p aria-live="polite" className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                  Took {removed.item.ref} out of the plan.
+                  <Button
+                    ref={undoRef}
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={undoTakeOut}
+                  >
+                    Undo
+                  </Button>
+                </p>
+              )}
               {data.backlogTruncated && (
                 <p className="text-sm text-muted-foreground">
                   The backlog has more open tickets than are listed; planned ones always show.
@@ -583,8 +629,8 @@ export function PlanView({ group }: { group: string }) {
                     onDragOver={(e) => lead && e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
-                      const ref = e.dataTransfer.getData("text/plain");
-                      if (lead && ref) assign(ref, person?.username ?? null);
+                      const data = e.dataTransfer.getData("text/plain");
+                      if (lead && data) dropOn(data, person?.username ?? null);
                     }}
                   >
                     <div className="flex items-center gap-2.5">
@@ -594,7 +640,8 @@ export function PlanView({ group }: { group: string }) {
                         size={36}
                       />
                       <div>
-                        <strong>
+                        {/* Where focus goes after the menu moves a ticket here (#319). */}
+                        <strong id={colHeadId(person?.username ?? null)} tabIndex={-1}>
                           {person ? person.name : "Not assigned to anyone in the team"}
                         </strong>
                         {person && (
@@ -636,8 +683,14 @@ export function PlanView({ group }: { group: string }) {
                             people={people}
                             lead={lead}
                             onChange={(patch) => update(item.ref, patch)}
-                            onAssign={(u) => assign(item.ref, u)}
-                            onRemove={() => t && toggle(t, false)}
+                            from={person?.username ?? ""}
+                            onAssign={(u) => {
+                              assign(item.ref, u);
+                              requestAnimationFrame(() =>
+                                document.getElementById(colHeadId(u))?.focus(),
+                              );
+                            }}
+                            onRemove={() => takeOut(item.ref)}
                           />
                         );
                       })}
@@ -881,6 +934,26 @@ function Check({ ok, text }: { ok: boolean; text: string }) {
   );
 }
 
+/**
+ * A planned ticket's assignees once dropped on someone's column (#319), or null for no change.
+ * A ticket shared by several moves only the share of the column it was dragged from; dropping
+ * it where it already is changes nothing. Dropped on nobody's column, a shared ticket stays.
+ */
+export function droppedAssignees(
+  assignees: readonly string[],
+  from: string,
+  to: string | null,
+): string[] | null {
+  if (to !== null && assignees.includes(to)) return null;
+  if (assignees.length <= 1) return to ? [to] : [];
+  if (to === null) return null;
+  const rest = assignees.filter((u) => u !== from);
+  return [...rest, to];
+}
+
+/** The id of a person's column name, to move focus to (#319). */
+const colHeadId = (username: string | null) => `plan-col-${username ?? "nobody"}`;
+
 /** A backlog ticket: drag it onto a person, or pick one from its menu. */
 function BacklogCard({
   t,
@@ -980,6 +1053,7 @@ function PlannedCard({
   onChange,
   onAssign,
   onRemove,
+  from,
 }: {
   item: PlanItemInput;
   ticket: PlanTicket | undefined;
@@ -992,9 +1066,15 @@ function PlannedCard({
   onChange: (patch: Partial<PlanItemInput>) => void;
   onAssign: (username: string | null) => void;
   onRemove: () => void;
+  /** The column it's shown in, so dragging a shared ticket moves only this person's share. */
+  from: string;
 }) {
   const id = useId();
   const undated = !item.startDate || !item.dueDate;
+  // Not draggable while the pointer is over a field inside, so dates can be clicked into and
+  // selected (#319; Firefox won't otherwise).
+  const [grab, setGrab] = useState(true);
+  const outside = item.assignees.some((u) => !people.some((p) => p.username === u));
   return (
     <li
       className={cn(
@@ -1002,8 +1082,10 @@ function PlannedCard({
         undated ? "border-[1.5px] border-dashed border-warn bg-warn-soft" : "border border-input",
         lead && "cursor-grab",
       )}
-      draggable={lead}
-      onDragStart={(e) => e.dataTransfer.setData("text/plain", item.ref)}
+      draggable={lead && grab}
+      // Decided before the press, as browsers need: over a field, it's for typing.
+      onPointerOver={(e) => setGrab(!(e.target as HTMLElement).closest("input, select, textarea"))}
+      onDragStart={(e) => e.dataTransfer.setData("text/plain", `${item.ref}\n${from}`)}
     >
       <div className="flex items-center justify-between gap-2 text-[13px]">
         <strong>{item.ref}</strong>
@@ -1064,9 +1146,9 @@ function PlannedCard({
       ) : (
         <span>{ticket?.title}</span>
       )}
-      {item.assignees.length > 1 && (
+      {(item.assignees.length > 1 || outside) && (
         <span className="text-[13px] text-muted-foreground">
-          With{" "}
+          {item.assignees.length > 1 ? "With" : "Assigned to"}{" "}
           {item.assignees
             .map((u) => people.find((p) => p.username === u)?.name ?? `${u} (outside the group)`)
             .join(" and ")}
@@ -1076,6 +1158,11 @@ function PlannedCard({
         {item.dropFirst && (
           <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-white">
             Drop first
+          </span>
+        )}
+        {!item.dropFirst && suggestDropFirst && lead && (
+          <span className="rounded-full border border-dashed border-foreground px-2 py-0.5 text-xs font-semibold">
+            Suggested: drop first
           </span>
         )}
         {undated && (
