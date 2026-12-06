@@ -1,4 +1,4 @@
-import type { RetroColumn, RetroPhase } from "@openrituals/shared";
+import type { RetroColumn, RetroPhase, RetroVoting } from "@openrituals/shared";
 import type { Sql } from "postgres";
 
 export interface RetroRow {
@@ -14,6 +14,8 @@ export interface RetroRow {
   /** The timer's length in seconds (#281). */
   timerTotal: number | null;
   hideAuthors: boolean;
+  /** Dot votes or deciding each card (#345), fixed when the retro opens. */
+  voting: RetroVoting;
   version: number;
   createdAt: string;
 }
@@ -63,6 +65,7 @@ export interface RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
     hideAuthors?: boolean,
+    voting?: RetroVoting,
   ): Promise<RetroRow>;
   get(id: string): Promise<RetroRow | null>;
   list(groupId: number): Promise<RetroRow[]>;
@@ -136,6 +139,7 @@ interface RetroDbRow {
   timer_paused_left: number | null;
   timer_total: number | null;
   hide_authors: boolean;
+  voting: RetroVoting;
   version: number;
   created_at: Date;
 }
@@ -151,12 +155,13 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
   timerPausedLeft: r.timer_paused_left,
   timerTotal: r.timer_total,
   hideAuthors: r.hide_authors,
+  voting: r.voting,
   version: r.version,
   createdAt: r.created_at.toISOString(),
 });
 
 const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
-  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, version, created_at`;
+  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, voting, version, created_at`;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
@@ -166,12 +171,13 @@ export class PgRetroStore implements RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     by: number,
     hideAuthors = false,
+    voting: RetroVoting = "dots",
   ) {
     const [row] = await this.sql<RetroDbRow[]>`
       insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by,
-        hide_authors)
+        hide_authors, voting)
       values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by},
-        ${hideAuthors})
+        ${hideAuthors}, ${voting})
       on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
         milestone_due = excluded.milestone_due
       returning ${this.sql.unsafe(RETRO)}`;
@@ -440,6 +446,7 @@ export class MemoryRetroStore implements RetroStore {
     milestone: { id: string; title: string; dueDate: string | null },
     _by = 0,
     hideAuthors = false,
+    voting: RetroVoting = "dots",
   ) {
     const found = [...this.#retros.values()].find(
       (r) => r.groupId === groupId && r.milestoneId === milestone.id,
@@ -456,6 +463,7 @@ export class MemoryRetroStore implements RetroStore {
       timerPausedLeft: null,
       timerTotal: null,
       hideAuthors,
+      voting,
       version: 1,
       // Strictly increasing, so "previous" is well defined even within one millisecond.
       createdAt: new Date(Date.UTC(2026, 0, 1) + ++this.#clock * 1000).toISOString(),

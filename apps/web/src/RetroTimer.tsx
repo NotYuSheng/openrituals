@@ -1,10 +1,4 @@
-import {
-  PHASE_GUIDE,
-  PHASE_NAMES,
-  type Retro,
-  type RetroPhase,
-  timerLeft,
-} from "@openrituals/shared";
+import { phaseGuide, phaseName, type Retro, type RetroPhase, timerLeft } from "@openrituals/shared";
 import { Pause, Play, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -33,7 +27,7 @@ export function RetroTimer({
   now,
   onChange,
 }: {
-  retro: Pick<Retro, "timerEndsAt" | "timerPausedLeft" | "timerTotal">;
+  retro: Pick<Retro, "timerEndsAt" | "timerPausedLeft" | "timerTotal" | "voting">;
   /** The step it timeboxes (#289), for its suggested length. */
   phase: RetroPhase;
   lead: boolean;
@@ -44,7 +38,7 @@ export function RetroTimer({
 }) {
   const id = useId();
   // Starts at the step's suggested length (#289), and follows the step.
-  const suggested = PHASE_GUIDE[phase].minutes;
+  const suggested = phaseGuide(phase, retro.voting).minutes;
   const [minutes, setMinutes] = useState(suggested ?? 5);
   useEffect(() => {
     if (suggested !== null) setMinutes(suggested);
@@ -119,8 +113,8 @@ export function RetroTimer({
               Timebox this step
             </label>
             <span className="text-xs text-muted-foreground">
-              A shared countdown everyone sees, so {PHASE_NAMES[phase]} doesn't run over. Suggested:{" "}
-              {suggested} minutes.
+              A shared countdown everyone sees, so {phaseName(phase, retro.voting)} doesn't run
+              over. Suggested: {suggested} minutes.
             </span>
           </div>
           <input

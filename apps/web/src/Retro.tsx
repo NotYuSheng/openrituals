@@ -5,7 +5,7 @@ import {
   factCard,
   type Milestone,
   MilestonesResponseSchema,
-  PHASE_NAMES,
+  phaseName,
   RETRO_COLUMNS,
   type Retro,
   type RetroCard,
@@ -129,7 +129,7 @@ export function RetroSection({ group }: { group: string }) {
             <select value={open ?? ""} onChange={(e) => setOpen(e.target.value)}>
               {retros.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.milestone.title} · {PHASE_NAMES[r.phase]}
+                  {r.milestone.title} · {phaseName(r.phase, r.voting)}
                 </option>
               ))}
             </select>

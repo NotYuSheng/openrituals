@@ -5620,6 +5620,45 @@ describe("retro API", () => {
     await phase(as, id, "actions");
     expect((await decide("jordan", second, "agree")).status).toBe(200);
     expect((await get(as, "sam", id)).cards.every((c) => c.decision === "agree")).toBe(true);
+    // No dot votes in a deciding retro (review).
+    await phase(as, id, "vote");
+    const vote = await as("sam").send("PUT", `/api/v1/retros/${id}/cards/${first}/votes?${G}`, {
+      votes: 1,
+    });
+    expect(vote.status).toBe(400);
+    // Grouping a decided card clears its decision, so ungrouping doesn't bring it back.
+    await as("jordan").send("PATCH", `/api/v1/retros/${id}/cards/${second}?${G}`, {
+      groupedUnder: first,
+    });
+    await as("jordan").send("PATCH", `/api/v1/retros/${id}/cards/${second}?${G}`, {
+      groupedUnder: null,
+    });
+    const back = (await get(as, "sam", id)).cards.find((c) => c.id === second);
+    expect(back?.decision).toBeNull();
+    // The mode stays with the retro when the setting changes.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { retroVoting: "dots" },
+    });
+    expect((await get(as, "sam", id)).retro.voting).toBe("decide");
+  });
+
+  it("keeps decisions out of a dot-voting retro (#345)", async () => {
+    const { as } = await setup();
+    const { retro } = await open(as);
+    expect(retro.voting).toBe("dots");
+    await phase(as, retro.id, "write");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
+      column: "change",
+      text: "x",
+    });
+    await phase(as, retro.id, "vote");
+    const [card] = (await get(as, "sam", retro.id)).cards;
+    const r = await as("jordan").send(
+      "PATCH",
+      `/api/v1/retros/${retro.id}/cards/${card?.id}?${G}`,
+      { decision: "agree" },
+    );
+    expect(r.status).toBe(400);
   });
 
   it("runs the phases: anonymous cards hidden while writing, three votes, totals after", async () => {
