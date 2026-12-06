@@ -77,3 +77,15 @@ describe("card placeholders (#291)", () => {
     expect(CARD_PLACEHOLDER.try).toContain("new to try");
   });
 });
+
+describe("cardMarkdown (#343)", () => {
+  it("bolds the What / So what / Now what labels, and leaves the rest as written", async () => {
+    const { cardMarkdown } = await import("./Retro.js");
+    expect(cardMarkdown("What: reviews waited\nSo what: it slipped\nnow what: book time")).toBe(
+      "**What:** reviews waited\n**So what:** it slipped\n**now what:** book time",
+    );
+    // Already bold, or mid-line: as written.
+    expect(cardMarkdown("**What:** x")).toBe("**What:** x");
+    expect(cardMarkdown("I asked what: why")).toBe("I asked what: why");
+  });
+});

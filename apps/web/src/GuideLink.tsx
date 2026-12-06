@@ -7,6 +7,8 @@ import { createContext, useContext } from "react";
  */
 export const DOCS_URL = "https://notyusheng.github.io/openrituals/";
 export const DocsUrlContext = createContext<string>(DOCS_URL);
+/** GitLab's address people open (#343), from /api/v1/meta: for links where no ticket gives it. */
+export const GitLabUrlContext = createContext<string | null>(null);
 
 const GUIDES = {
   standup: { page: "standup.html", name: "a standup" },

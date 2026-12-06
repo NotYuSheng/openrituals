@@ -20,18 +20,29 @@ import {
   withoutEmptyParts,
 } from "@openrituals/shared";
 import { Plus, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
-import { GuideLink } from "./GuideLink.js";
+import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
+import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
 import { RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
+import { refContext } from "./StandupRefs.js";
 
 export { clockText } from "./RetroTimer.js";
 
@@ -221,62 +232,67 @@ function Board({ group, id }: { group: string; id: string }) {
   const go = (phase: RetroPhase) => act("PATCH", "", { phase });
 
   return (
-    <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
-      {/* The steps in order (#289); a lead moves by pressing one. */}
-      <RetroSteps phase={s.retro.phase} lead={s.lead} busy={busy} onGo={go} />
-      <StepGuide phase={s.retro.phase} />
-      {/* Outside the toolbar, so its round icon buttons keep their own look. */}
-      <RetroTimer
-        retro={s.retro}
-        phase={s.retro.phase}
-        lead={s.lead}
-        busy={busy}
-        now={now}
-        onChange={(body) => act("PATCH", "", body)}
-      />
-      <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
-        {s.lead && (
-          <span className="flex flex-wrap gap-2">
-            <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm [&_input]:size-5">
-              <input
-                type="checkbox"
-                checked={s.retro.hideAuthors}
-                disabled={busy}
-                onChange={(e) => {
-                  const hide = e.target.checked;
-                  if (
-                    !hide &&
-                    !window.confirm(
-                      "Show authors? Everyone will see names on cards written from now on. Cards written while authors were hidden stay anonymous.",
+    <RetroGroup.Provider value={group}>
+      <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
+        {/* The steps in order (#289); a lead moves by pressing one. */}
+        <RetroSteps phase={s.retro.phase} lead={s.lead} busy={busy} onGo={go} />
+        <StepGuide phase={s.retro.phase} />
+        {/* Outside the toolbar, so its round icon buttons keep their own look. */}
+        <RetroTimer
+          retro={s.retro}
+          phase={s.retro.phase}
+          lead={s.lead}
+          busy={busy}
+          now={now}
+          onChange={(body) => act("PATCH", "", body)}
+        />
+        <div className="flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+          {s.lead && (
+            <span className="flex flex-wrap gap-2">
+              <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm [&_input]:size-5">
+                <input
+                  type="checkbox"
+                  checked={s.retro.hideAuthors}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const hide = e.target.checked;
+                    if (
+                      !hide &&
+                      !window.confirm(
+                        "Show authors? Everyone will see names on cards written from now on. Cards written while authors were hidden stay anonymous.",
+                      )
                     )
-                  )
-                    return;
-                  void act("PATCH", "", { hideAuthors: hide });
-                }}
-              />
-              Hide authors
-            </label>
-          </span>
+                      return;
+                    void act("PATCH", "", { hideAuthors: hide });
+                  }}
+                />
+                Hide authors
+              </label>
+            </span>
+          )}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!s.retro.hideAuthors && (
+          <p
+            className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground"
+            role="status"
+          >
+            Authors are shown: cards written while they're shown carry their author's name.
+            {s.cards.some((c) => !c.mine && !c.hidden && !c.author && !c.fact) &&
+              " Cards written while authors were hidden stay anonymous."}
+          </p>
+        )}
+
+        {s.retro.phase === "last_actions" && <LastActions s={s} />}
+        {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
+        {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
+          <Columns s={s} act={act} busy={busy} />
+        )}
+        {(s.retro.phase === "actions" || s.retro.phase === "done") && (
+          <Actions s={s} group={group} act={act} busy={busy} />
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
-      {!s.retro.hideAuthors && (
-        <p className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground" role="status">
-          Authors are shown: cards written while they're shown carry their author's name.
-          {s.cards.some((c) => !c.mine && !c.hidden && !c.author && !c.fact) &&
-            " Cards written while authors were hidden stay anonymous."}
-        </p>
-      )}
-
-      {s.retro.phase === "last_actions" && <LastActions s={s} />}
-      {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
-      {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
-        <Columns s={s} act={act} busy={busy} />
-      )}
-      {(s.retro.phase === "actions" || s.retro.phase === "done") && (
-        <Actions s={s} group={group} act={act} busy={busy} />
-      )}
-    </div>
+    </RetroGroup.Provider>
   );
 }
 
@@ -536,23 +552,25 @@ function NewCard({
         <label htmlFor={id} className="sr-only">
           New {COLUMN_NAMES[column]} card
         </label>
-        <textarea
-          id={id}
-          ref={box}
-          // Room for the three-line placeholder and a three-line card (#291), kept while typing:
-          // a firm minimum (taller where three columns sit side by side and lines wrap), and
-          // the box grows past it with its text where the browser can.
-          rows={4}
-          maxLength={500}
-          placeholder={CARD_PLACEHOLDER[column]}
-          className="field-sizing-content !min-h-24 placeholder:text-muted-foreground min-[640px]:max-[767px]:!min-h-32"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            // A suggestion is for the words it was made from.
-            startOver();
-          }}
-        />
+        <CardWriter value={text} label={`New ${COLUMN_NAMES[column]} card`}>
+          <textarea
+            id={id}
+            ref={box}
+            // Room for the three-line placeholder and a three-line card (#291), kept while typing:
+            // a firm minimum (taller where three columns sit side by side and lines wrap), and
+            // the box grows past it with its text where the browser can.
+            rows={4}
+            maxLength={500}
+            placeholder={CARD_PLACEHOLDER[column]}
+            className="field-sizing-content !min-h-24 placeholder:text-muted-foreground min-[640px]:max-[767px]:!min-h-32"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              // A suggestion is for the words it was made from.
+              startOver();
+            }}
+          />
+        </CardWriter>
         {canRefine && (
           <IconAction
             icon={Sparkles}
@@ -577,7 +595,7 @@ function NewCard({
           className="flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-2.5 text-sm"
         >
           <p className="font-semibold">Suggested (not added until you add it)</p>
-          <p className="whitespace-pre-line">{refined.text}</p>
+          <CardText text={refined.text} />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -623,18 +641,20 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
           <label className="sr-only" htmlFor={`edit-${card.id}`}>
             Edit card
           </label>
-          <textarea
-            id={`edit-${card.id}`}
-            rows={text.includes("\n") ? 4 : 2}
-            maxLength={500}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+          <CardWriter value={text} label="Edit card">
+            <textarea
+              id={`edit-${card.id}`}
+              rows={text.includes("\n") ? 4 : 2}
+              maxLength={500}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </CardWriter>
           <button type="submit">Save</button>
         </form>
       ) : (
         <>
-          <span className="whitespace-pre-line">{card.text}</span>
+          <CardText text={card.text} />
           {card.fact && (
             <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
               fact
@@ -677,7 +697,7 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
-                  <span className="whitespace-pre-line">{head.text}</span>
+                  <CardText text={head.text} />
                   {head.fact && (
                     <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
                       fact
@@ -689,8 +709,8 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
                   {children.length > 0 && (
                     <ul className="mt-1.5 list-disc pl-4 text-[13px] text-muted-foreground">
                       {children.map((c) => (
-                        <li key={c.id} className="whitespace-pre-line">
-                          {c.text}
+                        <li key={c.id}>
+                          <CardText text={c.text} />
                           {c.author && (
                             <span className="mt-1 block text-xs text-muted-foreground">
                               {c.author}
@@ -1076,5 +1096,56 @@ function FactRow({
         </ul>
       )}
     </li>
+  );
+}
+
+/** The team, for the cards' Markdown links (#343). */
+const RetroGroup = createContext("");
+
+/**
+ * A card's text as Markdown (#343): bold, lists, links, #tickets and @people, line breaks kept.
+ * The What / So what / Now what labels show bold whether or not they were written so.
+ */
+export function cardMarkdown(text: string): string {
+  return text.replace(
+    /^(\s*)(What|So what|Now what):/gim,
+    (_m, pad: string, label: string) => `${pad}**${label}:**`,
+  );
+}
+
+function CardText({ text }: { text: string }) {
+  const group = useContext(RetroGroup);
+  const gitlabUrl = useContext(GitLabUrlContext);
+  return (
+    <Markdown
+      text={cardMarkdown(text)}
+      ctx={{ ...refContext({ choices: [], projects: [], groupPath: group }, []), gitlabUrl }}
+      className="gap-1"
+    />
+  );
+}
+
+/** Write and Preview over a card's box (#343), as for standups. */
+function CardWriter({
+  value,
+  label,
+  children,
+}: {
+  value: string;
+  label: string;
+  children: ReactNode;
+}) {
+  const group = useContext(RetroGroup);
+  const gitlabUrl = useContext(GitLabUrlContext);
+  return (
+    <div className="min-w-0 flex-1">
+      <WritePreview
+        value={cardMarkdown(value)}
+        label={label}
+        ctx={{ ...refContext({ choices: [], projects: [], groupPath: group }, []), gitlabUrl }}
+      >
+        {children}
+      </WritePreview>
+    </div>
   );
 }
