@@ -19,8 +19,10 @@ import {
   placeOf,
   ReadyInputSchema,
   type ReadySettings,
+  RefineEditInputSchema,
   type Refinement,
   RefinementSchema,
+  RefineNewInputSchema,
   RefineNoteInputSchema,
   type RefineTicket,
   RefineTicketSchema,
@@ -55,6 +57,7 @@ import { settingsOf } from "./health.js";
 import { ownMilestone, sortLabelsOf } from "./planning.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+import { groupProjects } from "./standup.js";
 import { SessionStartedError } from "./store.js";
 
 const knownZone = (zone: string) => {
@@ -263,6 +266,51 @@ const refineNoteRoute = createRoute({
   },
 });
 
+const refineEditRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/sessions/refinement/issue",
+  tags: ["rituals"],
+  summary:
+    "Change an issue in refinement (#349): its title, description, estimate, priority, assignee or due date, as you; anyone in the team, with the api scope",
+  description:
+    "Only the fields given change. The priority replaces the issue's other priority labels. GitLab's own permissions apply.",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: RefineEditInputSchema } } },
+  },
+  responses: {
+    202: drafted,
+    200: json(RefineTicketSchema, "The issue, as it is now"),
+    ...errors,
+  },
+});
+
+const refineNewRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/refinement/issues",
+  tags: ["rituals"],
+  summary:
+    "Create an issue to refine (#349), in one of the group's projects, as you; anyone in the team, with the api scope",
+  description:
+    "It goes in the backlog (the team's backlog label) or in the next sprint's milestone, so refinement lists it.",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: RefineNewInputSchema } } },
+  },
+  responses: {
+    202: drafted,
+    200: json(
+      RefineTicketSchema.extend({
+        warning: z.string().nullable().meta({
+          description: "Created, but something after it didn't take (the estimate)",
+        }),
+      }),
+      "The new issue",
+    ),
+    ...errors,
+  },
+});
+
 class Refusal extends Error {
   constructor(
     readonly status: 400 | 403 | 404,
@@ -443,11 +491,13 @@ export function registerSessionRoutes(
     milestone: string,
     write = false,
     kind: "gitlab_issue" | "gitlab_change" | "ticket_comment" = "gitlab_change",
+    /** Refinement is the whole team's work before the session (#349): any member then. */
+    leadOnly = true,
   ) {
     const d = ready();
     if (!d) return null;
     const { team, me } = await d.availability.directory.team(session, group, { fresh: true });
-    if (!me.lead) {
+    if (leadOnly && !me.lead) {
       throw new Refusal(
         403,
         "forbidden",
@@ -667,6 +717,12 @@ export function registerSessionRoutes(
       if (plan?.items.length) {
         proposed = plan.items.map((i) => i.ref);
         order = "plan";
+        // Then the milestone's open issues the plan doesn't hold yet, such as one created in
+        // refinement (#349), so they're refined too.
+        const { data } = await d.sprints.sprint(session, team.group.path, next.id);
+        for (const i of data.items) {
+          if (i.state === "open" && !proposed.includes(i.ref)) proposed.push(i.ref);
+        }
       } else {
         const { data } = await d.sprints.sprint(session, team.group.path, next.id);
         proposed = data.items.filter((i) => i.state === "open").map((i) => i.ref);
@@ -722,10 +778,11 @@ export function registerSessionRoutes(
     state?: string;
     description?: string | null;
     labels?: string[];
-    assignees?: { username: string; name: string; avatar_url?: string | null }[];
+    assignees?: { id?: number; username: string; name: string; avatar_url?: string | null }[];
     time_stats?: { time_estimate?: number; total_time_spent?: number };
     issue_type?: string;
     milestone?: { id: number } | null;
+    due_date?: string | null;
   };
 
   /** A ticket as GitLab has it now, or null when it can't be read. */
@@ -765,7 +822,10 @@ export function registerSessionRoutes(
       })),
       labels,
       description: (g.description ?? "").slice(0, 4000),
+      descriptionCut: (g.description ?? "").length > 4000,
       estimate,
+      priority: labels.find((l) => isPriorityLabel(ready, l)) ?? null,
+      dueDate: g.due_date ?? null,
       proposed,
       flagged,
       inBacklog,
@@ -835,9 +895,42 @@ export function registerSessionRoutes(
       truncated,
       backlogNote,
       readyLabel: ready.labels[0] ?? "ready",
+      // What editing and creating offer (#349); each read on its own, none blocks the list.
+      ...(await refineChoices(session, team, ready)),
+      people: team.members.map((p) => ({ username: p.username, name: p.name })),
+      backlogLabel: sortLabelsOf(settings)?.backlog ?? null,
       lead: me.lead,
       canWrite: canWrite(session),
     };
+  }
+
+  /** The group's priority labels and projects, for editing and creating in refinement (#349). */
+  async function refineChoices(session: Session, team: Team, ready: ReadySettings) {
+    const gitlab = deps.gitlab;
+    if (!gitlab) return { priorities: [], projects: [] };
+    const [priorities, projects] = await Promise.all([
+      (async () => {
+        // Page by page, as many groups have more than 100 labels (review); a few pages at most.
+        const names: string[] = [];
+        for (let page = 1; page <= 5; page++) {
+          const list = z
+            .array(z.object({ name: z.string() }))
+            .parse(
+              await gitlab.json(
+                session,
+                `/api/v4/groups/${team.group.id}/labels?include_ancestor_groups=true&per_page=100&page=${page}`,
+              ),
+            );
+          names.push(...list.map((l) => l.name));
+          if (list.length < 100) break;
+        }
+        return [...new Set(names)]
+          .filter((l) => isPriorityLabel(ready, l))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      })().catch(() => [] as string[]),
+      groupProjects(gitlab, session, team.group.id).catch(() => [] as string[]),
+    ]);
+    return { priorities, projects };
   }
 
   app.openapi(refinementRoute, async (c) => {
@@ -862,7 +955,7 @@ export function registerSessionRoutes(
     ref: string,
     kind: "gitlab_change" | "ticket_comment",
   ) {
-    const ctx = await asLead(session, q.group, q.milestone, true, kind);
+    const ctx = await asLead(session, q.group, q.milestone, true, kind, false);
     if (!ctx || !deps.gitlab) return null;
     // Only what refinement shows: the capped proposed ones, the flagged, and the backlog's.
     const { refs, proposed, flagged, sortLabels, readyLabels } = await refineRefs(
@@ -1023,6 +1116,251 @@ export function registerSessionRoutes(
               toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
           ),
         ),
+        200,
+      );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  /** Sets an issue's estimate in days (#349): 0 takes it off. */
+  async function setEstimate(
+    session: Session,
+    gitlab: GitLabClient,
+    t: { project: string; kind: string; iid: number },
+    days: number,
+  ) {
+    const base = `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`;
+    // GitLab takes a duration; in hours, so half days are exact.
+    const hours = Math.round(days * HOURS_PER_DAY * 4) / 4;
+    const res = await gitlab.fetch(
+      session,
+      hours > 0
+        ? `${base}/time_estimate?duration=${encodeURIComponent(`${hours}h`)}`
+        : `${base}/reset_time_estimate`,
+      { method: "POST" },
+    );
+    return res.ok;
+  }
+
+  app.openapi(refineEditRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const ctx = await refineWrite(session, q, body.ref, "gitlab_change");
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, gitlab, t } = ctx;
+      const readySettings = (await settingsOf(d.availability, team)).session.ready;
+      const now = await readIssue(session, body.ref);
+      if (!now) throw new Refusal(404, "not_found", `${body.ref} can't be read`);
+      const put: Record<string, unknown> = {};
+      if (body.title !== undefined) put.title = body.title;
+      if (body.description !== undefined) put.description = body.description;
+      if (body.dueDate !== undefined) {
+        if (t.kind !== "issues") {
+          throw new Refusal(400, "invalid_request", "A merge request has no due date");
+        }
+        put.due_date = body.dueDate ?? "";
+      }
+      if (body.assignee !== undefined) {
+        // The form shows the first assignee: that one is replaced, any others stay.
+        const others = (now.assignees ?? [])
+          .slice(1)
+          .map((a) => a.id)
+          .filter((id): id is number => typeof id === "number");
+        if (body.assignee === null) put.assignee_ids = others;
+        else {
+          const who = team.members.find((p) => p.username === body.assignee);
+          if (!who) {
+            throw new Refusal(400, "invalid_request", `${body.assignee} isn't in the team`);
+          }
+          put.assignee_ids = [who.gitlabUserId, ...others.filter((id) => id !== who.gitlabUserId)];
+        }
+      }
+      if (body.priority !== undefined) {
+        if (body.priority !== null && !isPriorityLabel(readySettings, body.priority)) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `${body.priority} isn't one of the team's priority labels`,
+          );
+        }
+        // One priority: the issue's others come off.
+        const on = now.labels ?? [];
+        const off = on.filter((l) => isPriorityLabel(readySettings, l) && l !== body.priority);
+        if (off.length) put.remove_labels = off.join(",");
+        if (body.priority && !on.includes(body.priority)) put.add_labels = body.priority;
+      }
+      if (Object.keys(put).length) {
+        const res = await gitlab.fetch(
+          session,
+          `/api/v4/projects/${t.project}/${t.kind}/${t.iid}`,
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(put),
+          },
+        );
+        if (!res.ok) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `GitLab didn't take the change (${res.status})`,
+          );
+        }
+      }
+      if (
+        body.estimateDays !== undefined &&
+        !(await setEstimate(session, gitlab, t, body.estimateDays))
+      ) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          Object.keys(put).length
+            ? "Saved the rest, but GitLab didn't take the estimate"
+            : "GitLab didn't take the estimate",
+        );
+      }
+      c.set("auditGroup", team.group.path);
+      c.set(
+        "auditDetail",
+        `refinement edit of ${body.ref}: ${[...Object.keys(put), ...(body.estimateDays !== undefined ? ["estimate"] : [])].join(", ")}`,
+      );
+      const after = (await readIssue(session, body.ref)) ?? now;
+      return c.json(
+        refineTicket(
+          body.ref,
+          after,
+          ctx.proposed,
+          ctx.flagged,
+          readySettings,
+          Boolean(
+            ctx.sortLabels &&
+              !ctx.proposed &&
+              !ctx.flagged &&
+              toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+          ),
+        ),
+        200,
+      );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(refineNewRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready() || !deps.gitlab) return c.json(unauthenticated, 401);
+    const gitlab = deps.gitlab;
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const ctx = await asLead(session, q.group, q.milestone, true, "gitlab_issue", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, m } = ctx;
+      const settings = await settingsOf(d.availability, team);
+      const readySettings = settings.session.ready;
+      // Only in the group's own projects (or its subgroups'), as the person sees them; read
+      // directly, so a group with many projects isn't cut short (review).
+      const found = await gitlab
+        .json<{ path_with_namespace?: string }>(
+          session,
+          `/api/v4/projects/${encodeURIComponent(body.project)}`,
+        )
+        .catch(() => null);
+      const project = found?.path_with_namespace;
+      if (!project || !project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${body.project} isn't a project in ${team.group.path}`,
+        );
+      }
+      const labels: string[] = [];
+      if (body.priority) {
+        if (!isPriorityLabel(readySettings, body.priority)) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `${body.priority} isn't one of the team's priority labels`,
+          );
+        }
+        labels.push(body.priority);
+      }
+      let milestoneId: number | null = null;
+      const sort = sortLabelsOf(settings);
+      if (body.place === "backlog") {
+        if (!sort?.backlog) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            "The team has no backlog label yet (Settings → Planning); put it in the next sprint",
+          );
+        }
+        labels.push(sort.backlog);
+      } else {
+        const next = await nextSprint(d, session, team, m);
+        if (!next) {
+          throw new Refusal(400, "invalid_request", "There's no next sprint yet to put it in");
+        }
+        milestoneId = Number(next.id.slice(next.id.lastIndexOf("/") + 1));
+      }
+      const res = await gitlab.fetch(
+        session,
+        `/api/v4/projects/${encodeURIComponent(project)}/issues`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            title: body.title,
+            description: body.description,
+            ...(labels.length && { labels: labels.join(",") }),
+            ...(milestoneId !== null && { milestone_id: milestoneId }),
+          }),
+        },
+      );
+      if (!res.ok) {
+        throw new Refusal(400, "invalid_request", `GitLab didn't create the issue (${res.status})`);
+      }
+      // GitLab has it now: nothing after this may read as "not created", or a retry would make
+      // it twice. The estimate is set if it can be; the issue is answered either way.
+      c.set("auditGroup", team.group.path);
+      const made = (await res.json().catch(() => null)) as { iid?: number } | null;
+      if (typeof made?.iid !== "number") {
+        c.set("auditDetail", `refinement: new issue in ${project} (answer unreadable)`);
+        throw new Refusal(
+          400,
+          "created_unread",
+          "GitLab created the issue but its answer couldn't be read: look in GitLab before trying again",
+        );
+      }
+      const ref = `${project}#${made.iid}`;
+      c.set("auditDetail", `refinement: new issue ${ref}`);
+      const t = { project: encodeURIComponent(project), kind: "issues", iid: made.iid };
+      const estimated =
+        !body.estimateDays ||
+        (await setEstimate(session, gitlab, t, body.estimateDays).catch(() => false));
+      const g = (await readIssue(session, ref).catch(() => null)) ?? {
+        title: body.title,
+        description: body.description,
+        labels,
+      };
+      return c.json(
+        {
+          ...refineTicket(
+            ref,
+            g,
+            body.place === "next",
+            false,
+            readySettings,
+            body.place === "backlog",
+          ),
+          warning: estimated ? null : "GitLab didn't take the estimate; set it again",
+        },
         200,
       );
     } catch (err) {
@@ -1344,4 +1682,17 @@ function toRefine(labels: readonly string[], sort: SortLabels, ready: readonly s
   if (placeOf(labels, sort) !== "backlog") return false;
   const mine = new Set(labels.map((l) => l.toLowerCase()));
   return [sort.backlog, ...ready].some((l) => l && mine.has(l.toLowerCase()));
+}
+
+/**
+ * A label that is a priority, for changing one (#349): one of the team's priority labels, or it
+ * followed by a scope or a space ("priority::1", "Priority 2"). Stricter than readiness's prefix
+ * match, so changing a priority never takes off a label such as "Platform".
+ */
+function isPriorityLabel(ready: ReadySettings, label: string): boolean {
+  const l = label.toLowerCase();
+  return ready.priorityLabels.some((p) => {
+    const q = p.toLowerCase();
+    return l === q || l.startsWith(`${q}::`) || l.startsWith(`${q}:`) || l.startsWith(`${q} `);
+  });
 }

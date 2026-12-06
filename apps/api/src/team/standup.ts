@@ -313,7 +313,7 @@ const referencesRoute = createRoute({
 const MAX_PROJECTS = 100;
 
 /** Project paths in the group and its subgroups, as the person sees them. */
-async function groupProjects(gitlab: GitLabClient, session: Session, groupId: number) {
+export async function groupProjects(gitlab: GitLabClient, session: Session, groupId: number) {
   const list = await gitlab.json(
     session,
     `/api/v4/groups/${groupId}/projects?include_subgroups=true&simple=true&archived=false&per_page=${MAX_PROJECTS}`,

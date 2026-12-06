@@ -6,7 +6,7 @@ import {
   type RefineTicket,
   RefineTicketSchema,
 } from "@openrituals/shared";
-import { Check, Lightbulb, MessageSquarePlus, RefreshCw, X } from "lucide-react";
+import { Check, Lightbulb, MessageSquarePlus, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { EstimateSuggest } from "./EstimateSuggest.js";
+import { NewIssueForm, RefineEditForm } from "./RefineEdit.js";
 
 const CARD = "rounded-xl border border-border bg-card";
 
@@ -27,8 +28,9 @@ const CHECK_LABEL: Record<ReadyCheck, string> = {
 
 /**
  * Backlog refinement (#238): the tickets proposed for the next sprint, in the lead's order,
- * and those flagged in the review, each against what the team counts as ready. Leads mark
- * them ready (the team's Ready label) and add notes as comments on the ticket.
+ * and those flagged in the review, each against what the team counts as ready. It's the team's
+ * work before the session (#349): anyone in the team marks them ready (the team's Ready label),
+ * adds notes as comments, fixes what an issue lacks and creates the ones that don't exist yet.
  */
 export function RefinePanel({
   q,
@@ -48,6 +50,20 @@ export function RefinePanel({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [making, setMaking] = useState(false);
+  /** A ticket as GitLab has it after a change; a new one goes at the end. */
+  const put = (after: RefineTicket, said: string) => {
+    setR(
+      (r) =>
+        r && {
+          ...r,
+          tickets: r.tickets.some((x) => x.ref === after.ref)
+            ? r.tickets.map((x) => (x.ref === after.ref ? { ...after, hints: x.hints } : x))
+            : [...r.tickets, after],
+        },
+    );
+    setStatus(said);
+  };
   // Planning assistance (#341): estimates suggested for the tickets without one.
   const assist = useAssist(new URLSearchParams(q).get("group") ?? "");
 
@@ -158,13 +174,38 @@ export function RefinePanel({
               backlog when your team has a backlog label (Settings → Sprints).
             </p>
           )}
+          {!present && !making && (
+            <Button
+              variant="outline"
+              className="min-h-11 self-start"
+              disabled={!r.canWrite}
+              onClick={() => setMaking(true)}
+            >
+              <Plus aria-hidden="true" />
+              New issue
+            </Button>
+          )}
+          {!present && making && (
+            <NewIssueForm
+              r={r}
+              q={q}
+              onMade={(t, said) => {
+                put(t, said);
+                setMaking(false);
+              }}
+              onCancel={() => setMaking(false)}
+            />
+          )}
           <ul className="flex flex-col gap-2">
             {r.tickets.map((t) => (
               <RefineRow
                 key={t.ref}
                 t={t}
+                r={r}
+                q={q}
+                onSaved={put}
                 urlOf={(ref) => r.tickets.find((x) => x.ref === ref)?.webUrl ?? null}
-                lead={r.lead && !present}
+                lead={!present}
                 canWrite={r.canWrite}
                 busy={busy}
                 onMark={(ready) => void mark(t, ready)}
@@ -194,7 +235,7 @@ export function RefinePanel({
               onApplied={load}
             />
           )}
-          {r.lead && !present && !r.canWrite && (
+          {!present && !r.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}
           <p aria-live="polite" className="text-sm text-muted-foreground">
@@ -208,6 +249,9 @@ export function RefinePanel({
 
 function RefineRow({
   t,
+  r,
+  q,
+  onSaved,
   urlOf,
   lead,
   canWrite,
@@ -216,6 +260,9 @@ function RefineRow({
   onNote,
 }: {
   t: RefineTicket;
+  r: Refinement;
+  q: string;
+  onSaved: (t: RefineTicket, said: string) => void;
   /** Another listed ticket's address, to link it from a hint. */
   urlOf: (ref: string) => string | null;
   lead: boolean;
@@ -226,6 +273,7 @@ function RefineRow({
 }) {
   const id = useId();
   const [writing, setWriting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   return (
     <li className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-3">
@@ -349,7 +397,30 @@ function RefineRow({
             <MessageSquarePlus aria-hidden="true" />
             Add a note<span className="sr-only"> to {t.ref}</span>
           </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-11"
+            aria-expanded={editing}
+            disabled={!canWrite}
+            onClick={() => setEditing(!editing)}
+          >
+            <Pencil aria-hidden="true" />
+            Edit<span className="sr-only"> {t.ref}</span>
+          </Button>
         </div>
+      )}
+      {lead && editing && (
+        <RefineEditForm
+          t={t}
+          r={r}
+          q={q}
+          onSaved={(after, said) => {
+            onSaved(after, said);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
       )}
       {lead && writing && (
         <form

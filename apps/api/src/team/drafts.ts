@@ -9,6 +9,8 @@ import {
   DraftsResponseSchema,
   EstimatesInputSchema,
   NewSprintSchema,
+  RefineEditInputSchema,
+  RefineNewInputSchema,
   scopesCanWrite,
   type TeamSettings,
 } from "@openrituals/shared";
@@ -401,7 +403,7 @@ export function sourceOf(p: DraftPayload): DraftSource | null {
   const milestone = url.searchParams.get("milestone");
   if (url.pathname.endsWith("/plans/commit")) return { page: "planning", milestone, retro: null };
   if (
-    /\/sessions\/(apply|export|feedback|refinement\/ready|refinement\/note)$/.test(url.pathname)
+    /\/sessions\/(apply|export|feedback|refinement\/(ready|note|issue|issues))$/.test(url.pathname)
   ) {
     return { page: "session", milestone, retro: null };
   }
@@ -891,6 +893,9 @@ const GITLAB_WRITES: {
   { match: /^\/api\/v1\/sessions\/refinement\/note$/, kind: "ticket_comment" },
   // Estimates (#341) change the tickets.
   { match: /^\/api\/v1\/sessions\/refinement\/estimates$/, kind: "gitlab_change" },
+  // Refinement before the session (#349): editing changes a ticket; creating makes an issue.
+  { match: /^\/api\/v1\/sessions\/refinement\/issue$/, kind: "gitlab_change" },
+  { match: /^\/api\/v1\/sessions\/refinement\/issues$/, kind: "gitlab_issue" },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
@@ -906,6 +911,8 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/sessions/refinement/ready",
   "/api/v1/sessions/refinement/note",
   "/api/v1/sessions/refinement/estimates",
+  "/api/v1/sessions/refinement/issue",
+  "/api/v1/sessions/refinement/issues",
   "/api/v1/retros/:id/actions/:actionId/approve",
 ];
 
@@ -1020,6 +1027,54 @@ export async function describeWrite(
       // The sprint and the tickets: a corrected batch replaces its own, never another's.
       title: excerpt(`Estimates (${milestoneLabel(milestone)}): ${refs.join(", ")}`, 300),
       preview: estimates.map((e) => `${e.ref}: ${e.days} d`).join("\n"),
+    };
+  }
+  if (path.endsWith("/sessions/refinement/issue")) {
+    // Checked again by the route when it's approved: the ticket must be up for refinement.
+    const parsed = RefineEditInputSchema.safeParse(body);
+    if (!milestone || !parsed.success) return null;
+    const e = parsed.data;
+    const said = (v: string | null) => v ?? "none";
+    if (e.title !== undefined) lines.push(`Title: ${e.title}`);
+    if (e.estimateDays !== undefined) lines.push(`Estimate: ${e.estimateDays} d`);
+    if (e.priority !== undefined) lines.push(`Priority: ${said(e.priority)}`);
+    if (e.assignee !== undefined) lines.push(`Assignee: ${e.assignee ?? "nobody"}`);
+    if (e.dueDate !== undefined) lines.push(`Due: ${said(e.dueDate)}`);
+    if (e.description !== undefined) lines.push("", "Description:", e.description);
+    // The fields in the title: a corrected edit of the same fields replaces the older draft,
+    // and an edit of other fields doesn't (review).
+    const fields = (
+      [
+        ["title", e.title],
+        ["description", e.description],
+        ["estimate", e.estimateDays],
+        ["priority", e.priority],
+        ["assignee", e.assignee],
+        ["due date", e.dueDate],
+      ] as const
+    )
+      .filter(([, v]) => v !== undefined)
+      .map(([name]) => name);
+    return {
+      kind,
+      title: `Edit ${e.ref} from refinement: ${fields.join(", ")}`,
+      preview: lines.join("\n"),
+    };
+  }
+  if (path.endsWith("/sessions/refinement/issues")) {
+    const parsed = RefineNewInputSchema.safeParse(body);
+    if (!milestone || !parsed.success) return null;
+    const n = parsed.data;
+    return {
+      kind,
+      title: `Create an issue to refine in ${n.project}: ${excerpt(n.title)}`,
+      preview: [
+        n.place === "backlog" ? "In the backlog" : "In the next sprint",
+        ...(n.priority ? [`Priority: ${n.priority}`] : []),
+        ...(n.estimateDays ? [`Estimate: ${n.estimateDays} d`] : []),
+        "",
+        n.description,
+      ].join("\n"),
     };
   }
   if (path.endsWith("/sessions/feedback")) {
