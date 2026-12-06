@@ -231,7 +231,7 @@ the days before; from then on everyone counts, including someone who has never p
 
 **Team conversation** (#323). Messages to the whole team, outside anyone's standup, per sprint:
 `GET /api/v1/team-conversation` (`milestone` for one sprint), `POST …/messages` (Markdown up to
-5000 characters, `replyTo` to answer; one level, so an answer to an answer answers the first),
+10000 characters, `replyTo` to answer; one level, so an answer to an answer answers the first),
 `PATCH` and `DELETE …/messages/{id}` (yours; a lead can delete any, and answers stay), and
 `PUT …/messages/{id}/reactions` (the team's reaction emoji). @mentions get a `team_mention`
 notification and the author of the message answered a `team_reply`, each linking to the

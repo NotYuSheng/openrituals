@@ -29,7 +29,7 @@ const listRoute = createRoute({
     query: z.object({
       group: groupParam,
       milestone: z.string().min(1).max(200).optional().meta({
-        description: "A sprint's messages; without, every message",
+        description: "A sprint's messages, and those in no sprint; without, every message",
       }),
     }),
   },
@@ -208,7 +208,8 @@ export function registerConversationRoutes(
       const saved = await stored(
         availability.store.addTeamMessage(team.group.id, {
           author: me.gitlabUserId,
-          milestone: input.milestone ?? root?.milestone ?? null,
+          // An answer is in the sprint of what it answers; only a new message chooses.
+          milestone: root ? root.milestone : input.milestone,
           text: input.text,
           replyTo: root?.id ?? null,
         }),

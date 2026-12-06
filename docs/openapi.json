@@ -8059,7 +8059,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 5000
+            "maxLength": 10000
           },
           "createdAt": {
             "type": "string",
@@ -9192,7 +9192,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 5000,
+            "maxLength": 10000,
             "description": "Markdown; @username mentions notify"
           },
           "milestone": {
@@ -9225,7 +9225,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 5000
+            "maxLength": 10000
           }
         },
         "required": [
@@ -20079,10 +20079,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "description": "A sprint's messages; without, every message"
+              "description": "A sprint's messages, and those in no sprint; without, every message"
             },
             "required": false,
-            "description": "A sprint's messages; without, every message",
+            "description": "A sprint's messages, and those in no sprint; without, every message",
             "name": "milestone",
             "in": "query"
           }

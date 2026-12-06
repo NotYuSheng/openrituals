@@ -5,7 +5,7 @@ create table team_messages (
   group_id bigint not null,
   milestone_id text,
   author_id bigint not null,
-  text text not null check (length(text) between 1 and 5000),
+  text text not null check (length(text) between 1 and 10000),
   reply_to uuid references team_messages(id) on delete set null,
   created_at timestamptz not null default now(),
   edited_at timestamptz

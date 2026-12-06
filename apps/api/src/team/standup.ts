@@ -1260,22 +1260,36 @@ export function registerStandupRoutes(
           : [],
       );
       const messageId = (key: string) => stableId(`${team.group.id}:message:${key}`);
-      const rootOf = new Map<string, string>();
-      // An answer is in the sprint of what it answers, as a posted one is.
-      const sprintOf = new Map<string, string | null>();
+      // Whatever order they come in: each message's first in its thread, from the keys.
+      const byKey = new Map(body.messages.map((m) => [m.key, m]));
+      const rootKey = (key: string) => {
+        let k = key;
+        const seenKeys = new Set<string>();
+        for (;;) {
+          const up = byKey.get(k)?.replyTo;
+          if (!up || seenKeys.has(up) || !byKey.has(up)) return k;
+          seenKeys.add(k);
+          k = up;
+        }
+      };
+      // The firsts of threads before their answers, so what an answer answers is there.
+      const ordered = [...body.messages].sort(
+        (a, b) => Number(rootKey(a.key) !== a.key) - Number(rootKey(b.key) !== b.key),
+      );
       const messages: ImportedMessage[] = [];
-      for (const m of body.messages) {
+      const planned = new Set<string>();
+      for (const m of ordered) {
         const id = messageId(m.key);
         const author = who(m.author);
-        const parent = m.replyTo ? messageId(m.replyTo) : null;
-        const root = parent ? (rootOf.get(parent) ?? parent) : null;
-        rootOf.set(id, root ?? id);
-        const milestone = m.milestone ?? (root ? (sprintOf.get(root) ?? null) : null);
-        sprintOf.set(id, milestone);
+        const top = rootKey(m.key);
+        const root = top !== m.key ? byKey.get(top) : undefined;
         if (!author) {
           result.left++;
           continue;
         }
+        // An answer is in the sprint of what it answers, as a posted one is.
+        const milestone = root ? root.milestone : m.milestone;
+        const rootId = root ? messageId(root.key) : null;
         if (haveMessage.has(id)) continue;
         haveMessage.add(id);
         const reactions = m.reactions.flatMap((x) => {
@@ -1294,11 +1308,11 @@ export function registerStandupRoutes(
           milestone,
           text: m.text,
           // Kept only when what it answers is (or will be) there.
-          replyTo:
-            root && (haveMessage.has(root) || messages.some((x) => x.id === root)) ? root : null,
+          replyTo: rootId && (haveMessage.has(rootId) || planned.has(rootId)) ? rootId : null,
           createdAt: m.createdAt,
           reactions,
         });
+        planned.add(id);
       }
       // All or nothing: a failure partway leaves nothing half done.
       const written = body.dryRun

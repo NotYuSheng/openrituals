@@ -950,6 +950,9 @@ export const StandupImportItemSchema = z
   .meta({ id: "StandupImportItem" });
 export type StandupImportItem = z.infer<typeof StandupImportItemSchema>;
 
+/** Longest team conversation message (#323), in characters. */
+export const TEAM_MESSAGE_MAX = 10000;
+
 /** A team conversation message to import (#323), with what it answers and its reactions. */
 export const TeamMessageImportSchema = z
   .object({
@@ -957,7 +960,7 @@ export const TeamMessageImportSchema = z
       description: "Your own name for it, unique in the import: importing again adds nothing twice",
     }),
     author: importUser,
-    text: z.string().trim().min(1).max(5000),
+    text: z.string().trim().min(1).max(TEAM_MESSAGE_MAX),
     createdAt: z.iso.datetime({ offset: true }),
     milestone: z.string().min(1).max(200).nullable().default(null),
     replyTo: importKey.optional().meta({ description: "The `key` of the message it answers" }),
@@ -1040,9 +1043,6 @@ export const StandupImportResultSchema = z
 export type StandupImportResult = z.infer<typeof StandupImportResultSchema>;
 
 // ---------- Team conversation (#323) ----------
-
-/** Longest team message, in characters. */
-export const TEAM_MESSAGE_MAX = 5000;
 
 export const TeamMessageSchema = z
   .object({

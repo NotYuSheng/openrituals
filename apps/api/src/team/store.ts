@@ -417,7 +417,8 @@ export interface AvailabilityStore {
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
   /**
-   * A team's conversation (#323), oldest first: a sprint's messages, or those written from–to
+   * A team's conversation (#323), oldest first: a sprint's messages (and those in no sprint),
+   * or those written from–to
    * (inclusive dates, UTC), or all.
    */
   teamMessages(
@@ -1458,10 +1459,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
   ) {
     const by =
       which.milestone !== undefined && which.milestone !== null
-        ? this.sql`and m.milestone_id = ${which.milestone}`
+        ? // A sprint's, and those in no sprint (which belong to every one).
+          this.sql`and (m.milestone_id = ${which.milestone} or m.milestone_id is null)`
         : which.from && which.to
-          ? this
-              .sql`and m.created_at >= ${which.from}::date and m.created_at < ${which.to}::date + 1`
+          ? // Dates in UTC, whatever the database's time zone.
+            this
+              .sql`and (m.created_at at time zone 'UTC')::date between ${which.from}::date and ${which.to}::date`
           : this.sql``;
     const rows = await this.sql<TeamMessageRow[]>`
       select ${this.sql.unsafe(TEAM_MESSAGE_COLUMNS)} from team_messages m
@@ -2546,7 +2549,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         (m) =>
           m.groupId === groupId &&
           (which.milestone !== undefined && which.milestone !== null
-            ? m.milestone === which.milestone
+            ? m.milestone === which.milestone || m.milestone === null
             : which.from && which.to
               ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
               : true),
@@ -2582,7 +2585,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       milestone: m.milestone,
       text: m.text,
       replyTo,
-      createdAt: m.createdAt ?? new Date().toISOString(),
+      // In UTC, as Postgres keeps it, so dates and order agree.
+      createdAt: new Date(m.createdAt ?? Date.now()).toISOString(),
       editedAt: null,
     });
     return this.teamMessage(groupId, id);

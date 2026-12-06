@@ -3,7 +3,7 @@ import {
   TeamConversationSchema,
   type TeamMessage,
 } from "@openrituals/shared";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
@@ -49,21 +49,45 @@ export function TeamConversationPanel({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  // From a notification's link (?message=): shown and marked.
-  const [target] = useState(() => new URLSearchParams(window.location.search).get("message"));
+  // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
+  const [target, setTarget] = useState(() =>
+    new URLSearchParams(window.location.search).get("message"),
+  );
+  // The sprint shown: this one, or the linked message's.
+  const [shown, setShown] = useState<string | null>(milestone);
+  const scrolled = useRef(false);
   const load = useCallback(() => {
-    const q = new URLSearchParams({ group, ...(milestone && { milestone }) });
+    const q = new URLSearchParams({ group, ...(shown && { milestone: shown }) });
     fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
-      .then((v) => {
+      .then(async (v) => {
+        // A linked message from another sprint: show that sprint's conversation instead.
+        if (target && !scrolled.current && !v.messages.some((m) => m.id === target)) {
+          const all = await fetchParsed(
+            `/api/v1/team-conversation?${new URLSearchParams({ group })}`,
+            (x) => TeamConversationSchema.parse(x),
+          );
+          const found = all.messages.find((m) => m.id === target);
+          if (found?.milestone && found.milestone !== shown) {
+            setShown(found.milestone);
+            return;
+          }
+        }
         setData(v);
         setError(null);
       })
       .catch((err: Error) => setError(err.message));
-  }, [group, milestone]);
+  }, [group, shown, target]);
   useEffect(load, [load]);
+  // Scrolled to once, and the link's request cleared, so later changes don't jump back.
   useEffect(() => {
-    if (target && data)
-      document.getElementById(`msg-${target}`)?.scrollIntoView({ block: "center" });
+    if (!target || !data || scrolled.current) return;
+    const el = document.getElementById(`msg-${target}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    scrolled.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("message");
+    window.history.replaceState(window.history.state, "", url);
   }, [target, data]);
 
   const post = async (text: string, replyTo: string | null) => {
@@ -72,7 +96,7 @@ export function TeamConversationPanel({
     try {
       await send("POST", `/api/v1/team-conversation/messages?group=${encodeURIComponent(group)}`, {
         text,
-        milestone,
+        milestone: shown,
         replyTo,
       });
       load();
@@ -108,6 +132,22 @@ export function TeamConversationPanel({
       {error && (
         <p role="alert" className="text-warn-ink">
           Team conversation: {error}
+        </p>
+      )}
+      {shown !== milestone && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          Showing the sprint the linked message was written in.
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              setTarget(null);
+              setShown(milestone);
+            }}
+          >
+            Back to this sprint
+          </Button>
         </p>
       )}
       {data && top.length === 0 && (
@@ -150,7 +190,7 @@ export function TeamConversationPanel({
                         ctx={ctx}
                         refTeam={refTeam}
                         onChanged={load}
-                        onReply={(text) => post(text, m.id)}
+                        onReply={(text) => post(text, a.id)}
                       />
                     </li>
                   ))}
@@ -227,7 +267,11 @@ function Message({
   const mine = m.author === me;
   const base = `/api/v1/team-conversation/messages/${m.id}`;
   const q = `?group=${encodeURIComponent(group)}`;
+  // One request at a time: a double click doesn't post twice.
+  const [busy, setBusy] = useState(false);
   const act = async (f: () => Promise<unknown>) => {
+    if (busy) return false;
+    setBusy(true);
     setStatus("");
     try {
       await f();
@@ -236,6 +280,8 @@ function Message({
     } catch (err) {
       setStatus((err as Error).message);
       return false;
+    } finally {
+      setBusy(false);
     }
   };
   const name = author?.name ?? "Someone who's left";
@@ -278,7 +324,7 @@ function Message({
             maxLength={5000}
           />
           <div className="flex gap-2">
-            <Button type="submit" className="min-h-11" disabled={!text.trim()}>
+            <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
               Save
             </Button>
             <Button
@@ -295,10 +341,9 @@ function Message({
         <Markdown text={m.text} ctx={ctx} />
       )}
       <div className="flex flex-wrap items-center gap-1.5">
-        {reactions.map((emoji) => {
-          const by = m.reactions.find((r) => r.emoji === emoji)?.authors ?? [];
+        {/* Every reaction it has, the team's list or not (an import, an emoji since removed). */}
+        {m.reactions.map(({ emoji, authors: by }) => {
           const minePressed = by.includes(me);
-          if (!by.length && !minePressed) return null;
           return (
             <Button
               key={emoji}
@@ -380,7 +425,11 @@ function Message({
           className="flex flex-col gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (text.trim() && (await onReply(text.trim()))) setMode("read");
+            if (!text.trim() || busy) return;
+            setBusy(true);
+            const ok = await onReply(text.trim());
+            setBusy(false);
+            if (ok) setMode("read");
           }}
         >
           <label htmlFor={`${id}-reply`} className="text-sm font-semibold">
@@ -397,7 +446,7 @@ function Message({
             compact
           />
           <div className="flex gap-2">
-            <Button type="submit" className="min-h-11" disabled={!text.trim()}>
+            <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
               Reply
             </Button>
             <Button

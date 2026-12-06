@@ -1468,13 +1468,30 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.reactTeamMessage(G, id, 2, "👍", true)).toBe(true);
     expect((await store.teamMessage(G, id))?.reactions).toEqual([{ emoji: "👍", authors: [3, 2] }]);
     expect(await store.reactTeamMessage(G, id, 2, "👍", false)).toBe(true);
+    // A sprint's, and those in no sprint ("Old").
     expect((await store.teamMessages(G, { milestone: "m1" })).map((x) => x.text)).toEqual([
+      "Old",
       "Retros, @sam",
       "On it",
     ]);
     expect(
       (await store.teamMessages(G, { from: "2026-11-29", to: "2026-11-29" })).map((x) => x.text),
     ).toEqual(["Old"]);
+    // Dates in UTC, whatever the session's time zone: 01:00 in Singapore on the 30th is the 29th.
+    await store.addTeamMessage(G, {
+      author: 4,
+      milestone: null,
+      text: "Offset",
+      replyTo: null,
+      createdAt: "2026-11-30T01:00:00+08:00",
+    });
+    await sql.begin(async (tx) => {
+      await tx`set local time zone 'Asia/Singapore'`;
+      const local = new PgAvailabilityStore(tx as unknown as typeof sql);
+      expect(
+        (await local.teamMessages(G, { from: "2026-11-29", to: "2026-11-29" })).map((x) => x.text),
+      ).toEqual(["Old", "Offset"]);
+    });
     expect((await store.editTeamMessage(G, id, "Retros, @sam @alex"))?.editedAt).not.toBeNull();
     // Not another team's.
     expect(await store.teamMessage(G + 1, id)).toBeNull();

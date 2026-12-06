@@ -2461,6 +2461,56 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const imported = (await list(M)).filter((m) => m.text.startsWith("Mid") || m.text === "Thanks");
     expect(imported[0]?.reactions).toEqual([{ emoji: "👍", authors: [2] }]);
     expect(imported[1]?.replyTo).toBe(imported[0]?.id);
+    // Answers before what they answer, in any order: still threaded, in its sprint; times in UTC.
+    const out = await (
+      await as("jordan").send("POST", `/api/v1/standups/import${q}`, {
+        messages: [
+          {
+            key: "a2",
+            author: "alex",
+            text: "Answer to an answer",
+            createdAt: "2026-12-01T03:00:00+08:00",
+            replyTo: "a1",
+          },
+          {
+            key: "a1",
+            author: "sam",
+            text: "First answer",
+            createdAt: "2026-12-01T02:00:00Z",
+            replyTo: "top",
+          },
+          {
+            key: "top",
+            author: "jordan",
+            text: "Top",
+            createdAt: "2026-12-01T01:00:00Z",
+            milestone: M,
+          },
+        ],
+      })
+    ).json();
+    expect(out).toMatchObject({ messages: 3 });
+    const thread = (await list(M)).filter((m) =>
+      ["Top", "First answer", "Answer to an answer"].includes(m.text),
+    );
+    const topId = thread.find((m) => m.text === "Top")?.id;
+    expect(thread.filter((m) => m.text !== "Top").every((m) => m.replyTo === topId)).toBe(true);
+    const offset = (await store.teamMessages(5, {})).find((m) => m.text === "Answer to an answer");
+    expect(offset?.createdAt).toBe("2026-11-30T19:00:00.000Z");
+    // An answer is in its message's sprint, whatever sprint is sent.
+    const elsewhere = await (
+      await post("sam", {
+        text: "Late answer",
+        replyTo: topId,
+        milestone: "gid://gitlab/Milestone/99",
+      })
+    ).json();
+    expect(elsewhere.milestone).toBe(M);
+    // A message in no sprint shows in every sprint's conversation.
+    await post("jordan", { text: "Housekeeping, any sprint" });
+    expect((await list("gid://gitlab/Milestone/99")).map((m) => m.text)).toEqual([
+      "Housekeeping, any sprint",
+    ]);
   });
 
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
