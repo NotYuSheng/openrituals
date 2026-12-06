@@ -697,9 +697,10 @@ The suggested items, so anything that can be done alone is done beforehand:
   comment, never done) and time logged on work that has started (a waiting ticket is up to
   date until it needs a follow-up, #273); done tickets' acceptance criteria ticked, deployed
   where they'll be shown, deviations noted; unfinished tickets commented with where they stand,
-  the blocker and what's left; retro notes written; last retro's own actions checked; next
-  sprint's likely tickets commented and roughly estimated; availability updated;
-- leads: the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
+  the blocker and what's left; retro notes written; last retro's own actions checked; the
+  technical tickets the next sprint needs added (#297); next sprint's likely tickets commented
+  and roughly estimated; availability updated;
+- leads: the next sprint's likely tickets put in order, first (#297); the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
   written summary planned; the backlog refined (background, acceptance criteria, priority, in
   order, flagged items in); a draft sprint goal checked against the product goal, and capacity.
 

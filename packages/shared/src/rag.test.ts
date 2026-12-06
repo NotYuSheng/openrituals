@@ -343,6 +343,26 @@ describe("sprintHealth", () => {
     ).toBe(false);
   });
 
+  it("reads the sprint goal item's former wording as today's, a draft for Planning (#297)", () => {
+    const items = readTeamSettings({
+      prep: {
+        items: [
+          {
+            id: "goal-draft",
+            text: "Draft the next sprint goal, checked against the product goal; look over capacity",
+            who: "leads",
+            link: "planning",
+          },
+        ],
+      },
+    }).settings.prep.items;
+    expect(items[0]?.text).toContain("(a draft: Planning sets it)");
+    // New built-in items: ordering first for leads, technical tickets for everyone.
+    const ids = DEFAULT_PREP_ITEMS.map((i) => i.id);
+    expect(ids.indexOf("backlog-order")).toBeLessThan(ids.indexOf("backlog-ready"));
+    expect(DEFAULT_PREP_ITEMS.find((i) => i.id === "tech-tickets")?.who).toBe("everyone");
+  });
+
   it("gives teams from before #273 a Waiting status that keeps their own labels", () => {
     expect(readTeamSettings({}).settings.statusLabels.waiting).toEqual([
       "status::waiting",

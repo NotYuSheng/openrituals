@@ -2362,6 +2362,13 @@
                 "link": "retro"
               },
               {
+                "id": "tech-tickets",
+                "part": "refine",
+                "who": "everyone",
+                "text": "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+                "link": "planning"
+              },
+              {
                 "id": "next-estimates",
                 "part": "refine",
                 "who": "everyone",
@@ -2383,6 +2390,13 @@
                 "link": "session"
               },
               {
+                "id": "backlog-order",
+                "part": "refine",
+                "who": "leads",
+                "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+                "link": "planning"
+              },
+              {
                 "id": "backlog-ready",
                 "part": "refine",
                 "who": "leads",
@@ -2393,7 +2407,7 @@
                 "id": "goal-draft",
                 "part": "plan",
                 "who": "leads",
-                "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
+                "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
                 "link": "planning"
               }
             ],
@@ -2439,6 +2453,13 @@
               "link": "retro"
             },
             {
+              "id": "tech-tickets",
+              "part": "refine",
+              "who": "everyone",
+              "text": "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+              "link": "planning"
+            },
+            {
               "id": "next-estimates",
               "part": "refine",
               "who": "everyone",
@@ -2460,6 +2481,13 @@
               "link": "session"
             },
             {
+              "id": "backlog-order",
+              "part": "refine",
+              "who": "leads",
+              "text": "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+              "link": "planning"
+            },
+            {
               "id": "backlog-ready",
               "part": "refine",
               "who": "leads",
@@ -2470,7 +2498,7 @@
               "id": "goal-draft",
               "part": "plan",
               "who": "leads",
-              "text": "Draft the next sprint goal, checked against the product goal; look over capacity",
+              "text": "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
               "link": "planning"
             }
           ]

@@ -21,11 +21,13 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
 - **Everyone:** tickets' status up to date (done means merged; dropped work closed with a
   comment) and time logged; done tickets' acceptance criteria ticked, deployed where they'll be
   shown, deviations noted; unfinished tickets commented with where they stand, the blocker and
-  what's left; retro notes written and your last retro actions checked; next sprint's likely
-  tickets commented and roughly estimated; availability updated for the next sprint.
-- **Leads:** the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
+  what's left; retro notes written and your last retro actions checked; the technical tickets
+  you know the next sprint needs added; next sprint's likely tickets commented and roughly
+  estimated; availability updated for the next sprint.
+- **Leads:** first, the next sprint's likely tickets put in order; the review prepared (delivery numbers, roadmap impact) and stakeholders invited or a
   summary planned; the backlog refined (background, acceptance criteria, priority, in order);
-  a draft sprint goal checked against the product goal; capacity looked over.
+  a draft sprint goal (Planning sets it) checked against the product goal; capacity looked over.
+  See [Roles and the order of things](roles.md) for who does what, and in what order.
 
 ```{image} ../screenshots/guide-prep.png
 :alt: Today's checklist to get ready for the retro, with each item linking to where it's done

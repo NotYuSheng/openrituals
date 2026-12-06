@@ -13,6 +13,7 @@ health
 planning
 session
 retro
+roles
 ```
 
 - **[Standup](standup.md):** a short written update each working day, and help for whoever's
@@ -24,3 +25,5 @@ retro
 - **[Sprint session](session.md):** review, decisions on unfinished work, retro, refinement and
   planning in one sitting, with prep done beforehand.
 - **[Retro](retro.md):** what to keep, change and try, and actions someone owns.
+- **[Roles and the order of things](roles.md):** who does what around the rituals, and what has
+  to happen before what.

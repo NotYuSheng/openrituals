@@ -81,6 +81,13 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "retro",
   ),
   item(
+    "tech-tickets",
+    "refine",
+    "everyone",
+    "Add the technical tickets you know the next sprint needs (follow-ups, tech debt, a spike's next step)",
+    "planning",
+  ),
+  item(
     "next-estimates",
     "refine",
     "everyone",
@@ -102,6 +109,13 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "session",
   ),
   item(
+    "backlog-order",
+    "refine",
+    "leads",
+    "Put the likely tickets for the next sprint in order, first: what matters most at the top, so the team knows what to refine",
+    "planning",
+  ),
+  item(
     "backlog-ready",
     "refine",
     "leads",
@@ -112,7 +126,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "goal-draft",
     "plan",
     "leads",
-    "Draft the next sprint goal, checked against the product goal; look over capacity",
+    "Draft a sprint goal for the next sprint (a draft: Planning sets it), checked against the product goal; look over capacity",
     "planning",
   ),
 ];
@@ -215,6 +229,9 @@ export const PrepTickSchema = z
  */
 export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
   "retro-actions": ["Check the actions you took on at the last retro are done"],
+  "goal-draft": [
+    "Draft the next sprint goal, checked against the product goal; look over capacity",
+  ],
 };
 
 /** Saved items with a built-in's former wording, in today's wording. */
