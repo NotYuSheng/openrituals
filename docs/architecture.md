@@ -290,8 +290,9 @@ the team's time zone (none by default). After it, Team today shows anyone due to
 hasn't (a standup day they work) as **Late**, and an update posted after it says "late"; the
 feed returns this per person and day. A team can turn the second off (#261, "Mark updates
 posted after the deadline as late"): then once someone posts they aren't flagged, though until
-they do they're still late. Either way Today tells you, above the form, once your own update is
-past the deadline (checked each minute, not only on load). The **usual standup time** is
+they do they're still late. The choice applies to how every day is shown, past ones included.
+Either way Today tells you, above the form, once your own update is
+past the deadline (within a minute, not only on load). The **usual standup time** is
 different: when the team stands up (a meeting's time), shown on Today; it never makes anyone
 late. At the deadline, a job on the API (every minute, each
 team once a day, claimed so replicas don't repeat it) tells each person who hasn't posted, and,

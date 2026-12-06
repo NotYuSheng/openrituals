@@ -460,22 +460,15 @@ export function TodayPage({
     weekday: weekdayIndex(today),
     off: offToday,
   });
-  // Your update still due past the team's deadline (#261): said so above the form, from the
-  // minute it passes (checked each minute, not only when the page loads).
-  const [clockNow, setClockNow] = useState(() => new Date());
-  const watchDeadline = standupState === "due" && Boolean(context?.standup.postBy);
-  useEffect(() => {
-    if (!watchDeadline) return;
-    const t = window.setInterval(() => setClockNow(new Date()), 30_000);
-    return () => window.clearInterval(t);
-  }, [watchDeadline]);
+  // Your update still due past the team's deadline (#261): said so above the form, within a
+  // minute of it passing (the page's minute tick above re-reads the time).
   const late = lateReminder({
     due: standupState === "due",
     today,
     postBy: context?.standup.postBy ?? null,
     timeZone: context?.standup.timeZone ?? null,
     from: context?.standup.postByFrom ?? null,
-    now: clockNow,
+    now: new Date(),
   });
   const aheadDays = feed?.me.aheadDays ?? [];
   const aheads = feed?.me.aheads ?? [];
@@ -691,12 +684,15 @@ export function TodayPage({
                 Cancel{standupState === "posted" ? " editing" : ""}
               </Button>
             )}
-            {late && day === today && !editingStandup && (
+            {/* Always there on today's page, so screen readers hear it when it fills in. */}
+            {day === today && (
               <p
                 role="status"
-                className="rounded-xl border border-amber-ink/30 bg-amber-soft px-4 py-3 font-semibold text-amber-ink"
+                className="rounded-xl border border-amber-ink/30 bg-amber-soft px-4 py-3 font-semibold text-amber-ink empty:hidden"
               >
-                Your standup is late: it was due by {late.postBy} ({late.timeZone}). Post it now.
+                {late && !editingStandup
+                  ? `Your standup is late: it was due by ${late.postBy} (${late.timeZone}). Post it now.`
+                  : ""}
               </p>
             )}
             {/* Always mounted: shown on the Standup page for today, and on Today when it's due

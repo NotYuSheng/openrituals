@@ -268,7 +268,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           </Field>
           <Field
             label="Post by"
-            hint="The deadline for the day's update. After it, Today tells anyone who hasn't posted that they're late, and they get one notice. Blank: none."
+            hint="The deadline for the day's update. After it, anyone who hasn't posted is late: Today tells them, and a notice goes out just after the deadline. Blank: none."
           >
             {(id, hint) => (
               <Input
