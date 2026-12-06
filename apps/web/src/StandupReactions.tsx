@@ -6,7 +6,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 
 /** One emoji on a target: who reacted with it (in the order they did), and yours if any. */
-export type ReactionGroup = { emoji: string; authors: number[]; mine: StandupResponse | null };
+export type ReactionGroup<T = StandupResponse> = {
+  emoji: string;
+  authors: number[];
+  /** Yours, to take back: a standup response, or (#331) whatever the caller removes by. */
+  mine: T | null;
+};
 
 /**
  * Reactions on one target (#172): the update itself (`on` null) or one reply, grouped by emoji
@@ -63,7 +68,7 @@ export function nameList(names: string[]): string {
 }
 
 /** The reactions row under an update or a reply, with the team's quick set to add one. */
-export function Reactions({
+export function Reactions<T = StandupResponse>({
   groups,
   choices,
   nameOf,
@@ -74,7 +79,7 @@ export function Reactions({
   inline = false,
   readOnly = false,
 }: {
-  groups: ReactionGroup[];
+  groups: ReactionGroup<T>[];
   /** The team's quick set; empty means reactions are off. */
   choices: readonly string[];
   nameOf: (id: number) => string;
@@ -82,7 +87,7 @@ export function Reactions({
   what: string;
   busy: boolean;
   onAdd: (emoji: string) => void;
-  onRemove: (r: StandupResponse) => void;
+  onRemove: (r: T) => void;
   /** With no reactions yet, only the add button (no row of its own). */
   inline?: boolean;
   /** Shows who reacted, with nothing to click (accounts that aren't people, #132). */
