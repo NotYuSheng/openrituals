@@ -37,12 +37,12 @@ export const StandupInputSchema = z
     tickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
       description: "Tickets and merge requests touched: my-team/core#5, my-team/core!34",
     }),
-    doneTickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
+    doneTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null).meta({
       description:
-        "Of `tickets`, those the last update covers (#404); a ticket can be in both lists",
+        "Of `tickets`, those the last update covers (#404); a ticket can be in both lists. Null: not said, so the text's mentions say it",
     }),
-    nextTickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
-      description: "Of `tickets`, those up next (#404)",
+    nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null).meta({
+      description: "Of `tickets`, those up next (#404); null: not said",
     }),
     done: text("What got done; required on a working day unless the team turned that off (#157)"),
     next: text("What's next; required on a working day unless the team turned that off (#157)"),
@@ -79,12 +79,14 @@ export const StandupSchema = z
     // Optional: standups from before #404, and imported ones, have none.
     doneTickets: z
       .array(z.string())
+      .nullable()
       .optional()
-      .meta({ description: "Of `tickets`, those the last update covers (#404)" }),
+      .meta({ description: "Of `tickets`, those the last update covers (#404); null: not said" }),
     nextTickets: z
       .array(z.string())
+      .nullable()
       .optional()
-      .meta({ description: "Of `tickets`, those up next (#404)" }),
+      .meta({ description: "Of `tickets`, those up next (#404); null: not said" }),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -273,6 +275,9 @@ export const StandupAheadSchema = z
     date: z.iso.date().meta({ description: "The day it posts on" }),
     milestone: z.string().nullable(),
     tickets: z.array(z.string()),
+    // Its tags (#404), kept until it posts; null when not said.
+    doneTickets: z.array(z.string()).nullable().optional(),
+    nextTickets: z.array(z.string()).nullable().optional(),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -403,20 +408,25 @@ export type TaggedTicket = { ref: string; done: boolean; next: boolean };
  */
 export function taggedTickets(
   s: Pick<Standup, "tickets" | "done" | "next"> & {
-    doneTickets?: readonly string[] | undefined;
-    nextTickets?: readonly string[] | undefined;
+    doneTickets?: readonly string[] | null | undefined;
+    nextTickets?: readonly string[] | null | undefined;
   },
 ): TaggedTicket[] {
-  const stored = (s.doneTickets?.length ?? 0) + (s.nextTickets?.length ?? 0) > 0;
-  return s.tickets.map((ref) =>
-    stored
-      ? {
-          ref,
-          done: Boolean(s.doneTickets?.includes(ref)),
-          next: Boolean(s.nextTickets?.includes(ref)),
-        }
-      : { ref, done: namesTicket(s.done, ref), next: namesTicket(s.next, ref) },
-  );
+  // Said (even as none) when either list is there; null or absent: not said.
+  const said = s.doneTickets != null || s.nextTickets != null;
+  return s.tickets.map((ref) => {
+    if (said) {
+      return {
+        ref,
+        done: Boolean(s.doneTickets?.includes(ref)),
+        next: Boolean(s.nextTickets?.includes(ref)),
+      };
+    }
+    const done = namesTicket(s.done, ref);
+    const next = namesTicket(s.next, ref);
+    // Named nowhere: it was picked, so worked on, the last update's (as the form has it).
+    return done || next ? { ref, done, next } : { ref, done: true, next: false };
+  });
 }
 
 /** "last update", "doing next", both, or nothing (#404). */
@@ -427,8 +437,8 @@ export const tagWords = (t: Pick<TaggedTicket, "done" | "next">) =>
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking"> & {
     notes?: string;
-    doneTickets?: readonly string[] | undefined;
-    nextTickets?: readonly string[] | undefined;
+    doneTickets?: readonly string[] | null | undefined;
+    nextTickets?: readonly string[] | null | undefined;
   },
   who: string,
   when: string,

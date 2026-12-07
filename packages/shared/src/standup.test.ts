@@ -101,7 +101,8 @@ describe("standup messages", () => {
   };
   it("writes a chat digest and a ticket comment, leaving out empty parts", () => {
     expect(standupDigest(s, "Sam", "Mon 23 Nov")).toBe(
-      "*Sam* · standup, Mon 23 Nov · due dates: Red\nTickets: my-team/core#5\nDone: Parser\nNext: Tests",
+      // A picked ticket named nowhere is the last update's (#404).
+      "*Sam* · standup, Mon 23 Nov · due dates: Red\nTickets: my-team/core#5 (last update)\nDone: Parser\nNext: Tests",
     );
     expect(standupDigest({ ...s, notWorking: true }, "Sam", "Mon 23 Nov")).toBe(
       "*Sam* · Mon 23 Nov: not working today",
@@ -471,6 +472,14 @@ describe("tickets with their tags (#404)", () => {
     expect(taggedTickets({ ...s, doneTickets: ["my-team/core#6"], nextTickets: [] })).toEqual([
       { ref: "my-team/core#5", done: false, next: false },
       { ref: "my-team/core#6", done: true, next: false },
+    ]);
+    // Said as none: kept as none, not guessed from the text.
+    expect(taggedTickets({ ...s, doneTickets: [], nextTickets: [] }).some((t) => t.done)).toBe(
+      false,
+    );
+    // Never said and named nowhere: picked, so the last update's (as the form has it).
+    expect(taggedTickets({ tickets: ["my-team/core#9"], done: "x", next: "y" })).toEqual([
+      { ref: "my-team/core#9", done: true, next: false },
     ]);
   });
 

@@ -8260,18 +8260,24 @@
             }
           },
           "doneTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
-            "description": "Of `tickets`, those the last update covers (#404)"
+            "description": "Of `tickets`, those the last update covers (#404); null: not said"
           },
           "nextTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
-            "description": "Of `tickets`, those up next (#404)"
+            "description": "Of `tickets`, those up next (#404); null: not said"
           },
           "done": {
             "type": "string"
@@ -9072,6 +9078,24 @@
               "type": "string"
             }
           },
+          "doneTickets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "nextTickets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "done": {
             "type": "string"
           },
@@ -9280,18 +9304,24 @@
                 }
               },
               "doneTickets": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "type": "string"
                 },
-                "description": "Of `tickets`, those the last update covers (#404)"
+                "description": "Of `tickets`, those the last update covers (#404); null: not said"
               },
               "nextTickets": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "type": "string"
                 },
-                "description": "Of `tickets`, those up next (#404)"
+                "description": "Of `tickets`, those up next (#404); null: not said"
               },
               "done": {
                 "type": "string"
@@ -9617,18 +9647,24 @@
             }
           },
           "doneTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
-            "description": "Of `tickets`, those the last update covers (#404)"
+            "description": "Of `tickets`, those the last update covers (#404); null: not said"
           },
           "nextTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
-            "description": "Of `tickets`, those up next (#404)"
+            "description": "Of `tickets`, those up next (#404); null: not said"
           },
           "done": {
             "type": "string"
@@ -9794,26 +9830,32 @@
             "description": "Tickets and merge requests touched: my-team/core#5, my-team/core!34"
           },
           "doneTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "minLength": 1,
               "maxLength": 300
             },
             "maxItems": 50,
-            "default": [],
-            "description": "Of `tickets`, those the last update covers (#404); a ticket can be in both lists"
+            "default": null,
+            "description": "Of `tickets`, those the last update covers (#404); a ticket can be in both lists. Null: not said, so the text's mentions say it"
           },
           "nextTickets": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "minLength": 1,
               "maxLength": 300
             },
             "maxItems": 50,
-            "default": [],
-            "description": "Of `tickets`, those up next (#404)"
+            "default": null,
+            "description": "Of `tickets`, those up next (#404); null: not said"
           },
           "done": {
             "type": "string",

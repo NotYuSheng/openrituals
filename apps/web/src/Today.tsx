@@ -1682,7 +1682,8 @@ function StandupForm({
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   // Each picked ticket's tags as you set them (#404); otherwise where your text names it.
   const [tagSet, setTagSet] = useState<Record<string, { done: boolean; next: boolean }>>(() =>
-    existing && (existing.doneTickets?.length ?? 0) + (existing.nextTickets?.length ?? 0) > 0
+    // Said, even as none: as kept. Never said (an older update): from the text, as shown.
+    existing && (existing.doneTickets != null || existing.nextTickets != null)
       ? Object.fromEntries(
           existing.tickets.map((r) => [
             r,
@@ -1749,7 +1750,12 @@ function StandupForm({
       const item = context.items.find((x) => x.ref === i.ref);
       if (!item) return [3, "~"];
       const status = ticketStatus(item, context.statusLabels).status;
-      const at = status === "in_progress" || status === "review" ? 0 : status === "done" ? 2 : 1;
+      // On it: in progress, in review, or held up (blocked, waiting) after starting.
+      const at = ["in_progress", "review", "blocked", "waiting"].includes(status)
+        ? 0
+        : status === "done"
+          ? 2
+          : 1;
       return [at, item.dueDate ?? "~"];
     },
   });
