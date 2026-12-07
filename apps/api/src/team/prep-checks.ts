@@ -4,6 +4,9 @@ import {
   followUpText,
   type PrepCheck,
   quietDays,
+  READY_CHECK_NAMES,
+  type ReadyCheck,
+  readiness,
   type SprintItem,
   sprintGoal,
   type TeamSettings,
@@ -32,6 +35,10 @@ type Deps = {
 
 /** At most this many tickets are read one by one (acceptance criteria). */
 const READ_CAP = 12;
+
+/** "a", "a and b", "a, b and c". */
+const names = (xs: readonly string[]) =>
+  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 const line = (i: Pick<SprintItem, "ref" | "title" | "webUrl">, why: string) => ({
   ref: i.ref,
@@ -266,14 +273,73 @@ export async function prepChecks(
     }
   }
 
-  // Next sprint estimates: your tickets in it with no estimate.
+  // The next sprint's tickets not started yet (#390): what refinement is about. Ones already in
+  // progress, in review or done are past it, so nobody is asked about them.
+  const ownsBacklog = me.lead || me.roles.includes("product_owner");
+  const readySettings = settings.session.ready;
+  const notStarted = (nextItems ?? []).filter(
+    (i) =>
+      i.state === "open" &&
+      i.type !== "MergeRequest" &&
+      !["in_progress", "review", "done"].includes(ticketStatus(i, settings.statusLabels).status),
+  );
+  const labelledReady = (i: SprintItem) =>
+    readiness({ description: "", labels: i.labels, estimate: i.timeEstimate }, readySettings).ready;
+  // What each still misses, by the team's checks; the description is read only when a check
+  // needs it, at most READ_CAP of each person's and of the backlog's. Absent: couldn't check.
+  const readyOf = new Map<string, ReadyCheck[]>();
   if (nextItems && next) {
-    out["next-estimates"] = left(
-      mineOf(nextItems)
-        .filter((i) => i.state === "open" && i.timeEstimate === 0)
-        .map((i) => line(i, "no estimate")),
-      (n) => `${plural(n, "ticket")} in ${next.title} to estimate`,
-      `Your tickets in ${next.title} are estimated`,
+    const wanted = [
+      ...mineOf(notStarted).slice(0, READ_CAP),
+      ...(ownsBacklog ? notStarted.filter((i) => !labelledReady(i)).slice(0, READ_CAP * 2) : []),
+    ].filter((i, n, all) => all.findIndex((x) => x.ref === i.ref) === n);
+    const needsText = readySettings.needs.some((n) => n === "why" || n === "criteria");
+    const gitlab = deps.gitlab;
+    const read = await Promise.all(
+      wanted.map((i) =>
+        !needsText
+          ? Promise.resolve("")
+          : gitlab
+            ? readDescription(gitlab, session, i).catch(() => undefined)
+            : Promise.resolve(undefined),
+      ),
+    );
+    wanted.forEach((i, n) => {
+      const description = read[n];
+      if (description === undefined) return;
+      readyOf.set(
+        i.ref,
+        readiness(
+          { description: description ?? "", labels: i.labels, estimate: i.timeEstimate },
+          readySettings,
+        ).missing,
+      );
+    });
+  }
+  const needs = (missing: readonly ReadyCheck[]) =>
+    `needs ${names(missing.map((m) => READY_CHECK_NAMES[m]))}`;
+
+  // Next sprint: your own tickets not started yet that miss any of the team's checks; the
+  // estimate is yours to give (#390).
+  if (nextItems && next) {
+    const mineNext = mineOf(notStarted);
+    const found: PrepCheck["items"] = [];
+    let unchecked = 0;
+    for (const i of mineNext) {
+      const missing = readyOf.get(i.ref);
+      if (missing === undefined) unchecked++;
+      else if (missing.length) found.push(line(i, needs(missing)));
+    }
+    out["next-estimates"] = unsure(
+      left(
+        found,
+        (n) => `${plural(n, "ticket")} of yours in ${next.title} to get ready`,
+        mineNext.length
+          ? `Your tickets in ${next.title} have what they need`
+          : `No tickets of yours in ${next.title} to get ready`,
+      ),
+      unchecked,
+      "ticket",
     );
   }
 
@@ -301,18 +367,42 @@ export async function prepChecks(
     }
   }
 
-  // Leads: the next sprint's tickets not marked Ready, and its plan's goal.
-  // The backlog's checks for whoever it's for: the leads, or a product owner (#298).
-  const ownsBacklog = me.lead || me.roles.includes("product_owner");
+  // The backlog owner (#298): the next sprint's tickets not started and not marked Ready.
+  // Those that pass every check wait for their OK; the rest wait on their assignee (#390),
+  // who fills in what's missing, so they're said but not counted as the owner's to do.
   if (ownsBacklog && next && nextItems) {
-    const ready = new Set(settings.session.ready.labels.map((l) => l.toLowerCase()));
-    out["backlog-ready"] = left(
-      nextItems
-        .filter((i) => i.state === "open" && !i.labels.some((l) => ready.has(l.toLowerCase())))
-        .map((i) => line(i, "not marked Ready")),
-      (n) => `${plural(n, "ticket")} in ${next.title} not ready yet`,
-      `Every ticket in ${next.title} is marked Ready`,
-    );
+    const toMark: PrepCheck["items"] = [];
+    const waiting: PrepCheck["items"] = [];
+    let unchecked = 0;
+    for (const i of notStarted.filter((x) => !labelledReady(x))) {
+      const missing = readyOf.get(i.ref);
+      if (missing === undefined) unchecked++;
+      else if (!missing.length) toMark.push(line(i, "passes every check: yours to mark Ready"));
+      else {
+        const who = i.assignees.length
+          ? names(i.assignees.map((a) => a.name))
+          : "someone to take it on";
+        waiting.push(line(i, `waiting on ${who}: ${needs(missing)}`));
+      }
+    }
+    const check: PrepCheck = toMark.length
+      ? {
+          state: "todo",
+          summary: `${plural(toMark.length, "ticket")} in ${next.title} ready for your OK${waiting.length ? `; ${waiting.length} waiting on their assignee` : ""}`,
+          items: [...toMark, ...waiting],
+        }
+      : waiting.length
+        ? {
+            state: "info",
+            summary: `${plural(waiting.length, "ticket")} in ${next.title} waiting on their assignee`,
+            items: waiting,
+          }
+        : {
+            state: "done",
+            summary: `Every ticket in ${next.title} not started yet is marked Ready`,
+            items: [],
+          };
+    out["backlog-ready"] = unsure(check, unchecked, "ticket");
   }
   // The goal needs only the plan, not the sprint's tickets.
   if (ownsBacklog && next) {

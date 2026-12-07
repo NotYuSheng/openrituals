@@ -116,7 +116,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "next-estimates",
     "refine",
     "everyone",
-    "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
+    "Get your tickets for the next sprint ready: say why, add acceptance criteria and a priority, and give your own estimate; flag the unclear ones",
     "planning",
   ),
   item(
@@ -251,6 +251,9 @@ export const PrepTickSchema = z
  * team wrote itself is never touched.
  */
 export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
+  "next-estimates": [
+    "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
+  ],
   "retro-actions": [
     "Check the actions you took on at the last retro are done",
     "Make sure the actions you agreed to at the last retro are done",
