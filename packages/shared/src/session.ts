@@ -60,10 +60,10 @@ const step = (id: string, text: string, link: AgendaStep["link"] = null): Agenda
 });
 
 /**
- * The sprint session's four parts (#235): Sprint Review, Retro, Backlog refinement and Sprint
- * Planning, about two hours with prep done beforehand. Teams change the times and steps.
+ * The sprint session's built-in parts (#235): Sprint Review, Retro, Backlog refinement and
+ * Sprint Planning. Teams change the times and steps, and can add back one they took out (#357).
  */
-export const DEFAULT_AGENDA: AgendaItem[] = [
+export const BUILT_IN_PARTS: readonly AgendaItem[] = [
   {
     id: "review",
     title: "Sprint Review",
@@ -134,6 +134,19 @@ export const DEFAULT_AGENDA: AgendaItem[] = [
     ],
   },
 ];
+
+/**
+ * The agenda a team starts with (#357): Sprint Review, Retro and Sprint Planning, about an hour
+ * and a half. Refinement is the team's work before the session (#349), as Scrum has it; a team
+ * that refines in the session adds that part back.
+ */
+export const DEFAULT_AGENDA: AgendaItem[] = structuredClone(
+  BUILT_IN_PARTS.filter((p) => p.id !== "refine"),
+);
+
+/** The built-in parts an agenda doesn't hold, to add back (#357). */
+export const missingParts = (agenda: readonly Pick<AgendaItem, "id">[]) =>
+  BUILT_IN_PARTS.filter((p) => !agenda.some((a) => a.id === p.id));
 
 export const DECISIONS = ["close", "move", "backlog"] as const;
 export const DecisionSchema = z.enum(DECISIONS).meta({

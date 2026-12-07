@@ -550,9 +550,11 @@ proxies pass events straight through, and a `ping` every 25 seconds.
 ## Sprint session
 
 Rituals → Sprint session runs review, retro, refinement and planning from one timed agenda
-(leads edit it and start each item; its timer shows the overrun). By default the agenda is the
-four parts (#235), each with its steps: Sprint Review (30 min), Retro (30), Backlog refinement
-(20), Sprint Planning (30). The running part's steps (before it starts, the first part's) show
+(leads edit it and start each item; its timer shows the overrun). By default the agenda is
+three parts (#235, #357), each with its steps: Sprint Review (30 min), Retro (30), Sprint
+Planning (30). Backlog refinement (20) is a fourth built-in part, left out by default since
+refinement is the team's work before the session (#349); editing the agenda offers to add back
+any built-in part it doesn't hold, with its steps. The running part's steps (before it starts, the first part's) show
 beside the agenda, in present mode too; leads tick them as the team goes (kept per session,
 `step` on `PATCH /api/v1/sessions`), and each links to where it's done. Leads change the parts,
 times and steps for a session, and can make that agenda the team's for new sessions (the

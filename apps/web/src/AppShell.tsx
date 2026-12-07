@@ -279,12 +279,24 @@ const Brand = ({ page, group, go }: { page: Page; group: string; go: Go }) => (
   </PageLink>
 );
 
+/** Where the last agenda seen for a team is kept, so the sidebar doesn't regroup on load. */
+const agendaKey = (group: string) => `openrituals:agenda:${group}`;
+const rememberedAgenda = (group: string): string[] | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(agendaKey(group)) ?? "null");
+    return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The team's session agenda part ids (#293), for how Rituals is grouped; null until known. */
 function useAgenda(group: string): string[] | null {
-  const [agenda, setAgenda] = useState<string[] | null>(null);
+  const [agenda, setAgenda] = useState<string[] | null>(() => rememberedAgenda(group));
   useEffect(() => {
-    // Another team: the default order until its own agenda loads (or if it doesn't).
-    setAgenda(null);
+    // Another team: the last agenda seen for it, else the default order, until its own loads
+    // (#357: a team that keeps refinement in the session doesn't see it move on every load).
+    setAgenda(rememberedAgenda(group));
     if (!group) return;
     let live = true;
     const load = () =>
@@ -294,7 +306,14 @@ function useAgenda(group: string): string[] | null {
           const parsed = TeamSettingsSchema.safeParse(
             (v as { settings?: unknown } | null)?.settings,
           );
-          if (live && parsed.success) setAgenda(parsed.data.session.agenda.map((a) => a.id));
+          if (!live || !parsed.success) return;
+          const ids = parsed.data.session.agenda.map((a) => a.id);
+          setAgenda(ids);
+          try {
+            localStorage.setItem(agendaKey(group), JSON.stringify(ids));
+          } catch {
+            // Only a convenience: the sidebar regroups once loaded anyway.
+          }
         })
         .catch(() => undefined); // the default order until it loads
     void load();

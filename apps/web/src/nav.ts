@@ -86,12 +86,13 @@ const PART_PAGE = new Map<string, Page>([
 /**
  * The Rituals pages in groups (#293): every day; before the sprint session (getting ready, and
  * refinement and the retro when the team's agenda doesn't hold them); and the session, then its
- * parts in the agenda's order. Without the agenda (not loaded), Scrum's order.
+ * parts in the agenda's order. Without the agenda (not loaded), the default agenda's.
  */
 export function ritualGroups(
   agenda: readonly string[] | null,
 ): { id: string; name: string; pages: Page[] }[] {
-  const ids = agenda ?? ["review", "retro", "refine", "plan"];
+  // Not loaded: the default agenda's (#357).
+  const ids = agenda ?? ["review", "retro", "plan"];
   const inSession: Page[] = [];
   for (const id of ids) {
     // A Map: a team's own part named "constructor" or "toString" is just another part.
