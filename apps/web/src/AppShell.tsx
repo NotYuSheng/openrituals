@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import {
+  openPage,
   PAGE_NAME,
   type Page,
   pageHref,
@@ -85,6 +86,7 @@ export function PageLink({
   className,
   label,
   marked = true,
+  params,
 }: {
   to: Page;
   group: string;
@@ -95,17 +97,24 @@ export function PageLink({
   label?: string;
   /** False for a second link to the same page, so only one says "current page". */
   marked?: boolean;
+  /** A request for the page in its address (#402), delivered even when it's open already. */
+  params?: Record<string, string>;
 }) {
   return (
     <a
-      href={pageHref(to, group)}
+      href={pageHref(to, group, params)}
       aria-current={current && marked ? "page" : undefined}
       aria-label={label}
       className={className}
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        if (!current) go(to, group);
+        if (params && current) {
+          // Already here: the request without another history entry (#402).
+          window.history.replaceState(null, "", pageHref(to, group, params));
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        } else if (params) openPage(to, group, params);
+        else if (!current) go(to, group);
       }}
     >
       {children}
@@ -207,7 +216,7 @@ function NavList({
   const uid = useId();
   // A page listed twice (the retro, #378) says "current page" only once.
   const marked = new Set<Page>();
-  const item = (p: Page, hint?: string) => {
+  const item = (p: Page, hint?: string, params?: Record<string, string>) => {
     const Icon = PAGE_ICON[p];
     const on = page === p;
     const first = !marked.has(p);
@@ -220,6 +229,7 @@ function NavList({
           go={go}
           current={on}
           marked={first}
+          {...(params && { params })}
           className={cn(
             "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
             // The current page: accent fill, bold text and a bar, not colour alone.
@@ -268,7 +278,16 @@ function NavList({
                   {g.name}
                 </h3>
                 <ul aria-labelledby={`${uid}-${g.id}`} className="flex flex-col gap-0.5">
-                  {g.pages.map((p) => item(p, g.hints[p]))}
+                  {g.pages.map((p) =>
+                    // The session's retro (#402): it opens offering to start the session's part.
+                    item(
+                      p,
+                      g.hints[p],
+                      g.id === "session" && p === "retro" && retroWay.order === "write_first"
+                        ? { step: "session" }
+                        : undefined,
+                    ),
+                  )}
                 </ul>
               </div>
             ))

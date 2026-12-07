@@ -155,6 +155,12 @@ export function RetroSection({ group }: { group: string }) {
     askedSprint ??
     retroSprint ??
     (milestones ? (openingSprint(milestones, localToday())?.id ?? null) : null);
+  // Opened from "In the session" (#402): the session's retro (the closing sprint's), whatever
+  // was picked before.
+  const [stepAsked] = useUrlRequest("step", "retro");
+  useEffect(() => {
+    if (stepAsked === "session") setPicked(false);
+  }, [stepAsked]);
   // The newest retro at once; then, unless the person chose one, the closing sprint's.
   useEffect(() => {
     if (!retros) return;
@@ -230,6 +236,7 @@ export function RetroSection({ group }: { group: string }) {
           id={open}
           milestones={milestones}
           actionIssues={actionIssues}
+          closing={closing}
         />
       )}
     </section>
@@ -280,6 +287,7 @@ function Board({
   id,
   milestones,
   actionIssues,
+  closing,
 }: {
   group: string;
   id: string;
@@ -287,8 +295,21 @@ function Board({
   milestones: Milestone[] | null;
   /** Committed actions also become GitLab issues (#398); null until known. */
   actionIssues: boolean | null;
+  /** The sprint the session closes (#402): only its retro is offered to start. */
+  closing: string | null;
 }) {
   const [s, setS] = useState<RetroState | null>(null);
+  // Opened from "In the session" (#402): offer to start the session's part while it's writing.
+  const [sessionAsked, doneSessionAsk] = useUrlRequest("step", "retro");
+  const offerHolds = Boolean(
+    s &&
+      s.retro.milestone.id === closing &&
+      s.retro.order === "write_first" &&
+      s.retro.phase === "write",
+  );
+  useEffect(() => {
+    if (sessionAsked === "session" && s && !offerHolds) doneSessionAsk();
+  }, [sessionAsked, s, offerHolds, doneSessionAsk]);
   const [error, setError] = useState<string | null>(null);
   // This retro's own day (#376), from the Calendar: held, scheduled or by the cadence.
   const [due, setDue] = useState<string | null>(null);
@@ -379,6 +400,13 @@ function Board({
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
   const today = localToday();
+  // Opened from "In the session" (#402): offered only for the session's retro while it's still
+  // on Write; otherwise the request is spent, so it never comes back for another retro.
+  const sessionOffer =
+    sessionAsked === "session" &&
+    s.retro.milestone.id === closing &&
+    s.retro.order === "write_first" &&
+    s.retro.phase === "write";
   // Before its day, the lead says so before the retro moves into the session (#376).
   const go = (phase: RetroPhase) => {
     const ask = earlyMoveQuestion({
@@ -396,6 +424,31 @@ function Board({
   return (
     <RetroGroup.Provider value={{ group, projects, people }}>
       <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
+        {/* Opened from "In the session" (#402): start the session's part. */}
+        {sessionOffer && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-accent px-4 py-3 text-sm text-accent-foreground">
+            <Users aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 font-medium">
+              {s.lead
+                ? "This retro is still on Write. When the session starts, move it on to Last actions, together."
+                : "This retro is still on Write. The lead moves it on to Last actions when the session starts."}
+            </span>
+            {s.lead && (
+              <Button
+                className="min-h-11"
+                disabled={busy}
+                onClick={async () => {
+                  if (await go("last_actions")) doneSessionAsk();
+                }}
+              >
+                Start the session: move to Last actions
+              </Button>
+            )}
+            <Button variant="outline" className="min-h-11" onClick={doneSessionAsk}>
+              Dismiss
+            </Button>
+          </div>
+        )}
         {/* The steps in order (#289); a lead moves by pressing one. */}
         <RetroSteps
           phase={s.retro.phase}
