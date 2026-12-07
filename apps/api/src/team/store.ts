@@ -49,10 +49,11 @@ export type ImportedStandup = Omit<Standup, "updatedAt" | "editedAt"> & { posted
 async function importStandupOn(sql: Sql, groupId: number, s: ImportedStandup, replace: boolean) {
   const values = sql`
       (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
+        ${s.doneTickets ?? null}::text[], ${s.nextTickets ?? null}::text[],
         ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking},
         ${s.postedAt}::timestamptz, ${s.postedAt}::timestamptz)`;
-  const cols = sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
-      blockers, notes, rag, not_working, posted_at, updated_at)`;
+  const cols = sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done_tickets,
+      next_tickets, done, next, blockers, notes, rag, not_working, posted_at, updated_at)`;
   if (!replace) {
     const rows = await sql`
         insert into standups ${cols} values ${values}
@@ -62,7 +63,9 @@ async function importStandupOn(sql: Sql, groupId: number, s: ImportedStandup, re
   const [row] = await sql<{ inserted: boolean }[]>`
       insert into standups ${cols} values ${values}
       on conflict (group_id, gitlab_user_id, date) do update set
-        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
+        milestone_id = excluded.milestone_id, tickets = excluded.tickets,
+        done_tickets = excluded.done_tickets, next_tickets = excluded.next_tickets,
+        done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
         rag = excluded.rag, not_working = excluded.not_working, posted_at = excluded.posted_at,
         updated_at = excluded.updated_at, edited_at = null
@@ -902,6 +905,8 @@ interface StandupRow {
   date: string;
   milestone_id: string | null;
   tickets: string[];
+  done_tickets: string[] | null;
+  next_tickets: string[] | null;
   done: string;
   next: string;
   blockers: string;
@@ -913,7 +918,7 @@ interface StandupRow {
   edited_at: Date | null;
 }
 
-const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done, next,
+const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done_tickets, next_tickets, done, next,
   blockers, notes, rag, not_working, updated_at, posted_at, edited_at`;
 
 const fromStandupRow = (r: StandupRow): Standup => ({
@@ -921,6 +926,8 @@ const fromStandupRow = (r: StandupRow): Standup => ({
   date: r.date,
   milestone: r.milestone_id,
   tickets: r.tickets,
+  doneTickets: r.done_tickets,
+  nextTickets: r.next_tickets,
   done: r.done,
   next: r.next,
   blockers: r.blockers,
@@ -1716,12 +1723,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const [row] = await this.sql<StandupRow[]>`
-      insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done, next,
-        blockers, notes, rag, not_working)
+      insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done_tickets,
+        next_tickets, done, next, blockers, notes, rag, not_working)
       values (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
+        ${s.doneTickets ?? null}::text[], ${s.nextTickets ?? null}::text[],
         ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking})
       on conflict (group_id, gitlab_user_id, date) do update set
-        milestone_id = excluded.milestone_id, tickets = excluded.tickets, done = excluded.done,
+        milestone_id = excluded.milestone_id, tickets = excluded.tickets,
+        done_tickets = excluded.done_tickets, next_tickets = excluded.next_tickets,
+        done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
         rag = excluded.rag, not_working = excluded.not_working, updated_at = now(),
         -- After a "not working" mark, this is the first real post, not an edit.
@@ -3245,6 +3255,8 @@ const aheadInput = (
 ): Omit<StandupAhead, "date" | "updatedAt"> => ({
   milestone: a.milestone,
   tickets: a.tickets,
+  doneTickets: a.doneTickets ?? null,
+  nextTickets: a.nextTickets ?? null,
   done: a.done,
   next: a.next,
   blockers: a.blockers,

@@ -705,6 +705,9 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         date,
         milestone: input.notWorking ? null : milestone,
         tickets: input.notWorking ? [] : input.tickets,
+        // Only tickets it lists, each tag at most once (#404); null when not said.
+        doneTickets: input.notWorking ? null : tagsOn(input.doneTickets, input.tickets),
+        nextTickets: input.notWorking ? null : tagsOn(input.nextTickets, input.tickets),
         done: input.notWorking ? "" : input.done,
         next: input.notWorking ? "" : input.next,
         blockers: input.notWorking ? "" : input.blockers,
@@ -912,7 +915,13 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
             team,
             me,
             a.date,
-            { ...taken, notWorking: false },
+            // With the tags it was written with (#404), or none said.
+            {
+              ...taken,
+              notWorking: false,
+              doneTickets: taken.doneTickets ?? null,
+              nextTickets: taken.nextTickets ?? null,
+            },
             taken.milestone,
           ));
         } catch (err) {
@@ -2073,6 +2082,8 @@ export function registerStandupRoutes(
             date,
             milestone: await validMilestone(session, group, input.milestone),
             tickets: input.tickets,
+            doneTickets: tagsOn(input.doneTickets, input.tickets),
+            nextTickets: tagsOn(input.nextTickets, input.tickets),
             done: input.done,
             next: input.next,
             blockers: input.blockers,
@@ -2221,11 +2232,17 @@ function teamFromRoster(roster: Roster, members: MemberSettings): Team {
 }
 
 /** An update written ahead, shaped like a posted one (not yet posted, so no times). */
+/** A standup's tags (#404) kept to the tickets it lists, each once; null stays not said. */
+const tagsOn = (tags: readonly string[] | null | undefined, tickets: readonly string[]) =>
+  tags == null ? null : [...new Set(tags.filter((r) => tickets.includes(r)))];
+
 const aheadAsStandup = (a: StoredAhead): Standup => ({
   gitlabUserId: a.gitlabUserId,
   date: a.date,
   milestone: a.milestone,
   tickets: a.tickets,
+  doneTickets: a.doneTickets ?? null,
+  nextTickets: a.nextTickets ?? null,
   done: a.done,
   next: a.next,
   blockers: a.blockers,

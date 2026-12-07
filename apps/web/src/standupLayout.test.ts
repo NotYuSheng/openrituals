@@ -247,6 +247,20 @@ describe("ticket choices", () => {
     expect(ticketChoices({ ...base, showAll: true }).total).toBe(31);
   });
 
+  it("puts yours in the order given: what you're on, then soonest due (#404)", () => {
+    // Even numbers in progress; due dates fall as the number rises.
+    const rank = (i: { ref: string }) => {
+      const n = Number(i.ref.split("#")[1]);
+      return [n % 2 === 0 ? 0 : 1, `2026-12-${String(40 - n).padStart(2, "0")}`] as [
+        number,
+        string,
+      ];
+    };
+    const shown = refs(ticketChoices({ ...base, rank, expanded: true }));
+    expect(shown.slice(0, 3)).toEqual(["my-team/core#12", "my-team/core#10", "my-team/core#8"]);
+    expect(shown[6]).toBe("my-team/core#11");
+  });
+
   it("never treats everyone's tickets as yours when your username is unknown", () => {
     expect(ticketChoices({ ...base, myUsername: undefined }).total).toBe(1); // just the MR
   });

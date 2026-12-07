@@ -37,6 +37,13 @@ export const StandupInputSchema = z
     tickets: z.array(z.string().min(1).max(300)).max(50).default([]).meta({
       description: "Tickets and merge requests touched: my-team/core#5, my-team/core!34",
     }),
+    doneTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null).meta({
+      description:
+        "Of `tickets`, those the last update covers (#404); a ticket can be in both lists. Null: not said, so the text's mentions say it",
+    }),
+    nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null).meta({
+      description: "Of `tickets`, those up next (#404); null: not said",
+    }),
     done: text("What got done; required on a working day unless the team turned that off (#157)"),
     next: text("What's next; required on a working day unless the team turned that off (#157)"),
     blockers: text("What's in the way"),
@@ -69,6 +76,17 @@ export const StandupSchema = z
     date: z.iso.date(),
     milestone: z.string().nullable(),
     tickets: z.array(z.string()),
+    // Optional: standups from before #404, and imported ones, have none.
+    doneTickets: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .meta({ description: "Of `tickets`, those the last update covers (#404); null: not said" }),
+    nextTickets: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .meta({ description: "Of `tickets`, those up next (#404); null: not said" }),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -257,6 +275,9 @@ export const StandupAheadSchema = z
     date: z.iso.date().meta({ description: "The day it posts on" }),
     milestone: z.string().nullable(),
     tickets: z.array(z.string()),
+    // Its tags (#404), kept until it posts; null when not said.
+    doneTickets: z.array(z.string()).nullable().optional(),
+    nextTickets: z.array(z.string()).nullable().optional(),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -363,10 +384,61 @@ export function markdownToMrkdwn(text: string): string {
     .replace(/\u0000/g, "*");
 }
 
+/**
+ * Whether text names a ticket (#404): its whole reference, or the end of it after a "/" (core#5
+ * for my-team/core#5), as a reference of its own, any case.
+ */
+export function namesTicket(text: string, ref: string): boolean {
+  const parts = ref.split("/");
+  return parts.some((_, k) => {
+    const tail = parts
+      .slice(k)
+      .join("/")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\w./-])${tail}(?!\\d)`, "i").test(text);
+  });
+}
+
+/** A ticket in a standup with its tags (#404): covered by the last update, up next, or both. */
+export type TaggedTicket = { ref: string; done: boolean; next: boolean };
+
+/**
+ * Each ticket's tags (#404): as stored; a standup from before them (none stored) by where its
+ * text names it.
+ */
+export function taggedTickets(
+  s: Pick<Standup, "tickets" | "done" | "next"> & {
+    doneTickets?: readonly string[] | null | undefined;
+    nextTickets?: readonly string[] | null | undefined;
+  },
+): TaggedTicket[] {
+  // Said (even as none) when either list is there; null or absent: not said.
+  const said = s.doneTickets != null || s.nextTickets != null;
+  return s.tickets.map((ref) => {
+    if (said) {
+      return {
+        ref,
+        done: Boolean(s.doneTickets?.includes(ref)),
+        next: Boolean(s.nextTickets?.includes(ref)),
+      };
+    }
+    const done = namesTicket(s.done, ref);
+    const next = namesTicket(s.next, ref);
+    // Named nowhere: it was picked, so worked on, the last update's (as the form has it).
+    return done || next ? { ref, done, next } : { ref, done: true, next: false };
+  });
+}
+
+/** "last update", "doing next", both, or nothing (#404). */
+export const tagWords = (t: Pick<TaggedTicket, "done" | "next">) =>
+  [t.done ? "last update" : "", t.next ? "doing next" : ""].filter(Boolean).join(", ");
+
 /** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking"> & {
     notes?: string;
+    doneTickets?: readonly string[] | null | undefined;
+    nextTickets?: readonly string[] | null | undefined;
   },
   who: string,
   when: string,
@@ -389,7 +461,14 @@ export function standupDigest(
   // Amber or red: what would help comes first, so whoever can help sees it (#134).
   const ask = s.blockers && (s.rag === "amber" || s.rag === "red");
   if (ask) lines.push(`*What would help:* ${chat(s.blockers)}`);
-  if (s.tickets.length) lines.push(`Tickets: ${chat(s.tickets.join(", "))}`);
+  // Each with its tags (#404): last update, doing next, or both.
+  if (s.tickets.length) {
+    const tagged = taggedTickets(s).map((t) => {
+      const words = tagWords(t);
+      return words ? `${t.ref} (${words})` : t.ref;
+    });
+    lines.push(`Tickets: ${chat(tagged.join(", "))}`);
+  }
   if (s.done) lines.push(`Done: ${chat(s.done)}`);
   if (s.next) lines.push(`Next: ${chat(s.next)}`);
   if (s.blockers && !ask) lines.push(`Blockers: ${chat(s.blockers)}`);

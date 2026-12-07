@@ -128,6 +128,11 @@ export function ticketChoices<T extends { ref: string; title: string }>(opts: {
   expanded: boolean;
   missing: (ref: string) => T;
   limit?: number;
+  /**
+   * Your issues in a useful order (#404): lower first, then the second value (a due date,
+   * "~" when none, so those go last). Without it, the sprint's order.
+   */
+  rank?: (i: T & { assignees: readonly { username: string }[] }) => [number, string];
 }): { shown: T[]; more: number; total: number } {
   const mine = (i: { assignees: readonly { username: string }[] }) =>
     Boolean(opts.myUsername && i.assignees.some((a) => a.username === opts.myUsername));
@@ -139,7 +144,13 @@ export function ticketChoices<T extends { ref: string; title: string }>(opts: {
   const pool: T[] = [
     ...offered.filter((c) => pinned.has(c.ref)),
     ...opts.pinned.filter((r) => !offered.some((c) => c.ref === r)).map(opts.missing),
-    ...opts.items.filter((i) => mine(i)),
+    ...(opts.rank
+      ? [...opts.items.filter((i) => mine(i))].sort((a, b) => {
+          const [ra, da] = (opts.rank as NonNullable<typeof opts.rank>)(a);
+          const [rb, db] = (opts.rank as NonNullable<typeof opts.rank>)(b);
+          return ra - rb || da.localeCompare(db);
+        })
+      : opts.items.filter((i) => mine(i))),
     ...opts.mergeRequests,
     ...(everyone ? opts.items.filter((i) => !mine(i)) : []),
   ];

@@ -17,6 +17,7 @@ import {
   NextRitualsSchema,
   type Notifications,
   NotificationsSchema,
+  namesTicket,
   notificationSentence,
   PREP_WHO_NAMES,
   type Prep,
@@ -38,6 +39,7 @@ import {
   type TeamIntegrations,
   TeamIntegrationsSchema,
   TeamSettingsSchema,
+  ticketStatus,
   type Waiting,
   WaitingSchema,
   weekdayIndex,
@@ -1678,6 +1680,30 @@ function StandupForm({
           : "Not posted yet";
   const suggested = context.suggestion?.level ?? null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
+  // Each picked ticket's tags as you set them (#404); otherwise where your text names it.
+  const [tagSet, setTagSet] = useState<Record<string, { done: boolean; next: boolean }>>(() =>
+    // Said, even as none: as kept. Never said (an older update): from the text, as shown.
+    existing && (existing.doneTickets != null || existing.nextTickets != null)
+      ? Object.fromEntries(
+          existing.tickets.map((r) => [
+            r,
+            {
+              done: Boolean(existing.doneTickets?.includes(r)),
+              next: Boolean(existing.nextTickets?.includes(r)),
+            },
+          ]),
+        )
+      : {},
+  );
+  const tagOf = (ref: string) => {
+    const set = tagSet[ref];
+    if (set) return set;
+    const said = { done: namesTicket(done, ref), next: namesTicket(next, ref) };
+    // Picked but named nowhere: worked on, so the last update's.
+    return said.done || said.next ? said : { done: true, next: false };
+  };
+  const setTag = (ref: string, which: "done" | "next", on: boolean) =>
+    setTagSet((x) => ({ ...x, [ref]: { ...tagOf(ref), [which]: on } }));
   const [done, setDone] = useState(existing?.done ?? "");
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
@@ -1719,6 +1745,19 @@ function StandupForm({
     expanded,
     pinned,
     missing: (ref) => ({ ref, title: "Not open in this sprint any more", webUrl: null }),
+    // What you're on first, then what to pick up next, soonest due (#404).
+    rank: (i) => {
+      const item = context.items.find((x) => x.ref === i.ref);
+      if (!item) return [3, "~"];
+      const status = ticketStatus(item, context.statusLabels).status;
+      // On it: in progress, in review, or held up (blocked, waiting) after starting.
+      const at = ["in_progress", "review", "blocked", "waiting"].includes(status)
+        ? 0
+        : status === "done"
+          ? 2
+          : 1;
+      return [at, item.dueDate ?? "~"];
+    },
   });
   const mentionable = refChoices(context, myUsername);
   const previewCtx = refContext(refTeam, tickets);
@@ -1758,6 +1797,8 @@ function StandupForm({
           {
             milestone: context.milestone?.id ?? null,
             tickets,
+            doneTickets: tickets.filter((r) => tagOf(r).done),
+            nextTickets: tickets.filter((r) => tagOf(r).next),
             done,
             next,
             blockers,
@@ -1986,9 +2027,10 @@ function StandupForm({
           <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-line-soft xl:pl-6">
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 font-semibold">
-                Tickets you touched{" "}
+                Your tickets{" "}
                 <span className="font-normal text-muted-foreground">
-                  (from GitLab: tap to include, or open one in GitLab)
+                  (what you're on first, then what to pick up next, soonest due: tap the ones this
+                  update is about, and mark each Last update, Doing next or both)
                 </span>
               </legend>
               {/* Only worth a filter once there's more than a screenful to pick from. */}
@@ -2031,44 +2073,82 @@ function StandupForm({
                       // The same border width either way, and the picked outline drawn outside the
                       // box (see RAG): tapping never changes a chip's size, so nothing around it moves.
                       className={cn(
-                        "flex items-stretch overflow-hidden rounded-[10px] border",
+                        "flex flex-col overflow-hidden rounded-[10px] border",
                         on
                           ? "border-primary bg-accent outline outline-primary"
                           : "border-input bg-card",
                       )}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          setTickets(on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref])
-                        }
-                        className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
-                      >
-                        <span
-                          className={cn(
-                            "font-mono text-xs",
-                            on ? "text-accent-foreground" : "text-muted-foreground",
-                          )}
+                      <div className="flex items-stretch">
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() =>
+                            setTickets(
+                              on ? tickets.filter((t) => t !== i.ref) : [...tickets, i.ref],
+                            )
+                          }
+                          className="flex min-h-11 flex-col py-1.5 pr-2 pl-3 text-left focus-visible:-outline-offset-3"
                         >
-                          {i.ref}
-                        </span>
-                        <span className="text-[13px]">{i.title}</span>
-                      </button>
-                      {i.webUrl && (
-                        <a
-                          href={i.webUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          aria-label={`Open ${i.ref} in GitLab`}
-                          title="Open in GitLab"
-                          className={cn(
-                            "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
-                            on ? "border-primary/30" : "border-input",
-                          )}
+                          <span
+                            className={cn(
+                              "font-mono text-xs",
+                              on ? "text-accent-foreground" : "text-muted-foreground",
+                            )}
+                          >
+                            {i.ref}
+                          </span>
+                          <span className="text-[13px]">{i.title}</span>
+                        </button>
+                        {i.webUrl && (
+                          <a
+                            href={i.webUrl}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            aria-label={`Open ${i.ref} in GitLab`}
+                            title="Open in GitLab"
+                            className={cn(
+                              "flex w-11 flex-none items-center justify-center border-l text-muted-foreground hover:bg-muted hover:text-primary focus-visible:-outline-offset-3",
+                              on ? "border-primary/30" : "border-input",
+                            )}
+                          >
+                            <ExternalLink className="size-4" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                      {/* Picked: which part of the update it's for, or both (#404). */}
+                      {on && (
+                        <div
+                          role="group"
+                          aria-label={`${i.ref} is in`}
+                          className="flex flex-wrap gap-1 border-t border-primary/30 px-2 py-1.5"
                         >
-                          <ExternalLink className="size-4" aria-hidden="true" />
-                        </a>
+                          {(
+                            [
+                              ["done", "Last update"],
+                              ["next", "Doing next"],
+                            ] as const
+                          ).map(([which, label]) => {
+                            const pressed = tagOf(i.ref)[which];
+                            return (
+                              <button
+                                key={which}
+                                type="button"
+                                aria-pressed={pressed}
+                                onClick={() => setTag(i.ref, which, !pressed)}
+                                className={cn(
+                                  "min-h-11 rounded-md border px-2.5 text-xs font-medium",
+                                  pressed
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-input bg-card text-ink-2",
+                                )}
+                              >
+                                {pressed ? "✓ " : ""}
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   );

@@ -1663,6 +1663,32 @@ describe("standup API", () => {
       ...(body as Record<string, unknown>),
     });
 
+  it("keeps each ticket's tags: last update, doing next, or both (#404)", async () => {
+    const { as } = await setup();
+    const res = await post(as, "sam", {
+      milestone: "gid://gitlab/Milestone/1",
+      tickets: ["my-team/core#1", "my-team/core#2"],
+      // core#1 both, core#2 next; a tag on a ticket not listed is dropped.
+      doneTickets: ["my-team/core#1", "my-team/core#9"],
+      nextTickets: ["my-team/core#1", "my-team/core#2", "my-team/core#2"],
+      rag: "green",
+    });
+    expect(res.status).toBe(200);
+    const saved = (await res.json()) as { doneTickets: string[]; nextTickets: string[] };
+    expect(saved.doneTickets).toEqual(["my-team/core#1"]);
+    expect(saved.nextTickets).toEqual(["my-team/core#1", "my-team/core#2"]);
+    // Set to none: kept as none. Not said (an older client): null, shown from the text.
+    const none = await post(as, "sam", {
+      tickets: ["my-team/core#1"],
+      doneTickets: [],
+      nextTickets: [],
+      rag: "green",
+    });
+    expect(await none.json()).toMatchObject({ doneTickets: [], nextTickets: [] });
+    const unsaid = await post(as, "sam", { tickets: ["my-team/core#1"], rag: "green" });
+    expect(await unsaid.json()).toMatchObject({ doneTickets: null, nextTickets: null });
+  });
+
   it("saves a standup, sets the reported RAG, and records posted, off and missed days", async () => {
     const { as } = await setup();
     await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {
@@ -1786,8 +1812,8 @@ describe("sharing standups", () => {
     expect(chat).toHaveLength(1);
     expect(chat[0]?.url).toBe(HOOK);
     expect(chat[0]?.body.text).toBe(
-      // The ticket links to GitLab (#112).
-      `*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: <${GITLAB}/my-team/core/-/issues/1|my-team/core#1>\nDone: Parser\nNext: More work`,
+      // The ticket links to GitLab (#112), with its tag (#404): picked, named nowhere.
+      `*Sam* · standup, Mon 23 Nov · due dates: Amber\nTickets: <${GITLAB}/my-team/core/-/issues/1|my-team/core#1> (last update)\nDone: Parser\nNext: More work`,
     );
   });
 

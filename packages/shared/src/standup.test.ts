@@ -6,12 +6,14 @@ import {
   describeDays,
   latenessOf,
   markdownToMrkdwn,
+  namesTicket,
   noQuickActions,
   StandupInputSchema,
   standupComment,
   standupDigest,
   standupHistoryOf,
   standupMarks,
+  taggedTickets,
 } from "./standup.js";
 
 const leave: TimeOff = {
@@ -99,7 +101,8 @@ describe("standup messages", () => {
   };
   it("writes a chat digest and a ticket comment, leaving out empty parts", () => {
     expect(standupDigest(s, "Sam", "Mon 23 Nov")).toBe(
-      "*Sam* · standup, Mon 23 Nov · due dates: Red\nTickets: my-team/core#5\nDone: Parser\nNext: Tests",
+      // A picked ticket named nowhere is the last update's (#404).
+      "*Sam* · standup, Mon 23 Nov · due dates: Red\nTickets: my-team/core#5 (last update)\nDone: Parser\nNext: Tests",
     );
     expect(standupDigest({ ...s, notWorking: true }, "Sam", "Mon 23 Nov")).toBe(
       "*Sam* · Mon 23 Nov: not working today",
@@ -445,5 +448,57 @@ describe("standupHistoryOf (#321)", () => {
     }).get(7);
     // 16, 17, 18 (19–20 leave), 23, 24, 25 (26–27 no longer worked): 6 expected, 1 posted.
     expect(r).toMatchObject({ expected: 6, posted: 1, missed: 5 });
+  });
+});
+
+describe("tickets with their tags (#404)", () => {
+  it("names a ticket by its whole reference or its end", () => {
+    expect(namesTicket("Fixed core#5 today", "my-team/core#5")).toBe(true);
+    expect(namesTicket("see my-team/core#5", "my-team/core#5")).toBe(true);
+    expect(namesTicket("core#51 is next", "my-team/core#5")).toBe(false);
+    expect(namesTicket("xcore#5", "my-team/core#5")).toBe(false);
+  });
+
+  it("are as stored, else where the text names them", () => {
+    const s = {
+      tickets: ["my-team/core#5", "my-team/core#6"],
+      done: "Finished core#5",
+      next: "core#5 tests, then core#6",
+    };
+    expect(taggedTickets(s)).toEqual([
+      { ref: "my-team/core#5", done: true, next: true },
+      { ref: "my-team/core#6", done: false, next: true },
+    ]);
+    expect(taggedTickets({ ...s, doneTickets: ["my-team/core#6"], nextTickets: [] })).toEqual([
+      { ref: "my-team/core#5", done: false, next: false },
+      { ref: "my-team/core#6", done: true, next: false },
+    ]);
+    // Said as none: kept as none, not guessed from the text.
+    expect(taggedTickets({ ...s, doneTickets: [], nextTickets: [] }).some((t) => t.done)).toBe(
+      false,
+    );
+    // Never said and named nowhere: picked, so the last update's (as the form has it).
+    expect(taggedTickets({ tickets: ["my-team/core#9"], done: "x", next: "y" })).toEqual([
+      { ref: "my-team/core#9", done: true, next: false },
+    ]);
+  });
+
+  it("show in the chat digest", () => {
+    expect(
+      standupDigest(
+        {
+          tickets: ["my-team/core#5"],
+          doneTickets: ["my-team/core#5"],
+          nextTickets: ["my-team/core#5"],
+          done: "Parser",
+          next: "Tests",
+          blockers: "",
+          rag: "green",
+          notWorking: false,
+        },
+        "Sam",
+        "Mon 23 Nov",
+      ),
+    ).toContain("Tickets: my-team/core#5 (last update, doing next)");
   });
 });
