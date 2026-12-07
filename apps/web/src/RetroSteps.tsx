@@ -159,6 +159,7 @@ export function StepGuide({
   order = "last_actions_first",
   due = null,
   today,
+  othersShown = false,
 }: {
   phase: RetroPhase;
   voting?: RetroVoting;
@@ -166,8 +167,19 @@ export function StepGuide({
   /** The day the retro is held, when known. */
   due?: string | null;
   today: string;
+  /** The team shows everyone's cards while writing (#394). */
+  othersShown?: boolean;
 }) {
-  const g = phaseGuide(phase, voting, order);
+  const guide = phaseGuide(phase, voting, order);
+  const g = othersShown
+    ? {
+        ...guide,
+        everyone: guide.everyone.replace(
+          "Others' cards stay hidden until voting.",
+          "Everyone's cards show as they're written.",
+        ),
+      }
+    : guide;
   const phases = retroPhases(order);
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);

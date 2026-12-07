@@ -386,6 +386,7 @@ function Board({
           order={s.retro.order}
           due={due}
           today={today}
+          othersShown={s.othersShown}
         />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
@@ -619,9 +620,11 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
       <p className="text-sm text-muted-foreground">
         A good card says <strong>What</strong> happened, <strong>So what</strong> (what it meant)
         and <strong>Now what</strong> (what to do next), one point per card.{" "}
-        {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."} Others'
-        cards appear when voting starts; {s.writers}{" "}
-        {s.writers === 1 ? "person has" : "people have"} added some so far.
+        {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."}{" "}
+        {s.othersShown
+          ? "Everyone's cards show as they're written"
+          : "Others' cards appear when voting starts"}
+        ; {s.writers} {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (

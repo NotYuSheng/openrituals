@@ -6625,6 +6625,29 @@ describe("retro API", () => {
     expect((await next.json()).retro.hideAuthors).toBe(true);
   });
 
+  it("shows everyone's cards while writing when the team says (#394)", async () => {
+    const { as } = await setup();
+    const { retro } = await open(as);
+    await phase(as, retro.id, "write");
+    await as("alex").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
+      column: "try",
+      text: "Standups at the end of the day",
+    });
+    const seen = async () => {
+      const v = (await (await as("sam").get(`/api/v1/retros/${retro.id}?${G}`)).json()) as {
+        cards: { text: string; hidden: boolean }[];
+        othersShown: boolean;
+      };
+      return [v.othersShown, v.cards.map((c) => [c.text, c.hidden])];
+    };
+    // Hidden by default: Sam sees that Alex wrote one, not what.
+    expect(await seen()).toEqual([false, [["", true]]]);
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroCardsWhileWriting: "shown" },
+    });
+    expect(await seen()).toEqual([true, [["Standups at the end of the day", false]]]);
+  });
+
   it("shows authors only on cards written while the lead shows them", async () => {
     const { as, gl } = await setup();
     gl.state.alexAvatar = "https://gitlab.example.com/uploads/alex.png";

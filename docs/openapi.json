@@ -2387,6 +2387,15 @@
             "default": "last_actions_first",
             "description": "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)"
           },
+          "retroCardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "default": "hidden",
+            "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
+          },
           "refinementDay": {
             "$ref": "#/components/schemas/RefinementDay"
           }
@@ -2399,6 +2408,7 @@
           "retroAnonymous": false,
           "retroVoting": "dots",
           "retroOrder": "last_actions_first",
+          "retroCardsWhileWriting": "hidden",
           "refinementDay": "none"
         }
       },
@@ -3976,6 +3986,14 @@
               },
               "refinementDay": {
                 "$ref": "#/components/schemas/RefinementDay"
+              },
+              "retroCardsWhileWriting": {
+                "type": "string",
+                "enum": [
+                  "hidden",
+                  "shown"
+                ],
+                "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
               },
               "retroOrder": {
                 "type": "string",
@@ -7412,6 +7430,11 @@
           "writers": {
             "type": "integer",
             "description": "People who have added a card"
+          },
+          "othersShown": {
+            "type": "boolean",
+            "default": false,
+            "description": "Others' cards show while writing (#394, the team's cadence.retroCardsWhileWriting)"
           },
           "people": {
             "type": "array",

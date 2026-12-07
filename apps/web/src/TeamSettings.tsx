@@ -858,6 +858,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     retroAnonymous: c.retroAnonymous,
     retroVoting: c.retroVoting,
     retroOrder: c.retroOrder,
+    retroCardsWhileWriting: c.retroCardsWhileWriting,
     refinementDay: String(c.refinementDay),
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
@@ -911,6 +912,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               retroAnonymous: draft.retroAnonymous,
               retroVoting: draft.retroVoting,
               retroOrder: draft.retroOrder,
+              retroCardsWhileWriting: draft.retroCardsWhileWriting,
               refinementDay: refinementDay(draft.refinementDay),
             },
             prep: {
@@ -931,6 +933,12 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         hint="Off: cards show their author. The lead can change it during a retro: showing names applies to cards written from then on; hiding them hides every name."
         checked={draft.retroAnonymous}
         onChange={(v) => set({ retroAnonymous: v })}
+      />
+      <Check
+        label="Show everyone's cards while writing"
+        hint="Off: others' cards show only once the team votes or decides, so nobody is swayed by what's already there. Authors follow the retro's own setting either way."
+        checked={draft.retroCardsWhileWriting === "shown"}
+        onChange={(v) => set({ retroCardsWhileWriting: v ? "shown" : "hidden" })}
       />
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-sm font-semibold">The retro's first two steps (#374)</legend>

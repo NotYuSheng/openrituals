@@ -200,6 +200,10 @@ export const RetroStateSchema = z
       description: "Each fact with the tickets behind it (#284)",
     }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
+    othersShown: z.boolean().default(false).meta({
+      description:
+        "Others' cards show while writing (#394, the team's cadence.retroCardsWhileWriting)",
+    }),
     people: z
       .array(
         z.object({
