@@ -141,6 +141,9 @@ export function PlanView({ group }: { group: string }) {
   const [milestone, setMilestone] = useState("");
   const [data, setData] = useState<PlanningResponse | null>(null);
   const [goal, setGoal] = useState("");
+  // The goal field, to bring into view when a suggestion fills it, and what it says (#396).
+  const goalRef = useRef<HTMLTextAreaElement>(null);
+  const [goalNote, setGoalNote] = useState("");
   const assist = useAssist(group);
   const [items, setItems] = useState<PlanItemInput[]>([]);
   // Issues moved between Unsorted, Backlog and Blocked (#335), saved with the plan.
@@ -265,6 +268,7 @@ export function PlanView({ group }: { group: string }) {
         ),
       );
       setStatus("Plan saved. Nothing has been written to GitLab yet.");
+      setGoalNote("Saved with the plan.");
     } catch (err) {
       setStatus((err as Error).message);
     } finally {
@@ -529,17 +533,34 @@ export function PlanView({ group }: { group: string }) {
             </p>
           )}
           {data.lastSprint && <LastSprintCard last={data.lastSprint} group={group} />}
-          <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold [&_input]:h-11 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-3">
+          <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold">
             <label htmlFor="plan-goal">Sprint goal</label>
-            <input
+            {/* Wraps and grows with its sentence (#396); Enter saves, Shift+Enter a new line. */}
+            <textarea
               id="plan-goal"
+              ref={goalRef}
+              rows={2}
               maxLength={1000}
               value={goal}
               disabled={!lead}
               placeholder="What this sprint is for, in a sentence"
-              aria-describedby="plan-goal-help"
-              onChange={(e) => setGoal(e.target.value)}
+              aria-describedby="plan-goal-help plan-goal-note"
+              className="field-sizing-content min-h-16 w-full resize-y rounded-md border border-input bg-card px-3 py-2 leading-snug"
+              onChange={(e) => {
+                setGoal(e.target.value);
+                setGoalNote("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (busy) return;
+                if (dirty) void save();
+                else setGoalNote("Nothing new to save.");
+              }}
             />
+            <p id="plan-goal-note" aria-live="polite" className="text-sm font-medium text-ink-2">
+              {goalNote}
+            </p>
             {/* For teams new to it (#225): what makes a good one, in a line. */}
             <p id="plan-goal-help" className="text-sm text-muted-foreground">
               One objective the team can meet this sprint: an outcome, not a list of tickets ("Our
@@ -557,7 +578,13 @@ export function PlanView({ group }: { group: string }) {
               items={items.map((i) => ({ ref: i.ref, assignees: i.assignees }))}
               canEdit={lead}
               model={assist.model}
-              onUse={setGoal}
+              onUse={(g) => {
+                // Filled in where it's seen (#396): the field is above the suggestions.
+                setGoal(g);
+                setGoalNote("Filled in from the suggestion. Press Enter or Save plan to keep it.");
+                goalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+                goalRef.current?.focus({ preventScroll: true });
+              }}
             />
           )}
 
