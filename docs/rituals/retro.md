@@ -45,7 +45,8 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    the lead marks each **Done**, **Bring forward** (it joins this retro's actions) or **Drop**.
 2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards show their author
    unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
-   during a retro), and others' cards stay hidden until voting, so nobody is
+   during a retro), and others' cards stay hidden until voting (unless the team shows them while
+   writing: Settings → Retros & sessions, #394), so nobody is
    swayed by what's already there. **From this sprint's data** lists facts from the sprint's tickets
    with the tickets behind each (the unfinished ones, those furthest from their estimate, those
    behind each Health warning); **Start a card** opens one in the column you pick, as What (the

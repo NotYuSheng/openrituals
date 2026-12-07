@@ -2387,6 +2387,15 @@
             "default": "last_actions_first",
             "description": "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)"
           },
+          "retroCardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "default": "hidden",
+            "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
+          },
           "refinementDay": {
             "$ref": "#/components/schemas/RefinementDay"
           }
@@ -2399,6 +2408,7 @@
           "retroAnonymous": false,
           "retroVoting": "dots",
           "retroOrder": "last_actions_first",
+          "retroCardsWhileWriting": "hidden",
           "refinementDay": "none"
         }
       },
@@ -3976,6 +3986,14 @@
               },
               "refinementDay": {
                 "$ref": "#/components/schemas/RefinementDay"
+              },
+              "retroCardsWhileWriting": {
+                "type": "string",
+                "enum": [
+                  "hidden",
+                  "shown"
+                ],
+                "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
               },
               "retroOrder": {
                 "type": "string",
@@ -7319,6 +7337,15 @@
             "default": "dots",
             "description": "How the vote step goes (#345), from the team's cadence.retroVoting"
           },
+          "cardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "default": "hidden",
+            "description": "Others' cards while writing (#394): from the team's cadence.retroCardsWhileWriting when it opened; a lead can change it"
+          },
           "order": {
             "type": "string",
             "enum": [
@@ -7468,7 +7495,7 @@
           },
           "hidden": {
             "type": "boolean",
-            "description": "Someone else's card, not shown until voting"
+            "description": "Someone else's card, not shown until voting, unless the retro shows cards while writing (#394)"
           },
           "mine": {
             "type": "boolean"
@@ -7749,6 +7776,14 @@
           "hideAuthors": {
             "type": "boolean",
             "description": "false shows authors on cards written from now on; cards already written stay anonymous"
+          },
+          "cardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "description": "Show or hide others' cards while writing (#394), for this retro"
           }
         }
       },

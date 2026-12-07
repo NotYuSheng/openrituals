@@ -20,6 +20,8 @@ export interface RetroRow {
   /** The timer's length in seconds (#281). */
   timerTotal: number | null;
   hideAuthors: boolean;
+  /** Others' cards while writing (#394), fixed when it opens; a lead can change it. */
+  cardsWhileWriting: "hidden" | "shown";
   /** Dot votes or deciding each card (#345), fixed when the retro opens. */
   voting: RetroVoting;
   /** The order of the first two steps (#374), fixed when it opened. */
@@ -67,6 +69,7 @@ export type RetroUpdate = {
   timerPausedLeft?: number | null;
   timerTotal?: number | null;
   hideAuthors?: boolean;
+  cardsWhileWriting?: "hidden" | "shown";
 };
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
@@ -79,6 +82,7 @@ export interface RetroStore {
     hideAuthors?: boolean,
     voting?: RetroVoting,
     order?: RetroOrder,
+    cardsWhileWriting?: "hidden" | "shown",
   ): Promise<RetroRow>;
   get(id: string): Promise<RetroRow | null>;
   list(groupId: number): Promise<RetroRow[]>;
@@ -170,6 +174,7 @@ interface RetroDbRow {
   hide_authors: boolean;
   voting: RetroVoting;
   phase_order: RetroOrder;
+  cards_while_writing: "hidden" | "shown";
   version: number;
   created_at: Date;
 }
@@ -187,12 +192,13 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
   hideAuthors: r.hide_authors,
   voting: r.voting,
   order: r.phase_order,
+  cardsWhileWriting: r.cards_while_writing,
   version: r.version,
   createdAt: r.created_at.toISOString(),
 });
 
 const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
-  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, voting, phase_order, version, created_at`;
+  phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, voting, phase_order, cards_while_writing, version, created_at`;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
@@ -204,13 +210,15 @@ export class PgRetroStore implements RetroStore {
     hideAuthors = false,
     voting: RetroVoting = "dots",
     order: RetroOrder = "last_actions_first",
+    cardsWhileWriting: "hidden" | "shown" = "hidden",
   ) {
     // A retro opens on its first step, in its order (#374).
     const [row] = await this.sql<RetroDbRow[]>`
       insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by,
-        hide_authors, voting, phase_order, phase)
+        hide_authors, voting, phase_order, phase, cards_while_writing)
       values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by},
-        ${hideAuthors}, ${voting}, ${order}, ${retroPhases(order)[0] as RetroPhase})
+        ${hideAuthors}, ${voting}, ${order}, ${retroPhases(order)[0] as RetroPhase},
+        ${cardsWhileWriting})
       on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
         milestone_due = excluded.milestone_due
       returning ${this.sql.unsafe(RETRO)}`;
@@ -264,6 +272,7 @@ export class PgRetroStore implements RetroStore {
         timer_total = case when ${change.timerTotal !== undefined}
           then ${change.timerTotal ?? null}::integer else timer_total end,
         hide_authors = coalesce(${change.hideAuthors ?? null}::boolean, hide_authors),
+        cards_while_writing = coalesce(${change.cardsWhileWriting ?? null}, cards_while_writing),
         version = version + 1
       where id = ${id}::uuid and (${ifVersion}::integer is null or version = ${ifVersion})
       returning ${this.sql.unsafe(RETRO)}`;
@@ -534,6 +543,7 @@ export class MemoryRetroStore implements RetroStore {
     hideAuthors = false,
     voting: RetroVoting = "dots",
     order: RetroOrder = "last_actions_first",
+    cardsWhileWriting: "hidden" | "shown" = "hidden",
   ) {
     const found = [...this.#retros.values()].find(
       (r) => r.groupId === groupId && r.milestoneId === milestone.id,
@@ -552,6 +562,7 @@ export class MemoryRetroStore implements RetroStore {
       hideAuthors,
       voting,
       order,
+      cardsWhileWriting,
       version: 1,
       // Strictly increasing, so "previous" is well defined even within one millisecond.
       createdAt: new Date(Date.UTC(2026, 0, 1) + ++this.#clock * 1000).toISOString(),
@@ -589,6 +600,7 @@ export class MemoryRetroStore implements RetroStore {
     if (change.timerPausedLeft !== undefined) r.timerPausedLeft = change.timerPausedLeft;
     if (change.timerTotal !== undefined) r.timerTotal = change.timerTotal;
     if (change.hideAuthors !== undefined) r.hideAuthors = change.hideAuthors;
+    if (change.cardsWhileWriting !== undefined) r.cardsWhileWriting = change.cardsWhileWriting;
     r.version++;
     return { ...r };
   }

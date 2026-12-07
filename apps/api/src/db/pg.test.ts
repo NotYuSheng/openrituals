@@ -1338,6 +1338,10 @@ describe.skipIf(!url)("Postgres", () => {
       "write_first",
     );
     expect(writeFirst).toMatchObject({ phase: "write", order: "write_first" });
+    expect(writeFirst.cardsWhileWriting).toBe("hidden");
+    expect(
+      (await store.update(writeFirst.id, { cardsWhileWriting: "shown" })).cardsWhileWriting,
+    ).toBe("shown");
     expect(r.order).toBe("last_actions_first");
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
     expect(await store.vote(r.id, a.id, 3, 2, 3)).toBe(true);

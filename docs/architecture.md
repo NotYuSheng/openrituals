@@ -552,7 +552,7 @@ Rituals → Retro runs a team's retro for a milestone through its phases: last r
 (with their issues' state in GitLab now), write, vote, actions, done. A team can write first
 instead (#374, Settings → Retros & sessions, `cadence.retroOrder: "write_first"`): cards are
 written on your own before the session, and the session starts by going through last retro's
-actions together; cards stay hidden until the vote or decide step either way. The order is
+actions together; cards stay hidden until the vote or decide step either way, unless the retro shows them while writing (#394: from the team's setting when it opens; a lead can change it on the retro). The order is
 fixed when a retro opens (`retro.order`), and a new retro opens on its first step. Last retro's actions show
 as cards (#368): whose each is (avatar and name, or the team), the card and column it came from,
 its due date and issue. A lead marks each Done, Bring forward or Drop
@@ -571,7 +571,7 @@ retros show who wrote each card, unless the team ticks "New retros hide who wrot
 your own and count votes), but returned only as below. A lead can untick "Hide authors"; then cards written
 from that moment carry their author's name (each card records whether it was written while
 names were shown), and ticking it again hides every name. Turning names on never reveals a
-card written anonymously. Others' cards stay hidden until voting, and vote totals (three
+card written anonymously. Others' cards stay hidden until voting (unless the retro shows them while writing, #394), and vote totals (three
 each) until voting ends. Leads group cards; facts from the sprint's data, each with the tickets behind it (#284: unfinished, furthest from their estimate, behind each Health reason), start a card framed What / So what / Now what for its writer to finish. Actions have an owner and a due date, which leads can change until the action is
 approved; approved actions become GitLab issues (assignee and due date set) in one of the
 group's projects (needs the `api` scope).

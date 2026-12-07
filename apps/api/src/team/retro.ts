@@ -355,7 +355,8 @@ export function registerRetroRoutes(
         d.retros.previous(team.group.id, r),
       ]),
     );
-    const writing = phaseAt(r.phase) <= phaseAt("write");
+    // A retro that shows everyone's cards while writing (#394): nothing is hidden then.
+    const writing = phaseAt(r.phase) <= phaseAt("write") && r.cardsWhileWriting !== "shown";
     const counted = phaseAt(r.phase) >= phaseAt("actions");
     const shown: RetroCard[] = cards.map((c) => {
       const mine = c.authorId === me.gitlabUserId;
@@ -445,6 +446,7 @@ export function registerRetroRoutes(
         hideAuthors: r.hideAuthors,
         voting: r.voting,
         order: r.order,
+        cardsWhileWriting: r.cardsWhileWriting,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -527,6 +529,7 @@ export function registerRetroRoutes(
             hideAuthors: r.hideAuthors,
             voting: r.voting,
             order: r.order,
+            cardsWhileWriting: r.cardsWhileWriting,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -566,6 +569,7 @@ export function registerRetroRoutes(
           settings.cadence.retroAnonymous,
           settings.cadence.retroVoting,
           settings.cadence.retroOrder,
+          settings.cadence.retroCardsWhileWriting,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);
@@ -631,6 +635,9 @@ export function registerRetroRoutes(
           return {
             ...(body.phase && { phase: body.phase }),
             ...(body.hideAuthors !== undefined && { hideAuthors: body.hideAuthors }),
+            ...(body.cardsWhileWriting !== undefined && {
+              cardsWhileWriting: body.cardsWhileWriting,
+            }),
             ...(timer && {
               timerEndsAt: timer.endsAt,
               timerPausedLeft: timer.pausedLeft,
