@@ -6181,14 +6181,9 @@ describe("sprint session API", () => {
   it("shows the default agenda and planned vs delivered, and only leads change it", async () => {
     const { as } = await setup();
     const s = await (await as("sam").get(S)).json();
-    // The four parts (#235), each with its steps.
-    expect(s.agenda.map((a: { id: string }) => a.id)).toEqual([
-      "review",
-      "retro",
-      "refine",
-      "plan",
-    ]);
-    expect(s.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([30, 30, 20, 30]);
+    // The default parts (#235, #357), each with its steps: refinement happens before.
+    expect(s.agenda.map((a: { id: string }) => a.id)).toEqual(["review", "retro", "plan"]);
+    expect(s.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([30, 30, 30]);
     expect(s.agenda[0].steps[0]).toMatchObject({ id: "review-goal", link: "session" });
     expect(s.stepsDone).toEqual([]);
     expect(s.delivery).toMatchObject({ basis: "milestone", planned: 3, delivered: 0, added: 0 });
@@ -6570,7 +6565,7 @@ describe("sprint session API", () => {
     });
     expect(set.status).toBe(200);
     const after = (await set.json()).settings.session;
-    expect(after.agenda).toHaveLength(4);
+    expect(after.agenda).toHaveLength(3);
     // Only the fields given change; a misspelt one is refused.
     expect(after.ready).toMatchObject({
       whyLength: 30,

@@ -3,15 +3,15 @@
 ## What it's for
 
 The sprint session closes one sprint and opens the next, in one sitting: **review** what was
-delivered against the plan, **decide** what happens to unfinished work, hold the **retro**,
-**refine** the next sprint's tickets, and **plan**. Doing them together, with the prep done
-beforehand, keeps the whole thing to about two hours.
+delivered against the plan, **decide** what happens to unfinished work, hold the **retro**, and
+**plan**. Refinement happens before the session, as Scrum has it (see part 3). Doing them
+together, with the prep done beforehand, keeps the whole thing to about an hour and a half.
 
 |              |                                                                                                                                                                  |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Who**      | The whole team; stakeholders join the review if they can                                                                                                         |
 | **When**     | At the end of a sprint or the first day of the next (Settings → Retros & sessions); when it has to move, the lead schedules it for another day and Today follows |
-| **How long** | About 2 hours: Sprint Review 30, Retro 30, Backlog refinement 20, Sprint Planning 30 minutes                                                                     |
+| **How long** | About 1½ hours by default: Sprint Review 30, Retro 30, Sprint Planning 30 minutes; a team that refines in the session adds Backlog refinement (20 minutes)       |
 
 ## Before you start
 
@@ -52,7 +52,7 @@ Some teams hold the retro the day before (the retro on the sprint's last day, th
 next sprint's first) and keep the session to review and planning, so stakeholders sit in for one
 block. Set it in Settings → Retros & sessions: the days, and the session's agenda.
 
-Open **Sprint session**. The agenda is the four parts, each with its time and its steps; start a
+Open **Sprint session**. The agenda is its parts (by default review, retro and planning), each with its time and its steps; start a
 part and its timer runs (showing any overrun), and its steps show beside the agenda for the lead
 to tick as the team goes. **Present mode** puts it on a shared screen. The lead sets when the
 session is held; if it has to move (a day off), schedule it for another day and Today follows.
@@ -98,7 +98,9 @@ them to leave. A lead changes it when editing the agenda.
 actions, read the notes written beforehand, group and vote, discuss the top few, agree actions
 with owners.
 
-**3. Backlog refinement (~20 min).**
+**3. Backlog refinement (optional, ~20 min).** Not in the default agenda (#357): refinement is
+the team's work during the sprint, and the panel below is in every session anyway. A team that
+refines in the session adds it back: **Edit agenda → Add Backlog refinement** (with its steps).
 
 The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
 order, or its milestone's tickets), those flagged in the review, and (when your team sorts issues

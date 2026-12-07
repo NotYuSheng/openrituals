@@ -651,15 +651,26 @@ describe("whether a team is set up (#299)", () => {
   });
 });
 
+describe("the default agenda (#357)", () => {
+  it("is review, retro and planning; refinement is a built-in part to add back", async () => {
+    const { DEFAULT_AGENDA, BUILT_IN_PARTS, missingParts } = await import("./session.js");
+    expect(DEFAULT_AGENDA.map((a) => [a.id, a.minutes])).toEqual([
+      ["review", 30],
+      ["retro", 30],
+      ["plan", 30],
+    ]);
+    expect(missingParts(DEFAULT_AGENDA).map((p) => p.id)).toEqual(["refine"]);
+    expect(missingParts([{ id: "plan" }]).map((p) => p.id)).toEqual(["review", "retro", "refine"]);
+    expect(missingParts(BUILT_IN_PARTS)).toEqual([]);
+    // Added back with its steps.
+    expect(missingParts([])[2]?.steps?.length).toBe(4);
+  });
+});
+
 describe("who an agenda part is for (#307)", () => {
   it("is as set, else the review for team and stakeholders, the rest the team", async () => {
     const { audienceOf, DEFAULT_AGENDA } = await import("./session.js");
-    expect(DEFAULT_AGENDA.map((a) => audienceOf(a))).toEqual([
-      "stakeholders",
-      "team",
-      "team",
-      "team",
-    ]);
+    expect(DEFAULT_AGENDA.map((a) => audienceOf(a))).toEqual(["stakeholders", "team", "team"]);
     expect(audienceOf({ id: "plan", audience: "stakeholders" })).toBe("stakeholders");
     expect(audienceOf({ id: "review", audience: "team" })).toBe("team");
   });

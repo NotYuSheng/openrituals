@@ -13,6 +13,7 @@ import {
   HOURS_PER_DAY,
   type Milestone,
   MilestonesResponseSchema,
+  missingParts,
   NextRitualsSchema,
   OUTCOME_NAMES,
   type SessionState,
@@ -829,6 +830,16 @@ function Agenda({
               >
                 Add item
               </Button>
+              {/* A built-in part taken out, with its steps (#357), e.g. refinement in the session. */}
+              {missingParts(draft).map((p) => (
+                <Button
+                  key={p.id}
+                  variant="outline"
+                  onClick={() => setDraft([...draft, structuredClone(p)])}
+                >
+                  Add {p.title}
+                </Button>
+              ))}
               <Button
                 disabled={busy}
                 onClick={async () => {

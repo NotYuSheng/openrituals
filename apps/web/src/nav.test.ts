@@ -111,11 +111,16 @@ describe("ritual groups (#293)", () => {
   it("follows the team's agenda: what's in the session, and what comes before it", async () => {
     const { ritualGroups } = await import("./nav.js");
     const pages = (agenda: string[] | null) => ritualGroups(agenda).map((g) => [g.name, g.pages]);
-    // Scrum's order, the default.
+    // The default agenda (#357): refinement before the session.
     expect(pages(null)).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep"]],
-      ["In the session", ["session", "review", "retro", "refine", "planning"]],
+      ["Before the session", ["prep", "refine"]],
+      ["In the session", ["session", "review", "retro", "planning"]],
+    ]);
+    // A team that refines in the session.
+    expect(pages(["review", "retro", "refine", "plan"])[2]).toEqual([
+      "In the session",
+      ["session", "review", "retro", "refine", "planning"],
     ]);
     // The retro the day before, refinement ahead: review and planning in the session.
     expect(pages(["review", "plan"])).toEqual([

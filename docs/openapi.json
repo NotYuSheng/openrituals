@@ -2823,33 +2823,6 @@
                 ]
               },
               {
-                "id": "refine",
-                "title": "Backlog refinement",
-                "minutes": 20,
-                "steps": [
-                  {
-                    "id": "refine-present",
-                    "text": "Present the tickets proposed for the next sprint",
-                    "link": "planning"
-                  },
-                  {
-                    "id": "refine-each",
-                    "text": "For each: why we're doing it, its link to the goal and roadmap, acceptance criteria, actions needed, an estimate",
-                    "link": null
-                  },
-                  {
-                    "id": "refine-more",
-                    "text": "Ask for other tickets to discuss or add",
-                    "link": null
-                  },
-                  {
-                    "id": "refine-ready",
-                    "text": "Set priorities; move ready tickets to Ready",
-                    "link": null
-                  }
-                ]
-              },
-              {
                 "id": "plan",
                 "title": "Sprint Planning",
                 "minutes": 30,
@@ -3054,33 +3027,6 @@
                   "id": "retro-act",
                   "text": "Agree actions, each with an owner and a due date",
                   "link": "retro"
-                }
-              ]
-            },
-            {
-              "id": "refine",
-              "title": "Backlog refinement",
-              "minutes": 20,
-              "steps": [
-                {
-                  "id": "refine-present",
-                  "text": "Present the tickets proposed for the next sprint",
-                  "link": "planning"
-                },
-                {
-                  "id": "refine-each",
-                  "text": "For each: why we're doing it, its link to the goal and roadmap, acceptance criteria, actions needed, an estimate",
-                  "link": null
-                },
-                {
-                  "id": "refine-more",
-                  "text": "Ask for other tickets to discuss or add",
-                  "link": null
-                },
-                {
-                  "id": "refine-ready",
-                  "text": "Set priorities; move ready tickets to Ready",
-                  "link": null
                 }
               ]
             },
