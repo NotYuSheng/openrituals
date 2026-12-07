@@ -519,7 +519,7 @@ member whose sign-in can write (GitLab decides who may create milestones), unles
 lets agents create sprints at once. GitLab outages and rate limits are answered as such (502,
 429), so an approved draft that meets one can be approved again. Works on GitLab Free (group milestones).
 
-Sprint → **Plan** walks through the goal, capacity, picking tickets (the milestone's open
+Sprint → **Plan** walks through the goal, picking tickets (the milestone's open
 tickets and the group's backlog), assignees and dates, and drop order (the last are dropped
 first). Each person's planned work is measured against their available days and the team's
 load limit (`planning.loadLimit`, default 80%). The same checks and the list of GitLab changes
@@ -532,8 +532,11 @@ person with their availability in words and load line, badges (carry-over from t
 sprint, needs dates, drop first, spike over `planning.spikeCapDays`), and advisory checks
 (working patterns entered, a "drop first" ticket per person) that don't block writing.
 
-Planning opens by closing the last sprint (#239, `lastSprint` on `GET /api/v1/plans`): the
-team's milestone that ended last before this one starts, with its committed goal and the
+Availability is entered before the session (#415), so capacity isn't a step: each person's
+load shows while picking. The last sprint is closed at its Review; Planning only warns when
+tickets there still need a decision or one carried out in GitLab, with a link to that Review
+(#415). `lastSprint` on `GET /api/v1/plans` (#239) gives the team's milestone that ended last
+before this one starts, with its committed goal and the
 outcome its session gave it, what it delivered (closed, and not dropped by a "close"
 decision; one finished after a move or backlog decision stays delivered), and where its
 unfinished tickets went, by where each is now: moved here (only when its session moved
