@@ -198,16 +198,24 @@ export function YourTickets({
   q: string;
   busy: boolean;
   milestones: Milestone[];
-  onPost: (path: string, body: unknown) => Promise<{ notice?: string | null }>;
+  onPost: (
+    path: string,
+    body: unknown,
+    method?: "POST" | "DELETE",
+  ) => Promise<{ notice?: string | null }>;
 }) {
   const mine = s.tickets.filter((t) => t.inMilestone && mineOf(s)(t));
   const done = mine.filter((t) => t.state === "closed");
   const open = mine.filter((t) => t.state === "open");
   if (!s.me || !mine.length) {
+    // Anyone can still propose a new ticket (#424).
     return (
-      <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
-        No tickets of yours in {s.milestone.title}.
-      </p>
+      <div className="flex flex-col gap-4">
+        <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          No tickets of yours in {s.milestone.title}.
+        </p>
+        {s.me && <Propose s={s} q={q} busy={busy} onPost={onPost} />}
+      </div>
     );
   }
   return (
@@ -261,7 +269,265 @@ export function YourTickets({
           </ul>
         )}
       </section>
+      <Propose s={s} q={q} busy={busy} onPost={onPost} />
     </div>
+  );
+}
+
+type OnPost = (
+  path: string,
+  body: unknown,
+  method?: "POST" | "DELETE",
+) => Promise<{ notice?: string | null }>;
+
+/** The sprint's projects (#424): where a proposed ticket can go. */
+const projectsOf = (s: SessionState) => [
+  ...new Set(s.tickets.filter((t) => t.inMilestone).map((t) => t.ref.replace(/[#!]\d+$/, ""))),
+];
+
+/**
+ * New tickets you'd propose (#424): raised before the session, created (or skipped) when the
+ * team agrees at New tickets. Nothing goes to GitLab until then.
+ */
+function Propose({
+  s,
+  q,
+  busy,
+  onPost,
+}: {
+  s: SessionState;
+  q: string;
+  busy: boolean;
+  onPost: OnPost;
+}) {
+  const id = useId();
+  const projects = projectsOf(s);
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [project, setProject] = useState("");
+  const [status, setStatus] = useState("");
+  const target = projects.includes(project) ? project : (projects[0] ?? "");
+  const mine = s.review.proposals.filter(
+    (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
+  );
+  const call = async (path: string, body: unknown, method: "POST" | "DELETE" = "POST") => {
+    setStatus("");
+    try {
+      await onPost(path, body, method);
+      return true;
+    } catch (err) {
+      setStatus((err as Error).message);
+      return false;
+    }
+  };
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    >
+      <h4 id={`${id}-h`} className="text-[15px] font-bold">
+        New tickets you'd propose
+      </h4>
+      <p className="text-ink-2">
+        A follow-up, a bug you found, tech debt: the team creates or skips each at New tickets.
+      </p>
+      {mine.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {mine.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{p.title}</span>
+              <span className="text-ink-2">in {p.project}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                disabled={busy}
+                onClick={() =>
+                  void call(
+                    `/api/v1/sessions/review/proposals/${encodeURIComponent(p.id)}?${q}`,
+                    undefined,
+                    "DELETE",
+                  ).then((ok) => ok && setStatus("Taken back."))
+                }
+              >
+                Take back<span className="sr-only">: {p.title}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {projects.length === 0 ? (
+        <p className="text-muted-foreground">
+          The sprint has no tickets, so no project to propose in.
+        </p>
+      ) : (
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!title.trim()) return;
+            const ok = await call(`/api/v1/sessions/review/proposals?${q}`, {
+              title: title.trim(),
+              text: text.trim(),
+              project: target,
+            });
+            if (ok) {
+              setTitle("");
+              setText("");
+              setStatus("Proposed.");
+            }
+          }}
+        >
+          <label htmlFor={`${id}-title`} className="text-xs font-semibold">
+            Title
+          </label>
+          <input
+            id={`${id}-title`}
+            maxLength={255}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="min-h-11 rounded-md border border-input bg-card px-2"
+          />
+          <label htmlFor={`${id}-text`} className="text-xs font-semibold">
+            What it's for
+          </label>
+          <textarea
+            id={`${id}-text`}
+            rows={2}
+            maxLength={5000}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="rounded-md border border-input bg-card px-2 py-1.5"
+          />
+          <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
+            Project
+          </label>
+          <select
+            id={`${id}-proj`}
+            value={target}
+            onChange={(e) => setProject(e.target.value)}
+            className="min-h-11 rounded-md border border-input bg-card px-2"
+          >
+            {projects.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          <div>
+            <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
+              Propose it
+            </Button>
+          </div>
+        </form>
+      )}
+      <p aria-live="polite" className="text-xs text-ink-2">
+        {status}
+      </p>
+    </section>
+  );
+}
+
+/** At New tickets (#424): what was proposed before the session, to create or skip. */
+export function Proposals({
+  s,
+  q,
+  busy,
+  present,
+  onPost,
+}: {
+  s: SessionState;
+  q: string;
+  busy: boolean;
+  present: boolean;
+  onPost: OnPost;
+}) {
+  const id = useId();
+  const [status, setStatus] = useState("");
+  const list = s.review.proposals;
+  const name = (u: string) => s.people.find((p) => p.username === u)?.name ?? u;
+  const act = async (p: { id: string; title: string }, what: "create" | "skip") => {
+    setStatus("");
+    try {
+      const r = await onPost(
+        `/api/v1/sessions/review/proposals/${encodeURIComponent(p.id)}/${what}?${q}`,
+        undefined,
+      );
+      setStatus(r.notice ?? (what === "create" ? `Created: ${p.title}.` : `Skipped: ${p.title}.`));
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    >
+      <h4 id={`${id}-h`} className="text-[15px] font-bold">
+        Proposed before the session
+      </h4>
+      {list.length === 0 ? (
+        <p className="text-muted-foreground">None proposed.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {list.map((p) => (
+            <li key={p.id} className="flex flex-col gap-1 rounded-lg border border-border p-3">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold">{p.title}</span>
+                <span className="text-ink-2">
+                  in {p.project}, proposed by {name(p.by)}
+                </span>
+              </span>
+              {p.text && <span className="text-ink-2">{p.text}</span>}
+              {p.status === "created" ? (
+                <span className="text-ok-ink">
+                  Created:{" "}
+                  {p.url ? (
+                    <a href={p.url} target="_blank" rel="noreferrer noopener" className="underline">
+                      {p.ref}
+                    </a>
+                  ) : (
+                    p.ref
+                  )}
+                </span>
+              ) : p.status === "skipped" ? (
+                <span className="text-muted-foreground">Skipped</span>
+              ) : p.status === "creating" ? (
+                <span className="text-muted-foreground">Being created in GitLab…</span>
+              ) : s.lead && !present ? (
+                <span className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    className="min-h-11"
+                    disabled={busy || !s.canWrite}
+                    onClick={() => void act(p, "create")}
+                  >
+                    Create<span className="sr-only">: {p.title}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={busy}
+                    onClick={() => void act(p, "skip")}
+                  >
+                    Skip<span className="sr-only">: {p.title}</span>
+                  </Button>
+                </span>
+              ) : (
+                <span className="text-muted-foreground">Proposed</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.lead && !present && !s.canWrite && list.some((p) => p.status === "proposed") && (
+        <p className="text-xs text-muted-foreground">Creating tickets needs the api scope.</p>
+      )}
+      <p aria-live="polite" className="text-xs text-ink-2">
+        {status}
+      </p>
+    </section>
   );
 }
 
@@ -293,7 +559,11 @@ function Recommend({
   q: string;
   busy: boolean;
   milestones: Milestone[];
-  onPost: (path: string, body: unknown) => Promise<{ notice?: string | null }>;
+  onPost: (
+    path: string,
+    body: unknown,
+    method?: "POST" | "DELETE",
+  ) => Promise<{ notice?: string | null }>;
 }) {
   const id = useId();
   const said = s.review.recommendations[t.ref];

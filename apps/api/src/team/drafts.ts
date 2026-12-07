@@ -897,6 +897,8 @@ const GITLAB_WRITES: {
   { match: /^\/api\/v1\/sessions\/refinement\/issue$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/refinement\/issues$/, kind: "gitlab_issue" },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
+  // A ticket proposed for the review, created when the team agrees (#424).
+  { match: /^\/api\/v1\/sessions\/review\/proposals\/([^/]+)\/create$/, kind: "gitlab_issue" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/retros\/([^/]+)\/actions\/([^/]+)\/approve$/, kind: "gitlab_issue" },
 ];
@@ -908,6 +910,7 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/sessions/apply",
   "/api/v1/sessions/export",
   "/api/v1/sessions/feedback",
+  "/api/v1/sessions/review/proposals/:id/create",
   "/api/v1/sessions/refinement/ready",
   "/api/v1/sessions/refinement/note",
   "/api/v1/sessions/refinement/estimates",
@@ -1096,6 +1099,21 @@ export async function describeWrite(
     }
     // The text in the title: drafts with the same title replace each other.
     return { kind, title: `Comment on ${ref} from the review: ${excerpt(text)}`, preview: text };
+  }
+  const proposal = /\/sessions\/review\/proposals\/([^/]+)\/create$/.exec(path);
+  if (proposal) {
+    if (!milestone) return null;
+    const state = await stored(store.getSession(team.group.id, milestone));
+    const p = state?.review?.proposals?.find((x) => x.id === proposal[1]);
+    if (!p || p.status !== "proposed") return null;
+    // Its id in the title, so two proposals alike never replace each other's draft.
+    return {
+      kind,
+      title: `Create an issue proposed for the review in ${p.project}: ${excerpt(p.title)} (${p.id.slice(0, 8)})`,
+      preview: [`In ${p.project}`, `Title: ${p.title}`, "", p.text || "(no description)"].join(
+        "\n",
+      ),
+    };
   }
   if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {
     if (!milestone) return null;

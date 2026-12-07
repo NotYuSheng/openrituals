@@ -5222,7 +5222,8 @@
               "flags": [],
               "feedback": [],
               "followups": [],
-              "recommendations": {}
+              "recommendations": {},
+              "proposals": []
             }
           },
           "people": {
@@ -5393,6 +5394,14 @@
             },
             "default": {},
             "description": "Each open ticket's developer's recommendation, by reference (#417)"
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewProposal"
+            },
+            "default": [],
+            "description": "New tickets proposed for the team to create or skip (#424)"
           }
         },
         "required": [
@@ -5507,6 +5516,80 @@
         },
         "required": [
           "decision",
+          "by",
+          "at"
+        ]
+      },
+      "ReviewProposal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 5000,
+            "default": "",
+            "description": "What it's for"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "One of the sprint's projects"
+          },
+          "by": {
+            "type": "string",
+            "description": "Username of who proposed it"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "creating",
+              "created",
+              "skipped"
+            ],
+            "default": "proposed",
+            "description": "creating: a lead's request is making it in GitLab now (#425 review)"
+          },
+          "claim": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Which request is creating it, so two never both do"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "The issue, once created"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "project",
           "by",
           "at"
         ]
@@ -5653,6 +5736,30 @@
           "not_started"
         ],
         "description": "done: closed; partly: open with time logged or a status label; not_started: neither"
+      },
+      "ProposeInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 5000,
+            "default": ""
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "title",
+          "project"
+        ]
       },
       "RecommendInput": {
         "type": "object",
@@ -15067,6 +15174,802 @@
         }
       }
     },
+    "/api/v1/sessions/review/proposals": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Propose a new ticket for the Review (#424): kept with the session for the team to create or skip at New tickets; nothing is written to GitLab. Any member, in one of the sprint's projects",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, with the proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/review/proposals/{id}": {
+      "delete": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Take back a proposed ticket (#424): your own, or any as a Maintainer or Owner",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/review/proposals/{id}/skip": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Skip a proposed ticket at the Review (#424): Maintainers and Owners",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/review/proposals/{id}/create": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Create a proposed ticket in GitLab, as you (#424): Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, with the ticket created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "group": {
+                      "type": "string"
+                    },
+                    "milestone": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "webUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "webUrl"
+                      ]
+                    },
+                    "agenda": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AgendaItem"
+                      }
+                    },
+                    "current": {
+                      "type": "integer",
+                      "description": "Index of the agenda item running; -1 before"
+                    },
+                    "itemStartedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "me": {
+                      "type": "string",
+                      "default": "",
+                      "description": "The viewer's username: whose tickets are theirs (#417)"
+                    },
+                    "nextMilestone": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Where 'move' sends tickets"
+                    },
+                    "upcoming": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "default": null,
+                      "required": [
+                        "id",
+                        "title"
+                      ],
+                      "description": "The next sprint (#305): the one chosen for 'move', else the team's first starting after this one; the same one Refinement uses"
+                    },
+                    "decisions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/TicketDecision"
+                      },
+                      "description": "By ticket reference"
+                    },
+                    "stepsDone": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "default": [],
+                      "description": "The agenda steps ticked so far (#235), by step ID"
+                    },
+                    "review": {
+                      "$ref": "#/components/schemas/Review",
+                      "default": {
+                        "deviations": {},
+                        "flags": [],
+                        "feedback": [],
+                        "followups": [],
+                        "recommendations": {},
+                        "proposals": []
+                      }
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "username",
+                          "name"
+                        ]
+                      },
+                      "default": [],
+                      "description": "The team's people, for follow-up owners"
+                    },
+                    "delivery": {
+                      "$ref": "#/components/schemas/Delivery"
+                    },
+                    "tickets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionTicket"
+                      }
+                    },
+                    "unfinished": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Open tickets in the milestone (done ones can be decided on too: sent back)"
+                    },
+                    "sendBack": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Done tickets decided on while closed: carrying out reopens them"
+                    },
+                    "exportedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "scheduledAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the session is held; its length is the agenda's total"
+                    },
+                    "stakeholders": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Stakeholders are coming to the review (#240)"
+                    },
+                    "slotMinutes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "The slot booked for the session, in minutes; null when not said (#240)"
+                    },
+                    "presenters": {
+                      "type": "integer",
+                      "default": 0,
+                      "description": "People with finished work in the sprint to show in the review (#240)"
+                    },
+                    "suggestedReview": {
+                      "type": "integer",
+                      "default": 30,
+                      "description": "Suggested minutes for the review, from presenters and stakeholders (#240)"
+                    },
+                    "goal": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The committed plan's sprint goal"
+                    },
+                    "goalOutcome": {
+                      "$ref": "#/components/schemas/GoalOutcome"
+                    },
+                    "goalNote": {
+                      "type": "string"
+                    },
+                    "lead": {
+                      "type": "boolean"
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "notice": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Set when GitLab took it but the session couldn't record it"
+                    }
+                  },
+                  "required": [
+                    "group",
+                    "milestone",
+                    "agenda",
+                    "current",
+                    "itemStartedAt",
+                    "notes",
+                    "nextMilestone",
+                    "decisions",
+                    "delivery",
+                    "tickets",
+                    "unfinished",
+                    "sendBack",
+                    "exportedAt",
+                    "scheduledAt",
+                    "goal",
+                    "goalOutcome",
+                    "goalNote",
+                    "lead",
+                    "canWrite",
+                    "notice"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/review/recommend": {
       "post": {
         "tags": [
@@ -15366,7 +16269,8 @@
                         "flags": [],
                         "feedback": [],
                         "followups": [],
-                        "recommendations": {}
+                        "recommendations": {},
+                        "proposals": []
                       }
                     },
                     "people": {
