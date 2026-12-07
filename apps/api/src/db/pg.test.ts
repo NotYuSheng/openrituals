@@ -1378,6 +1378,22 @@ describe.skipIf(!url)("Postgres", () => {
       issue: { iid: 41 },
     });
     expect(await store.deleteAction(r.id, act.id)).toBe(false); // approved ones stay
+    // An agreed card's action (#409): one, even when two agrees arrive at once.
+    const twice = await Promise.all(
+      [1, 2].map(() =>
+        store.addCardAction(r.id, { text: "Pair", owner: null, cardId: b.id, dueDate: null }, 4),
+      ),
+    );
+    expect(twice.filter(Boolean)).toHaveLength(1);
+    expect((await store.actions(r.id)).filter((x) => x.cardId === b.id)).toHaveLength(1);
+    expect(
+      await store.addCardAction(
+        r.id,
+        { text: "Again", owner: null, cardId: a.id, dueDate: null },
+        4,
+      ),
+    ).toBeNull(); // A has one already
+    await store.deleteAction(r.id, (twice.find(Boolean) as { id: string }).id);
     // Approved with no issue (#366), as an action brought in from notes is.
     const kept = await store.addAction(r.id, { text: "From notes", owner: null, cardId: null }, 4);
     await store.claimAction(r.id, kept.id);

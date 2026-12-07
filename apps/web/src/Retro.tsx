@@ -1323,7 +1323,8 @@ function GroupSuggestions({
               </ul>
               {g.cards.some((id) => byId.get(id)?.decision) && (
                 <p className="text-warn-ink">
-                  Grouping clears what the team decided on the cards that go under the first one.
+                  Grouping clears what the team decided on the cards that go under the first one,
+                  and their actions if no owner, due date or wording was set.
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
@@ -1878,7 +1879,8 @@ function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act
           people={s.people}
           owner={action.owner}
           dueDate={action.dueDate}
-          label={action.text}
+          // Not the same name as the fields under Actions, for the same action.
+          label={`the agreed card's action, ${action.text}`}
           saved
           onChange={(change) => act("PATCH", `/actions/${action.id}`, change)}
         />
@@ -1887,7 +1889,7 @@ function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act
           <Person
             name={action.owner ? (nameOf(s.people, action.owner) ?? action.owner) : null}
             avatarUrl={s.people.find((p) => p.username === action.owner)?.avatarUrl ?? null}
-            nobody={action.status === "approved" ? "The team" : "No owner yet"}
+            nobody={action.status === "approved" ? "The team" : "No owner"}
           />
           {action.dueDate && <span className="text-ink-2">{dueText(action.dueDate)}</span>}
         </span>

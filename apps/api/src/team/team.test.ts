@@ -6227,12 +6227,36 @@ describe("retro API", () => {
     expect((await patch(b, { text: "Shorter standups, please" })).actions).toContainEqual(
       expect.objectContaining({ text: "Timebox to 10m", cardId: b }),
     );
-    // Disagreed, or cleared: its action goes.
+    // Disagreed, or cleared: its action goes while it's as agreed; one reworded stays, for
+    // the team to drop.
     expect((await patch(a, { decision: "disagree" })).actions.map((x) => x.cardId)).toEqual([b]);
-    expect((await patch(b, { decision: null })).actions).toEqual([]);
-    // Grouped under another card: its decision goes, and its action with it.
-    await patch(b, { decision: "agree" });
-    expect((await patch(b, { groupedUnder: a })).actions).toEqual([]);
+    expect((await patch(b, { decision: null })).actions.map((x) => x.text)).toEqual([
+      "Timebox to 10m",
+    ]);
+    // Re-agreed: the action it has is kept, not a second one.
+    expect((await patch(b, { decision: "agree" })).actions).toHaveLength(1);
+    // Given an owner, it stays when the decision is cleared by mistake.
+    await patch(a, { decision: "agree" });
+    const aAction = ((await get(as, "jordan", retro.id)) as unknown as S).actions.find(
+      (x) => x.cardId === a,
+    )?.id as string;
+    await as("jordan").send("PATCH", `${base}/actions/${aAction}?${G}`, { owner: "sam" });
+    expect((await patch(a, { decision: null })).actions.map((x) => x.cardId)).toContain(a);
+    // Dropped by the team: refining the card's words doesn't bring it back.
+    await as("jordan").send("DELETE", `${base}/actions/${aAction}?${G}`);
+    await patch(a, { decision: "agree" });
+    const again = ((await get(as, "jordan", retro.id)) as unknown as S).actions.find(
+      (x) => x.cardId === a,
+    )?.id as string;
+    await as("jordan").send("DELETE", `${base}/actions/${again}?${G}`);
+    expect(
+      (
+        await patch(a, { text: "What: Standups at the end of the day\nNow what: Post by 7pm" })
+      ).actions.map((x) => x.cardId),
+    ).not.toContain(a);
+    // Grouped under another card: its decision goes, and its action while as agreed.
+    expect((await patch(a, { decision: "agree" })).actions.map((x) => x.cardId)).toContain(a);
+    expect((await patch(a, { groupedUnder: b })).actions.map((x) => x.cardId)).toEqual([b]);
     // Only a lead records it.
     expect(
       (await as("sam").send("PATCH", `${base}/cards/${a}?${G}`, { decision: "agree" })).status,
