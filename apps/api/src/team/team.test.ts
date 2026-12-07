@@ -4646,7 +4646,7 @@ describe("ritual assistance (#145)", () => {
   const on = (as: Awaited<ReturnType<typeof setup>>["as"], assist: Record<string, boolean>) =>
     as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", { assist });
 
-  it("is off until the team turns it on, and unavailable without a model", async () => {
+  it("is off until the team turns it on (Health on by default), and unavailable without a model", async () => {
     const without = await setup();
     expect(await (await without.as("sam").get("/api/v1/assist?group=my-team")).json()).toEqual({
       available: false,
@@ -4986,11 +4986,12 @@ describe("ritual assistance (#145)", () => {
         "POST",
         `/api/v1/assist/health?group=my-team&milestone=${M}&today=2026-11-23&username=${username}`,
       );
-    // On by default (#388); a team can turn it off.
-    await on(as, { health: false });
+    // On by default (#388): a new team can ask at once (Sam is green: nothing to suggest).
+    expect((await ask("jordan", "sam")).status).toBe(400);
+    // A team can turn it off, and on again.
+    expect((await on(as, { health: false })).status).toBe(200);
     expect((await ask("jordan", "sam")).status).toBe(403);
-    await on(as, { health: true });
-    // Sam is green under the usual thresholds: nothing to suggest.
+    expect((await on(as, { health: true })).status).toBe(200);
     expect((await ask("jordan", "sam")).status).toBe(400);
     // A tighter load threshold makes Sam amber.
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {

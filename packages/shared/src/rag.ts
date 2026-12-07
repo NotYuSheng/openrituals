@@ -536,7 +536,7 @@ export const CadenceSettingsSchema = z
 export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;
 const DEFAULT_CADENCE: CadenceSettings = CadenceSettingsSchema.parse({});
 
-/** LLM assistance (#145), per ritual; off until a team turns it on. */
+/** LLM assistance (#145), per ritual: off until a team turns it on, except Health (#388). */
 const assistField = {
   planning: z.boolean().meta({ description: "Sprint goal coach and check in Planning" }),
   standups: z.boolean().meta({ description: "Tidy up in the standup form" }),

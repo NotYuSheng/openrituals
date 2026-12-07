@@ -18,7 +18,7 @@ export const AssistStatusSchema = z
       .meta({ description: "The team turned it on for retros (#237)" }),
     health: z
       .boolean()
-      .default(false)
+      .default(true)
       .meta({ description: "It's on for Health (#384; on unless the team turned it off, #388)" }),
     includeNames: z
       .boolean()

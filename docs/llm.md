@@ -36,7 +36,9 @@ Changes are in the audit log, never the key.
 ## Turn it on for a team
 
 A lead turns it on per ritual in **Settings → Assistance** (from a browser), and chooses
-whether people's names are sent; by default they're replaced (Person A, Person B).
+whether people's names are sent; by default they're replaced (Person A, Person B). Health
+suggestions are the exception: on by default once a model is configured (#388), and run only
+when a lead or the person asks; a lead can turn them off there too.
 
 ## What it does
 
