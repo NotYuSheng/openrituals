@@ -18899,7 +18899,7 @@
           "rituals"
         ],
         "summary": "Edit your own card while writing, or (leads) group cards together or record the team's decision",
-        "description": "When the team decides each card, recording Agree also adds a proposed action from the card's Now what (once per card). Disagreeing, clearing the decision or grouping the card removes that action while it is still as agreed: no owner, no due date and the same words. Refining an agreed card's words updates its action unless the action was reworded.",
+        "description": "When the team decides each card, recording Agree also adds a proposed action from the card's Now what (once per card). The action is owned by the card's writer when the card shows its writer, else by the team. Disagreeing, clearing the decision or grouping the card removes that action while it is still as agreed: no due date and the same words. Refining an agreed card's words updates its action unless the action was reworded.",
         "parameters": [
           {
             "schema": {

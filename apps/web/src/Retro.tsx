@@ -1407,12 +1407,29 @@ function Actions({
   const proposing = s.retro.phase === "actions" || (deciding && s.retro.phase === "vote");
   const proposed = s.actions.filter((a) => a.status === "proposed");
   const done = s.retro.phase === "done";
+  // At Decide (#411) this is where the team commits: every action is listed, nothing to fill
+  // in. An agreed card's is its writer's; others are the team's.
+  const decideNow = deciding && s.retro.phase === "vote";
+  const onCard = (a: RetroState["actions"][number]) =>
+    decideNow &&
+    a.status === "proposed" &&
+    s.cards.some((c) => c.id === a.cardId && c.decision === "agree" && !c.groupedUnder);
+  const [adding, setAdding] = useState(false);
+  // Focus follows the form opening and closing, so nobody loses their place.
+  const addRef = useRef<HTMLButtonElement>(null);
+  const wasAdding = useRef(false);
+  useEffect(() => {
+    if (adding) document.getElementById(`${id}-new`)?.focus();
+    else if (wasAdding.current) addRef.current?.focus();
+    wasAdding.current = adding;
+  }, [adding, id]);
   return (
     <section
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
       aria-labelledby={`${id}-h`}
     >
-      <h4 id={`${id}-h`}>Actions</h4>
+      {/* Commit is a lead's: everyone else sees the team's actions. */}
+      <h4 id={`${id}-h`}>{decideNow && s.lead ? "Commit" : "Actions"}</h4>
       {done && (
         <p className="flex items-start gap-2 rounded-lg border border-ok-ink bg-ok-soft px-3 py-2 font-semibold text-ok-ink">
           <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -1428,13 +1445,18 @@ function Actions({
           </span>
         </p>
       )}
-      <p className="text-sm text-muted-foreground">
-        Each action has an owner and a due date, and comes back at the next retro
-        {issues ? "; committing also files it as a GitLab issue, labelled retro." : "."}
-        {deciding &&
-          !done &&
-          " Agreeing a card makes its Now what an action; you can also propose one here."}
-      </p>
+      {decideNow ? (
+        issues && (
+          <p className="text-sm text-muted-foreground">
+            Committing files each as a GitLab issue, labelled retro.
+          </p>
+        )
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Each action has an owner and a due date, and comes back at the next retro
+          {issues ? "; committing also files it as a GitLab issue, labelled retro." : "."}
+        </p>
+      )}
       {s.actions.length === 0 && <p className="text-sm text-muted-foreground">No actions yet.</p>}
       <ul className="grid gap-3">
         {s.actions.map((a) => (
@@ -1446,7 +1468,7 @@ function Actions({
                   Brought forward from the last retro
                 </span>
               )}
-              {s.lead && a.status === "proposed" ? (
+              {s.lead && a.status === "proposed" && !decideNow ? (
                 <ActionFields
                   people={s.people}
                   owner={a.owner}
@@ -1461,8 +1483,9 @@ function Actions({
                   <Person
                     name={a.owner ? (nameOf(s.people, a.owner) ?? a.owner) : null}
                     avatarUrl={s.people.find((p) => p.username === a.owner)?.avatarUrl ?? null}
-                    // As the owner picker says it, not yet agreed as the team's.
-                    nobody={a.status === "approved" ? "The team" : "No owner"}
+                    // As the owner picker says it, not yet agreed as the team's; at Decide no
+                    // owner is picked (#411), so it's the team's.
+                    nobody={a.status === "approved" || decideNow ? "The team" : "No owner"}
                   />
                   {a.dueDate && <span className="text-muted-foreground">{dueText(a.dueDate)}</span>}
                 </span>
@@ -1471,12 +1494,14 @@ function Actions({
                 <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
                   {a.issue.ref}
                 </a>
+              ) : onCard(a) ? (
+                <span className="text-sm text-muted-foreground">on its card</span>
               ) : (
                 <span className="text-sm text-muted-foreground">
                   {a.status === "approved" ? "committed" : "proposed"}
                 </span>
               )}
-              {s.lead && a.status === "proposed" && (deciding || !issues) && (
+              {s.lead && a.status === "proposed" && !onCard(a) && (deciding || !issues) && (
                 <button
                   type="button"
                   className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
@@ -1554,7 +1579,18 @@ function Actions({
           </span>
         </div>
       )}
-      {proposing && (
+      {proposing && deciding && !adding && (
+        <button
+          ref={addRef}
+          type="button"
+          className="min-h-11 self-start rounded-md border border-input bg-card px-3 text-sm"
+          onClick={() => setAdding(true)}
+        >
+          <Plus aria-hidden="true" className="mr-1 inline size-4" />
+          Add an action not from a card
+        </button>
+      )}
+      {proposing && (!deciding || adding) && (
         <form
           className="flex flex-wrap items-end gap-1.5 [&_label]:basis-full [&_label]:font-semibold [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input:not([type=date])]:flex-[1_1_240px] [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
           onSubmit={async (e) => {
@@ -1564,28 +1600,38 @@ function Actions({
               setText("");
               setOwner(null);
               setDueDate(null);
+              setAdding(false);
             }
           }}
         >
-          <label htmlFor={`${id}-new`}>Propose an action</label>
+          <label htmlFor={`${id}-new`}>
+            {deciding ? "An action not from a card" : "Propose an action"}
+          </label>
           <input
             id={`${id}-new`}
             maxLength={250}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          <ActionFields
-            people={s.people}
-            owner={owner}
-            dueDate={dueDate}
-            label="the new action"
-            onChange={(change) => {
-              if (change.owner !== undefined) setOwner(change.owner);
-              if (change.dueDate !== undefined) setDueDate(change.dueDate);
-              return Promise.resolve(true);
-            }}
-          />
-          <button type="submit">Propose</button>
+          {!deciding && (
+            <ActionFields
+              people={s.people}
+              owner={owner}
+              dueDate={dueDate}
+              label="the new action"
+              onChange={(change) => {
+                if (change.owner !== undefined) setOwner(change.owner);
+                if (change.dueDate !== undefined) setDueDate(change.dueDate);
+                return Promise.resolve(true);
+              }}
+            />
+          )}
+          <button type="submit">{deciding ? "Add" : "Propose"}</button>
+          {deciding && (
+            <button type="button" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          )}
         </form>
       )}
     </section>
@@ -1862,10 +1908,7 @@ function RefinableCard({
   );
 }
 
-/**
- * On an agreed card (#398, #409): its action, made when the team agreed, with its owner and
- * due date set right here by a lead until the team commits.
- */
+/** On an agreed card (#398, #409): its action, made when the team agreed, and whose it is. */
 function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act }) {
   const action = s.actions.find((a) => a.cardId === card.id);
   if (!action) return null;
@@ -1874,26 +1917,14 @@ function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act
       <p>
         <span className="font-semibold">Action:</span> {action.text}
       </p>
-      {s.lead && action.status === "proposed" ? (
-        <ActionFields
-          people={s.people}
-          owner={action.owner}
-          dueDate={action.dueDate}
-          // Not the same name as the fields under Actions, for the same action.
-          label={`the agreed card's action, ${action.text}`}
-          saved
-          onChange={(change) => act("PATCH", `/actions/${action.id}`, change)}
+      {/* Whoever wrote the card owns it (#411); an anonymous card's is the team's. */}
+      <span className="flex flex-wrap items-center gap-x-2 text-foreground">
+        <Person
+          name={action.owner ? (nameOf(s.people, action.owner) ?? action.owner) : null}
+          avatarUrl={s.people.find((p) => p.username === action.owner)?.avatarUrl ?? null}
         />
-      ) : (
-        <span className="flex flex-wrap items-center gap-x-2 text-foreground">
-          <Person
-            name={action.owner ? (nameOf(s.people, action.owner) ?? action.owner) : null}
-            avatarUrl={s.people.find((p) => p.username === action.owner)?.avatarUrl ?? null}
-            nobody={action.status === "approved" ? "The team" : "No owner"}
-          />
-          {action.dueDate && <span className="text-ink-2">{dueText(action.dueDate)}</span>}
-        </span>
-      )}
+        {action.dueDate && <span className="text-ink-2">{dueText(action.dueDate)}</span>}
+      </span>
     </div>
   );
 }
