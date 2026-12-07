@@ -2396,6 +2396,15 @@
             "default": "hidden",
             "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
           },
+          "retroSteps": {
+            "type": "string",
+            "enum": [
+              "free",
+              "lead"
+            ],
+            "default": "free",
+            "description": "How retros move between steps (#413): free (each step is a tab anyone opens, for a team in one room or on a shared screen) or lead (the lead moves everyone's screen from step to step)"
+          },
           "retroActionIssues": {
             "type": "boolean",
             "default": false,
@@ -2414,6 +2423,7 @@
           "retroVoting": "dots",
           "retroOrder": "last_actions_first",
           "retroCardsWhileWriting": "hidden",
+          "retroSteps": "free",
           "retroActionIssues": false,
           "refinementDay": "none"
         }
@@ -4012,6 +4022,14 @@
                   "write_first"
                 ],
                 "description": "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)"
+              },
+              "retroSteps": {
+                "type": "string",
+                "enum": [
+                  "free",
+                  "lead"
+                ],
+                "description": "How retros move between steps (#413): free (each step is a tab anyone opens, for a team in one room or on a shared screen) or lead (the lead moves everyone's screen from step to step)"
               },
               "retroVoting": {
                 "type": "string",
@@ -7457,6 +7475,15 @@
             ],
             "default": "last_actions_first",
             "description": "The order of the first two steps (#374), from the team's cadence.retroOrder when it opened"
+          },
+          "steps": {
+            "type": "string",
+            "enum": [
+              "free",
+              "lead"
+            ],
+            "default": "free",
+            "description": "How it moves between steps (#413), from the team's cadence.retroSteps when it opened: free (each step's actions work until it's committed) or lead (only on the step the lead moved it to)"
           },
           "createdAt": {
             "type": "string",

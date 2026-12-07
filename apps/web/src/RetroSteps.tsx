@@ -57,6 +57,7 @@ export function RetroSteps({
   onGo,
   voting = "dots",
   order = "last_actions_first",
+  free = false,
 }: {
   phase: RetroPhase;
   lead: boolean;
@@ -65,6 +66,11 @@ export function RetroSteps({
   voting?: RetroVoting;
   /** Write first or last retro's actions first (#374). */
   order?: RetroOrder;
+  /**
+   * A free retro (#413): the steps are tabs anyone opens, `phase` the one open here; nothing
+   * is ticked, as no step has to come before another.
+   */
+  free?: boolean;
 }) {
   const phases = retroPhases(order, voting);
   const at = phases.indexOf(phase);
@@ -90,7 +96,7 @@ export function RetroSteps({
             {steps.map((p, k) => {
               const i = phases.indexOf(p);
               const current = i === at;
-              const done = i < at;
+              const done = !free && i < at;
               const look = cn(
                 "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
                 current
@@ -124,7 +130,17 @@ export function RetroSteps({
                       className="size-4 shrink-0 text-muted-foreground"
                     />
                   )}
-                  {lead && !current ? (
+                  {free ? (
+                    // A tab: opens the step here, moving nobody else.
+                    <button
+                      type="button"
+                      className={cn(look, !current && "hover:bg-muted")}
+                      aria-current={current ? "step" : undefined}
+                      onClick={() => onGo(p)}
+                    >
+                      {content}
+                    </button>
+                  ) : lead && !current ? (
                     <button
                       type="button"
                       className={cn(look, "hover:bg-muted")}
@@ -160,6 +176,7 @@ export function StepGuide({
   due = null,
   today,
   othersShown = false,
+  free = false,
 }: {
   phase: RetroPhase;
   voting?: RetroVoting;
@@ -169,8 +186,14 @@ export function StepGuide({
   today: string;
   /** The team shows everyone's cards while writing (#394). */
   othersShown?: boolean;
+  /** A free retro (#413): nobody moves it from step to step. */
+  free?: boolean;
 }) {
-  const g = phaseGuide(phase, voting, order, othersShown);
+  const guide = phaseGuide(phase, voting, order, othersShown);
+  // A free retro's lead moves nobody on: what's said of moving goes.
+  const g = free
+    ? { ...guide, lead: guide.lead.replace(/[;,] (?:then )?move to [^.;]*(?=[.;])/i, "") }
+    : guide;
   const phases = retroPhases(order, voting);
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);

@@ -6187,6 +6187,85 @@ describe("retro API", () => {
       retro: { phase: string; timerEndsAt: string | null; order?: string };
     };
 
+  it("lets each step's actions work on any step of a free retro, until committed (#413)", async () => {
+    const { as } = await setup();
+    // Free is the default: dot votes, cards hidden while writing.
+    const { retro } = await open(as);
+    expect((retro as { steps: string }).steps).toBe("free");
+    const base = `/api/v1/retros/${retro.id}`;
+    expect(retro.phase).toBe("last_actions");
+    // Writing works on the Last actions step, nobody moved anywhere.
+    const add = (who: Who, text: string) =>
+      as(who).send("POST", `${base}/cards?${G}`, { column: "keep", text });
+    expect((await add("sam", "Pairing helped")).status).toBe(200);
+    const cardId = (await get(as, "jordan", retro.id)).cards[0]?.id as string;
+    const vote = (n: number) =>
+      as("sam").send("PUT", `${base}/cards/${cardId}/votes?${G}`, { votes: n });
+    // Votes wait for the cards to be revealed, together.
+    expect(await (await vote(1)).json()).toMatchObject({ message: "Reveal the cards first" });
+    expect((await phase(as, retro.id, "vote")).status).toBe(200);
+    expect((await vote(2)).status).toBe(200);
+    // Still writing, and grouping, on the same step.
+    expect((await add("alex", "Shorter standups")).status).toBe(200);
+    // Ending voting shows the totals; votes stop.
+    expect((await phase(as, retro.id, "actions")).status).toBe(200);
+    expect(await (await vote(1)).json()).toMatchObject({ message: "Voting has ended" });
+    expect(
+      (await as("jordan").send("POST", `${base}/actions?${G}`, { text: "Keep pairing" })).status,
+    ).toBe(200);
+    expect((await as("jordan").send("POST", `${base}/commit?${G}`, {})).status).toBe(200);
+    // Committed: nothing more.
+    expect((await add("sam", "Late card")).status).toBe(400);
+  });
+
+  it("decides cards from any step of a free retro once they show (#413)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: {
+        retroVoting: "decide",
+        retroOrder: "write_first",
+        retroCardsWhileWriting: "shown",
+      },
+    });
+    const { retro } = await open(as);
+    const base = `/api/v1/retros/${retro.id}`;
+    expect(retro.phase).toBe("write");
+    await as("sam").send("POST", `${base}/cards?${G}`, {
+      column: "try",
+      text: "What: Lack of terminals\nNow what: Order two more",
+    });
+    const cardId = (await get(as, "jordan", retro.id)).cards[0]?.id as string;
+    // On Write still: agreed, its action made, and committed, without moving the retro.
+    const agreed = await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, {
+      decision: "agree",
+    });
+    expect(agreed.status).toBe(200);
+    expect(((await agreed.json()) as { actions: { text: string }[] }).actions).toEqual([
+      expect.objectContaining({ text: "Order two more" }),
+    ]);
+    const done = await as("jordan").send("POST", `${base}/commit?${G}`, {});
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as { retro: { phase: string } }).retro.phase).toBe("done");
+  });
+
+  it("keeps a lead retro on the step the lead moved it to (#413)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
+    const { retro } = await open(as);
+    expect((retro as { steps: string }).steps).toBe("lead");
+    // On Last actions: writing waits for Write.
+    expect(
+      (
+        await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
+          column: "keep",
+          text: "Too early",
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   it("makes an agreed card's action, and takes it back with the decision (#409)", async () => {
     const { as } = await setup();
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
@@ -6465,6 +6544,10 @@ describe("retro API", () => {
 
   it("runs the phases: anonymous cards hidden while writing, three votes, totals after", async () => {
     const { as } = await setup();
+    // The lead moves everyone from step to step (#413).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
     expect(
       (
         await as("sam").send("POST", `/api/v1/retros?${G}`, {
@@ -6666,6 +6749,10 @@ describe("retro API", () => {
 
   it("reviews last retro's actions: done, brought forward once, or dropped (#368)", async () => {
     const { as, milestones, clock, gl, retroStore } = await setup();
+    // The lead moves everyone from step to step (#413).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
     const { retro } = await open(as);
     await phase(as, retro.id, "write");
     await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
@@ -6800,6 +6887,10 @@ describe("retro API", () => {
 
   it("writes first and goes through last retro's actions after, when the team says (#374)", async () => {
     const { as, milestones, clock } = await setup();
+    // The lead moves everyone from step to step (#413).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
     // Last sprint's retro, the usual way round, with one action agreed.
     const { retro } = await open(as);
     expect((await get(as, "sam", retro.id)).retro.phase).toBe("last_actions");
@@ -6947,6 +7038,10 @@ describe("retro API", () => {
 
   it("shows authors only on cards written while the lead shows them", async () => {
     const { as, gl } = await setup();
+    // The lead moves everyone from step to step (#413).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
     gl.state.alexAvatar = "https://gitlab.example.com/uploads/alex.png";
     // This team keeps new retros anonymous (#279).
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {

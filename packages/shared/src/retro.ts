@@ -21,6 +21,13 @@ export const RetroOrderSchema = z.enum(RETRO_ORDERS).meta({ id: "RetroOrder" });
 export type RetroOrder = z.infer<typeof RetroOrderSchema>;
 
 /**
+ * How a retro moves between its steps (#413): free, each step a tab anyone opens (for a team
+ * in one room or on a shared screen), or lead, where the lead moves everyone's screen.
+ */
+export const RetroStepsSchema = z.enum(["free", "lead"]).meta({ id: "RetroSteps" });
+export type RetroSteps = z.infer<typeof RetroStepsSchema>;
+
+/**
  * The steps in the order this retro goes through them (#374). A retro that decides each card
  * together agrees its actions at Decide (#398), so it has no Actions step; dot votes keep it,
  * where the totals show.
@@ -167,6 +174,10 @@ export const RetroSchema = z
     order: RetroOrderSchema.default("last_actions_first").meta({
       description:
         "The order of the first two steps (#374), from the team's cadence.retroOrder when it opened",
+    }),
+    steps: RetroStepsSchema.default("free").meta({
+      description:
+        "How it moves between steps (#413), from the team's cadence.retroSteps when it opened: free (each step's actions work until it's committed) or lead (only on the step the lead moved it to)",
     }),
     createdAt: z.iso.datetime({ offset: true }),
     version: z.number().int().meta({ description: "Changes on every update; events carry it" }),
@@ -644,7 +655,7 @@ function byVoting(phase: RetroPhase, voting: RetroVoting) {
       why: "So the team agrees, out loud, which changes it backs before anyone commits to them.",
       everyone:
         "Someone presents each card; say whether you agree with it and why, and help sharpen its words. Disagreeing is useful: say what you'd do instead. Take on the actions you can.",
-      lead: "Present each card, refine its words with the team (Edit), group the ones that say the same thing, and press Agree or Disagree; make each agreed card an action with an owner and a due date, then Commit to these actions.",
+      lead: "Present each card, refine its words with the team (Edit), group the ones that say the same thing, and press Agree or Disagree; each agreed card's Now what becomes its action, its writer's; then Commit to these actions.",
       minutes: PHASE_GUIDE.vote.minutes === null ? null : 15,
     };
   }

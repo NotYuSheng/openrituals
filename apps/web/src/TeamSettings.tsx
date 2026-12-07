@@ -859,6 +859,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     retroVoting: c.retroVoting,
     retroOrder: c.retroOrder,
     retroCardsWhileWriting: c.retroCardsWhileWriting,
+    retroSteps: c.retroSteps,
     retroActionIssues: c.retroActionIssues,
     refinementDay: String(c.refinementDay),
     prepDays: String(settings.prep.daysBefore),
@@ -914,6 +915,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               retroVoting: draft.retroVoting,
               retroOrder: draft.retroOrder,
               retroCardsWhileWriting: draft.retroCardsWhileWriting,
+              retroSteps: draft.retroSteps,
               retroActionIssues: draft.retroActionIssues,
               refinementDay: refinementDay(draft.refinementDay),
             },
@@ -941,6 +943,12 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         hint="Off: actions are kept in OpenRituals, with their owner and due date, and the next retro checks each. On: committing also files each as an issue, labelled retro."
         checked={draft.retroActionIssues}
         onChange={(v) => set({ retroActionIssues: v })}
+      />
+      <Check
+        label="The lead moves everyone's screen from step to step"
+        hint="Off (the default): each retro step is a tab anyone opens, for a team in one room or on a shared screen; only revealing cards, ending a dot vote and committing are done together. On: for a team on their own screens, the lead moves the retro and everyone follows. New retros follow this."
+        checked={draft.retroSteps === "lead"}
+        onChange={(v) => set({ retroSteps: v ? "lead" : "free" })}
       />
       <Check
         label="Show everyone's cards while writing"
