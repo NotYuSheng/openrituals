@@ -347,18 +347,16 @@ export function registerRetroRoutes(
 
   /** The retro as this person sees it. */
   async function state(d: Ready, session: Session, team: Team, me: Member, r: RetroRow) {
-    const [cards, votes, actions, previous, saved] = await stored(
+    const [cards, votes, actions, previous] = await stored(
       Promise.all([
         d.retros.cards(r.id),
         d.retros.votes(r.id),
         d.retros.actions(r.id),
         d.retros.previous(team.group.id, r),
-        d.availability.store.getSettings(team.group.id),
       ]),
     );
-    // A team that shows everyone's cards while writing (#394): nothing is hidden then.
-    const othersShown = readTeamSettings(saved).settings.cadence.retroCardsWhileWriting === "shown";
-    const writing = phaseAt(r.phase) <= phaseAt("write") && !othersShown;
+    // A retro that shows everyone's cards while writing (#394): nothing is hidden then.
+    const writing = phaseAt(r.phase) <= phaseAt("write") && r.cardsWhileWriting !== "shown";
     const counted = phaseAt(r.phase) >= phaseAt("actions");
     const shown: RetroCard[] = cards.map((c) => {
       const mine = c.authorId === me.gitlabUserId;
@@ -448,6 +446,7 @@ export function registerRetroRoutes(
         hideAuthors: r.hideAuthors,
         voting: r.voting,
         order: r.order,
+        cardsWhileWriting: r.cardsWhileWriting,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -461,7 +460,6 @@ export function registerRetroRoutes(
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
-      othersShown,
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
         counted || r.phase === "last_actions"
@@ -531,6 +529,7 @@ export function registerRetroRoutes(
             hideAuthors: r.hideAuthors,
             voting: r.voting,
             order: r.order,
+            cardsWhileWriting: r.cardsWhileWriting,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -570,6 +569,7 @@ export function registerRetroRoutes(
           settings.cadence.retroAnonymous,
           settings.cadence.retroVoting,
           settings.cadence.retroOrder,
+          settings.cadence.retroCardsWhileWriting,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);
@@ -635,6 +635,9 @@ export function registerRetroRoutes(
           return {
             ...(body.phase && { phase: body.phase }),
             ...(body.hideAuthors !== undefined && { hideAuthors: body.hideAuthors }),
+            ...(body.cardsWhileWriting !== undefined && {
+              cardsWhileWriting: body.cardsWhileWriting,
+            }),
             ...(timer && {
               timerEndsAt: timer.endsAt,
               timerPausedLeft: timer.pausedLeft,

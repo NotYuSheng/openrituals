@@ -170,16 +170,7 @@ export function StepGuide({
   /** The team shows everyone's cards while writing (#394). */
   othersShown?: boolean;
 }) {
-  const guide = phaseGuide(phase, voting, order);
-  const g = othersShown
-    ? {
-        ...guide,
-        everyone: guide.everyone.replace(
-          "Others' cards stay hidden until voting.",
-          "Everyone's cards show as they're written.",
-        ),
-      }
-    : guide;
+  const g = phaseGuide(phase, voting, order, othersShown);
   const phases = retroPhases(order);
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);

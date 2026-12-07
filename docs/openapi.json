@@ -7337,6 +7337,15 @@
             "default": "dots",
             "description": "How the vote step goes (#345), from the team's cadence.retroVoting"
           },
+          "cardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "default": "hidden",
+            "description": "Others' cards while writing (#394): from the team's cadence.retroCardsWhileWriting when it opened; a lead can change it"
+          },
           "order": {
             "type": "string",
             "enum": [
@@ -7431,11 +7440,6 @@
             "type": "integer",
             "description": "People who have added a card"
           },
-          "othersShown": {
-            "type": "boolean",
-            "default": false,
-            "description": "Others' cards show while writing (#394, the team's cadence.retroCardsWhileWriting)"
-          },
           "people": {
             "type": "array",
             "items": {
@@ -7491,7 +7495,7 @@
           },
           "hidden": {
             "type": "boolean",
-            "description": "Someone else's card, not shown until voting"
+            "description": "Someone else's card, not shown until voting, unless the retro shows cards while writing (#394)"
           },
           "mine": {
             "type": "boolean"
@@ -7772,6 +7776,14 @@
           "hideAuthors": {
             "type": "boolean",
             "description": "false shows authors on cards written from now on; cards already written stay anonymous"
+          },
+          "cardsWhileWriting": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "shown"
+            ],
+            "description": "Show or hide others' cards while writing (#394), for this retro"
           }
         }
       },

@@ -61,7 +61,10 @@ export const RetroCardSchema = z
     id: z.string(),
     column: RetroColumnSchema,
     text: z.string().meta({ description: "Empty for others' cards while everyone writes" }),
-    hidden: z.boolean().meta({ description: "Someone else's card, not shown until voting" }),
+    hidden: z.boolean().meta({
+      description:
+        "Someone else's card, not shown until voting, unless the retro shows cards while writing (#394)",
+    }),
     mine: z.boolean(),
     fact: z.boolean().meta({ description: "Added from the sprint's data" }),
     author: z.string().nullable().meta({
@@ -150,6 +153,10 @@ export const RetroSchema = z
     voting: z.enum(["dots", "decide"]).default("dots").meta({
       description: "How the vote step goes (#345), from the team's cadence.retroVoting",
     }),
+    cardsWhileWriting: z.enum(["hidden", "shown"]).default("hidden").meta({
+      description:
+        "Others' cards while writing (#394): from the team's cadence.retroCardsWhileWriting when it opened; a lead can change it",
+    }),
     order: RetroOrderSchema.default("last_actions_first").meta({
       description:
         "The order of the first two steps (#374), from the team's cadence.retroOrder when it opened",
@@ -200,10 +207,6 @@ export const RetroStateSchema = z
       description: "Each fact with the tickets behind it (#284)",
     }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
-    othersShown: z.boolean().default(false).meta({
-      description:
-        "Others' cards show while writing (#394, the team's cadence.retroCardsWhileWriting)",
-    }),
     people: z
       .array(
         z.object({
@@ -245,6 +248,9 @@ export const RetroChangeSchema = z
     hideAuthors: z.boolean().optional().meta({
       description:
         "false shows authors on cards written from now on; cards already written stay anonymous",
+    }),
+    cardsWhileWriting: z.enum(["hidden", "shown"]).optional().meta({
+      description: "Show or hide others' cards while writing (#394), for this retro",
     }),
   })
   .meta({ id: "RetroChange" });
@@ -529,7 +535,7 @@ export const PHASE_GUIDE: Record<
     what: "Everyone writes cards under Keep, Change and Try.",
     why: "To gather what happened this sprint from everyone before discussing any of it.",
     everyone:
-      "One point per card: What happened, So what (what it meant), Now what (what to do next). Others' cards stay hidden until voting.",
+      "One point per card: What happened, So what (what it meant), Now what (what to do next).",
     lead: "Start the timer; move to Vote when people have written what they want to.",
     minutes: 7,
   },
@@ -568,8 +574,10 @@ export function phaseGuide(
   phase: RetroPhase,
   voting: RetroVoting = "dots",
   order: RetroOrder = "last_actions_first",
+  /** The retro shows everyone's cards while writing (#394). */
+  othersShown = false,
 ) {
-  const g = byVoting(phase, voting);
+  const g = withCards(byVoting(phase, voting), phase, othersShown);
   if (order !== "write_first") return g;
   // Written on your own before the session; last retro's actions together at its start (#374).
   const next = phaseName("vote", voting);
@@ -595,6 +603,16 @@ export function phaseGuide(
     };
   }
   return g;
+}
+
+/** The Write step's word on others' cards, as this retro has them (#394). */
+function withCards(g: ReturnType<typeof byVoting>, phase: RetroPhase, othersShown: boolean) {
+  if (phase !== "write") return g;
+  const said = othersShown
+    ? "Everyone's cards show as they're written."
+    : "Others' cards stay hidden until voting.";
+  // Said here only, so the step's text and the board never disagree.
+  return { ...g, everyone: `${g.everyone} ${said}` };
 }
 
 function byVoting(phase: RetroPhase, voting: RetroVoting) {

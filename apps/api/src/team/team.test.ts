@@ -6625,27 +6625,45 @@ describe("retro API", () => {
     expect((await next.json()).retro.hideAuthors).toBe(true);
   });
 
-  it("shows everyone's cards while writing when the team says (#394)", async () => {
-    const { as } = await setup();
+  it("shows everyone's cards while writing when the team says, fixed per retro (#394)", async () => {
+    const { as, milestones, clock } = await setup();
     const { retro } = await open(as);
     await phase(as, retro.id, "write");
     await as("alex").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
       column: "try",
       text: "Standups at the end of the day",
     });
-    const seen = async () => {
-      const v = (await (await as("sam").get(`/api/v1/retros/${retro.id}?${G}`)).json()) as {
+    const seen = async (id = retro.id) => {
+      const v = (await (await as("sam").get(`/api/v1/retros/${id}?${G}`)).json()) as {
+        retro: { cardsWhileWriting: string };
         cards: { text: string; hidden: boolean }[];
-        othersShown: boolean;
       };
-      return [v.othersShown, v.cards.map((c) => [c.text, c.hidden])];
+      return [v.retro.cardsWhileWriting, v.cards.map((c) => [c.text, c.hidden])];
     };
     // Hidden by default: Sam sees that Alex wrote one, not what.
-    expect(await seen()).toEqual([false, [["", true]]]);
+    expect(await seen()).toEqual(["hidden", [["", true]]]);
+    // The team's setting doesn't reach a retro already open: written on that promise.
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
       cadence: { retroCardsWhileWriting: "shown" },
     });
-    expect(await seen()).toEqual([true, [["Standups at the end of the day", false]]]);
+    expect(await seen()).toEqual(["hidden", [["", true]]]);
+    // A lead changes it on the retro itself (everyone's board follows the new version).
+    const change = (who: Who) =>
+      as(who).send("PATCH", `/api/v1/retros/${retro.id}?${G}`, { cardsWhileWriting: "shown" });
+    expect((await change("sam")).status).toBe(403);
+    expect((await change("jordan")).status).toBe(200);
+    expect(await seen()).toEqual(["shown", [["Standups at the end of the day", false]]]);
+    // A new retro opens with the team's setting.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    expect((await seen(next.retro.id))[0]).toBe("shown");
   });
 
   it("shows authors only on cards written while the lead shows them", async () => {

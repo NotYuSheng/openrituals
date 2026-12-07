@@ -386,7 +386,7 @@ function Board({
           order={s.retro.order}
           due={due}
           today={today}
-          othersShown={s.othersShown}
+          othersShown={s.retro.cardsWhileWriting === "shown"}
         />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
@@ -418,6 +418,26 @@ function Board({
                   }}
                 />
                 Hide authors
+              </label>
+              {/* This retro's own (#394): from the team's setting when it opened. */}
+              <label className="flex min-h-11 items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={s.retro.cardsWhileWriting === "shown"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const show = e.target.checked;
+                    if (
+                      show &&
+                      !window.confirm(
+                        "Show everyone's cards while writing? Cards already written, which their writers expected to stay hidden until voting, will show too.",
+                      )
+                    )
+                      return;
+                    void act("PATCH", "", { cardsWhileWriting: show ? "shown" : "hidden" });
+                  }}
+                />
+                Show cards while writing
               </label>
             </span>
           )}
@@ -621,7 +641,7 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
         A good card says <strong>What</strong> happened, <strong>So what</strong> (what it meant)
         and <strong>Now what</strong> (what to do next), one point per card.{" "}
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."}{" "}
-        {s.othersShown
+        {s.retro.cardsWhileWriting === "shown"
           ? "Everyone's cards show as they're written"
           : "Others' cards appear when voting starts"}
         ; {s.writers} {s.writers === 1 ? "person has" : "people have"} added some so far.
