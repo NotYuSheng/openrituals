@@ -129,7 +129,7 @@ const changeCardRoute = createRoute({
   summary:
     "Edit your own card while writing, or (leads) group cards together or record the team's decision",
   description:
-    "When the team decides each card, recording Agree also adds a proposed action from the card's Now what (once per card). The action is owned by the card's writer when the card shows its writer, else by the team. Disagreeing, clearing the decision or grouping the card removes that action while it is still as agreed: the same owner, no due date and the same words. Refining an agreed card's words updates its action unless the action was reworded.",
+    "When the team decides each card, recording Agree also adds a proposed action from the card's Now what (once per card). The action is owned by the card's writer when the card shows its writer, else by the team. Disagreeing, clearing the decision or grouping the card removes that action while it is still as agreed: no due date and the same words. Refining an agreed card's words updates its action unless the action was reworded.",
   request: {
     params: cardParam,
     query: groupQuery,
@@ -816,19 +816,21 @@ export function registerRetroRoutes(
         // Agreeing is the decision (#409): the card's Now what becomes its action, proposed
         // until the team commits, owned by whoever wrote the card (#411) when its writer is
         // shown; an anonymous card's is the team's. Taking it back takes back that action while
-        // it is as agreed: one given another owner, a due date or its own words stays.
+        // it is as agreed: one given a due date or its own words (through the API) stays.
         if (r.voting === "decide") {
           const text = actionFrom(body.text ?? card.text);
           const was = actionFrom(card.text);
-          const writer = card.named
-            ? (team.members.find((m) => m.gitlabUserId === card.authorId)?.username ?? null)
-            : null;
+          // Shown only while the board shows it: never a name the lead has hidden.
+          const writer =
+            card.named && !r.hideAuthors
+              ? (team.members.find((m) => m.gitlabUserId === card.authorId)?.username ?? null)
+              : null;
           const untouched = (a: {
             status: string;
             text: string;
             owner: string | null;
             dueDate: string | null;
-          }) => a.status === "proposed" && a.text === was && a.owner === writer && !a.dueDate;
+          }) => a.status === "proposed" && a.text === was && !a.dueDate;
           const ofCard = () =>
             stored(d.retros.actions(r.id)).then((all) => all.filter((a) => a.cardId === cardId));
           const decision = body.groupedUnder

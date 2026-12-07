@@ -1407,20 +1407,29 @@ function Actions({
   const proposing = s.retro.phase === "actions" || (deciding && s.retro.phase === "vote");
   const proposed = s.actions.filter((a) => a.status === "proposed");
   const done = s.retro.phase === "done";
-  // At Decide (#411) this is where the team commits: an agreed card's action is set on its
-  // card, so it's only summed up here; ones with no card are set here.
+  // At Decide (#411) this is where the team commits: every action is listed, nothing to fill
+  // in. An agreed card's is its writer's; others are the team's.
   const decideNow = deciding && s.retro.phase === "vote";
   const onCard = (a: RetroState["actions"][number]) =>
     decideNow &&
     a.status === "proposed" &&
     s.cards.some((c) => c.id === a.cardId && c.decision === "agree" && !c.groupedUnder);
   const [adding, setAdding] = useState(false);
+  // Focus follows the form opening and closing, so nobody loses their place.
+  const addRef = useRef<HTMLButtonElement>(null);
+  const wasAdding = useRef(false);
+  useEffect(() => {
+    if (adding) document.getElementById(`${id}-new`)?.focus();
+    else if (wasAdding.current) addRef.current?.focus();
+    wasAdding.current = adding;
+  }, [adding, id]);
   return (
     <section
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
       aria-labelledby={`${id}-h`}
     >
-      <h4 id={`${id}-h`}>{decideNow ? "Commit" : "Actions"}</h4>
+      {/* Commit is a lead's: everyone else sees the team's actions. */}
+      <h4 id={`${id}-h`}>{decideNow && s.lead ? "Commit" : "Actions"}</h4>
       {done && (
         <p className="flex items-start gap-2 rounded-lg border border-ok-ink bg-ok-soft px-3 py-2 font-semibold text-ok-ink">
           <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -1572,6 +1581,7 @@ function Actions({
       )}
       {proposing && deciding && !adding && (
         <button
+          ref={addRef}
           type="button"
           className="min-h-11 self-start rounded-md border border-input bg-card px-3 text-sm"
           onClick={() => setAdding(true)}

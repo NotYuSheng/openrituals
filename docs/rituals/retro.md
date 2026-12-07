@@ -71,7 +71,7 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    brought forward from the last retro keep their owner, and **Add an action not from a card**
    adds one that no card says.
 5. **Done.** A lead presses **Commit to these actions and finish**: the actions are kept, with
-   their owners and due dates, and the retro says it's complete, with a link to the sprint
+   their owners, and the retro says it's complete, with a link to the sprint
    session. They come back at the start of the next retro, to say how each went. A team can
    also have them filed as GitLab issues, labelled `retro` (Settings → Retros & sessions; off by
    default, and it needs the `api` scope). A team that votes with dots and files issues approves each action at the Actions

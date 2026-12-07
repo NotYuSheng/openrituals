@@ -6251,12 +6251,14 @@ describe("retro API", () => {
     ]);
     // Re-agreed: the action it has is kept, not a second one.
     expect((await patch(b, { decision: "agree" })).actions).toHaveLength(1);
-    // Given an owner, it stays when the decision is cleared by mistake.
+    // Given a due date (through the API), it stays when the decision is cleared by mistake.
     await patch(a, { decision: "agree" });
     const aAction = ((await get(as, "jordan", retro.id)) as unknown as S).actions.find(
       (x) => x.cardId === a,
     )?.id as string;
-    await as("jordan").send("PATCH", `${base}/actions/${aAction}?${G}`, { owner: "sam" });
+    await as("jordan").send("PATCH", `${base}/actions/${aAction}?${G}`, {
+      dueDate: "2026-12-04",
+    });
     expect((await patch(a, { decision: null })).actions.map((x) => x.cardId)).toContain(a);
     // Dropped by the team: refining the card's words doesn't bring it back.
     await as("jordan").send("DELETE", `${base}/actions/${aAction}?${G}`);
@@ -6280,6 +6282,12 @@ describe("retro API", () => {
     expect((await patch(named, { decision: null })).actions.map((x) => x.cardId)).not.toContain(
       named,
     );
+    // Authors hidden by the lead since: the action is the team's, naming nobody.
+    await as("jordan").send("PATCH", `${base}?${G}`, { hideAuthors: true });
+    expect((await patch(named, { decision: "agree" })).actions).toContainEqual(
+      expect.objectContaining({ owner: null, cardId: named }),
+    );
+    await patch(named, { decision: null });
     // Grouped under another card: its decision goes, and its action while as agreed.
     expect((await patch(a, { decision: "agree" })).actions.map((x) => x.cardId)).toContain(a);
     expect((await patch(a, { groupedUnder: b })).actions.map((x) => x.cardId)).toEqual([b]);
