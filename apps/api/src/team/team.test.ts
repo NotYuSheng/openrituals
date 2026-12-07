@@ -7514,6 +7514,60 @@ describe("sprint session API", () => {
       estimateBy: null,
       estimateToConfirm: false,
     });
+  it("keeps proposed tickets for the review, created or skipped together (#424)", async () => {
+    const { as } = await setup();
+    const P = S.replace("/sessions?", "/sessions/review/proposals?");
+    const one = (id: string, more = "") =>
+      S.replace("/sessions?", `/sessions/review/proposals/${id}${more}?`);
+    type Review = {
+      review: {
+        proposals: { id: string; title: string; by: string; status: string; ref: string | null }[];
+      };
+    };
+    const propose = (who: Who, body: object) => as(who).send("POST", P, body);
+    // Anyone proposes, in one of the sprint's projects; nothing goes to GitLab.
+    expect((await propose("sam", { title: "Retry count", project: "my-team/nope" })).status).toBe(
+      400,
+    );
+    const made = (await (
+      await propose("sam", {
+        title: "Show the retry count",
+        text: "Seen while fixing the parser",
+        project: "my-team/core",
+      })
+    ).json()) as Review;
+    expect(made.review.proposals).toEqual([
+      expect.objectContaining({ title: "Show the retry count", by: "sam", status: "proposed" }),
+    ]);
+    const id = made.review.proposals[0]?.id as string;
+    await propose("alex", { title: "Docs for timeouts", project: "my-team/core" });
+    const all = (await (await as("sam").get(S)).json()) as Review;
+    const alexId = all.review.proposals.find((p) => p.by === "alex")?.id as string;
+    // Your own to take back; another's only for a lead. Creating and skipping are a lead's.
+    expect((await as("sam").send("DELETE", one(alexId))).status).toBe(403);
+    expect((await as("sam").send("POST", one(id, "/create"))).status).toBe(403);
+    expect((await as("sam").send("POST", one(alexId, "/skip"))).status).toBe(403);
+    const skipped = (await (
+      await as("jordan").send("POST", one(alexId, "/skip"))
+    ).json()) as Review;
+    expect(skipped.review.proposals.find((p) => p.id === alexId)?.status).toBe("skipped");
+    // Created in GitLab as the lead: it links to its issue, and can't be taken back now.
+    const created = await as("jordan").send("POST", one(id, "/create"));
+    expect(created.status).toBe(200);
+    const c = (await created.json()) as Review;
+    expect(c.review.proposals.find((p) => p.id === id)).toMatchObject({
+      status: "created",
+      ref: expect.stringMatching(/^my-team\/core#\d+$/),
+    });
+    expect((await as("jordan").send("POST", one(id, "/create"))).status).toBe(400);
+    expect((await as("sam").send("DELETE", one(id))).status).toBe(400);
+    // A proposal still open is taken back by its proposer.
+    const again = (await (
+      await propose("sam", { title: "Spike: streaming", project: "my-team/core" })
+    ).json()) as Review;
+    const spike = again.review.proposals.find((p) => p.title === "Spike: streaming")?.id as string;
+    const gone = (await (await as("sam").send("DELETE", one(spike))).json()) as Review;
+    expect(gone.review.proposals.map((p) => p.title)).not.toContain("Spike: streaming");
   });
 
   it("keeps each developer's recommendation for their open tickets (#417)", async () => {

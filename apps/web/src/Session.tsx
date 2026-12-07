@@ -34,6 +34,7 @@ import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import {
+  Proposals,
   RecommendationLine,
   ReviewGuide,
   type ReviewStep,
@@ -247,11 +248,11 @@ export function SessionSection({
   };
 
   /** A POST that answers with the session (#236): busy while it runs, behind the poll's guard. */
-  const post = async (path: string, body: unknown) => {
+  const post = async (path: string, body: unknown, method: "POST" | "DELETE" = "POST") => {
     setBusy(true);
     try {
       const n = ++seq.current;
-      const raw = await send("POST", path, body);
+      const raw = await send(method, path, body);
       const v = SessionStateSchema.parse(raw);
       if (n === seq.current) setS(v);
       return raw as { notice?: string | null };
@@ -436,6 +437,10 @@ export function SessionSection({
                   onApply={apply}
                   only="apply"
                 />
+              )}
+              {/* Proposed before the session (#424), above the live form. */}
+              {step === "new" && (
+                <Proposals s={s} q={q} busy={busy} present={present} onPost={post} />
               )}
               {panel}
               {step === "goal" && (

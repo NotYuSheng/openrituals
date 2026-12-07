@@ -16,6 +16,7 @@ import {
   isSpike,
   isWaiting,
   type Milestone,
+  ProposeInputSchema,
   parseFullRef,
   placeOf,
   ReadyInputSchema,
@@ -28,6 +29,7 @@ import {
   RefineNoteInputSchema,
   type RefineTicket,
   RefineTicketSchema,
+  type ReviewProposal,
   readiness,
   readTeamSettings,
   refineHints,
@@ -163,6 +165,64 @@ const recommendRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: RecommendInputSchema } } },
   },
   responses: { 200: json(SessionStateSchema, "The session, with the recommendation"), ...errors },
+});
+
+const proposalParam = z.object({ id: z.string().min(1).max(64) });
+
+const proposeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/proposals",
+  tags: ["rituals"],
+  summary:
+    "Propose a new ticket for the Review (#424): kept with the session for the team to create or skip at New tickets; nothing is written to GitLab. Any member, in one of the sprint's projects",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: ProposeInputSchema } } },
+  },
+  responses: { 200: json(SessionStateSchema, "The session, with the proposal"), ...errors },
+});
+
+const unproposeRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/sessions/review/proposals/{id}",
+  tags: ["rituals"],
+  summary: "Take back a proposed ticket (#424): your own, or any as a Maintainer or Owner",
+  request: { query, params: proposalParam },
+  responses: { 200: json(SessionStateSchema, "The session"), ...errors },
+});
+
+const skipProposalRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/proposals/{id}/skip",
+  tags: ["rituals"],
+  summary: "Skip a proposed ticket at the Review (#424): Maintainers and Owners",
+  request: { query, params: proposalParam },
+  responses: { 200: json(SessionStateSchema, "The session"), ...errors },
+});
+
+const createProposalRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/proposals/{id}/create",
+  tags: ["rituals"],
+  summary:
+    "Create a proposed ticket in GitLab, as you (#424): Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
+  request: { query, params: proposalParam },
+  responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
+    200: json(
+      SessionStateSchema.extend({
+        notice: z
+          .string()
+          .nullable()
+          .meta({ description: "Set when GitLab took it but the session couldn't record it" }),
+      }),
+      "The session, with the ticket created",
+    ),
+    ...errors,
+  },
 });
 
 const feedbackRoute = createRoute({
@@ -589,6 +649,183 @@ export function registerSessionRoutes(
         { ref, criteria: taskList(description), description: Boolean(description.trim()) },
         200,
       );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  /** The sprint's projects (#424): where a proposed ticket may go. */
+  const projectsOf = (s: SessionState) =>
+    new Set(
+      s.tickets.filter((t) => t.inMilestone).map((t) => parseFullRef(t.ref)?.projectPath ?? ""),
+    );
+
+  /** Saves one change to a proposal, keeping the agenda the session started from. */
+  const saveProposal = async (
+    d: NonNullable<ReturnType<typeof ready>>,
+    team: Team,
+    m: { id: string },
+    now: SessionState,
+    me: Member,
+    proposal: ReviewProposal | { id: string; remove: true },
+  ) => {
+    const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+    await stored(
+      d.availability.store.saveSession(
+        team.group.id,
+        m.id,
+        { ...(!saved && { agenda: now.agenda }), reviewChange: { proposal } },
+        me.gitlabUserId,
+      ),
+    );
+  };
+
+  app.openapi(proposeRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      // Before the session, anyone (#424).
+      const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      if (!projectsOf(now).has(body.project)) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${body.project} isn't one of ${m.title}'s projects`,
+        );
+      }
+      if (now.review.proposals.filter((p) => p.status === "proposed").length >= 50) {
+        throw new Refusal(400, "invalid_request", "There are 50 proposals already");
+      }
+      await saveProposal(d, team, m, now, me, {
+        id: crypto.randomUUID(),
+        title: body.title,
+        text: body.text,
+        project: body.project,
+        by: me.username,
+        at: clock().toISOString(),
+        status: "proposed",
+        ref: null,
+        url: null,
+      });
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(unproposeRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const { id } = c.req.valid("param");
+    try {
+      const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      const p = now.review.proposals.find((x) => x.id === id);
+      if (!p) throw new Refusal(404, "not_found", "No such proposal");
+      if (p.by.toLowerCase() !== me.username.toLowerCase() && !me.lead) {
+        throw new Refusal(403, "forbidden", "You can only take back your own proposals");
+      }
+      if (p.status === "created") {
+        throw new Refusal(400, "invalid_request", "It's a ticket in GitLab now");
+      }
+      await saveProposal(d, team, m, now, me, { id, remove: true });
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(skipProposalRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const { id } = c.req.valid("param");
+    try {
+      const ctx = await asLead(session, group, milestone);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      const p = now.review.proposals.find((x) => x.id === id);
+      if (!p) throw new Refusal(404, "not_found", "No such proposal");
+      if (p.status !== "proposed") {
+        throw new Refusal(400, "invalid_request", `It's ${p.status} already`);
+      }
+      await saveProposal(d, team, m, now, me, { ...p, status: "skipped" });
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(createProposalRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready() || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const { id } = c.req.valid("param");
+    try {
+      // Written to GitLab as the lead; an agent's is drafted first (the drafting middleware).
+      const ctx = await asLead(session, group, milestone, true, "gitlab_issue");
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      const p = now.review.proposals.find((x) => x.id === id);
+      if (!p) throw new Refusal(404, "not_found", "No such proposal");
+      if (p.status !== "proposed") {
+        throw new Refusal(400, "invalid_request", `It's ${p.status} already`);
+      }
+      const who = now.people.find((x) => x.username === p.by)?.name ?? p.by;
+      const footer = `\n\n_Proposed by ${who} for the sprint review of ${m.title}, via OpenRituals._`;
+      const res = await deps.gitlab.fetch(
+        session,
+        `/api/v4/projects/${encodeURIComponent(p.project)}/issues`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: p.title, description: `${p.text}${footer}` }),
+        },
+      );
+      if (!res.ok) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `GitLab didn't create the ticket (${res.status})`,
+        );
+      }
+      // GitLab has it now: a failure from here on is said, never retried into a second one.
+      c.set("auditGroup", team.group.path);
+      try {
+        const made = (await res.json()) as { iid: number; web_url?: string };
+        const ref = `${p.project}#${made.iid}`;
+        c.set("auditDetail", `review proposal: new ticket ${ref}`);
+        await saveProposal(d, team, m, now, me, {
+          ...p,
+          status: "created",
+          ref,
+          url: made.web_url ?? null,
+        });
+        return c.json(
+          { ...(await load(d, session, team, me, m, false, timeZone)), notice: null },
+          200,
+        );
+      } catch {
+        c.set("auditDetail", `review proposal ${p.title}: created, not recorded`);
+        return c.json(
+          { ...now, notice: "GitLab has it, but it couldn't be marked created here" },
+          200,
+        );
+      }
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

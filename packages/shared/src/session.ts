@@ -258,6 +258,33 @@ export const FollowupSchema = z
   .meta({ id: "Followup" });
 export type Followup = z.infer<typeof FollowupSchema>;
 
+/**
+ * A new ticket proposed for the Review (#424): raised before the session, created in GitLab
+ * (or skipped) when the team agrees, at New tickets.
+ */
+export const ReviewProposalSchema = z
+  .object({
+    id: z.string(),
+    title: z.string().trim().min(1).max(255),
+    text: z.string().trim().max(5000).default("").meta({ description: "What it's for" }),
+    project: z.string().min(1).max(300).meta({ description: "One of the sprint's projects" }),
+    by: z.string().meta({ description: "Username of who proposed it" }),
+    at: z.iso.datetime({ offset: true }),
+    status: z.enum(["proposed", "created", "skipped"]).default("proposed"),
+    ref: z.string().nullable().default(null).meta({ description: "The issue, once created" }),
+    url: z.string().nullable().default(null),
+  })
+  .meta({ id: "ReviewProposal" });
+export type ReviewProposal = z.infer<typeof ReviewProposalSchema>;
+
+export const ProposeInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(255),
+    text: z.string().trim().max(5000).default(""),
+    project: z.string().min(1).max(300),
+  })
+  .meta({ id: "ProposeInput" });
+
 /** Feedback taken in the review (#236): a comment on a ticket, or a new ticket. */
 export const ReviewFeedbackSchema = z
   .object({
@@ -307,6 +334,10 @@ export const ReviewSchema = z
       .record(z.string(), RecommendationSchema)
       .default({})
       .meta({ description: "Each open ticket's developer's recommendation, by reference (#417)" }),
+    proposals: z
+      .array(ReviewProposalSchema)
+      .default([])
+      .meta({ description: "New tickets proposed for the team to create or skip (#424)" }),
   })
   .meta({ id: "Review" });
 export type Review = z.infer<typeof ReviewSchema>;
@@ -372,7 +403,14 @@ export const SessionStateSchema = z
       .meta({ description: "The agenda steps ticked so far (#235), by step ID" }),
     review: z
       .lazy(() => ReviewSchema)
-      .default({ deviations: {}, flags: [], feedback: [], followups: [], recommendations: {} }),
+      .default({
+        deviations: {},
+        flags: [],
+        feedback: [],
+        followups: [],
+        recommendations: {},
+        proposals: [],
+      }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
       .default([])
@@ -586,6 +624,8 @@ export interface ReviewChange {
   feedback?: ReviewFeedback;
   /** A ticket's recommendation set, or taken back with null (#417). */
   recommend?: { ref: string; value: Recommendation | null };
+  /** A proposal added or changed (by id), or taken back (#424). */
+  proposal?: ReviewProposal | { id: string; remove: true };
 }
 
 export const EMPTY_REVIEW: Review = {
@@ -594,6 +634,7 @@ export const EMPTY_REVIEW: Review = {
   feedback: [],
   followups: [],
   recommendations: {},
+  proposals: [],
 };
 
 /** The review's record with one change made; pure, so a store can apply it under its lock. */
@@ -605,6 +646,7 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     followups: [...(r?.followups ?? [])],
     // Older records have none (#417).
     recommendations: { ...(r?.recommendations ?? {}) },
+    proposals: [...(r?.proposals ?? [])],
   };
   if (c.deviation) {
     if (c.deviation.note.trim()) out.deviations[c.deviation.ref] = c.deviation.note.trim();
@@ -623,6 +665,14 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     else out.followups.push(f);
   }
   if (c.feedback) out.feedback.push(c.feedback);
+  if (c.proposal) {
+    const x = c.proposal;
+    const i = out.proposals.findIndex((y) => y.id === x.id);
+    if ("remove" in x) {
+      if (i >= 0) out.proposals.splice(i, 1);
+    } else if (i >= 0) out.proposals[i] = x;
+    else out.proposals.push(x);
+  }
   if (c.recommend) {
     if (c.recommend.value) out.recommendations[c.recommend.ref] = c.recommend.value;
     else delete out.recommendations[c.recommend.ref];
