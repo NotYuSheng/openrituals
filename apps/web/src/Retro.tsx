@@ -275,7 +275,8 @@ function Board({
     const q = new URLSearchParams({
       group,
       from: addDays(sprintDue, -31),
-      to: addDays(sprintDue, 45),
+      // The Calendar answers up to 62 days: the retro falls within a month of its sprint's end.
+      to: addDays(sprintDue, 30),
       today: localToday(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
