@@ -109,7 +109,11 @@ export function PageLink({
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        if (params) openPage(to, group, params);
+        if (params && current) {
+          // Already here: the request without another history entry (#402).
+          window.history.replaceState(null, "", pageHref(to, group, params));
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        } else if (params) openPage(to, group, params);
         else if (!current) go(to, group);
       }}
     >
