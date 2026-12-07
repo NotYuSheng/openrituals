@@ -27,6 +27,14 @@ export function retroPhases(order: RetroOrder = "last_actions_first"): readonly 
     : RETRO_PHASES;
 }
 
+/**
+ * Whether a step is done before the sprint session, on your own, or in it, together (#376):
+ * only Write, when the team writes first.
+ */
+export function phaseWhen(phase: RetroPhase, order: RetroOrder = "last_actions_first") {
+  return order === "write_first" && phase === "write" ? ("before" as const) : ("session" as const);
+}
+
 export const PHASE_NAMES: Record<RetroPhase, string> = {
   last_actions: "Last actions",
   write: "Write",

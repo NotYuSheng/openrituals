@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phaseGuide, RETRO_PHASES, retroPhases } from "./retro.js";
+import { phaseGuide, phaseWhen, RETRO_PHASES, retroPhases } from "./retro.js";
 
 describe("the retro's step order (#374)", () => {
   it("goes through last retro's actions first, or writes first", () => {
@@ -11,6 +11,15 @@ describe("the retro's step order (#374)", () => {
       "actions",
       "done",
     ]);
+  });
+
+  it("says which steps are before the session and which are in it (#376)", () => {
+    expect(phaseWhen("write", "write_first")).toBe("before");
+    expect(
+      retroPhases("write_first").filter((p) => phaseWhen(p, "write_first") === "session"),
+    ).toHaveLength(4);
+    // Written in the session when the team reviews last retro's actions first.
+    expect(retroPhases().every((p) => phaseWhen(p) === "session")).toBe(true);
   });
 
   it("tells the lead the next step in that order", () => {

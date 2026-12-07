@@ -1,17 +1,32 @@
 import {
   phaseGuide,
   phaseName,
+  phaseWhen,
   type RetroOrder,
   type RetroPhase,
   type RetroVoting,
   retroPhases,
 } from "@openrituals/shared";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, TriangleAlert, User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+/** When a step is done (#376): on your own before the sprint session, or together in it. */
+const WHEN_LABEL = { before: "Before the session", session: "In the session" } as const;
+const WHEN_HOW = { before: "on your own", session: "together" } as const;
+
+/** "Tue 8 Dec", for a date with no time. */
+export const dayText = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
 
 /**
  * The retro's steps as a breadcrumb (#289): numbered, in order, done ones ticked and the current
- * one marked, all the same height. A lead moves to a step by pressing it.
+ * one marked, all the same height. A lead moves to a step by pressing it. Grouped by when each
+ * is done (#376): before the session, on your own, or in it, together.
  */
 export function RetroSteps({
   phase,
@@ -31,81 +46,140 @@ export function RetroSteps({
 }) {
   const phases = retroPhases(order);
   const at = phases.indexOf(phase);
+  const parts = (["before", "session"] as const)
+    .map((when) => ({ when, steps: phases.filter((p) => phaseWhen(p, order) === when) }))
+    .filter((x) => x.steps.length > 0);
   return (
-    <ol aria-label="Retro steps" className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm">
-      {phases.map((p, i) => {
-        const current = i === at;
-        const done = i < at;
-        const look = cn(
-          "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
-          current
-            ? "border-primary bg-primary font-bold text-primary-foreground"
-            : done
-              ? "border-border bg-card text-foreground"
-              : "border-border bg-card text-muted-foreground",
-        );
-        const content = (
-          <>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "grid size-5 place-items-center rounded-full text-xs font-bold",
-                current
-                  ? "bg-primary-foreground text-primary"
-                  : "border border-border bg-card text-ink-2",
-              )}
-            >
-              {done ? <Check className="size-3.5" /> : i + 1}
-            </span>
-            {phaseName(p, voting)}
-            {done && <span className="sr-only"> (done)</span>}
-          </>
-        );
-        return (
-          <li key={p} className="flex items-center gap-1">
-            {i > 0 && (
-              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            {lead && !current ? (
-              <button
-                type="button"
-                className={cn(look, "hover:bg-muted")}
-                disabled={busy}
-                onClick={() => onGo(p)}
-              >
-                {content}
-                <span className="sr-only">: go to this step</span>
-              </button>
+    <div role="group" aria-label="Retro steps" className="flex flex-wrap items-end gap-x-4 gap-y-2">
+      {parts.map(({ when, steps }) => (
+        <div key={when} className="flex flex-col gap-1">
+          <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-2">
+            {when === "before" ? (
+              <User aria-hidden="true" className="size-3.5" />
             ) : (
-              <span className={look} aria-current={current ? "step" : undefined}>
-                {content}
-              </span>
+              <Users aria-hidden="true" className="size-3.5" />
             )}
-          </li>
-        );
-      })}
-    </ol>
+            {WHEN_LABEL[when]} · {WHEN_HOW[when]}
+          </span>
+          <ol
+            aria-label={`${WHEN_LABEL[when]}, ${WHEN_HOW[when]}`}
+            className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm"
+          >
+            {steps.map((p, k) => {
+              const i = phases.indexOf(p);
+              const current = i === at;
+              const done = i < at;
+              const look = cn(
+                "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
+                current
+                  ? "border-primary bg-primary font-bold text-primary-foreground"
+                  : done
+                    ? "border-border bg-card text-foreground"
+                    : "border-border bg-card text-muted-foreground",
+              );
+              const content = (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "grid size-5 place-items-center rounded-full text-xs font-bold",
+                      current
+                        ? "bg-primary-foreground text-primary"
+                        : "border border-border bg-card text-ink-2",
+                    )}
+                  >
+                    {done ? <Check className="size-3.5" /> : i + 1}
+                  </span>
+                  {phaseName(p, voting)}
+                  {done && <span className="sr-only"> (done)</span>}
+                </>
+              );
+              return (
+                <li key={p} className="flex items-center gap-1">
+                  {k > 0 && (
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                  {lead && !current ? (
+                    <button
+                      type="button"
+                      className={cn(look, "hover:bg-muted")}
+                      disabled={busy}
+                      onClick={() => onGo(p)}
+                    >
+                      {content}
+                      <span className="sr-only">: go to this step</span>
+                    </button>
+                  ) : (
+                    <span className={look} aria-current={current ? "step" : undefined}>
+                      {content}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ))}
+    </div>
   );
 }
 
-/** What the current step is, what it's for and what to do (#289). */
+/**
+ * What the current step is, what it's for and what to do (#289), under a banner saying when it's
+ * done (#376). Before the session's day, a step meant for the session says so too.
+ */
 export function StepGuide({
   phase,
   voting = "dots",
   order = "last_actions_first",
+  due = null,
+  today,
 }: {
   phase: RetroPhase;
   voting?: RetroVoting;
   order?: RetroOrder;
+  /** The day the retro is held, when known. */
+  due?: string | null;
+  today: string;
 }) {
   const g = phaseGuide(phase, voting, order);
   const phases = retroPhases(order);
   const n = phases.indexOf(phase) + 1;
+  const when = phaseWhen(phase, order);
+  const early = Boolean(due && today < due);
   return (
     <section
       aria-labelledby="step-guide-h"
-      className="flex flex-col gap-1 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
+      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
     >
+      <p
+        className={cn(
+          "flex items-start gap-2 rounded-lg border px-3 py-2 font-semibold",
+          when === "before"
+            ? "border-primary bg-accent text-accent-foreground"
+            : early
+              ? "border-warn-ink bg-warn-soft text-warn-ink"
+              : "border-border bg-card text-foreground",
+        )}
+      >
+        {when === "before" ? (
+          <User aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        ) : early ? (
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        ) : (
+          <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        )}
+        <span>
+          {when === "before"
+            ? `Before the session, on your own${due ? `: by ${dayText(due)}` : ""}.`
+            : early && due
+              ? `In the session, together: this step is for the session on ${dayText(due)}. You can still go ahead, but the team is meant to do it together then.`
+              : "In the session, together."}
+        </span>
+      </p>
       <h4 id="step-guide-h" className="font-bold">
         Step {n} of {phases.length}: {phaseName(phase, voting)}
       </h4>

@@ -9,6 +9,7 @@ import {
   MilestonesResponseSchema,
   NextRitualsSchema,
   phaseName,
+  phaseWhen,
   RETRO_COLUMNS,
   type Retro,
   type RetroAction,
@@ -49,7 +50,7 @@ import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
-import { RetroSteps, StepGuide } from "./RetroSteps.js";
+import { dayText, RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { localToday } from "./Roadmap.js";
 import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
@@ -82,6 +83,8 @@ export function RetroSection({ group }: { group: string }) {
   const [picked, setPicked] = useState(false);
   // The sprint the next retro closes, as the team's cadence says (#351); undefined until known.
   const [retroSprint, setRetroSprint] = useState<string | null | undefined>(undefined);
+  // The next retro's sprint and day (#376), for saying what's before the session.
+  const [nextRetro, setNextRetro] = useState<{ id: string; date: string } | null>(null);
   const [lead, setLead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
@@ -129,7 +132,10 @@ export function RetroSection({ group }: { group: string }) {
       .catch(() => undefined);
     const q = new URLSearchParams({ group, today: localToday() });
     fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
-      .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
+      .then((v) => {
+        setRetroSprint(v.retro?.milestone.id ?? null);
+        setNextRetro(v.retro ? { id: v.retro.milestone.id, date: v.retro.date } : null);
+      })
       .catch(() => setRetroSprint(null));
   }, [g, group, load]);
 
@@ -206,7 +212,7 @@ export function RetroSection({ group }: { group: string }) {
           {lead ? " Start one for a sprint." : " A Maintainer or Owner can start one."}
         </p>
       )}
-      {open && <Board key={open} group={group} id={open} />}
+      {open && <Board key={open} group={group} id={open} nextRetro={nextRetro} />}
     </section>
   );
 }
@@ -250,7 +256,16 @@ function StartRetro({
   );
 }
 
-function Board({ group, id }: { group: string; id: string }) {
+function Board({
+  group,
+  id,
+  nextRetro,
+}: {
+  group: string;
+  id: string;
+  /** The next retro's sprint and day (#376). */
+  nextRetro: { id: string; date: string } | null;
+}) {
   const [s, setS] = useState<RetroState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -316,7 +331,23 @@ function Board({ group, id }: { group: string; id: string }) {
   };
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
-  const go = (phase: RetroPhase) => act("PATCH", "", { phase });
+  // The day this retro is held, when it's the next one (#376); before it, a step meant for the
+  // session is moved to only once the lead says so.
+  const due = nextRetro && nextRetro.id === s.retro.milestone.id ? nextRetro.date : null;
+  const today = localToday();
+  const go = (phase: RetroPhase) => {
+    if (
+      due &&
+      today < due &&
+      phaseWhen(phase, s.retro.order) === "session" &&
+      !window.confirm(
+        `${phaseName(phase, s.retro.voting)} is for the sprint session on ${dayText(due)}, done together. Move the retro to it now anyway?`,
+      )
+    ) {
+      return Promise.resolve(false);
+    }
+    return act("PATCH", "", { phase });
+  };
 
   return (
     <RetroGroup.Provider value={{ group, projects, people }}>
@@ -330,7 +361,13 @@ function Board({ group, id }: { group: string; id: string }) {
           voting={s.retro.voting}
           order={s.retro.order}
         />
-        <StepGuide phase={s.retro.phase} voting={s.retro.voting} order={s.retro.order} />
+        <StepGuide
+          phase={s.retro.phase}
+          voting={s.retro.voting}
+          order={s.retro.order}
+          due={due}
+          today={today}
+        />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
           retro={s.retro}
