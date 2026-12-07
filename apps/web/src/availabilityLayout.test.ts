@@ -348,3 +348,29 @@ describe("availability by sprint (#347)", () => {
     expect(sprintOn(late, "2026-10-05")?.id).toBe("s");
   });
 });
+
+describe("the pattern a sprint shows (#421)", () => {
+  it("is today's in the current one, else the one at the start of the sprint shown", async () => {
+    const { shownPatternDay, patternNow } = await import("./availabilityLayout.js");
+    expect(shownPatternDay("2026-12-09", "2026-12-08", "2026-12-31")).toBe("2026-12-09");
+    // Sprint 2, looked back at: its own days, not today's.
+    expect(shownPatternDay("2026-12-09", "2026-11-11", "2026-12-07")).toBe("2026-11-11");
+    // Sprint 4, ahead: from its start.
+    expect(shownPatternDay("2026-12-09", "2027-01-01", "2027-01-15")).toBe("2027-01-01");
+    // A pattern changed from Sprint 3's first day leaves Sprint 2's as it was.
+    const person = {
+      pattern: [1, 1, 0, 1, 0, 0, 0] as const,
+      changes: [
+        { from: null, days: [1, 1, 0, 1, 0, 0, 0] as const },
+        { from: "2026-12-08", days: [1, 1, 1, 1, 1, 0, 0] as const },
+      ],
+    };
+    const p = person as unknown as Parameters<typeof patternNow>[0];
+    expect(patternNow(p, shownPatternDay("2026-12-09", "2026-11-11", "2026-12-07")).days).toEqual([
+      1, 1, 0, 1, 0, 0, 0,
+    ]);
+    expect(patternNow(p, shownPatternDay("2026-12-09", "2026-12-08", "2026-12-31")).days).toEqual([
+      1, 1, 1, 1, 1, 0, 0,
+    ]);
+  });
+});

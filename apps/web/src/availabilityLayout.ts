@@ -290,6 +290,14 @@ export function patternNow(
   };
 }
 
+/**
+ * The day whose working pattern the page shows, and where a change starts by default (#421):
+ * today while it's among the days shown, else the first of them, so another sprint shows the
+ * pattern it had, or will have.
+ */
+export const shownPatternDay = (today: string, from: string, to: string) =>
+  today >= from && today <= to ? today : from;
+
 type Dated = { startDate: string | null; dueDate: string | null };
 
 /**
