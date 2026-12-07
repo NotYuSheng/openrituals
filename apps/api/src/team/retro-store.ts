@@ -111,12 +111,11 @@ export interface RetroStore {
   claimAction(retroId: string, actionId: string): Promise<boolean>;
   /** Hands a claimed action back (its issue couldn't be made). */
   releaseAction(retroId: string, actionId: string): Promise<void>;
-  /** Records the issue for a claimed action. */
-  approveAction(
-    retroId: string,
-    actionId: string,
-    issue: NonNullable<ActionRow["issue"]>,
-  ): Promise<boolean>;
+  /**
+   * Records the issue for a claimed action; null approves it with none (#366), as for actions
+   * brought in from notes kept before the team used the board.
+   */
+  approveAction(retroId: string, actionId: string, issue: ActionRow["issue"]): Promise<boolean>;
   /** Changes a proposed action; false if it isn't proposed (any more). */
   updateAction(
     retroId: string,
@@ -403,11 +402,12 @@ export class PgRetroStore implements RetroStore {
       where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'approving'`;
   }
 
-  async approveAction(retroId: string, actionId: string, issue: NonNullable<ActionRow["issue"]>) {
+  async approveAction(retroId: string, actionId: string, issue: ActionRow["issue"]) {
     if (!UUID.test(actionId)) return false;
     const res = await this.sql`
-      update retro_actions set status = 'approved', issue_ref = ${issue.ref},
-        issue_url = ${issue.url}, issue_project_id = ${issue.projectId}, issue_iid = ${issue.iid}
+      update retro_actions set status = 'approved', issue_ref = ${issue?.ref ?? null},
+        issue_url = ${issue?.url ?? null}, issue_project_id = ${issue?.projectId ?? null},
+        issue_iid = ${issue?.iid ?? null}
       where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'approving'`;
     return res.count > 0;
   }
@@ -601,7 +601,7 @@ export class MemoryRetroStore implements RetroStore {
     const a = this.#actions.get(actionId);
     if (a && a.retroId === retroId && a.status === "approving") a.status = "proposed";
   }
-  async approveAction(retroId: string, actionId: string, issue: NonNullable<ActionRow["issue"]>) {
+  async approveAction(retroId: string, actionId: string, issue: ActionRow["issue"]) {
     const a = this.#actions.get(actionId);
     if (!a || a.retroId !== retroId || a.status !== "approving") return false;
     Object.assign(a, { status: "approved", issue });

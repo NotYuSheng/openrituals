@@ -264,6 +264,7 @@ const session = (who: Who): Session => ({
 
 async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
   const gl = fakeGitLab();
+  const retroStore = new MemoryRetroStore();
   const sessions = new MemorySessionStore();
   for (const who of Object.keys(PEOPLE) as Who[]) await sessions.create(session(who));
   const oauth = new GitLabOAuth(
@@ -445,7 +446,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     now: () => new Date("2026-11-23T09:00:00Z"),
     gitlab: client,
     sprints,
-    retros: { store: new MemoryRetroStore(), bus: new MemoryRetroBus() },
+    retros: { store: retroStore, bus: new MemoryRetroBus() },
     push: pushSender,
     availability: { directory, store, fetchIcs, postWebhook, push: pushSender },
     auth: {
@@ -494,6 +495,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     backlog,
     pushed,
     pushSender,
+    retroStore,
   };
 }
 
@@ -2947,6 +2949,81 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const off = await (await as("sam").get("/api/v1/waiting?group=my-team")).json();
     expect(off.followUpDays).toBe(0);
     expect(off.items.map((i: { followUp: boolean }) => i.followUp)).toEqual([false, false]);
+  });
+
+  it("lists last retro's actions that have no issue, yours and the team's (#366)", async () => {
+    const { as, milestones, retroStore, gl } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/0",
+      title: "Sprint 1",
+      startDate: "2026-11-02",
+      dueDate: "2026-11-13",
+    } as never);
+    const G = "group=my-team";
+    const earlier = (
+      await (
+        await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+          milestone: "gid://gitlab/Milestone/0",
+        })
+      ).json()
+    ).retro as { id: string };
+    await as("jordan").send("PATCH", `/api/v1/retros/${earlier.id}?${G}`, { phase: "actions" });
+    for (const [text, owner] of [
+      ["Sam's, brought in", "sam"],
+      ["The team's, brought in", null],
+      ["Jordan's, brought in", "jordan"],
+      ["Sam's, with an issue", "sam"],
+      ["The team's, with an issue", null],
+    ] as const) {
+      await as("jordan").send("POST", `/api/v1/retros/${earlier.id}/actions?${G}`, { text, owner });
+    }
+    const actions = await retroStore.actions(earlier.id);
+    for (const a of actions.slice(0, 3)) {
+      // Approved with no issue, as notes brought in from before are.
+      await retroStore.claimAction(earlier.id, a.id);
+      await retroStore.approveAction(earlier.id, a.id, null);
+    }
+    for (const a of actions.slice(3)) {
+      await as("jordan").send("POST", `/api/v1/retros/${earlier.id}/actions/${a.id}/approve?${G}`, {
+        project: "my-team/core",
+      });
+    }
+    const check = async (who: "sam" | "alex") =>
+      (
+        (await (await as(who).get(`/api/v1/prep?${G}&today=2026-11-25`)).json()) as {
+          items: { id: string; check: { state: string; summary: string; items: unknown[] } }[];
+        }
+      ).items.find((i) => i.id === "retro-actions")?.check;
+    // Sam: the issues still open (theirs and the team's), then the two without one (not
+    // Jordan's).
+    expect(await check("sam")).toEqual({
+      state: "todo",
+      summary: "2 actions from the last retro still open; 2 more to look at yourself",
+      items: [
+        expect.objectContaining({ title: "Sam's, with an issue", why: "still open" }),
+        expect.objectContaining({ title: "The team's, with an issue", why: "still open" }),
+        { ref: "Retro", title: "Sam's, brought in", url: "", why: "no issue: check it's done" },
+        {
+          ref: "Retro",
+          title: "The team's, brought in",
+          url: "",
+          why: "the team's, no issue: check it's done",
+        },
+      ],
+    });
+    // Alex has none of their own: the team's, still open and to look at.
+    expect(await check("alex")).toMatchObject({
+      state: "todo",
+      summary: "1 action from the last retro still open; 1 more to look at yourself",
+      items: [{ title: "The team's, with an issue" }, { title: "The team's, brought in" }],
+    });
+    // The team's issue is closed: done as far as the issues go, said, but not shown as done.
+    gl.state.issueState = "closed";
+    expect(await check("alex")).toMatchObject({
+      state: "info",
+      summary: "Your actions from the last retro are done; 1 more to look at yourself",
+    });
   });
 
   it("checks each prep item from the sprint's data and lists what's left (#254)", async () => {
