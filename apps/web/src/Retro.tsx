@@ -61,6 +61,7 @@ import { dayText, earlyMoveQuestion, RetroSteps, StepGuide } from "./RetroSteps.
 import { RetroTimer } from "./RetroTimer.js";
 import { localToday } from "./Roadmap.js";
 import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
+import { SayStepWhen } from "./SayStepWhen.js";
 import { refContext } from "./StandupRefs.js";
 import { openingSprint } from "./standupLayout.js";
 
@@ -494,6 +495,8 @@ function Board({
             </Button>
           </div>
         )}
+        {/* Which group's link the sidebar marks (#426). */}
+        <SayStepWhen page="retro" when={phaseWhen(seen, s.retro.order)} />
         {/* The steps in order (#289); a lead moves by pressing one. */}
         <RetroSteps
           phase={seen}

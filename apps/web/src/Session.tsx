@@ -42,6 +42,7 @@ import {
   YourTickets,
 } from "./ReviewSteps.js";
 import { localToday } from "./Roadmap.js";
+import { SayStepWhen } from "./SayStepWhen.js";
 import { PartPages, TeamReadinessCard } from "./SessionReadiness.js";
 import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
@@ -410,6 +411,7 @@ export function SessionSection({
           return (
             <div className="flex min-w-0 flex-col gap-4">
               {/* Steps (#417): your tickets before the session, then each part in it. */}
+              <SayStepWhen page="review" when={step === "yours" ? "before" : "session"} />
               <ReviewStepTabs step={step} onGo={setReviewStep} />
               {!present && <ReviewGuide step={step} lead={s.lead} />}
               {step === "yours" && (

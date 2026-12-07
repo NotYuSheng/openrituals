@@ -175,3 +175,41 @@ describe("ritual groups (#293)", () => {
     expect(pageOf("/rituals")).toBe("session");
   });
 });
+
+describe("the sidebar link marked for a page listed twice (#426)", () => {
+  it("is the open step's group's, when the page is listed there; else the first", async () => {
+    const { marksCurrent } = await import("./nav.js");
+    const both = ["before", "session"];
+    // Listed twice, the step in the session: the session's link, not the first.
+    expect(marksCurrent({ said: "session", listedIn: both, group: "before", first: true })).toBe(
+      false,
+    );
+    expect(marksCurrent({ said: "session", listedIn: both, group: "session", first: false })).toBe(
+      true,
+    );
+    // Listed once, in the other group: its only link stays marked.
+    expect(
+      marksCurrent({ said: "session", listedIn: ["before"], group: "before", first: true }),
+    ).toBe(true);
+    // Nothing said yet: the first link.
+    expect(marksCurrent({ said: undefined, listedIn: both, group: "before", first: true })).toBe(
+      true,
+    );
+    expect(marksCurrent({ said: undefined, listedIn: both, group: "session", first: false })).toBe(
+      false,
+    );
+  });
+
+  it("keeps what was said for a sidebar drawn later, until the page closes", async () => {
+    const { sayStepWhen, stepWhenStore } = await import("./nav.js");
+    let calls = 0;
+    const stop = stepWhenStore.subscribe(() => calls++);
+    sayStepWhen("retro", "session");
+    expect(stepWhenStore.get().retro).toBe("session");
+    sayStepWhen("retro", "session"); // the same again: no news
+    expect(calls).toBe(1);
+    sayStepWhen("retro", undefined);
+    expect(stepWhenStore.get().retro).toBeUndefined();
+    stop();
+  });
+});
