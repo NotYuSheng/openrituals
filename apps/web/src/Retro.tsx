@@ -916,7 +916,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
         </form>
       ) : (
         <>
-          <CardFace card={card} />
+          <CardFace card={card} withAuthor={false} />
           <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <button type="button" onClick={() => setEditing(true)}>
               Edit
@@ -1312,6 +1312,8 @@ function Actions({
                   <Person
                     name={a.owner ? (nameOf(s.people, a.owner) ?? a.owner) : null}
                     avatarUrl={s.people.find((p) => p.username === a.owner)?.avatarUrl ?? null}
+                    // As the owner picker says it, not yet agreed as the team's.
+                    nobody={a.status === "approved" ? "The team" : "No owner"}
                   />
                   {a.dueDate && <span className="text-muted-foreground">{dueText(a.dueDate)}</span>}
                 </span>
@@ -1622,21 +1624,37 @@ export function cardTitle(text: string): { title: string | null; rest: string } 
   const at = lines.findIndex((l) => l.trim() !== "");
   if (at < 0) return { title: null, rest: text };
   const first = lines[at] as string;
-  if (/^\s*(```|~~~)/.test(first) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(first)) {
-    return { title: null, rest: text };
+  const next = lines[at + 1] ?? "";
+  const none = { title: null, rest: text };
+  // A line that starts a block of its own isn't a title: a code block (fenced or indented), a
+  // rule, a table, a list, or a heading underlined on the next line.
+  if (
+    /^(\s{0,3}(```|~~~)| {4}|\t)/.test(first) ||
+    /^\s*([-*_])(\s*\1){2,}\s*$/.test(first) ||
+    /^\s*\|/.test(first) ||
+    /^\s*([-*+]|\d+[.)])\s/.test(first) ||
+    /^\s*(=+|-+)\s*$/.test(next)
+  ) {
+    return none;
   }
-  const what = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?What:(?:\*\*|__)?\s*(.*)$/i.exec(first);
-  const title = (what ? (what[1] ?? "") : first.replace(/^\s*(#{1,6}\s+|[-*+]\s+|>\s*)/, ""))
-    .replace(/^(\*\*|__)(.*)\1$/, "$2")
-    .trim();
-  if (!cardPlain(title)) return { title: null, rest: text };
-  return {
-    title,
-    rest: lines
-      .slice(at + 1)
-      .join("\n")
-      .trim(),
-  };
+  // "What: …", however its label is bolded (What:, **What:**, **What**:), or the line itself.
+  const what = /^\s*(?:\*\*|__)?What(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/i.exec(first);
+  let title = (what ? (what[1] ?? "") : first.replace(/^\s*(#{1,6}\s+|>\s*)/, "")).trim();
+  // One bold run around it all goes (the title is bold already); a mark left alone by the
+  // label's ("**What: Reviews waited**") goes too. Bold runs inside it stay as they are.
+  title = title.replace(/^(\*\*|__)((?:(?!\1).)*)\1$/, "$2");
+  for (const mark of ["**", "__"]) {
+    if (title.split(mark).length % 2 === 0) {
+      if (title.endsWith(mark)) title = title.slice(0, -mark.length);
+      else if (title.startsWith(mark)) title = title.slice(mark.length);
+    }
+  }
+  title = title.trim();
+  if (!cardPlain(title)) return none;
+  // The rest as written: only blank lines at its start go.
+  const rest = lines.slice(at + 1);
+  while (rest.length && (rest[0] as string).trim() === "") rest.shift();
+  return { title, rest: rest.join("\n").trimEnd() };
 }
 
 /** Someone, as on Planning and last retro's action cards (#368, #382): picture and name. */
@@ -1644,10 +1662,13 @@ function Person({
   name,
   avatarUrl,
   size = 24,
+  nobody = "The team",
 }: {
   name: string | null;
   avatarUrl: string | null;
   size?: number;
+  /** What no one is called here. */
+  nobody?: string;
 }) {
   return (
     <span className="flex items-center gap-1.5">
@@ -1662,7 +1683,7 @@ function Person({
           <Users className="size-3.5" />
         </span>
       )}
-      <span className="font-semibold">{name ?? "The team"}</span>
+      <span className="font-semibold">{name ?? nobody}</span>
     </span>
   );
 }
@@ -1671,7 +1692,16 @@ function Person({
  * A retro card's face (#382), like last retro's action cards: a bold title, the rest under it,
  * and its author's picture and name when authors are shown.
  */
-function CardFace({ card, small = false }: { card: RetroCard; small?: boolean }) {
+function CardFace({
+  card,
+  small = false,
+  withAuthor = true,
+}: {
+  card: RetroCard;
+  small?: boolean;
+  /** False on your own cards: they're yours. */
+  withAuthor?: boolean;
+}) {
   const { title, rest } = cardTitle(card.text);
   return (
     <div className="flex flex-col gap-1">
@@ -1690,7 +1720,7 @@ function CardFace({ card, small = false }: { card: RetroCard; small?: boolean })
           fact
         </span>
       )}
-      {card.author && (
+      {withAuthor && card.author && (
         <span className={cn("mt-0.5 text-xs", small && "text-[11px]")}>
           <Person name={card.author} avatarUrl={card.authorAvatarUrl} size={small ? 20 : 24} />
         </span>

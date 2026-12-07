@@ -360,9 +360,9 @@ export function registerRetroRoutes(
     const shown: RetroCard[] = cards.map((c) => {
       const mine = c.authorId === me.gitlabUserId;
       const hidden = writing && !mine;
-      const shown = !r.hideAuthors && c.named && !hidden;
-      const who = shown ? team.everyone.find((m) => m.gitlabUserId === c.authorId) : undefined;
-      const author = shown ? (who?.name ?? "Someone who left") : null;
+      const named = !r.hideAuthors && c.named && !hidden;
+      const who = named ? team.everyone.find((m) => m.gitlabUserId === c.authorId) : undefined;
+      const author = named ? (who?.name ?? "Someone who left") : null;
       return {
         id: c.id,
         column: c.column,

@@ -58,6 +58,8 @@ function fakeGitLab() {
     issues: [] as { path: string; body: Record<string, unknown> }[],
     issueState: "opened",
     issueDue: undefined as string | null | undefined,
+    // Alex's GitLab picture, for tests that show it (#382).
+    alexAvatar: null as string | null,
     // Title lookups (#221): how many were asked; my-team/app answers with this status.
     titleCalls: 0,
     appStatus: 404,
@@ -235,7 +237,7 @@ function fakeGitLab() {
         [
           member("sam"),
           member("jordan", { access_level: state.jordanLevel }),
-          member("alex"),
+          member("alex", { avatar_url: state.alexAvatar }),
           { ...member("alex"), id: 50, username: "project_7_bot_1a2b", name: "Bot" },
           { ...member("alex"), id: 51, username: "gone", name: "Gone", state: "blocked" },
         ],
@@ -6431,7 +6433,8 @@ describe("retro API", () => {
   });
 
   it("shows authors only on cards written while the lead shows them", async () => {
-    const { as } = await setup();
+    const { as, gl } = await setup();
+    gl.state.alexAvatar = "https://gitlab.example.com/uploads/alex.png";
     // This team keeps new retros anonymous (#279).
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
       cadence: { retroAnonymous: true },
@@ -6463,9 +6466,21 @@ describe("retro API", () => {
       ["Written with names on", "Alex"],
       ["Typed as anonymous", null],
     ]);
+    // The picture goes with the name, never without it (#382).
+    const pictures = async () =>
+      (await get(as, "sam", id)).cards.map(
+        (c) => (c as { authorAvatarUrl?: unknown }).authorAvatarUrl,
+      );
+    expect(await pictures()).toEqual([
+      null,
+      null,
+      "https://gitlab.example.com/uploads/alex.png",
+      null,
+    ]);
     // Hiding authors again hides every name.
     await as("jordan").send("PATCH", `/api/v1/retros/${id}?${G}`, { hideAuthors: true });
     expect((await authors()).every(([, author]) => author === null)).toBe(true);
+    expect((await pictures()).every((url) => url === null)).toBe(true);
   });
 
   it("offers facts from the sprint's data, keeps teams apart, and sets a timer", async () => {

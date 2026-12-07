@@ -147,6 +147,29 @@ describe("a card's title (#382)", () => {
     expect(cardTitle("\n\n# Heading card\nmore").title).toBe("Heading card");
   });
 
+  it("keeps bold inside it, and drops a bolded label's marks", () => {
+    expect(cardTitle("**Reviews** and **CI** were slow").title).toBe(
+      "**Reviews** and **CI** were slow",
+    );
+    expect(cardTitle("**What: Reviews waited**\nSo what: x").title).toBe("Reviews waited");
+    expect(cardTitle("**What**: Reviews waited\nSo what: x").title).toBe("Reviews waited");
+    expect(cardTitle("**Reviews waited**").title).toBe("Reviews waited");
+  });
+
+  it("leaves a card that starts a block of its own whole", () => {
+    for (const text of [
+      "| Who | What |\n|---|---|\n| Sam | CI |",
+      "Reviews waited\n===",
+      "1. Slow reviews\n2. Flaky CI",
+      "- a\n- b",
+      "    npm ci\n    npm test",
+    ]) {
+      expect(cardTitle(text), text).toEqual({ title: null, rest: text });
+    }
+    // The rest keeps its indentation.
+    expect(cardTitle("Steps\n    npm ci").rest).toBe("    npm ci");
+  });
+
   it("has none when the first line says nothing as one", () => {
     expect(cardTitle("---\nAfter a rule").title).toBeNull();
     expect(cardTitle("```\ncode\n```").title).toBeNull();
