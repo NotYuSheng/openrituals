@@ -1046,25 +1046,34 @@ function GroupSuggestions({
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const asked = useRef<string | null>(null);
+  // Each check is numbered: an answer for an earlier one (another retro) is dropped.
+  const seq = useRef(0);
   const retroId = s.retro.id;
-  const check = useCallback(async () => {
-    setAsking(true);
-    setError(null);
-    try {
-      const q = new URLSearchParams({ group, retro: retroId });
-      setResult(RetroGroupsSchema.parse(await send("POST", `/api/v1/assist/retro/groups?${q}`)));
-      setDismissed(new Set());
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setAsking(false);
-    }
-  }, [group, retroId]);
-  // Once per retro, on opening the step.
+  const check = useCallback(
+    async (fresh: boolean) => {
+      const n = ++seq.current;
+      setAsking(true);
+      setError(null);
+      setResult(null);
+      try {
+        const q = new URLSearchParams({ group, retro: retroId, fresh: String(fresh) });
+        const v = RetroGroupsSchema.parse(await send("POST", `/api/v1/assist/retro/groups?${q}`));
+        if (n !== seq.current) return;
+        setResult(v);
+        setDismissed(new Set());
+      } catch (err) {
+        if (n === seq.current) setError((err as Error).message);
+      } finally {
+        if (n === seq.current) setAsking(false);
+      }
+    },
+    [group, retroId],
+  );
+  // Once per retro, on opening the step (the server keeps the same cards' answer a while).
   useEffect(() => {
     if (on && asked.current !== retroId) {
       asked.current = retroId;
-      void check();
+      void check(false);
     }
   }, [on, retroId, check]);
   if (!on) return null;
@@ -1117,7 +1126,7 @@ function GroupSuggestions({
           variant="outline"
           className="min-h-11"
           disabled={asking || busy}
-          onClick={() => void check()}
+          onClick={() => void check(true)}
         >
           {asking ? "Checking…" : "Check again"}
         </Button>
@@ -1130,7 +1139,9 @@ function GroupSuggestions({
             : result
               ? live.length
                 ? `${live.length} ${live.length === 1 ? "group" : "groups"} of cards that say the same thing. Group them, or dismiss what doesn't fit; nothing is grouped until you press.`
-                : "No cards left that say the same thing."
+                : result.groups.some((g) => dismissed.has(g.head))
+                  ? "Every suggestion is grouped or dismissed."
+                  : "No cards left that say the same thing."
               : ""}
       </p>
       {error && (
@@ -1147,6 +1158,11 @@ function GroupSuggestions({
                 {line(g.head, true)}
                 {g.cards.map((id) => line(id, false))}
               </ul>
+              {g.cards.some((id) => byId.get(id)?.decision) && (
+                <p className="text-warn-ink">
+                  Grouping clears what the team decided on the cards that go under the first one.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   className="min-h-11"

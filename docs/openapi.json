@@ -24807,6 +24807,20 @@
             "required": true,
             "name": "retro",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true asks the model again; otherwise the same cards' last answer (10 minutes) is used"
+            },
+            "required": false,
+            "description": "true asks the model again; otherwise the same cards' last answer (10 minutes) is used",
+            "name": "fresh",
+            "in": "query"
           }
         ],
         "responses": {

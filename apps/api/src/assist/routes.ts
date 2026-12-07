@@ -179,7 +179,14 @@ const retroGroupsRoute = createRoute({
   summary:
     "Suggest groups of retro cards that say the same thing (#372), at the Decide step: only the cards' texts and columns are sent, never who wrote them; nothing is grouped (LLM, Maintainers and Owners)",
   request: {
-    query: z.object({ group: groupParam, retro: z.string().min(1).max(100) }),
+    query: z.object({
+      group: groupParam,
+      retro: z.string().min(1).max(100),
+      fresh: z.enum(["true", "false"]).optional().meta({
+        description:
+          "true asks the model again; otherwise the same cards' last answer (10 minutes) is used",
+      }),
+    }),
   },
   responses: { 200: json(RetroGroupsSchema, "Suggested groups, not made"), ...failures },
 });
@@ -187,7 +194,7 @@ const retroGroupsRoute = createRoute({
 /** Finds retro cards that say the same thing (#372). */
 const GROUPER = `You help a team run a sprint retrospective. Below are its cards, numbered, each with its column (Keep, Change or Try).
 Find cards that say the same thing, or nearly: duplicates, or the same problem or idea in other words. Group only those; cards that are merely about a similar topic stay apart. A card can be grouped with cards in other columns.
-Each card is in one group at most. A group has at least two cards. Leave out cards that go with no other. Give each group one short sentence saying what they have in common.
+Each card is in one group at most. A group has at least two cards. Leave out cards that go with no other. Give each group one short sentence saying what they have in common, in words: never mention the card numbers, which the team doesn't see.
 Answer with JSON only.`;
 
 /** What each retro column is for, as the model is told it (#277). */
@@ -1032,8 +1039,11 @@ export function registerAssistRoutes(
     }
   });
 
+  // The model's last answer for the same cards (#372), so each lead's page load and reload at
+  // Decide isn't another paid call; Check again asks afresh.
+  const groupAnswers = new Map<string, { at: number; groups: unknown }>();
   app.openapi(retroGroupsRoute, async (c) => {
-    const { group, retro } = c.req.valid("query");
+    const { group, retro, fresh } = c.req.valid("query");
     try {
       const { llm, includeNames, people } = await ready(c, group, "retros");
       const state = RetroStateSchema.safeParse(
@@ -1043,7 +1053,7 @@ export function registerAssistRoutes(
         ),
       );
       if (!state.success) {
-        throw new AssistFailure(502, "model_failed", "The retro couldn't be read");
+        throw new AssistFailure(502, "unavailable", "The retro couldn't be read");
       }
       const { lead, cards, retro: r } = state.data;
       if (!lead) {
@@ -1059,32 +1069,53 @@ export function registerAssistRoutes(
       const names = includeNames
         ? { hide: (t: string) => t, show: (t: string) => t }
         : aliasNames(people);
+      // One line per card, so a line inside a card never reads as another card.
       const sent = open
-        .map((x, i) => `${i + 1}. [${COLUMN_NAMES[x.column]}] ${names.hide(x.text)}`)
+        .map(
+          (x, i) =>
+            `${i + 1}. [${COLUMN_NAMES[x.column]}] ${names.hide(x.text).replace(/\s+/g, " ").trim().slice(0, 300)}`,
+        )
         .join("\n");
-      const answer = (await ask(
-        llm,
-        GROUPER,
-        `${sent}\n\nReply as JSON: {"groups":[{"cards":[1,4],"why":"one sentence"}]}`,
-        "groups",
-      )) as { groups?: unknown };
+      const key = `${retro}\n${sent}`;
+      const kept = groupAnswers.get(key);
+      let raw: unknown;
+      if (fresh !== "true" && kept && Date.now() - kept.at < 10 * 60_000) {
+        raw = kept.groups;
+      } else {
+        const answer = (await ask(
+          llm,
+          GROUPER,
+          `${sent}\n\nReply as JSON: {"groups":[{"cards":[1,4],"why":"one sentence"}]}`,
+          "groups",
+        )) as { groups?: unknown };
+        raw = answer.groups;
+        if (groupAnswers.size > 200) groupAnswers.clear();
+        groupAnswers.set(key, { at: Date.now(), groups: raw });
+      }
       const groups: { head: string; cards: string[]; why: string }[] = [];
       const used = new Set<number>();
-      for (const g of Array.isArray(answer.groups) ? answer.groups : []) {
-        const raw = (g as { cards?: unknown }).cards;
+      for (const g of Array.isArray(raw) ? raw : []) {
+        const list = (g as { cards?: unknown }).cards;
         const why = (g as { why?: unknown }).why;
-        // Only cards that exist, once each across all suggestions.
+        // Only cards that exist, once each across all suggestions ("4" counts as 4).
         const nums = [
           ...new Set(
-            (Array.isArray(raw) ? raw : []).filter(
-              (n): n is number => Number.isInteger(n) && n >= 1 && n <= open.length,
-            ),
+            (Array.isArray(list) ? list : [])
+              .map((n) => (typeof n === "string" && n.trim() ? Number(n) : n))
+              .filter(
+                (n): n is number =>
+                  typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= open.length,
+              ),
           ),
         ].filter((n) => !used.has(n));
         const members = nums.map((n) => open[n - 1] as (typeof open)[number]);
-        // One with cards under it already leads; at most one such card in a group.
+        // One with cards under it already leads (at most one such card in a group); else one
+        // already decided, so grouping keeps what the team said (agreed first).
         const parents = members.filter((m) => cards.some((x) => x.groupedUnder === m.id));
-        const head = parents[0] ?? members[0];
+        const decided =
+          members.find((m) => m.decision === "agree") ??
+          members.find((m) => m.decision === "disagree");
+        const head = parents[0] ?? decided ?? members[0];
         const under = members.filter((m) => m !== head && !parents.includes(m));
         if (!head || under.length === 0) continue;
         for (const n of nums) {
@@ -1094,7 +1125,11 @@ export function registerAssistRoutes(
         groups.push({
           head: head.id,
           cards: under.map((m) => m.id),
-          why: typeof why === "string" ? names.show(why.trim()).slice(0, 300) : "",
+          // The numbers are the model's own; a reason that names them means nothing on screen.
+          why:
+            typeof why === "string" && !/\bcards?\s*#?\d/i.test(why)
+              ? names.show(why.trim()).slice(0, 300)
+              : "",
         });
       }
       return c.json({ groups: groups.slice(0, 20), sent }, 200);
