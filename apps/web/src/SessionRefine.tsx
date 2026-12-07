@@ -124,6 +124,20 @@ export function RefinePanel({
     }
   };
 
+  // An assignee's word on an estimate someone else set (#408): kept here, then the list reloads.
+  const confirmEstimate = async (t: RefineTicket) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await send("POST", `/api/v1/sessions/refinement/confirm-estimate?${q}`, { ref: t.ref });
+      setStatus(`${t.ref}: estimate confirmed.`);
+      load();
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const readyCount = r?.tickets.filter((t) => t.ready).length ?? 0;
   // With planning assistance (#341): the open tickets without one, for a lead, and (#392) each
   // assignee for their own.
@@ -235,6 +249,14 @@ export function RefinePanel({
                       canSet={r.canWrite}
                       mine={mineT(t)}
                       model={assist?.model ?? null}
+                    />
+                  ) : t.estimateToConfirm ? (
+                    // Set by someone else (#408): its assignee says whether they can meet it.
+                    <EstimateToConfirm
+                      t={t}
+                      mine={mineT(t)}
+                      busy={busy}
+                      onConfirm={() => void confirmEstimate(t)}
                     />
                   ) : null
                 }
@@ -478,5 +500,43 @@ function RefineRow({
         </form>
       )}
     </li>
+  );
+}
+
+/** "2 days", "1 day", "0.5 days", from seconds of 8-hour days. */
+const daysOf = (seconds: number) => {
+  const d = Math.round((seconds / 28800) * 100) / 100;
+  return `${d} ${d === 1 ? "day" : "days"}`;
+};
+
+/**
+ * An estimate set by someone who isn't the ticket's assignee (#408): who set it, and for the
+ * assignee, Confirm, their word that they can meet it.
+ */
+function EstimateToConfirm({
+  t,
+  mine,
+  busy,
+  onConfirm,
+}: {
+  t: RefineTicket;
+  mine: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+}) {
+  const who = t.assignees.map((a) => a.name).join(" and ");
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-warn-ink bg-warn-soft px-2.5 py-1.5 text-sm text-warn-ink">
+      <span className="min-w-0 flex-1">
+        Estimate {daysOf(t.estimate)} set by {t.estimateBy?.name ?? "someone else"}:{" "}
+        {mine ? "yours to confirm, if you can meet it." : `${who} to confirm.`}
+      </span>
+      {mine && (
+        <Button size="sm" className="min-h-11" disabled={busy} onClick={onConfirm}>
+          Confirm {daysOf(t.estimate)}
+          <span className="sr-only"> for {t.ref}</span>
+        </Button>
+      )}
+    </div>
   );
 }

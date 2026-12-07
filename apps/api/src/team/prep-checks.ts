@@ -17,6 +17,7 @@ import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
+import { estimateSetter, estimateToConfirm } from "./estimates.js";
 import { ownMilestone } from "./planning.js";
 import type { RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, scopeOf, stored } from "./routes.js";
@@ -337,12 +338,51 @@ export async function prepChecks(
   // estimate is yours to give (#390).
   if (nextItems && next) {
     const mineNext = mineOf(notStarted);
+    // An estimate someone else set waits on you to confirm it (#408): read from each ticket's
+    // history, at most READ_CAP of them.
+    const toConfirm = new Map<string, string>();
+    const estimated = mineNext.filter((i) => i.timeEstimate > 0);
+    if (deps.gitlab && estimated.length) {
+      const gitlab = deps.gitlab;
+      const read = estimated.slice(0, READ_CAP);
+      const setters = await Promise.all(read.map((i) => estimateSetter(gitlab, session, i.ref)));
+      const confirmed = await stored(
+        availability.store.estimateConfirmations(
+          team.group.id,
+          read.map((i) => i.ref),
+        ),
+      );
+      const idOf = (u: string) =>
+        team.everyone.find((m) => m.username.toLowerCase() === u.toLowerCase())?.gitlabUserId;
+      read.forEach((i, n) => {
+        const setter = setters[n] ?? null;
+        if (
+          setter &&
+          estimateToConfirm(
+            { estimate: i.timeEstimate, assignees: i.assignees },
+            setter,
+            confirmed.get(i.ref),
+            idOf,
+          )
+        ) {
+          const days = Math.round((i.timeEstimate / 28800) * 100) / 100;
+          toConfirm.set(
+            i.ref,
+            `estimate ${days} ${days === 1 ? "day" : "days"} set by ${setter.name}: confirm it`,
+          );
+        }
+      });
+    }
     const found: PrepCheck["items"] = [];
     let unchecked = 0;
     for (const i of mineNext) {
       const missing = readyOf.get(i.ref);
-      if (missing === undefined) unchecked++;
-      else if (missing.length) found.push(line(i, needs(missing)));
+      const confirm = toConfirm.get(i.ref);
+      const why = [missing?.length ? needs(missing) : null, confirm ?? null].filter(
+        (w): w is string => w !== null,
+      );
+      if (why.length) found.push(line(i, why.join("; ")));
+      else if (missing === undefined) unchecked++;
     }
     out["next-estimates"] = unsure(
       left(
