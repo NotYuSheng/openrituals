@@ -3184,6 +3184,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(who("sam")).toMatchObject({ ticked: 1, cards: 0, standup: true });
     expect(who("sam")?.items).toBeGreaterThan(1);
     expect(who("alex")).toMatchObject({ ticked: 0, cards: 1, standup: false });
+    // A retro that hides authors: no counts, they'd unmask who wrote what.
+    await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?group=my-team`, {
+      hideAuthors: true,
+    });
+    const hidden = (await (
+      await as("alex").get("/api/v1/prep/team?group=my-team&today=2026-11-23")
+    ).json()) as { people: { cards: number | null }[] };
+    expect(hidden.people.every((p) => p.cards === null)).toBe(true);
     expect((await as("outsider").get("/api/v1/prep/team?group=my-team")).status).toBe(403);
   });
 

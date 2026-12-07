@@ -397,7 +397,10 @@ export function SessionSection({
           {/* The run sheet (#406): who's ready before it, each part's page during it. The
               Review and Refinement panels live on their own pages. */}
           <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
-            {!present && <TeamReadinessCard group={group} />}
+            {/* Before it only: once the session has started, who's ready is past. */}
+            {!present && !s.itemStartedAt && (
+              <TeamReadinessCard group={group} milestone={s.milestone.id} />
+            )}
             <PartPages s={s} group={group} />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>

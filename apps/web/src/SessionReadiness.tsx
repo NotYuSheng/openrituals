@@ -3,27 +3,31 @@ import { ArrowRight, Check, Minus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
-import { openPage, type Page, pageHref } from "./nav.js";
+import { openPage, PART_PAGE, type Page, pageHref } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { longDay } from "./Today.js";
-
-/** A session agenda part's own page (#293); a team's own parts have none. */
-const PART_PAGE: Record<string, Page> = {
-  review: "review",
-  retro: "retro",
-  refine: "refine",
-  plan: "planning",
-};
 
 /**
  * Who's ready for the next ritual (#406): each person's Get ready items ticked, their retro
  * cards and today's standup, from stored data alone.
  */
-export function TeamReadinessCard({ group }: { group: string }) {
+export function TeamReadinessCard({ group, milestone }: { group: string; milestone: string }) {
   const id = useId();
   const [r, setR] = useState<TeamReadiness | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Another team: nothing of the last one's; then kept fresh while the page is open.
+  const [tick, setTick] = useState(0);
   useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    void group;
+    setR(null);
+    setError(null);
+  }, [group]);
+  useEffect(() => {
+    void tick;
     if (!group) return;
     let live = true;
     const q = new URLSearchParams({
@@ -32,12 +36,18 @@ export function TeamReadinessCard({ group }: { group: string }) {
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
     fetchParsed(`/api/v1/prep/team?${q}`, (v) => TeamReadinessSchema.parse(v))
-      .then((v) => live && setR(v))
+      .then((v) => {
+        if (!live) return;
+        setR(v);
+        setError(null);
+      })
       .catch((err: Error) => live && setError(err.message));
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, tick]);
+  // Only for the sprint shown: the next ritual's, not one looked back at.
+  if (r?.ritual && r.ritual.milestone.id !== milestone) return null;
   return (
     <section
       aria-labelledby={`${id}-h`}
@@ -93,8 +103,15 @@ export function TeamReadinessCard({ group }: { group: string }) {
 
 /** Each agenda part's own page (#406): the session runs from here, the work is done there. */
 export function PartPages({ s, group }: { s: SessionState; group: string }) {
+  // Each page opens on this session's sprint; Planning on the one it plans, the next.
+  const paramsFor = (page: Page): Record<string, string> =>
+    page === "planning"
+      ? s.nextMilestone
+        ? { milestone: s.nextMilestone }
+        : {}
+      : { milestone: s.milestone.id };
   const id = useId();
-  const parts = s.agenda.filter((a) => PART_PAGE[a.id]);
+  const parts = s.agenda.filter((a) => PART_PAGE.has(a.id));
   if (!parts.length) return null;
   return (
     <section
@@ -108,22 +125,24 @@ export function PartPages({ s, group }: { s: SessionState; group: string }) {
         Run the agenda here; each part's work is on its own page.
       </p>
       <ul className="flex flex-wrap gap-2">
-        {parts.map((a, n) => {
-          const page = PART_PAGE[a.id] as Page;
+        {parts.map((a) => {
+          const page = PART_PAGE.get(a.id) as Page;
+          // Numbered as the agenda numbers it, the team's own parts included.
+          const n = s.agenda.indexOf(a);
           const now = s.agenda[s.current]?.id === a.id;
           return (
             <li key={a.id}>
               <a
-                href={pageHref(page, group)}
+                href={pageHref(page, group, paramsFor(page))}
                 onClick={(e) => {
                   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
-                  openPage(page, group);
+                  openPage(page, group, paramsFor(page));
                 }}
                 className={
                   now
-                    ? "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-primary bg-primary px-3 font-semibold text-primary-foreground no-underline"
-                    : "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-input bg-card px-3 no-underline"
+                    ? "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-primary bg-primary px-3 font-semibold text-primary-foreground! no-underline!"
+                    : "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-foreground! no-underline!"
                 }
               >
                 {n + 1}. {a.title}

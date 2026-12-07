@@ -258,11 +258,10 @@ export const TeamReadinessSchema = z
           description:
             "Of those, ticked by them (an item a check finds done counts only on their own page)",
         }),
-        cards: z
-          .number()
-          .int()
-          .nullable()
-          .meta({ description: "Cards written in the sprint's retro; null without one open" }),
+        cards: z.number().int().nullable().meta({
+          description:
+            "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)",
+        }),
         standup: z.boolean().meta({ description: "Posted today's standup" }),
       }),
     ),

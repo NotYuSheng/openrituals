@@ -179,7 +179,11 @@ export function registerPrepRoutes(
         deps.retros ? stored(deps.retros.list(team.group.id)) : Promise.resolve([]),
       ]);
       const retro = retros.find((r) => r.milestoneId === ritual.milestone.id);
-      const cards = retro && deps.retros ? await stored(deps.retros.cards(retro.id)) : null;
+      // Not when the retro hides authors: who wrote how many would unmask them.
+      const cards =
+        retro && deps.retros && !retro.hideAuthors
+          ? await stored(deps.retros.cards(retro.id))
+          : null;
       const people = await Promise.all(
         team.members.map(async (m) => {
           const items = prep.items.filter((i) => prepItemFor(i.who, m));

@@ -6788,7 +6788,7 @@
                     "integer",
                     "null"
                   ],
-                  "description": "Cards written in the sprint's retro; null without one open"
+                  "description": "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)"
                 },
                 "standup": {
                   "type": "boolean",
