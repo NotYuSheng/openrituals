@@ -2555,7 +2555,7 @@
                 "id": "next-estimates",
                 "part": "refine",
                 "who": "everyone",
-                "text": "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
+                "text": "Get your tickets for the next sprint ready by the team's checks (an estimate is yours to give); flag the unclear ones",
                 "link": "planning"
               },
               {
@@ -2670,7 +2670,7 @@
               "id": "next-estimates",
               "part": "refine",
               "who": "everyone",
-              "text": "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
+              "text": "Get your tickets for the next sprint ready by the team's checks (an estimate is yours to give); flag the unclear ones",
               "link": "planning"
             },
             {

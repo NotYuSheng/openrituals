@@ -2955,6 +2955,73 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(off.items.map((i: { followUp: boolean }) => i.followUp)).toEqual([false, false]);
   });
 
+  it("asks each person to ready their own next-sprint tickets, the backlog owner to sign off (#390)", async () => {
+    const { as, milestones, clock, gl, planning } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    // The team's checks without a priority, and a shorter why; core#2 says nothing yet.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      session: { ready: { needs: ["why", "criteria", "estimate"], whyLength: 10 } },
+    });
+    gl.state.issueFields[2] = { description: "tbd" };
+    const item = async (who: Who, id: string) =>
+      (
+        (await (await as(who).get("/api/v1/prep?group=my-team&today=2026-11-25")).json()) as {
+          items: {
+            id: string;
+            text: string;
+            check: {
+              state: string;
+              summary: string;
+              items: { ref: string; why: string }[];
+            } | null;
+          }[];
+        }
+      ).items.find((i) => i.id === id);
+    // Sam's own: core#2 misses its why and criteria; core#1 has what it needs.
+    const sam = await item("sam", "next-estimates");
+    expect(sam?.text).toContain("an estimate is yours to give");
+    expect(sam?.check).toMatchObject({
+      state: "todo",
+      summary: "1 ticket of yours in Sprint 3 to get ready",
+      items: [
+        {
+          ref: "my-team/core#2",
+          why: "needs a description saying why and acceptance criteria (a task list)",
+        },
+      ],
+    });
+    // The lead: two for their OK, one waiting on its assignees (not theirs to do).
+    const lead = await item("jordan", "backlog-ready");
+    expect(lead?.check?.state).toBe("todo");
+    expect(lead?.check?.summary).toBe(
+      "2 tickets in Sprint 3 for you to see to; 1 waiting on their assignees",
+    );
+    expect(lead?.check?.items.map((i) => [i.ref, i.why])).toEqual([
+      ["my-team/core#1", "passes every check: yours to mark Ready"],
+      ["my-team/core#3", "passes every check: yours to mark Ready"],
+      [
+        "my-team/core#2",
+        // Jordan, the lead, is one of them: "you".
+        "waiting on sam and you: needs a description saying why and acceptance criteria (a task list)",
+      ],
+    ]);
+    // Done ones are past refinement: left out of both.
+    planning.closed = [1, 3];
+    clock.t += 10 * 60_000; // past the cached sprint
+    const after = await item("jordan", "backlog-ready");
+    expect(after?.check).toMatchObject({
+      state: "info",
+      summary: "1 ticket in Sprint 3 waiting on their assignees",
+    });
+  });
+
   it("lists last retro's actions that have no issue, yours and the team's (#366)", async () => {
     const { as, milestones, retroStore, gl } = await setup();
     milestones.push({

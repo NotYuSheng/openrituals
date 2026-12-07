@@ -832,9 +832,12 @@ links: your tickets in the sprint open past their due date, open with no status 
 estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
 all ticked, or that have none; your unfinished tickets, to comment on; the cards you've written
 in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); your actions from the last retro whose issues are still open, and yours and the team's with no issue, to look at yourself (#366);
-your tickets in the next sprint with no estimate; whether your working pattern is entered, and
-your time off in the next sprint; and for leads, the next sprint's tickets not marked Ready and
-whether its plan has a goal. A check that finds nothing left counts the item as done by itself
+your tickets in the next sprint not started yet that miss any of the team's ready checks (why,
+criteria, your own estimate, priority, #390); whether your working pattern is entered, and
+your time off in the next sprint; and for the backlog's owner (leads, or a product owner), the
+next sprint's tickets not started and not marked Ready, split into those that pass every check
+(theirs to mark Ready) and those waiting on their assignee (said, not counted as theirs to do),
+and whether its plan has a goal. Tickets already in progress, in review or done are left out. A check that finds nothing left counts the item as done by itself
 (`done` without `ticked`); one that lists what only the person can judge (`info`: comments,
 time off), a team's own items (and built-in ones it has reworded), and any check that can't be
 worked out are ticked by hand. A check that couldn't read everything (GitLab refused a ticket,
