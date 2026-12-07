@@ -554,7 +554,10 @@ const DEFAULT_CADENCE: CadenceSettings = CadenceSettingsSchema.parse({});
 
 /** LLM assistance (#145), per ritual: off until a team turns it on, except Health (#388). */
 const assistField = {
-  planning: z.boolean().meta({ description: "Sprint goal coach and check in Planning" }),
+  planning: z.boolean().meta({
+    description:
+      "Sprint goal coach and check in Planning, and whether the goal was met at the Review (#419)",
+  }),
   standups: z.boolean().meta({ description: "Tidy up in the standup form" }),
   retros: z.boolean().meta({
     description: "Help a person draft their own retro notes from their sprint (#237)",

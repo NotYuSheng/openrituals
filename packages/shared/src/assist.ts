@@ -338,6 +338,20 @@ export const HealthAdviceQuerySchema = z.object({
   today: z.iso.date().optional(),
 });
 
+export const GoalOutcomeQuerySchema = z.object({
+  milestone: z.string().min(1).max(200),
+});
+
+/** Whether the sprint goal was met, as the assistant reads it (#419): a suggestion only. */
+export const GoalOutcomeAdviceSchema = z
+  .object({
+    outcome: z.enum(["met", "partly", "not_met"]),
+    why: z.string().meta({ description: "Why, in a sentence or two, from the tickets sent" }),
+    sent: Sent,
+  })
+  .meta({ id: "GoalOutcomeAdvice" });
+export type GoalOutcomeAdvice = z.infer<typeof GoalOutcomeAdviceSchema>;
+
 /** What the assistant suggests doing for someone amber or red (#384): advice only. */
 export const HealthAdviceSchema = z
   .object({
