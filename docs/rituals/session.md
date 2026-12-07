@@ -121,10 +121,11 @@ session, this part is a short check of what's still not ready.
    from whoever will do it.
 3. Ask for other tickets to discuss or add.
 4. Set priorities; **Mark ready** the ones that are (it adds the team's Ready label).
-5. No estimate yet? With planning assistance on, **Suggest estimates** asks the model for all of
-   them at once (#341), from each ticket and how long this sprint's finished ones took; keep and
-   adjust the ones you agree with, then set them in GitLab. The person doing the work has the
-   last word.
+5. No estimate yet? With planning assistance on, each such ticket has **Suggest an estimate**
+   (#380), and **Suggest estimates** above the tickets asks about all of them at once (#341),
+   from each ticket and how long this sprint's finished ones took. Each suggestion shows on its
+   own ticket: adjust the days if you disagree, then **Set in GitLab**, or **Discard** it. The
+   person doing the work has the last word.
 
 **4. Sprint Planning (~30 min).** See [How to run sprint planning](planning.md): recap the product
 goal, close the last sprint (rollovers and accomplishments), set the sprint goal, check
