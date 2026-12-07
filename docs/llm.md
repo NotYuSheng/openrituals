@@ -36,7 +36,9 @@ Changes are in the audit log, never the key.
 ## Turn it on for a team
 
 A lead turns it on per ritual in **Settings → Assistance** (from a browser), and chooses
-whether people's names are sent; by default they're replaced (Person A, Person B).
+whether people's names are sent; by default they're replaced (Person A, Person B). Health
+suggestions are the exception: on by default once a model is configured (#388), and run only
+when a lead or the person asks; a lead can turn them off there too.
 
 ## What it does
 
@@ -61,7 +63,7 @@ whether people's names are sent; by default they're replaced (Person A, Person B
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and
   for amber or red what the ask doesn't say yet. A suggestion that changes any reference
   (`#12`, `!34`) or mention (`@name`) is dropped.
-- **Health:** with the health switch on, an amber or red person's card on Health has **Suggest
+- **Health:** with the health switch on (the default, #388), an amber or red person's card on Health has **Suggest
   what to do** (#384), for leads and for that person. Only that person's sprint is sent: why
   they're amber or red, what they reported, their capacity, and their open tickets with what
   Health says of each. It suggests two to four actions, each with why; one naming a ticket that
