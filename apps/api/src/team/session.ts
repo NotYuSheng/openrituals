@@ -1031,8 +1031,10 @@ export function registerSessionRoutes(
       const idOf = (u: string) =>
         team.everyone.find((m) => m.username.toLowerCase() === u.toLowerCase())?.gitlabUserId;
       estimated.forEach((t, i) => {
-        const setter = setters[i] ?? null;
-        t.estimateBy = setter ? { username: setter.username, name: setter.name } : null;
+        const setter = setters[i] ?? "unknown";
+        // History that couldn't be read flags nothing: the estimate is shown as it is.
+        t.estimateBy =
+          setter && setter !== "unknown" ? { username: setter.username, name: setter.name } : null;
         t.estimateToConfirm = estimateToConfirm(t, setter, confirmed.get(t.ref), idOf);
       });
     }
@@ -1149,25 +1151,49 @@ export function registerSessionRoutes(
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
     const q = c.req.valid("query");
-    const { ref } = c.req.valid("json");
+    const body = c.req.valid("json");
+    const { ref } = body;
     try {
       // Anyone in the team reaches it; the ticket says whose it is.
       const ctx = await asLead(session, q.group, q.milestone, false, "gitlab_change", false);
       if (!ctx) return c.json(unauthenticated, 401);
+      // The assignee's own word: an API token doesn't give it for them (#408 review).
+      if (session.via) {
+        throw new Refusal(403, "forbidden", "An estimate is confirmed by its assignee, signed in");
+      }
+      // A ticket up for refinement, as the estimates route takes (#408 review).
+      const { refs, sortLabels, readyLabels } = await refineRefs(ctx.d, session, ctx.team, ctx.m, {
+        withBacklog: false,
+      });
       const g = await readIssue(session, ref);
       if (!g) throw new Refusal(404, "not_found", "No such ticket");
+      const inRefinement =
+        refs.includes(ref) ||
+        Boolean(
+          sortLabels &&
+            g.state === "opened" &&
+            !g.milestone &&
+            toRefine(g.labels ?? [], sortLabels, readyLabels),
+        );
+      if (!inRefinement) {
+        throw new Refusal(400, "invalid_request", `${ref} isn't up for refinement`);
+      }
       const mine = (g.assignees ?? []).some(
         (a) => a.username.toLowerCase() === ctx.me.username.toLowerCase(),
       );
       if (!mine) throw new Refusal(403, "forbidden", "Only its assignee confirms its estimate");
       const seconds = g.time_stats?.time_estimate ?? 0;
       if (seconds <= 0) throw new Refusal(400, "invalid_request", "It has no estimate to confirm");
+      // The estimate they saw, never one set meanwhile (#408 review).
+      if (seconds !== body.seconds) {
+        throw new Refusal(400, "conflict", "Its estimate has changed since; look again");
+      }
       await stored(
         ctx.d.availability.store.confirmEstimate(ctx.team.group.id, {
           ref,
           seconds,
           gitlabUserId: ctx.me.gitlabUserId,
-          confirmedAt: new Date().toISOString(),
+          confirmedAt: clock().toISOString(),
         }),
       );
       c.set("auditGroup", ctx.team.group.path);

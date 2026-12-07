@@ -1,4 +1,5 @@
 import {
+  HOURS_PER_DAY,
   READY_CHECK_NAMES,
   type ReadyCheck,
   type Refinement,
@@ -129,7 +130,11 @@ export function RefinePanel({
     setBusy(true);
     setStatus("");
     try {
-      await send("POST", `/api/v1/sessions/refinement/confirm-estimate?${q}`, { ref: t.ref });
+      await send("POST", `/api/v1/sessions/refinement/confirm-estimate?${q}`, {
+        ref: t.ref,
+        // The estimate shown: one changed meanwhile is refused, never confirmed unseen.
+        seconds: t.estimate,
+      });
       setStatus(`${t.ref}: estimate confirmed.`);
       load();
     } catch (err) {
@@ -505,7 +510,7 @@ function RefineRow({
 
 /** "2 days", "1 day", "0.5 days", from seconds of 8-hour days. */
 const daysOf = (seconds: number) => {
-  const d = Math.round((seconds / 28800) * 100) / 100;
+  const d = Math.round((seconds / (HOURS_PER_DAY * 3600)) * 100) / 100;
   return `${d} ${d === 1 ? "day" : "days"}`;
 };
 

@@ -176,7 +176,10 @@ function fakeGitLab() {
       state.milestonesMade.push(JSON.parse(String(init.body)));
       return Response.json({ id: 90, iid: 3 }, { status: 201 });
     }
-    if (!init?.method && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
+    if (
+      (!init?.method || init.method === "GET") &&
+      /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)
+    ) {
       return Response.json(state.history[url.pathname] ?? []);
     }
     if (init?.method === "POST" && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
@@ -7429,15 +7432,32 @@ describe("sprint session API", () => {
     });
     // Set by someone who isn't its assignee: flagged.
     gl.state.history[path] = [note(setter, "changed time estimate to 1h", "2026-11-20T10:00:00Z")];
+    clock.t += 10 * 60_000; // past the history kept a minute
     const flagged = (await tickets()).find((t) => t.ref === first.ref);
     expect(flagged).toMatchObject({ estimateBy: { username: setter }, estimateToConfirm: true });
     // Only an assignee confirms it.
-    expect((await as(setter).send("POST", C, { ref: first.ref })).status).toBe(403);
+    expect(
+      (await as(setter).send("POST", C, { ref: first.ref, seconds: first.estimate })).status,
+    ).toBe(403);
     clock.t += 60_000;
-    expect((await as(owner).send("POST", C, { ref: first.ref })).status).toBe(200);
+    // The estimate they saw: one changed meanwhile isn't confirmed unseen.
+    const stale = await as(owner).send("POST", C, { ref: first.ref, seconds: 60 });
+    expect(stale.status).toBe(400);
+    expect(await stale.json()).toMatchObject({ error: "conflict" });
+    expect(
+      (await as(owner).send("POST", C, { ref: first.ref, seconds: first.estimate })).status,
+    ).toBe(200);
     expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(false);
-    // Changed again by someone else after the confirmation: flagged again.
+    // Set again to the same estimate by someone else after the confirmation: flagged again.
     clock.t += 10 * 60_000; // past the cached tickets
+    // (Confirmed at the app's 09:00; set again an hour later, given with another offset.)
+    gl.state.history[path] = [
+      note(setter, "changed time estimate to 1h", "2026-11-23T18:00:00+08:00"),
+      ...(gl.state.history[path] ?? []),
+    ];
+    expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(true);
+    // Changed to a new estimate by someone else: flagged too.
+    clock.t += 10 * 60_000;
     gl.state.issueFields[1] = { ...gl.state.issueFields[1], time_stats: { time_estimate: 7200 } };
     gl.state.history[path] = [
       note(setter, "changed time estimate to 2h", new Date(clock.t).toISOString()),

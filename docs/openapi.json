@@ -5912,7 +5912,7 @@
               "username",
               "name"
             ],
-            "description": "Who last set its estimate (#408), from GitLab; null when unknown"
+            "description": "Who last set its estimate (#408), from GitLab's history; looked up only for an assigned, estimated ticket, and null when not looked up, not recorded or unreadable"
           },
           "estimateToConfirm": {
             "type": "boolean",
@@ -6061,10 +6061,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300
+          },
+          "seconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "The estimate seen, in seconds: refused (400, conflict) when GitLab's has changed since"
           }
         },
         "required": [
-          "ref"
+          "ref",
+          "seconds"
         ]
       },
       "EstimatesResult": {
@@ -16390,7 +16396,7 @@
                         "username",
                         "name"
                       ],
-                      "description": "Who last set its estimate (#408), from GitLab; null when unknown"
+                      "description": "Who last set its estimate (#408), from GitLab's history; looked up only for an assigned, estimated ticket, and null when not looked up, not recorded or unreadable"
                     },
                     "estimateToConfirm": {
                       "type": "boolean",
