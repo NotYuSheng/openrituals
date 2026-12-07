@@ -4970,6 +4970,10 @@ describe("ritual assistance (#145)", () => {
       actions: [
         { text: "Move my-team/core#2 to the next sprint.", why: "It doesn't fit the days left." },
         { text: "Hand my-team/core#99 to someone else.", why: "Made up." },
+        // Short forms of tickets never sent are made up too (#384 review).
+        { text: "Unblock #99 first.", why: "It holds up !34." },
+        { text: "Pair on my-team/core#22.", why: "A near miss of a real one." },
+        null,
         { text: "Check in about the load.", why: "Work is more than the days left." },
       ],
     });

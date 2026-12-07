@@ -516,7 +516,7 @@ export function registerAssistRoutes(
     if (!session || !deps.availability) {
       throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
     }
-    const { team } = await deps.availability.directory.team(session, group);
+    const { team, me } = await deps.availability.directory.team(session, group);
     const { assist, planning } = await settingsOf(deps.availability, team);
     if (!assist[ritual]) {
       throw new AssistFailure(
@@ -539,6 +539,8 @@ export function registerAssistRoutes(
       includeNames: assist.includeNames,
       people: team.members,
       productGoal: planning.productGoal,
+      /** Who's asking, from the same lookup (#384). */
+      me,
     };
   }
 
@@ -1163,14 +1165,9 @@ export function registerAssistRoutes(
   app.openapi(healthAdviceRoute, async (c) => {
     const { group, milestone, username, today } = c.req.valid("query");
     try {
-      const { llm, includeNames, people } = await ready(c, group, "health");
-      const session = c.get("session");
-      if (!session || !deps.availability) {
-        throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
-      }
+      const { llm, includeNames, people, me } = await ready(c, group, "health");
       // A lead, or the person themselves: it's about one person's work.
-      const { me } = await deps.availability.directory.team(session, group);
-      const self = session.username.toLowerCase() === username.toLowerCase();
+      const self = me.username.toLowerCase() === username.toLowerCase();
       if (!me.lead && !self) {
         throw new AssistFailure(
           403,
@@ -1184,6 +1181,10 @@ export function registerAssistRoutes(
       const h = read.data;
       const p = h.people.find((x) => x.username.toLowerCase() === username.toLowerCase());
       if (!p) throw new AssistFailure(404, "not_found", `${username} isn't in this sprint`);
+      // Someone outside the group isn't on the team's cards, nor among the names hidden.
+      if (!p.inGroup) {
+        throw new AssistFailure(400, "invalid_request", `${p.name} isn't in ${group}`);
+      }
       if (p.level === "green") {
         throw new AssistFailure(400, "invalid_request", `${p.name} is green: nothing to suggest`);
       }
@@ -1223,7 +1224,7 @@ export function registerAssistRoutes(
         `Sprint: ${h.milestone.title}${h.range ? `, ${h.range.from} to ${h.range.to}` : ""}; today ${h.today}.`,
         `Person: ${names.hide(p.name)}. The tickets say ${p.level}: ${p.reasons.map((r) => names.hide(r.message)).join("; ")}.`,
         p.reported
-          ? `They reported ${p.reported.level}${p.reported.note ? `: "${names.hide(p.reported.note)}"` : ""}.`
+          ? `They reported ${p.reported.level}${p.reported.note ? `: "${names.hide(p.reported.note.replace(/\s*\n\s*/g, " "))}"` : ""}.`
           : "They haven't reported how their sprint is going.",
         `Capacity: ${p.availableDays ?? "unknown"} days available in the sprint, ${p.daysLeft ?? "unknown"} left from today; ${days(p.remaining)} days of estimated work left on ${p.openItems} open tickets.`,
         tickets.length
@@ -1245,22 +1246,32 @@ export function registerAssistRoutes(
         `${sent}\n\nReply as JSON: {"actions":[{"text":"one action","why":"why, in one short sentence"}]}`,
         "actions",
       )) as { actions?: unknown };
-      // A ticket named that wasn't sent is made up: that action goes.
-      const refsIn = (t: string) => t.match(/[\w.-]+(?:\/[\w.-]+)*#\d+/g) ?? [];
-      const known = (t: string) => refsIn(t).every((r) => sent.includes(r));
+      // A ticket or merge request named that wasn't sent is made up: that action goes. Exact,
+      // or a short form of one sent (core#12 or #12 for my-team/core#12).
+      const REF = /(?:[\w.-]+\/)*[\w.-]*[#!]\d+/g;
+      const sentRefs = new Set(sent.match(REF) ?? []);
+      const isSent = (r: string) =>
+        sentRefs.has(r) ||
+        [...sentRefs].some((x) =>
+          r.startsWith("#") || r.startsWith("!") ? x.endsWith(r) : x.endsWith(`/${r}`),
+        );
+      const known = (t: string) => (t.match(REF) ?? []).every(isSent);
       const actions = (Array.isArray(answer.actions) ? answer.actions : [])
-        .map((a) => a as { text?: unknown; why?: unknown })
+        .filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === "object")
         .filter(
           (a): a is { text: string; why?: unknown } =>
             typeof a.text === "string" && a.text.trim() !== "",
         )
         .map((a) => ({
-          text: a.text.trim().slice(0, 300),
-          why: typeof a.why === "string" ? a.why.trim().slice(0, 300) : "",
+          text: a.text.trim(),
+          why: typeof a.why === "string" ? a.why.trim() : "",
         }))
         .filter((a) => known(a.text) && known(a.why))
         .slice(0, 4)
-        .map((a) => ({ text: names.show(a.text), why: names.show(a.why) }));
+        .map((a) => ({
+          text: names.show(a.text).slice(0, 300),
+          why: names.show(a.why).slice(0, 300),
+        }));
       if (!actions.length) {
         throw new AssistFailure(
           502,

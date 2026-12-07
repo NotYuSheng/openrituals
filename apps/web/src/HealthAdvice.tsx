@@ -75,8 +75,9 @@ export function HealthAdvice({
             Suggestions <span className="font-normal text-muted-foreground">(you decide)</span>
           </p>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-            {advice.actions.map((a) => (
-              <li key={a.text}>
+            {advice.actions.map((a, i) => (
+              // By place: the model may repeat itself word for word.
+              <li key={i}>
                 <span className="font-medium">{a.text}</span>
                 {a.why && <span className="block text-ink-2">{a.why}</span>}
               </li>
