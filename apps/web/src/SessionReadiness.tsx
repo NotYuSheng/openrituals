@@ -1,5 +1,5 @@
 import { type SessionState, type TeamReadiness, TeamReadinessSchema } from "@openrituals/shared";
-import { Check, ExternalLink, Minus } from "lucide-react";
+import { ArrowRight, Check, Minus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
@@ -128,7 +128,7 @@ export function PartPages({ s, group }: { s: SessionState; group: string }) {
               >
                 {n + 1}. {a.title}
                 {now && <span className="sr-only"> (now)</span>}
-                <ExternalLink aria-hidden="true" className="size-3.5" />
+                <ArrowRight aria-hidden="true" className="size-3.5" />
               </a>
             </li>
           );
