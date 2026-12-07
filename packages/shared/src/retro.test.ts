@@ -20,6 +20,7 @@ describe("the retro's step order (#374)", () => {
     expect(phaseGuide("write", "decide", "write_first").what).toContain("before the session");
     expect(phaseGuide("last_actions", "decide", "write_first").lead).toContain("move to Decide");
     expect(phaseGuide("last_actions", "dots", "write_first").lead).toContain("move to Vote");
+    expect(phaseGuide("done", "decide", "write_first").lead).toContain("before its session");
     // The other steps read the same either way.
     expect(phaseGuide("vote", "decide", "write_first")).toEqual(phaseGuide("vote", "decide"));
   });

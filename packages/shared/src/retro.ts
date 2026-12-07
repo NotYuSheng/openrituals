@@ -572,6 +572,13 @@ export function phaseGuide(
       lead: `Go through each action and mark it Done, Bring forward (it joins this retro's actions) or Drop; move to ${next} when the team has had its say.`,
     };
   }
+  if (phase === "done") {
+    return {
+      ...g,
+      why: "Approved actions are GitLab issues, and the next retro's session starts with them.",
+      lead: "Open the next retro before its session, so everyone can write first; the session then checks that each action happened.",
+    };
+  }
   return g;
 }
 

@@ -3028,6 +3028,23 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     });
   });
 
+  it("tells a lead to open the retro early when the team writes first (#374)", async () => {
+    const { as } = await setup();
+    const notes = async (who: "sam" | "jordan") =>
+      (
+        (await (await as(who).get("/api/v1/prep?group=my-team&today=2026-11-25")).json()) as {
+          items: { id: string; check: { summary: string } | null }[];
+        }
+      ).items.find((i) => i.id === "retro-notes")?.check?.summary;
+    expect(await notes("jordan")).toContain("jot your notes down");
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { retroOrder: "write_first" },
+    });
+    expect(await notes("jordan")).toContain("open it (Rituals → Retro)");
+    // Only leads can open it: others jot their notes down as before.
+    expect(await notes("sam")).toContain("jot your notes down");
+  });
+
   it("checks each prep item from the sprint's data and lists what's left (#254)", async () => {
     const { as, planning } = await setup();
     // core#1 (Sam's) is done; core#2 (Sam's and Jordan's) is still open.
