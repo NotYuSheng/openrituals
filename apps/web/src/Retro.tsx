@@ -461,24 +461,27 @@ function LastAction({
         : null;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
-      {/* The card it came from is the title (#370); the action, what was agreed, under it. */}
-      {a.from ? (
-        <>
-          <p
+      {/* The card it came from is the title (#370), its column in the heading too so it's
+          heard with it; the action, what was agreed, under it. Without a card's title, the
+          action is the title. */}
+      <h5 className="flex flex-col gap-1">
+        {a.from && (
+          <span
             className={cn(
               "text-xs font-semibold uppercase tracking-wide",
               COLUMN_LOOK[a.from.column].ink,
             )}
           >
             {COLUMN_NAMES[a.from.column]}
-          </p>
-          {a.from.title && <h5 className="text-[15px] font-bold leading-snug">{a.from.title}</h5>}
-          <p className="text-ink-2">
-            <span className="font-semibold">Action:</span> {a.text}
-          </p>
-        </>
-      ) : (
-        <h5 className="text-[15px] font-bold leading-snug">{a.text}</h5>
+            <span className="sr-only">: </span>
+          </span>
+        )}
+        <span className="text-[15px] font-bold leading-snug">{a.from?.title || a.text}</span>
+      </h5>
+      {a.from?.title && (
+        <p className="text-ink-2">
+          <span className="font-semibold">Action:</span> {a.text}
+        </p>
       )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {a.owner ? (
