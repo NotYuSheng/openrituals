@@ -78,11 +78,9 @@ export function GoalSuggestion({
           </p>
           <p>{advice.why}</p>
           <div>
-            <Button
-              className="min-h-11"
-              disabled={busy}
-              onClick={() => onUse(advice.outcome, advice.why)}
-            >
+            {/* Not disabled while a note saves: leaving the note for this button saves it,
+                and the press must still land (#420 review). */}
+            <Button className="min-h-11" onClick={() => onUse(advice.outcome, advice.why)}>
               Use it
             </Button>
           </div>

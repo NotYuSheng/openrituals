@@ -1358,21 +1358,33 @@ export function registerAssistRoutes(
         ? { hide: (t: string) => t, show: (t: string) => t }
         : aliasNames(people);
       const days = (sec: number) => Math.round((sec / 3600 / 8) * 10) / 10;
+      // As the team decided each at the Review; "close" on an open ticket may be finished work
+      // not yet closed in GitLab, so it's said as it is.
       const DECIDED = {
-        move: "moving to the next sprint",
-        backlog: "back to the backlog",
-        close: "dropped",
+        move: "the team is moving it to the next sprint",
+        backlog: "the team is sending it back to the backlog",
+        close: "the team is closing it",
+      };
+      const RECOMMENDED = {
+        move: "moving it to the next sprint",
+        backlog: "sending it back to the backlog",
+        close: "closing it",
       };
       const inIt = s.tickets.filter((t) => t.inMilestone);
-      const done = inIt.filter((t) => t.state === "closed").slice(0, 40);
-      const open = inIt.filter((t) => t.state === "open").slice(0, 40);
+      // A done ticket the team sends back (it didn't meet its criteria) isn't done (#420 review).
+      const sentBack = (t: (typeof s.tickets)[number]) =>
+        t.state === "closed" && Boolean(s.decisions[t.ref]);
+      const done = inIt.filter((t) => t.state === "closed" && !sentBack(t)).slice(0, 40);
+      const open = inIt.filter((t) => t.state === "open" || sentBack(t)).slice(0, 40);
       const out = s.tickets.filter((t) => t.planned && !t.inMilestone).slice(0, 20);
       const line = (t: (typeof s.tickets)[number]) =>
-        `- ${t.ref} ${names.hide(t.title)}${t.planned ? "" : " (added during the sprint)"}; ${days(t.estimate)} days estimated`;
+        `- ${t.ref} ${names.hide(t.title)}${t.planned ? "" : " (added during the sprint)"}; ${t.estimate > 0 ? `${days(t.estimate)} days estimated` : "no estimate"}`;
       const sent = [
         `Sprint: ${s.milestone.title}.`,
         `Sprint goal: ${names.hide(s.goal)}`,
-        `Committed: ${s.delivery.planned} tickets; ${s.delivery.delivered} of them done.`,
+        s.delivery.basis === "plan"
+          ? `Committed: ${s.delivery.planned} tickets; ${s.delivery.delivered} of them done.`
+          : `No plan was committed; the sprint has ${s.delivery.planned} tickets, ${s.delivery.delivered} of them done.`,
         done.length ? ["Done:", ...done.map(line)].join("\n") : "Done: none.",
         open.length
           ? [
@@ -1380,7 +1392,15 @@ export function registerAssistRoutes(
               ...open.map((t) => {
                 const d = s.decisions[t.ref];
                 const r = s.review.recommendations?.[t.ref];
-                return `${line(t)}${d ? `; ${DECIDED[d]}` : ""}${r?.reason ? `; its developer says: "${names.hide(r.reason)}"` : ""}`;
+                return [
+                  line(t),
+                  sentBack(t) ? "closed, but the team found it not done" : null,
+                  d ? DECIDED[d] : null,
+                  r ? `its developer recommends ${RECOMMENDED[r.decision]}` : null,
+                  r?.reason ? `and says: "${names.hide(r.reason)}"` : null,
+                ]
+                  .filter(Boolean)
+                  .join("; ");
               }),
             ].join("\n")
           : "Not done: none.",
