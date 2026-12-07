@@ -2149,23 +2149,41 @@ function StandupForm({
                 {atRisk.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span>At risk:</span>
-                    {atRisk.map((ref) => (
-                      <Button
-                        key={ref}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-11 font-mono text-xs"
-                        aria-describedby={`${id}-ask`}
-                        onClick={() =>
-                          setBlockers(
-                            (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
-                          )
-                        }
-                      >
-                        Add {shortRef(ref, group)}
-                      </Button>
-                    ))}
+                    {atRisk.map((ref) => {
+                      // Its ticket, to check before saying what would help (#400).
+                      const url = context.items.find((i) => i.ref === ref)?.webUrl ?? null;
+                      return (
+                        <span key={ref} className="inline-flex items-stretch gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-11 font-mono text-xs"
+                            aria-describedby={`${id}-ask`}
+                            onClick={() =>
+                              setBlockers(
+                                (b) =>
+                                  `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
+                              )
+                            }
+                          >
+                            Add {shortRef(ref, group)}
+                          </Button>
+                          {url && (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              aria-label={`Open ${shortRef(ref, group)} in GitLab`}
+                              title="Open in GitLab"
+                              className="inline-flex min-h-11 w-11 items-center justify-center rounded-md border border-input bg-card text-muted-foreground hover:bg-muted hover:text-primary"
+                            >
+                              <ExternalLink className="size-4" aria-hidden="true" />
+                            </a>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>
