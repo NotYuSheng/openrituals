@@ -63,6 +63,8 @@ import {
   SECTION_HOME,
   SECTIONS,
   SETTINGS_CHANGED,
+  STEP_WHEN,
+  type StepWhen,
   sectionOf,
 } from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
@@ -214,12 +216,29 @@ function NavList({
 }) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
-  // A page listed twice (the retro, #378) says "current page" only once.
+  // A page listed twice (the retro, #378) says "current page" only once: the link in the group
+  // of the step it has open (#426), else the first.
+  const [stepWhen, setStepWhen] = useState<Partial<Record<Page, "before" | "session">>>({});
+  useEffect(() => {
+    const said = (e: Event) => {
+      const { page: p, when } = (e as CustomEvent<StepWhen>).detail;
+      setStepWhen((x) => (x[p] === when ? x : { ...x, [p]: when }));
+    };
+    window.addEventListener(STEP_WHEN, said);
+    return () => window.removeEventListener(STEP_WHEN, said);
+  }, []);
   const marked = new Set<Page>();
-  const item = (p: Page, hint?: string, params?: Record<string, string>) => {
+  const item = (
+    p: Page,
+    hint?: string,
+    params?: Record<string, string>,
+    /** The group it's listed in, when a page is listed in two. */
+    groupId?: string,
+  ) => {
     const Icon = PAGE_ICON[p];
     const on = page === p;
-    const first = !marked.has(p);
+    const said = stepWhen[p];
+    const first = said && groupId ? groupId === said : !marked.has(p);
     marked.add(p);
     return (
       <li key={p}>
@@ -289,6 +308,7 @@ function NavList({
                         : p === "review"
                           ? { step: g.id === "session" ? "session" : "before" }
                           : undefined,
+                      g.id === "before" || g.id === "session" ? g.id : undefined,
                     ),
                   )}
                 </ul>

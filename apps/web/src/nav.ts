@@ -296,4 +296,14 @@ export const mayLeave = (): boolean => (leaveGuard ? leaveGuard() : true);
 
 /** Team settings were saved somewhere (#258): pages that show them load them again. */
 export const SETTINGS_CHANGED = "openrituals:settings";
+
+/**
+ * A page listed both before and in the session (the retro, the Review) says which its open
+ * step belongs to (#426), so the sidebar marks that group's link.
+ */
+export const STEP_WHEN = "openrituals:step-when";
+export type StepWhen = { page: Page; when: "before" | "session" };
+export function sayStepWhen(page: Page, when: "before" | "session") {
+  window.dispatchEvent(new CustomEvent<StepWhen>(STEP_WHEN, { detail: { page, when } }));
+}
 export const settingsChanged = () => window.dispatchEvent(new Event(SETTINGS_CHANGED));
