@@ -32,6 +32,7 @@ import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
 import { localToday } from "./Roadmap.js";
+import { PartPages, TeamReadinessCard } from "./SessionReadiness.js";
 import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
@@ -393,37 +394,11 @@ export function SessionSection({
       {s && !part && (
         <div className="flex flex-wrap items-start gap-4">
           <Agenda s={s} busy={busy} present={present} now={now} group={group} onChange={change} />
+          {/* The run sheet (#406): who's ready before it, each part's page during it. The
+              Review and Refinement panels live on their own pages. */}
           <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
-            <Delivery
-              s={s}
-              milestones={milestones}
-              busy={busy}
-              present={present}
-              onChange={change}
-              onApply={apply}
-            />
-            <ReviewPanel
-              s={s}
-              q={q}
-              busy={busy}
-              present={present}
-              onChange={change}
-              onPost={post}
-            />
-            {/* What's next (#305), right after the look back. */}
-            <WhatsNext
-              group={group}
-              next={s.upcoming}
-              lead={s.lead}
-              present={present}
-              reloadKey={whatsNextKey(s)}
-            />
-            <RefinePanel
-              q={q}
-              present={present}
-              active={s.agenda[s.current]?.id === "refine"}
-              reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
-            />
+            {!present && <TeamReadinessCard group={group} />}
+            <PartPages s={s} group={group} />
             {!present && <Notes s={s} busy={busy} onSave={(notes) => change({ notes })} />}
           </div>
         </div>
