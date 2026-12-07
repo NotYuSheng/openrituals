@@ -529,3 +529,24 @@ export function prepGroups<I extends { part?: string | null; done: boolean }>(
     };
   }).filter((g) => g.total > 0);
 }
+
+/**
+ * Where each ticket at risk opens (#400): its address in the sprint when there, else built from
+ * its reference and the GitLab address, so a ticket the sprint list lacks still links; null only
+ * when neither is known.
+ */
+export function atRiskLinks(
+  refs: readonly string[],
+  items: readonly { ref: string; webUrl: string | null }[],
+  gitlabUrl: string | null,
+): { ref: string; url: string | null }[] {
+  return refs.map((ref) => {
+    const known = items.find((i) => i.ref === ref)?.webUrl;
+    if (known) return { ref, url: known };
+    // "group/project#12" (or !12 for a merge request), as GitLab writes them.
+    const m = /^(.+?)([#!])(\d+)$/.exec(ref);
+    if (!m || !gitlabUrl || !m[1]?.includes("/")) return { ref, url: null };
+    const kind = m[2] === "!" ? "merge_requests" : "issues";
+    return { ref, url: `${gitlabUrl.replace(/\/+$/, "")}/${m[1]}/-/${kind}/${m[3]}` };
+  });
+}
