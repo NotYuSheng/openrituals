@@ -5894,6 +5894,31 @@
             "type": "integer",
             "description": "Seconds"
           },
+          "estimateBy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "default": null,
+            "required": [
+              "username",
+              "name"
+            ],
+            "description": "Who last set its estimate (#408), from GitLab; null when unknown"
+          },
+          "estimateToConfirm": {
+            "type": "boolean",
+            "default": false,
+            "description": "Its estimate was set by someone who isn't its assignee, and they haven't confirmed it since (#408)"
+          },
           "priority": {
             "type": [
               "string",
@@ -6012,6 +6037,34 @@
           "kind",
           "text",
           "refs"
+        ]
+      },
+      "EstimateConfirmed": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "seconds"
+        ]
+      },
+      "ConfirmEstimate": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "ref"
         ]
       },
       "EstimatesResult": {
@@ -15629,6 +15682,144 @@
         }
       }
     },
+    "/api/v1/sessions/refinement/confirm-estimate": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Confirm the estimate someone else set on your ticket (#408): you can meet it, so it's yours; kept in OpenRituals, nothing written to GitLab (its assignee only)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEstimate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed, for this estimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateConfirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/refinement/estimates": {
       "post": {
         "tags": [
@@ -16180,6 +16371,31 @@
                     "estimate": {
                       "type": "integer",
                       "description": "Seconds"
+                    },
+                    "estimateBy": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "username": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "default": null,
+                      "required": [
+                        "username",
+                        "name"
+                      ],
+                      "description": "Who last set its estimate (#408), from GitLab; null when unknown"
+                    },
+                    "estimateToConfirm": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Its estimate was set by someone who isn't its assignee, and they haven't confirmed it since (#408)"
                     },
                     "priority": {
                       "type": [

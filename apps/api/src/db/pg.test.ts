@@ -425,6 +425,29 @@ describe.skipIf(!url)("Postgres", () => {
     expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
+  it("keeps an assignee's confirmation of an estimate, one per ticket (#408)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    expect((await store.estimateConfirmations(5, ["my-team/core#1"])).size).toBe(0);
+    const c = { seconds: 3600, gitlabUserId: 3, confirmedAt: "2026-12-08T09:00:00.000Z" };
+    await store.confirmEstimate(5, { ...c, ref: "my-team/core#1" });
+    await store.confirmEstimate(6, { ...c, ref: "my-team/core#1", seconds: 60 });
+    // Confirmed again for a new estimate: the latest one stands.
+    await store.confirmEstimate(5, {
+      ...c,
+      ref: "my-team/core#1",
+      seconds: 7200,
+      confirmedAt: "2026-12-09T09:00:00.000Z",
+    });
+    const got = await store.estimateConfirmations(5, ["my-team/core#1", "my-team/core#2"]);
+    expect([...got.entries()]).toEqual([
+      [
+        "my-team/core#1",
+        { seconds: 7200, gitlabUserId: 3, confirmedAt: "2026-12-09T09:00:00.000Z" },
+      ],
+    ]);
+    expect((await store.estimateConfirmations(5, [])).size).toBe(0);
+  });
+
   it("stores team events per group, by date range (#111)", async () => {
     const store = new PgAvailabilityStore(sql);
     const demo = { title: "Demo day", startDate: "2026-12-10", endDate: "2026-12-11", note: null };
