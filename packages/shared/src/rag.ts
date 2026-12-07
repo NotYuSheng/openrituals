@@ -543,6 +543,10 @@ const assistField = {
   retros: z.boolean().meta({
     description: "Help a person draft their own retro notes from their sprint (#237)",
   }),
+  health: z.boolean().meta({
+    description:
+      "Suggest what to do for someone amber or red on Health (#384), from their sprint alone",
+  }),
   includeNames: z.boolean().meta({
     description: "Send people's names to the model; otherwise they're replaced (Person A…)",
   }),
@@ -552,6 +556,7 @@ export const AssistSettingsSchema = z
     planning: assistField.planning.default(false),
     standups: assistField.standups.default(false),
     retros: assistField.retros.default(false),
+    health: assistField.health.default(false),
     includeNames: assistField.includeNames.default(false),
   })
   .meta({ id: "AssistSettings" });

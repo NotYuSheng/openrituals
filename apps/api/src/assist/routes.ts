@@ -12,6 +12,9 @@ import {
   type GoalOption,
   GoalOptionsSchema,
   type GoalQuestion,
+  HealthAdviceQuerySchema,
+  HealthAdviceSchema,
+  HealthResponseSchema,
   keepsTokens,
   MilestonesResponseSchema,
   type PlanningResponse,
@@ -26,6 +29,7 @@ import {
   RetroNotesSchema,
   RetroStateSchema,
   SessionStateSchema,
+  SprintResponseSchema,
   TidyInputSchema,
   TidySchema,
 } from "@openrituals/shared";
@@ -190,6 +194,24 @@ const retroGroupsRoute = createRoute({
   },
   responses: { 200: json(RetroGroupsSchema, "Suggested groups, not made"), ...failures },
 });
+
+const healthAdviceRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/health",
+  tags: ["team"],
+  summary:
+    "Suggest what to do for someone amber or red on Health (#384): only their sprint is sent; nothing is changed or posted (LLM; leads, or the person themselves)",
+  request: {
+    query: HealthAdviceQuerySchema.extend({ group: groupParam }),
+  },
+  responses: { 200: json(HealthAdviceSchema, "Suggested actions, not taken"), ...failures },
+});
+
+/** Suggests what to do for one person whose sprint is at risk (#384). */
+const HEALTH_COACH = `You help a software team's lead, or the person themselves, decide what to do when one person's sprint is at risk. You are concise, concrete and kind; never blaming.
+Suggest two to four actions, most useful first, each one sentence a person can do this week: for example move a named ticket to the next sprint or to someone with days left, split one, unblock one or swap in ready work, agree a new due date, follow up with whoever a ticket waits on, or check in when what they reported doesn't match the tickets.
+Use only the facts given. NEVER invent tickets, people, numbers or dates; name tickets exactly as written. Give each action a short reason from those facts.
+Answer with JSON only.`;
 
 /** Finds retro cards that say the same thing (#372). */
 const GROUPER = `You help a team run a sprint retrospective. Below are its cards, numbered, each with its column (Keep, Change or Try).
@@ -488,7 +510,7 @@ export function registerAssistRoutes(
   async function ready(
     c: Context<{ Variables: AuthVariables }>,
     group: string,
-    ritual: "planning" | "standups" | "retros",
+    ritual: "planning" | "standups" | "retros" | "health",
   ) {
     const session = c.get("session");
     if (!session || !deps.availability) {
@@ -1133,6 +1155,120 @@ export function registerAssistRoutes(
         });
       }
       return c.json({ groups: groups.slice(0, 20), sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(healthAdviceRoute, async (c) => {
+    const { group, milestone, username, today } = c.req.valid("query");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "health");
+      const session = c.get("session");
+      if (!session || !deps.availability) {
+        throw new AssistFailure(401, "unauthenticated", "Sign in with GitLab first");
+      }
+      // A lead, or the person themselves: it's about one person's work.
+      const { me } = await deps.availability.directory.team(session, group);
+      const self = session.username.toLowerCase() === username.toLowerCase();
+      if (!me.lead && !self) {
+        throw new AssistFailure(
+          403,
+          "forbidden",
+          "Only Maintainers and Owners, or the person themselves, can ask",
+        );
+      }
+      const q = new URLSearchParams({ group, milestone, ...(today && { today }) });
+      const read = HealthResponseSchema.safeParse(await required(c, `/api/v1/health?${q}`));
+      if (!read.success) throw new AssistFailure(502, "unavailable", "Health couldn't be read");
+      const h = read.data;
+      const p = h.people.find((x) => x.username.toLowerCase() === username.toLowerCase());
+      if (!p) throw new AssistFailure(404, "not_found", `${username} isn't in this sprint`);
+      if (p.level === "green") {
+        throw new AssistFailure(400, "invalid_request", `${p.name} is green: nothing to suggest`);
+      }
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const days = (sec: number) => Math.round((sec / 3600 / h.hoursPerDay) * 10) / 10;
+      // All their open tickets (an overloaded person's are often fine on their own), the ones
+      // Health flags first, as it orders them; a sprint that can't be read leaves Health's.
+      const sprint = await required(
+        c,
+        `/api/v1/sprint?${new URLSearchParams({ group, milestone })}`,
+      )
+        .then((v) => SprintResponseSchema.safeParse(v))
+        .catch(() => null);
+      const flagged = new Map(h.tickets.map((t) => [t.ref, t]));
+      const theirs = (sprint?.success ? sprint.data.sprint.items : [])
+        .filter((i) => i.state === "open" && i.assignees.some((a) => a.username === p.username))
+        .map((i) => ({
+          ref: i.ref,
+          title: i.title,
+          dueDate: i.dueDate,
+          remaining: Math.max(0, i.timeEstimate - i.timeSpent),
+          shared: i.assignees.length - 1,
+        }));
+      const health = h.tickets
+        .filter((t) => t.assignees.some((a) => a.username === p.username))
+        .map((t) => ({
+          ref: t.ref,
+          title: t.title,
+          dueDate: t.dueDate,
+          remaining: t.remaining,
+          shared: t.assignees.length - 1,
+        }));
+      const tickets = [...health, ...theirs.filter((t) => !flagged.has(t.ref))].slice(0, 15);
+      const sent = [
+        `Sprint: ${h.milestone.title}${h.range ? `, ${h.range.from} to ${h.range.to}` : ""}; today ${h.today}.`,
+        `Person: ${names.hide(p.name)}. The tickets say ${p.level}: ${p.reasons.map((r) => names.hide(r.message)).join("; ")}.`,
+        p.reported
+          ? `They reported ${p.reported.level}${p.reported.note ? `: "${names.hide(p.reported.note)}"` : ""}.`
+          : "They haven't reported how their sprint is going.",
+        `Capacity: ${p.availableDays ?? "unknown"} days available in the sprint, ${p.daysLeft ?? "unknown"} left from today; ${days(p.remaining)} days of estimated work left on ${p.openItems} open tickets.`,
+        tickets.length
+          ? [
+              "Their open tickets:",
+              ...tickets.map((t) => {
+                const f = flagged.get(t.ref);
+                const state = f
+                  ? `${f.level}; ${f.reasons.map((r) => names.hide(r.message)).join("; ")}`
+                  : "fine on its own";
+                return `- ${t.ref} ${names.hide(t.title)}: ${state}; due ${t.dueDate ?? "none"}; ${days(t.remaining)} days of estimate left${t.shared > 0 ? `; shared with ${t.shared} other${t.shared > 1 ? "s" : ""}` : ""}.`;
+              }),
+            ].join("\n")
+          : "No open tickets of theirs could be read.",
+      ].join("\n");
+      const answer = (await ask(
+        llm,
+        HEALTH_COACH,
+        `${sent}\n\nReply as JSON: {"actions":[{"text":"one action","why":"why, in one short sentence"}]}`,
+        "actions",
+      )) as { actions?: unknown };
+      // A ticket named that wasn't sent is made up: that action goes.
+      const refsIn = (t: string) => t.match(/[\w.-]+(?:\/[\w.-]+)*#\d+/g) ?? [];
+      const known = (t: string) => refsIn(t).every((r) => sent.includes(r));
+      const actions = (Array.isArray(answer.actions) ? answer.actions : [])
+        .map((a) => a as { text?: unknown; why?: unknown })
+        .filter(
+          (a): a is { text: string; why?: unknown } =>
+            typeof a.text === "string" && a.text.trim() !== "",
+        )
+        .map((a) => ({
+          text: a.text.trim().slice(0, 300),
+          why: typeof a.why === "string" ? a.why.trim().slice(0, 300) : "",
+        }))
+        .filter((a) => known(a.text) && known(a.why))
+        .slice(0, 4)
+        .map((a) => ({ text: names.show(a.text), why: names.show(a.why) }));
+      if (!actions.length) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model gave no usable suggestion; try again",
+        );
+      }
+      return c.json({ actions, sent }, 200);
     } catch (err) {
       return fail(c, err);
     }
