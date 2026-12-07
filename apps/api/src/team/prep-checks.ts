@@ -54,7 +54,7 @@ const unsure = (check: PrepCheck, unchecked: number, thing: string): PrepCheck =
         items: check.items,
       }
     : unchecked > 0
-      ? { ...check, summary: `${check.summary} (${plural(unchecked, "more")} not checked)` }
+      ? { ...check, summary: `${check.summary} (${unchecked} more not checked)` }
       : check;
 
 /** Done when nothing's left; else what's left, said in `what`. */
@@ -210,9 +210,20 @@ export async function prepChecks(
           .sort((a, b) => (b.milestoneDue ?? "").localeCompare(a.milestoneDue ?? ""))[0] ?? null);
     if (previous && deps.gitlab) {
       const gitlab = deps.gitlab;
-      const ownedActions = (await stored(deps.retros.actions(previous.id))).filter(
-        (a) => a.status === "approved" && a.owner?.toLowerCase() === myName && a.issue,
+      const approved = (await stored(deps.retros.actions(previous.id))).filter(
+        (a) => a.status === "approved",
       );
+      const ownedActions = approved.filter((a) => a.owner?.toLowerCase() === myName && a.issue);
+      // Yours, or the team's (no owner), with no issue to read (#366): brought in from before,
+      // say. Nothing says whether they're done, so they're listed for you to look at.
+      const toLookAt: PrepCheck["items"] = approved
+        .filter((a) => !a.issue && (!a.owner || a.owner.toLowerCase() === myName))
+        .map((a) => ({
+          ref: "Retro",
+          title: a.text,
+          url: "",
+          why: a.owner ? "no issue: check it's done" : "the team's, no issue: check it's done",
+        }));
       const checked = ownedActions.slice(0, READ_CAP);
       const states = await Promise.all(
         checked.map((a) =>
@@ -225,7 +236,7 @@ export async function prepChecks(
           stillOpen.push({ ref: a.issue.ref, title: a.text, url: a.issue.url, why: "still open" });
         }
       });
-      out["retro-actions"] = unsure(
+      const byIssue = unsure(
         left(
           stillOpen,
           (n) => `${plural(n, "action")} from the last retro still open`,
@@ -236,6 +247,16 @@ export async function prepChecks(
         states.filter((x) => x === null).length + (ownedActions.length - checked.length),
         "action",
       );
+      out["retro-actions"] = toLookAt.length
+        ? {
+            state: byIssue.state === "todo" ? "todo" : "info",
+            summary:
+              byIssue.state === "todo"
+                ? `${byIssue.summary}; ${toLookAt.length} more to look at yourself`
+                : `${plural(toLookAt.length, "action")} from the last retro to look at yourself`,
+            items: [...byIssue.items, ...toLookAt],
+          }
+        : byIssue;
     }
   }
 
