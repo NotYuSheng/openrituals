@@ -916,12 +916,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
         </form>
       ) : (
         <>
-          <CardText text={card.text} />
-          {card.fact && (
-            <span className="mt-1 inline-block w-fit rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
-              fact
-            </span>
-          )}
+          <CardFace card={card} withAuthor={false} />
           <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
             <button type="button" onClick={() => setEditing(true)}>
               Edit
@@ -992,25 +987,13 @@ function Columns({
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
-                  <CardText text={head.text} />
-                  {head.fact && (
-                    <span className="mt-1 inline-block w-fit rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
-                      fact
-                    </span>
-                  )}
-                  {head.author && (
-                    <span className="mt-1 block text-xs text-muted-foreground">{head.author}</span>
-                  )}
+                  <CardFace card={head} />
                   {children.length > 0 && (
-                    <ul className="mt-1.5 list-disc pl-4 text-[13px] text-muted-foreground">
+                    // Grouped under it: smaller cards, set in (#382).
+                    <ul className="mt-2 flex flex-col gap-2 border-l-2 border-border pl-3 text-[13px]">
                       {children.map((c) => (
                         <li key={c.id}>
-                          <CardText text={c.text} />
-                          {c.author && (
-                            <span className="mt-1 block text-xs text-muted-foreground">
-                              {c.author}
-                            </span>
-                          )}
+                          <CardFace card={c} small />
                           {s.lead && grouping && (
                             <button
                               type="button"
@@ -1324,10 +1307,15 @@ function Actions({
                   onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
                 />
               ) : (
-                <span className="text-sm text-muted-foreground">
-                  {[nameOf(s.people, a.owner), a.dueDate && dueText(a.dueDate)]
-                    .filter(Boolean)
-                    .join(" · ") || "No owner"}
+                // Whose, as on last retro's action cards (#382).
+                <span className="flex flex-wrap items-center gap-x-2 text-sm">
+                  <Person
+                    name={a.owner ? (nameOf(s.people, a.owner) ?? a.owner) : null}
+                    avatarUrl={s.people.find((p) => p.username === a.owner)?.avatarUrl ?? null}
+                    // As the owner picker says it, not yet agreed as the team's.
+                    nobody={a.status === "approved" ? "The team" : "No owner"}
+                  />
+                  {a.dueDate && <span className="text-muted-foreground">{dueText(a.dueDate)}</span>}
                 </span>
               )}
               {a.issue ? (
@@ -1624,6 +1612,121 @@ function useCardContext() {
 
 function CardText({ text }: { text: string }) {
   return <Markdown text={cardMarkdown(text)} ctx={useCardContext()} className="gap-1" />;
+}
+
+/**
+ * A card's title and the rest (#382): its first line, or what follows "What:" on a
+ * What / So what / Now what card. No title when the first line says nothing as one (a code
+ * block, a rule): then the whole card is its body.
+ */
+export function cardTitle(text: string): { title: string | null; rest: string } {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => l.trim() !== "");
+  if (at < 0) return { title: null, rest: text };
+  const first = lines[at] as string;
+  const next = lines[at + 1] ?? "";
+  const none = { title: null, rest: text };
+  // A line that starts a block of its own isn't a title: a code block (fenced or indented), a
+  // rule, a table, a list, or a heading underlined on the next line.
+  if (
+    /^(\s{0,3}(```|~~~)| {4}|\t)/.test(first) ||
+    /^\s*([-*_])(\s*\1){2,}\s*$/.test(first) ||
+    /^\s*\|/.test(first) ||
+    /^\s*([-*+]|\d+[.)])\s/.test(first) ||
+    /^\s*(=+|-+)\s*$/.test(next)
+  ) {
+    return none;
+  }
+  // "What: …", however its label is bolded (What:, **What:**, **What**:), or the line itself.
+  const what = /^\s*(?:\*\*|__)?What(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/i.exec(first);
+  let title = (what ? (what[1] ?? "") : first.replace(/^\s*(#{1,6}\s+|>\s*)/, "")).trim();
+  // One bold run around it all goes (the title is bold already); a mark left alone by the
+  // label's ("**What: Reviews waited**") goes too. Bold runs inside it stay as they are.
+  title = title.replace(/^(\*\*|__)((?:(?!\1).)*)\1$/, "$2");
+  for (const mark of ["**", "__"]) {
+    if (title.split(mark).length % 2 === 0) {
+      if (title.endsWith(mark)) title = title.slice(0, -mark.length);
+      else if (title.startsWith(mark)) title = title.slice(mark.length);
+    }
+  }
+  title = title.trim();
+  if (!cardPlain(title)) return none;
+  // The rest as written: only blank lines at its start go.
+  const rest = lines.slice(at + 1);
+  while (rest.length && (rest[0] as string).trim() === "") rest.shift();
+  return { title, rest: rest.join("\n").trimEnd() };
+}
+
+/** Someone, as on Planning and last retro's action cards (#368, #382): picture and name. */
+function Person({
+  name,
+  avatarUrl,
+  size = 24,
+  nobody = "The team",
+}: {
+  name: string | null;
+  avatarUrl: string | null;
+  size?: number;
+  /** What no one is called here. */
+  nobody?: string;
+}) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {name ? (
+        <Avatar name={name} url={avatarUrl} size={size} />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 items-center justify-center rounded-full bg-muted text-ink-2"
+          style={{ width: size, height: size }}
+        >
+          <Users className="size-3.5" />
+        </span>
+      )}
+      <span className="font-semibold">{name ?? nobody}</span>
+    </span>
+  );
+}
+
+/**
+ * A retro card's face (#382), like last retro's action cards: a bold title, the rest under it,
+ * and its author's picture and name when authors are shown.
+ */
+function CardFace({
+  card,
+  small = false,
+  withAuthor = true,
+}: {
+  card: RetroCard;
+  small?: boolean;
+  /** False on your own cards: they're yours. */
+  withAuthor?: boolean;
+}) {
+  const { title, rest } = cardTitle(card.text);
+  return (
+    <div className="flex flex-col gap-1">
+      {title && (
+        <div className={cn("font-bold leading-snug", small ? "text-sm" : "text-[15px]")}>
+          <CardText text={title} />
+        </div>
+      )}
+      {rest && (
+        <div className="text-ink-2">
+          <CardText text={rest} />
+        </div>
+      )}
+      {card.fact && (
+        <span className="inline-block w-fit rounded bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
+          fact
+        </span>
+      )}
+      {withAuthor && card.author && (
+        <span className={cn("mt-0.5 text-xs", small && "text-[11px]")}>
+          <Person name={card.author} avatarUrl={card.authorAvatarUrl} size={small ? 20 : 24} />
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** Write and Preview over a card's box (#343), as for standups. */
