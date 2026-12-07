@@ -174,7 +174,7 @@ export function RefinePanel({
               : `No next sprint yet: create its milestone to see what's proposed. Flagged tickets${backlogCount ? " and the backlog's" : ""} show here meanwhile.`}
           </p>
           {/* Estimates suggested per ticket (#380); all at once from here. */}
-          {estimating && <SuggestAll e={est} tickets={unestimated} />}
+          {estimating && <SuggestAll e={est} tickets={unestimated} model={assist?.model ?? null} />}
           {r.tickets.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Nothing proposed, flagged or in the backlog yet. Planning sorts issues into the
