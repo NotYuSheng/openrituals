@@ -26,7 +26,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
+import { GoalSuggestion } from "./GoalSuggestion.js";
 import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
@@ -161,6 +163,7 @@ export function SessionSection({
   // starts, your tickets, and once it has, the demo.
   const [stepAsked, stepDone] = useUrlRequest("step", part ?? "session");
   const [reviewStep, setReviewStep] = useState<ReviewStep | null>(null);
+  const assist = useAssist(group);
   useEffect(() => {
     const asked = stepFor(stepAsked);
     if (part !== "review" || !asked) return;
@@ -436,7 +439,19 @@ export function SessionSection({
               )}
               {panel}
               {step === "goal" && (
-                <Goal s={s} busy={busy} editable={s.lead && !present} onChange={change} />
+                <>
+                  <Goal s={s} busy={busy} editable={s.lead && !present} onChange={change} />
+                  {/* The assistant's read of it (#419), for a lead to use or not. */}
+                  {s.lead && !present && s.goal && assist?.available && assist.planning && (
+                    <GoalSuggestion
+                      group={group}
+                      milestone={s.milestone.id}
+                      model={assist.model}
+                      busy={busy}
+                      onUse={(goalOutcome, goalNote) => void change({ goalOutcome, goalNote })}
+                    />
+                  )}
+                </>
               )}
               {step === "close" && (
                 <WhatsNext

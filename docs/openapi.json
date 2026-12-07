@@ -2480,7 +2480,7 @@
           "planning": {
             "type": "boolean",
             "default": false,
-            "description": "Sprint goal coach and check in Planning"
+            "description": "Sprint goal coach and check in Planning, and whether the goal was met at the Review (#419)"
           },
           "standups": {
             "type": "boolean",
@@ -4037,7 +4037,7 @@
             "properties": {
               "planning": {
                 "type": "boolean",
-                "description": "Sprint goal coach and check in Planning"
+                "description": "Sprint goal coach and check in Planning, and whether the goal was met at the Review (#419)"
               },
               "standups": {
                 "type": "boolean",
@@ -11415,6 +11415,32 @@
         },
         "required": [
           "actions",
+          "sent"
+        ]
+      },
+      "GoalOutcomeAdvice": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "met",
+              "partly",
+              "not_met"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "description": "Why, in a sentence or two, from the tickets sent"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "outcome",
+          "why",
           "sent"
         ]
       },
@@ -25851,6 +25877,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthAdvice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/goal-outcome": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Suggest whether the sprint goal was met, at the Review (#419): the goal and the sprint's tickets, done and not, are sent; nothing is changed (LLM; leads; the team's planning assistance)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A suggested outcome, not recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalOutcomeAdvice"
                 }
               }
             }

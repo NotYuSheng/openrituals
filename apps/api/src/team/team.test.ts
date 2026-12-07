@@ -5247,6 +5247,46 @@ describe("ritual assistance (#145)", () => {
     expect((await ask("jordan", "nobody")).status).toBe(404);
   });
 
+  it("suggests whether the sprint goal was met, for a lead, from what was done (#419)", async () => {
+    let reply = JSON.stringify({
+      outcome: "partly",
+      why: "Timeouts are handled, but my-team/core#2 is still open.",
+    });
+    const model = fake(() => reply);
+    const { as } = await setup({ llm: model.llm });
+    const M = "gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+    const ask = (who: Who) =>
+      as(who).send("POST", `/api/v1/assist/goal-outcome?group=my-team&milestone=${M}`);
+    // Off until the team turns on planning assistance.
+    expect((await ask("jordan")).status).toBe(403);
+    await on(as, { planning: true });
+    // No goal yet: nothing to judge.
+    expect((await ask("jordan")).status).toBe(400);
+    const plan = `/api/v1/plans?group=my-team&milestone=${M}&today=2026-11-23`;
+    const { items } = await (await as("jordan").get(plan)).json();
+    expect(
+      (await as("jordan").send("PUT", plan, { goal: "Imports survive timeouts", items })).status,
+    ).toBe(200);
+    // A lead's question: the outcome is a lead's to record.
+    expect((await ask("sam")).status).toBe(403);
+    const res = await ask("jordan");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { outcome: string; why: string; sent: string };
+    expect(body).toMatchObject({
+      outcome: "partly",
+      why: "Timeouts are handled, but my-team/core#2 is still open.",
+    });
+    // The goal and the tickets, done and not; told not to invent.
+    expect(body.sent).toContain("Sprint goal: Imports survive timeouts");
+    expect(body.sent).toContain("Not done:");
+    expect(model.sent.at(-1)).toContain("NEVER invent");
+    // A made-up ticket, or an outcome that isn't one: not used.
+    reply = JSON.stringify({ outcome: "met", why: "my-team/core#77 shipped." });
+    expect((await ask("jordan")).status).toBe(502);
+    reply = JSON.stringify({ outcome: "mostly", why: "Close." });
+    expect((await ask("jordan")).status).toBe(502);
+  });
+
   it("refines a retro card from its text alone, keeping references and mentions (#277)", async () => {
     let reply = '{"text":"Reviews of core#5 waited two days on @jordan, so the parser slipped."}';
     const model = fake(() => reply);

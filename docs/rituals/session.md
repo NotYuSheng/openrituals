@@ -101,7 +101,10 @@ opens step 2.
    the next sprint for moved tickets.
 4. **New tickets.** Ones the demo brought up, created now in one of the sprint's projects, so
    Planning has them.
-5. **Was the goal met?** Met, partly met or not met, and what happened in a line.
+5. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
+   team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
+   the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both
+   in, still editable. What was sent to the model is shown.
 6. **Close the sprint.** Carry out the decisions in GitLab, see what slipped on the roadmap,
    and copy the written summary for stakeholders who weren't there (or export it into the
    milestone's description). What's next follows.

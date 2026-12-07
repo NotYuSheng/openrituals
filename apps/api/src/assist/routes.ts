@@ -11,6 +11,9 @@ import {
   GoalCheckSchema,
   type GoalOption,
   GoalOptionsSchema,
+  type GoalOutcome,
+  GoalOutcomeAdviceSchema,
+  GoalOutcomeQuerySchema,
   type GoalQuestion,
   HealthAdviceQuerySchema,
   HealthAdviceSchema,
@@ -206,6 +209,25 @@ const healthAdviceRoute = createRoute({
   },
   responses: { 200: json(HealthAdviceSchema, "Suggested actions, not taken"), ...failures },
 });
+
+const goalOutcomeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/goal-outcome",
+  tags: ["rituals"],
+  summary:
+    "Suggest whether the sprint goal was met, at the Review (#419): the goal and the sprint's tickets, done and not, are sent; nothing is changed (LLM; leads; the team's planning assistance)",
+  request: { query: GoalOutcomeQuerySchema.extend({ group: groupParam }) },
+  responses: {
+    200: json(GoalOutcomeAdviceSchema, "A suggested outcome, not recorded"),
+    ...failures,
+  },
+});
+
+/** Judges whether a sprint goal was met, from what was and wasn't done (#419). */
+const GOAL_JUDGE = `You help a software team decide, at its sprint review, whether its sprint goal was met. A sprint goal is an outcome, not a list of tickets: judge whether the outcome it describes was reached, from the tickets done and not done.
+"met": the outcome was reached, even if some tickets weren't done. "partly": part of it was reached. "not_met": it wasn't reached.
+Use only the facts given. NEVER invent tickets, people or numbers; name tickets exactly as written. Say why in one or two short sentences.
+Answer with JSON only.`;
 
 /** Suggests what to do for one person whose sprint is at risk (#384). */
 const HEALTH_COACH = `You help a software team's lead, or the person themselves, decide what to do when one person's sprint is at risk. You are concise, concrete and kind; never blaming.
@@ -1311,6 +1333,89 @@ export function registerAssistRoutes(
         );
       }
       return c.json({ actions, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(goalOutcomeRoute, async (c) => {
+    const { group, milestone } = c.req.valid("query");
+    try {
+      const { llm, includeNames, people, me } = await ready(c, group, "planning");
+      // The outcome is a lead's to record, so it's a lead's to ask about.
+      if (!me.lead) {
+        throw new AssistFailure(403, "forbidden", "Only Maintainers and Owners can ask");
+      }
+      const read = SessionStateSchema.safeParse(
+        await required(c, `/api/v1/sessions?${new URLSearchParams({ group, milestone })}`),
+      );
+      if (!read.success) throw new AssistFailure(502, "unavailable", "The sprint couldn't be read");
+      const s = read.data;
+      if (!s.goal) {
+        throw new AssistFailure(400, "invalid_request", `${s.milestone.title} has no sprint goal`);
+      }
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const days = (sec: number) => Math.round((sec / 3600 / 8) * 10) / 10;
+      const DECIDED = {
+        move: "moving to the next sprint",
+        backlog: "back to the backlog",
+        close: "dropped",
+      };
+      const inIt = s.tickets.filter((t) => t.inMilestone);
+      const done = inIt.filter((t) => t.state === "closed").slice(0, 40);
+      const open = inIt.filter((t) => t.state === "open").slice(0, 40);
+      const out = s.tickets.filter((t) => t.planned && !t.inMilestone).slice(0, 20);
+      const line = (t: (typeof s.tickets)[number]) =>
+        `- ${t.ref} ${names.hide(t.title)}${t.planned ? "" : " (added during the sprint)"}; ${days(t.estimate)} days estimated`;
+      const sent = [
+        `Sprint: ${s.milestone.title}.`,
+        `Sprint goal: ${names.hide(s.goal)}`,
+        `Committed: ${s.delivery.planned} tickets; ${s.delivery.delivered} of them done.`,
+        done.length ? ["Done:", ...done.map(line)].join("\n") : "Done: none.",
+        open.length
+          ? [
+              "Not done:",
+              ...open.map((t) => {
+                const d = s.decisions[t.ref];
+                const r = s.review.recommendations?.[t.ref];
+                return `${line(t)}${d ? `; ${DECIDED[d]}` : ""}${r?.reason ? `; its developer says: "${names.hide(r.reason)}"` : ""}`;
+              }),
+            ].join("\n")
+          : "Not done: none.",
+        ...(out.length ? [["Taken out of the sprint:", ...out.map(line)].join("\n")] : []),
+      ].join("\n");
+      const answer = (await ask(
+        llm,
+        GOAL_JUDGE,
+        `${sent}\n\nReply as JSON: {"outcome":"met" or "partly" or "not_met","why":"why, in one or two short sentences"}`,
+        "outcome",
+      )) as { outcome?: unknown; why?: unknown };
+      const outcome = answer.outcome;
+      const why = typeof answer.why === "string" ? answer.why.trim() : "";
+      // A ticket named that wasn't sent is made up: the answer isn't used.
+      const REF = /(?:[\w.-]+\/)*[\w.-]*[#!]\d+/g;
+      const sentRefs = new Set(sent.match(REF) ?? []);
+      const known = (t: string) =>
+        (t.match(REF) ?? []).every(
+          (r) =>
+            sentRefs.has(r) ||
+            [...sentRefs].some((x) =>
+              r.startsWith("#") || r.startsWith("!") ? x.endsWith(r) : x.endsWith(`/${r}`),
+            ),
+        );
+      if (
+        (outcome !== "met" && outcome !== "partly" && outcome !== "not_met") ||
+        !why ||
+        !known(why)
+      ) {
+        throw new AssistFailure(502, "model_failed", "The model gave no usable answer; try again");
+      }
+      return c.json(
+        { outcome: outcome as GoalOutcome, why: names.show(why).slice(0, 400), sent },
+        200,
+      );
     } catch (err) {
       return fail(c, err);
     }
