@@ -237,6 +237,38 @@ export const PrepSchema = z
   .meta({ id: "Prep" });
 export type Prep = z.infer<typeof PrepSchema>;
 
+/** Who's ready for the next ritual (#406), from stored data alone: no GitLab reads per person. */
+export const TeamReadinessSchema = z
+  .object({
+    ritual: z
+      .object({
+        name: z.string(),
+        date: z.iso.date(),
+        milestone: z.object({ id: z.string(), title: z.string() }),
+      })
+      .nullable()
+      .meta({ description: "The next retro or sprint session; null when none is planned" }),
+    people: z.array(
+      z.object({
+        username: z.string(),
+        name: z.string(),
+        avatarUrl: z.string().nullable(),
+        items: z.number().int().meta({ description: "Their Get ready items" }),
+        ticked: z.number().int().meta({
+          description:
+            "Of those, ticked by them (an item a check finds done counts only on their own page)",
+        }),
+        cards: z.number().int().nullable().meta({
+          description:
+            "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)",
+        }),
+        standup: z.boolean().meta({ description: "Posted today's standup" }),
+      }),
+    ),
+  })
+  .meta({ id: "TeamReadiness" });
+export type TeamReadiness = z.infer<typeof TeamReadinessSchema>;
+
 export const PrepTickSchema = z
   .object({
     milestone: z.string().min(1).meta({ description: "The sprint (milestone ID) it's for" }),

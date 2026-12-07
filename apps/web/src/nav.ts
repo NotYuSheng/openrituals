@@ -83,7 +83,7 @@ export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
 ];
 
 /** A session agenda part's own page (#293); a team's own parts have none. */
-const PART_PAGE = new Map<string, Page>([
+export const PART_PAGE = new Map<string, Page>([
   ["review", "review"],
   ["retro", "retro"],
   ["refine", "refine"],

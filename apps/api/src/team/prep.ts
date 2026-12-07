@@ -6,6 +6,7 @@ import {
   PrepSchema,
   PrepTickSchema,
   prepItemFor,
+  TeamReadinessSchema,
   workingDaysBefore,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -33,6 +34,16 @@ const prepRoute = createRoute({
     "Your checklist for getting ready for the next retro or sprint session (#204), with what you've ticked",
   request: { query: z.object({ group: groupParam, today, timeZone }) },
   responses: { 200: json(PrepSchema, "The checklist"), ...errors },
+});
+
+const teamRoute = createRoute({
+  method: "get",
+  path: "/api/v1/prep/team",
+  tags: ["rituals"],
+  summary:
+    "Who's ready for the next retro or sprint session (#406): each person's Get ready items ticked, retro cards written and today's standup, from stored data alone",
+  request: { query: z.object({ group: groupParam, today, timeZone }) },
+  responses: { 200: json(TeamReadinessSchema, "The team's readiness"), ...errors },
 });
 
 const tickRoute = createRoute({
@@ -144,6 +155,61 @@ export function registerPrepRoutes(
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
       return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(teamRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group);
+      const day = q.today ?? clock().toISOString().slice(0, 10);
+      // The ritual in hand, as each person's checklist has it (without its checks).
+      const mine = await prepFor(availability, sprints, session, team, me, day, q.timeZone, false);
+      if (!mine.ritual) return c.json({ ritual: null, people: [] }, 200);
+      const ritual = mine.ritual;
+      const { prep } = await settingsOf(availability, team);
+      const [standups, retros] = await Promise.all([
+        stored(availability.store.standups(team.group.id, day, day)),
+        deps.retros ? stored(deps.retros.list(team.group.id)) : Promise.resolve([]),
+      ]);
+      const retro = retros.find((r) => r.milestoneId === ritual.milestone.id);
+      // Not when the retro hides authors: who wrote how many would unmask them.
+      const cards =
+        retro && deps.retros && !retro.hideAuthors
+          ? await stored(deps.retros.cards(retro.id))
+          : null;
+      const people = await Promise.all(
+        team.members.map(async (m) => {
+          const items = prep.items.filter((i) => prepItemFor(i.who, m));
+          const ticks = new Set(
+            await stored(
+              availability.store.prepTicks(team.group.id, ritual.milestone.id, m.gitlabUserId),
+            ),
+          );
+          return {
+            username: m.username,
+            name: m.name,
+            avatarUrl: m.avatarUrl,
+            items: items.length,
+            ticked: items.filter((i) => ticks.has(i.id)).length,
+            cards: cards ? cards.filter((x) => x.authorId === m.gitlabUserId).length : null,
+            standup: standups.some((s) => s.gitlabUserId === m.gitlabUserId && !s.notWorking),
+          };
+        }),
+      );
+      return c.json(
+        {
+          ritual: { name: ritual.name, date: ritual.date, milestone: ritual.milestone },
+          people,
+        },
+        200,
+      );
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);
