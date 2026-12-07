@@ -90,7 +90,9 @@ const PART_PAGE = new Map<string, Page>([
  */
 export function ritualGroups(
   agenda: readonly string[] | null,
-): { id: string; name: string; pages: Page[] }[] {
+  /** The team writes retro cards before the session (#374): the retro is in both groups. */
+  writeFirst = false,
+): { id: string; name: string; pages: Page[]; hints: Partial<Record<Page, string>> }[] {
   // Not loaded: the default agenda's (#357).
   const ids = agenda ?? ["review", "retro", "plan"];
   const inSession: Page[] = [];
@@ -99,16 +101,40 @@ export function ritualGroups(
     const p = PART_PAGE.get(id);
     if (p && !inSession.includes(p)) inSession.push(p);
   }
+  const retroInSession = inSession.includes("retro");
   const before: Page[] = [
     "prep",
-    ...(["refine", "retro"] as Page[]).filter((p) => !inSession.includes(p)),
+    ...(["refine", "retro"] as Page[]).filter(
+      (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
+    ),
   ];
   // Review and planning always belong with the session, in it or not.
   const after = (["review", "planning"] as Page[]).filter((p) => !inSession.includes(p));
+  // What you do on each, where it's listed (#378).
   return [
-    { id: "daily", name: "Every day", pages: ["standup"] },
-    { id: "before", name: "Before the session", pages: before },
-    { id: "session", name: "In the session", pages: ["session", ...inSession, ...after] },
+    { id: "daily", name: "Every day", pages: ["standup"], hints: { standup: "Post your update" } },
+    {
+      id: "before",
+      name: "Before the session",
+      pages: before,
+      hints: {
+        prep: "Your checklist for the session",
+        refine: "Comment on and estimate next sprint's tickets",
+        retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
+      },
+    },
+    {
+      id: "session",
+      name: "In the session",
+      pages: ["session", ...inSession, ...after],
+      hints: {
+        session: "Runs the agenda, part by part",
+        review: "Demo, and decide on unfinished tickets",
+        retro: writeFirst ? "Last actions, decide, agree actions" : "Write, decide, agree actions",
+        refine: "Go through next sprint's tickets together",
+        planning: "Next sprint's goal and tickets",
+      },
+    },
   ];
 }
 

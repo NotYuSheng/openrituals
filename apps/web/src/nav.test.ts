@@ -108,6 +108,29 @@ describe("audit filters", () => {
 });
 
 describe("ritual groups (#293)", () => {
+  it("says what each page is for, and lists the retro before the session too (#378)", async () => {
+    const { ritualGroups } = await import("./nav.js");
+    const [, before, session] = ritualGroups(null, true);
+    expect(before?.pages).toEqual(["prep", "refine", "retro"]);
+    expect(before?.hints.retro).toBe("Write your retro cards");
+    expect(before?.hints.refine).toBe("Comment on and estimate next sprint's tickets");
+    expect(session?.pages).toEqual(["session", "review", "retro", "planning"]);
+    expect(session?.hints.retro).toBe("Last actions, decide, agree actions");
+    // Every page listed has a line saying what it's for.
+    for (const g of ritualGroups(null, true)) {
+      for (const p of g.pages) expect(g.hints[p], `${g.id}:${p}`).toBeTruthy();
+    }
+    // Written in the session the usual way round: the retro once, in the session.
+    const usual = ritualGroups(null);
+    expect(usual[1]?.pages).not.toContain("retro");
+    expect(usual[2]?.hints.retro).toBe("Write, decide, agree actions");
+    // A retro held before the session (not in the agenda): once, before it.
+    const apart = ritualGroups(["review", "plan"], true);
+    expect(apart[1]?.pages.filter((p) => p === "retro")).toHaveLength(1);
+    expect(apart[2]?.pages).not.toContain("retro");
+    expect(apart[1]?.hints.retro).toBe("The retro, held before the session");
+  });
+
   it("follows the team's agenda: what's in the session, and what comes before it", async () => {
     const { ritualGroups } = await import("./nav.js");
     const pages = (agenda: string[] | null) => ritualGroups(agenda).map((g) => [g.name, g.pages]);

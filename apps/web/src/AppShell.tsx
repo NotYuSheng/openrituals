@@ -183,6 +183,7 @@ function NavList({
   pending,
   unread,
   agenda,
+  writeFirst,
 }: {
   page: Page;
   group: string;
@@ -193,12 +194,18 @@ function NavList({
   unread: number;
   /** The team's session agenda (part ids), for how Rituals is grouped (#293); null until known. */
   agenda: readonly string[] | null;
+  /** The team writes retro cards before the session (#374). */
+  writeFirst: boolean;
 }) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
-  const item = (p: Page) => {
+  // A page listed twice (the retro, #378) says "current page" only once.
+  const marked = new Set<Page>();
+  const item = (p: Page, hint?: string) => {
     const Icon = PAGE_ICON[p];
     const on = page === p;
+    const first = !marked.has(p);
+    marked.add(p);
     return (
       <li key={p}>
         <PageLink
@@ -206,6 +213,7 @@ function NavList({
           group={group}
           go={go}
           current={on}
+          marked={first}
           className={cn(
             "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
             // The current page: accent fill, bold text and a bar, not colour alone.
@@ -214,7 +222,15 @@ function NavList({
           )}
         >
           <Icon className="size-[18px] flex-none" aria-hidden="true" />
-          {PAGE_NAME[p]}
+          {hint ? (
+            // What you do there (#378), under the name.
+            <span className="flex min-w-0 flex-col py-1.5 leading-tight">
+              <span>{PAGE_NAME[p]}</span>
+              <span className="text-xs font-normal text-ink-2">{hint}</span>
+            </span>
+          ) : (
+            PAGE_NAME[p]
+          )}
           {p === "inbox" && pending > 0 && <PendingBadge n={pending} />}
           {p === "notifications" && unread > 0 && (
             <PendingBadge n={unread} what={["unread", "unread"]} />
@@ -236,7 +252,7 @@ function NavList({
           </h2>
           {s.id === "rituals" ? (
             // Every day, before the session, and the session in the team's order (#293).
-            ritualGroups(agenda).map((g) => (
+            ritualGroups(agenda, writeFirst).map((g) => (
               <div key={g.id} className="flex flex-col gap-0.5">
                 <h3
                   id={`${uid}-${g.id}`}
@@ -245,13 +261,13 @@ function NavList({
                   {g.name}
                 </h3>
                 <ul aria-labelledby={`${uid}-${g.id}`} className="flex flex-col gap-0.5">
-                  {g.pages.map(item)}
+                  {g.pages.map((p) => item(p, g.hints[p]))}
                 </ul>
               </div>
             ))
           ) : (
             <ul aria-labelledby={`${uid}-${s.id}`} className="flex flex-col gap-0.5">
-              {s.pages.map(item)}
+              {s.pages.map((p) => item(p))}
             </ul>
           )}
         </div>
@@ -290,13 +306,28 @@ const rememberedAgenda = (group: string): string[] | null => {
   }
 };
 
-/** The team's session agenda part ids (#293), for how Rituals is grouped; null until known. */
-function useAgenda(group: string): string[] | null {
+/** Whether the team writes retro cards first (#374), as last seen, so the sidebar holds still. */
+const writeFirstKey = (group: string) => `openrituals:writefirst:${group}`;
+const rememberedWriteFirst = (group: string): boolean => {
+  try {
+    return localStorage.getItem(writeFirstKey(group)) === "true";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The team's session agenda part ids (#293), for how Rituals is grouped (null until known), and
+ * whether it writes retro cards first (#378).
+ */
+function useAgenda(group: string): { agenda: string[] | null; writeFirst: boolean } {
   const [agenda, setAgenda] = useState<string[] | null>(() => rememberedAgenda(group));
+  const [writeFirst, setWriteFirst] = useState(() => rememberedWriteFirst(group));
   useEffect(() => {
     // Another team: the last agenda seen for it, else the default order, until its own loads
     // (#357: a team that keeps refinement in the session doesn't see it move on every load).
     setAgenda(rememberedAgenda(group));
+    setWriteFirst(rememberedWriteFirst(group));
     if (!group) return;
     let live = true;
     const load = () =>
@@ -308,9 +339,12 @@ function useAgenda(group: string): string[] | null {
           );
           if (!live || !parsed.success) return;
           const ids = parsed.data.session.agenda.map((a) => a.id);
+          const first = parsed.data.cadence.retroOrder === "write_first";
           setAgenda(ids);
+          setWriteFirst(first);
           try {
             localStorage.setItem(agendaKey(group), JSON.stringify(ids));
+            localStorage.setItem(writeFirstKey(group), String(first));
           } catch {
             // Only a convenience: the sidebar regroups once loaded anyway.
           }
@@ -324,7 +358,7 @@ function useAgenda(group: string): string[] | null {
       window.removeEventListener(SETTINGS_CHANGED, load);
     };
   }, [group]);
-  return agenda;
+  return { agenda, writeFirst };
 }
 
 /**
@@ -350,7 +384,7 @@ export function Sidebar({
   pending: number;
   unread: number;
 }) {
-  const agenda = useAgenda(group);
+  const { agenda, writeFirst } = useAgenda(group);
   const [open, setOpen] = useState(false);
   // Widening past the phone layout leaves no drawer open over the sidebar.
   useEffect(() => {
@@ -376,6 +410,7 @@ export function Sidebar({
             pending={pending}
             unread={unread}
             agenda={agenda}
+            writeFirst={writeFirst}
           />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
@@ -414,6 +449,7 @@ export function Sidebar({
                   pending={pending}
                   unread={unread}
                   agenda={agenda}
+                  writeFirst={writeFirst}
                 />
               </nav>
               <div className="border-t border-border p-3">
