@@ -100,7 +100,7 @@ with owners.
 
 **3. Backlog refinement (optional, ~20 min).** Not in the default agenda (#357): refinement is
 the team's work during the sprint, and the panel below is in every session anyway. A team that
-refines in the session adds it back: **Edit agenda → Add Backlog refinement** (with its steps).
+refines in the session adds it back: **Edit agenda → Add Backlog refinement** (as it ships, with its steps; save it as the team's agenda to keep it).
 
 The **Backlog refinement** panel lists the tickets proposed for the next sprint (its plan's
 order, or its milestone's tickets), those flagged in the review, and (when your team sorts issues

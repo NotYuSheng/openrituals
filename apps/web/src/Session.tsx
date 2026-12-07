@@ -465,6 +465,26 @@ const STEP_PAGE: Record<NonNullable<AgendaStep["link"]>, { page: Page; name: str
 };
 
 /**
+ * A built-in part added back (#357), as it ships: a step ID already ticked in this session, or
+ * used by another part, gets a new one, so the step never comes back ticked (review).
+ */
+export function partBack(
+  part: AgendaItem,
+  agenda: readonly AgendaItem[],
+  ticked: readonly string[],
+): AgendaItem {
+  const taken = new Set<string>(ticked);
+  for (const a of agenda) for (const st of a.steps ?? []) taken.add(st.id);
+  const steps = (part.steps ?? []).map((st) => {
+    let id = st.id;
+    for (let n = 2; taken.has(id); n++) id = `${st.id}-${n}`;
+    taken.add(id);
+    return { ...st, id };
+  });
+  return { ...structuredClone(part), steps };
+}
+
+/**
  * Step IDs from text (#235): an unchanged line keeps its step's ID, so its tick stays; a new line
  * gets an ID used nowhere in the agenda, by a removed step, or by a tick (so it never comes
  * back ticked).
@@ -759,7 +779,14 @@ function Agenda({
                 <option value="team">{AUDIENCE_NAMES.team}</option>
                 <option value="stakeholders">{AUDIENCE_NAMES.stakeholders}</option>
               </select>
-              <Button variant="ghost" onClick={() => setDraft(draft.filter((x) => x.id !== a.id))}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setDraft(draft.filter((x) => x.id !== a.id));
+                  const { [a.id]: _, ...rest } = stepText;
+                  setStepText(rest);
+                }}
+              >
                 Remove<span className="sr-only"> {a.title}</span>
               </Button>
               <div className="flex w-full flex-col gap-1">
@@ -835,7 +862,12 @@ function Agenda({
                 <Button
                   key={p.id}
                   variant="outline"
-                  onClick={() => setDraft([...draft, structuredClone(p)])}
+                  onClick={() => {
+                    setDraft([...draft, partBack(p, draft, s.stepsDone)]);
+                    // Steps typed for it before it was removed are gone with it (review).
+                    const { [p.id]: _, ...rest } = stepText;
+                    setStepText(rest);
+                  }}
                 >
                   Add {p.title}
                 </Button>

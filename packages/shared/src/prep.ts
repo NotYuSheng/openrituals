@@ -59,7 +59,8 @@ const item = (
 
 /**
  * What to do on your own before the sprint session (#235), by the part it prepares. Anything
- * that can be done alone is done beforehand, so the session itself is about two hours.
+ * that can be done alone is done beforehand, so the session itself is about an hour and a half
+ * by default (#357).
  */
 export const DEFAULT_PREP_ITEMS: PrepItem[] = [
   item(

@@ -140,7 +140,9 @@ export const BUILT_IN_PARTS: readonly AgendaItem[] = [
  * and a half. Refinement is the team's work before the session (#349), as Scrum has it; a team
  * that refines in the session adds that part back.
  */
-export const DEFAULT_AGENDA: AgendaItem[] = BUILT_IN_PARTS.filter((p) => p.id !== "refine");
+export const DEFAULT_AGENDA: AgendaItem[] = structuredClone(
+  BUILT_IN_PARTS.filter((p) => p.id !== "refine"),
+);
 
 /** The built-in parts an agenda doesn't hold, to add back (#357). */
 export const missingParts = (agenda: readonly Pick<AgendaItem, "id">[]) =>

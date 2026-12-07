@@ -81,3 +81,22 @@ describe("step IDs when editing (#235)", () => {
     expect(out[0]?.id).toBe("review-2");
   });
 });
+
+describe("a built-in part added back (#357)", () => {
+  it("never comes back with a step ticked, or an ID another part uses", async () => {
+    const { partBack } = await import("./Session.js");
+    const { BUILT_IN_PARTS, DEFAULT_AGENDA } = await import("@openrituals/shared");
+    const refine = BUILT_IN_PARTS.find((p) => p.id === "refine");
+    if (!refine) throw new Error("no refine part");
+    const back = partBack(refine, DEFAULT_AGENDA, ["refine-present", "review-goal"]);
+    expect(back.steps?.map((s) => s.id)).toEqual([
+      "refine-present-2",
+      "refine-each",
+      "refine-more",
+      "refine-ready",
+    ]);
+    // Its texts as they ship, and the built-in part itself untouched.
+    expect(back.steps?.map((s) => s.text)).toEqual(refine.steps?.map((s) => s.text));
+    expect(refine.steps?.[0]?.id).toBe("refine-present");
+  });
+});
