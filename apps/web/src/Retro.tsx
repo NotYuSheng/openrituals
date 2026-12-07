@@ -461,16 +461,25 @@ function LastAction({
         : null;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
-      {a.from && (
-        <p className="text-xs text-muted-foreground">
-          From{" "}
-          <span className={cn("font-semibold", COLUMN_LOOK[a.from.column].ink)}>
+      {/* The card it came from is the title (#370); the action, what was agreed, under it. */}
+      {a.from ? (
+        <>
+          <p
+            className={cn(
+              "text-xs font-semibold uppercase tracking-wide",
+              COLUMN_LOOK[a.from.column].ink,
+            )}
+          >
             {COLUMN_NAMES[a.from.column]}
-          </span>
-          {a.from.title && `: ${a.from.title}`}
-        </p>
+          </p>
+          {a.from.title && <h5 className="text-[15px] font-bold leading-snug">{a.from.title}</h5>}
+          <p className="text-ink-2">
+            <span className="font-semibold">Action:</span> {a.text}
+          </p>
+        </>
+      ) : (
+        <h5 className="text-[15px] font-bold leading-snug">{a.text}</h5>
       )}
-      <p className="font-medium">{a.text}</p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {a.owner ? (
           <Avatar name={who} url={person?.avatarUrl ?? null} size={28} />
