@@ -197,6 +197,15 @@ export const RefineTicketSchema = z
       description: "The description is longer than shown, so it's edited in GitLab (#349)",
     }),
     estimate: z.number().int().meta({ description: "Seconds" }),
+    estimateBy: z
+      .object({ username: z.string(), name: z.string() })
+      .nullable()
+      .default(null)
+      .meta({ description: "Who last set its estimate (#408), from GitLab; null when unknown" }),
+    estimateToConfirm: z.boolean().default(false).meta({
+      description:
+        "Its estimate was set by someone who isn't its assignee, and they haven't confirmed it since (#408)",
+    }),
     priority: z.string().nullable().default(null).meta({
       description: "Its label giving it a priority (#349), as the team's priority labels say",
     }),
@@ -290,6 +299,11 @@ export const EstimatesInputSchema = z
       .max(30),
   })
   .meta({ id: "EstimatesInput" });
+
+/** An assignee confirming the estimate someone else set on their ticket (#408). */
+export const ConfirmEstimateSchema = z
+  .object({ ref: z.string().min(1).max(300) })
+  .meta({ id: "ConfirmEstimate" });
 
 export const EstimatesResultSchema = z
   .object({

@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   ApplyResultSchema,
   addDays,
+  ConfirmEstimateSchema,
   CriteriaSchema,
   DEFAULT_AGENDA,
   type Decision,
@@ -54,6 +55,7 @@ import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
+import { estimateSetter, estimateToConfirm } from "./estimates.js";
 import { settingsOf } from "./health.js";
 import { ownMilestone, sortLabelsOf } from "./planning.js";
 import { localNow } from "./push.js";
@@ -242,6 +244,25 @@ const estimatesRoute = createRoute({
   responses: {
     202: drafted,
     200: json(EstimatesResultSchema, "Each ticket's result"),
+    ...errors,
+  },
+});
+
+const confirmEstimateRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/refinement/confirm-estimate",
+  tags: ["rituals"],
+  summary:
+    "Confirm the estimate someone else set on your ticket (#408): you can meet it, so it's yours; kept in OpenRituals, nothing written to GitLab (its assignee only)",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: ConfirmEstimateSchema } } },
+  },
+  responses: {
+    200: json(
+      z.object({ ref: z.string(), seconds: z.number().int() }).meta({ id: "EstimateConfirmed" }),
+      "Confirmed, for this estimate",
+    ),
     ...errors,
   },
 });
@@ -911,6 +932,9 @@ export function registerSessionRoutes(
       description: (g.description ?? "").slice(0, 4000),
       descriptionCut: (g.description ?? "").length > 4000,
       estimate,
+      // Who set it, and whether it waits on its assignee (#408): filled in by the caller.
+      estimateBy: null,
+      estimateToConfirm: false,
       priority: labels.find((l) => isPriorityLabel(ready, l)) ?? null,
       // Not in REST: filled in from the work item by the caller (#355).
       startDate: null,
@@ -985,6 +1009,33 @@ export function registerSessionRoutes(
       )
       .catch(() => new Map<string, string | null>());
     for (const t of tickets) t.startDate = starts.get(t.ref) ?? null;
+    // Who set each estimate (#408), for an estimated ticket with an assignee: from its history
+    // in GitLab, a few at a time; with the assignees' confirmations kept here.
+    if (deps.gitlab) {
+      const gitlab = deps.gitlab;
+      const estimated = tickets.filter((t) => t.estimate > 0 && t.assignees.length);
+      const setters: Awaited<ReturnType<typeof estimateSetter>>[] = [];
+      for (let i = 0; i < estimated.length; i += 8) {
+        setters.push(
+          ...(await Promise.all(
+            estimated.slice(i, i + 8).map((t) => estimateSetter(gitlab, session, t.ref)),
+          )),
+        );
+      }
+      const confirmed = await stored(
+        d.availability.store.estimateConfirmations(
+          team.group.id,
+          estimated.map((t) => t.ref),
+        ),
+      );
+      const idOf = (u: string) =>
+        team.everyone.find((m) => m.username.toLowerCase() === u.toLowerCase())?.gitlabUserId;
+      estimated.forEach((t, i) => {
+        const setter = setters[i] ?? null;
+        t.estimateBy = setter ? { username: setter.username, name: setter.name } : null;
+        t.estimateToConfirm = estimateToConfirm(t, setter, confirmed.get(t.ref), idOf);
+      });
+    }
     return {
       next: next ? { id: next.id, title: next.title } : null,
       order,
@@ -1093,6 +1144,40 @@ export function registerSessionRoutes(
       readyLabels,
     };
   }
+
+  app.openapi(confirmEstimateRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const { ref } = c.req.valid("json");
+    try {
+      // Anyone in the team reaches it; the ticket says whose it is.
+      const ctx = await asLead(session, q.group, q.milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const g = await readIssue(session, ref);
+      if (!g) throw new Refusal(404, "not_found", "No such ticket");
+      const mine = (g.assignees ?? []).some(
+        (a) => a.username.toLowerCase() === ctx.me.username.toLowerCase(),
+      );
+      if (!mine) throw new Refusal(403, "forbidden", "Only its assignee confirms its estimate");
+      const seconds = g.time_stats?.time_estimate ?? 0;
+      if (seconds <= 0) throw new Refusal(400, "invalid_request", "It has no estimate to confirm");
+      await stored(
+        ctx.d.availability.store.confirmEstimate(ctx.team.group.id, {
+          ref,
+          seconds,
+          gitlabUserId: ctx.me.gitlabUserId,
+          confirmedAt: new Date().toISOString(),
+        }),
+      );
+      c.set("auditGroup", ctx.team.group.path);
+      c.set("auditDetail", `estimate confirmed: ${ref}`);
+      return c.json({ ref, seconds }, 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
 
   app.openapi(estimatesRoute, async (c) => {
     const session = c.get("session");

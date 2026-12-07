@@ -42,6 +42,13 @@ export interface ImportedMessage {
   reactions: { author: number; emoji: string; createdAt: string }[];
 }
 
+/** An assignee's word on an estimate someone else set (#408). */
+export interface EstimateConfirmation {
+  seconds: number;
+  gitlabUserId: number;
+  confirmedAt: string;
+}
+
 /** A standup imported as it was (#322), with its own posted time. */
 export type ImportedStandup = Omit<Standup, "updatedAt" | "editedAt"> & { postedAt: string };
 
@@ -358,6 +365,13 @@ export interface AvailabilityStore {
   setTeamLlm(groupId: number, c: TeamLlm | null, by: number): Promise<void>;
   /** The prep items someone has ticked for a sprint (#204). */
   prepTicks(groupId: number, milestoneId: string, gitlabUserId: number): Promise<string[]>;
+  /** Assignees' confirmations of estimates others set (#408), by ticket. */
+  estimateConfirmations(
+    groupId: number,
+    refs: readonly string[],
+  ): Promise<Map<string, EstimateConfirmation>>;
+  /** Records an assignee's word on a ticket's estimate (#408), replacing any earlier one. */
+  confirmEstimate(groupId: number, c: EstimateConfirmation & { ref: string }): Promise<void>;
   /** Ticks or unticks one prep item. */
   setPrepTick(
     groupId: number,
@@ -1613,6 +1627,33 @@ export class PgAvailabilityStore implements AvailabilityStore {
         timeout_s = excluded.timeout_s, updated_by = excluded.updated_by, updated_at = now()`;
   }
 
+  async estimateConfirmations(groupId: number, refs: readonly string[]) {
+    if (!refs.length) return new Map<string, EstimateConfirmation>();
+    const rows = await this.sql<
+      { ref: string; seconds: number; gitlab_user_id: string; confirmed_at: Date }[]
+    >`
+      select ref, seconds, gitlab_user_id, confirmed_at from estimate_confirmations
+      where group_id = ${groupId} and ref = any(${refs as string[]}::text[])`;
+    return new Map(
+      rows.map((r) => [
+        r.ref,
+        {
+          seconds: r.seconds,
+          gitlabUserId: Number(r.gitlab_user_id),
+          confirmedAt: r.confirmed_at.toISOString(),
+        },
+      ]),
+    );
+  }
+
+  async confirmEstimate(groupId: number, c: EstimateConfirmation & { ref: string }) {
+    await this.sql`
+      insert into estimate_confirmations (group_id, ref, seconds, gitlab_user_id, confirmed_at)
+      values (${groupId}, ${c.ref}, ${c.seconds}, ${c.gitlabUserId}, ${c.confirmedAt}::timestamptz)
+      on conflict (group_id, ref) do update set seconds = excluded.seconds,
+        gitlab_user_id = excluded.gitlab_user_id, confirmed_at = excluded.confirmed_at`;
+  }
+
   async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
     const rows = await this.sql<{ item_id: string }[]>`
       select item_id from prep_ticks
@@ -2751,6 +2792,19 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
 
   readonly #prep = new Set<string>();
+  readonly #confirmations = new Map<string, EstimateConfirmation>();
+  async estimateConfirmations(groupId: number, refs: readonly string[]) {
+    return new Map(
+      refs.flatMap((r) => {
+        const c = this.#confirmations.get(`${groupId}\n${r}`);
+        return c ? [[r, { ...c }] as const] : [];
+      }),
+    );
+  }
+  async confirmEstimate(groupId: number, c: EstimateConfirmation & { ref: string }) {
+    const { ref, ...rest } = c;
+    this.#confirmations.set(`${groupId}\n${ref}`, rest);
+  }
   async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
     const prefix = `${groupId}\n${milestoneId}\n${gitlabUserId}\n`;
     return [...this.#prep].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
