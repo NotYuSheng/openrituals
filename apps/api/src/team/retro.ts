@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   ActionChangeSchema,
   ApproveActionSchema,
+  actionFrom,
   CardChangeSchema,
   CommitRetroSchema,
   DraftSchema,
@@ -808,6 +809,40 @@ export function registerRetroRoutes(
         // Votes go with the card to the group's head, so nobody's votes are stuck.
         if (body.groupedUnder) {
           await stored(d.retros.moveVotes(r.id, cardId, body.groupedUnder, VOTES_EACH));
+        }
+        // Agreeing is the decision (#409): the card's Now what becomes its action, proposed
+        // until the team commits. Taking it back takes back the action, unless committed.
+        // Grouped under another card, its decision goes (above), and so does its action.
+        const decided = body.decision !== undefined || Boolean(body.groupedUnder);
+        if (decided || body.text !== undefined) {
+          const ofCard = (await stored(d.retros.actions(r.id))).filter((a) => a.cardId === cardId);
+          const decision = body.groupedUnder
+            ? null
+            : body.decision !== undefined
+              ? body.decision
+              : card.decision;
+          const text = actionFrom(body.text ?? card.text);
+          if (decision === "agree" && !ofCard.length && text) {
+            await stored(
+              d.retros.addAction(
+                r.id,
+                { text, owner: null, cardId, dueDate: null },
+                me.gitlabUserId,
+              ),
+            );
+          } else if (decision === "agree" && body.text !== undefined) {
+            // Refined after agreeing: its action follows, unless it was reworded itself.
+            const was = actionFrom(card.text);
+            for (const a of ofCard) {
+              if (a.status === "proposed" && a.text === was && text) {
+                await stored(d.retros.updateAction(r.id, a.id, { text }));
+              }
+            }
+          } else if (decided && decision !== "agree") {
+            for (const a of ofCard) {
+              if (a.status === "proposed") await stored(d.retros.deleteAction(r.id, a.id));
+            }
+          }
         }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);

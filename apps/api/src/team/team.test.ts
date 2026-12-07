@@ -6187,6 +6187,58 @@ describe("retro API", () => {
       retro: { phase: string; timerEndsAt: string | null; order?: string };
     };
 
+  it("makes an agreed card's action, and takes it back with the decision (#409)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroVoting: "decide" },
+    });
+    const { retro } = await open(as);
+    const base = `/api/v1/retros/${retro.id}`;
+    await phase(as, retro.id, "write");
+    await as("sam").send("POST", `${base}/cards?${G}`, {
+      column: "try",
+      text: "What: Standups at the end of the day\nNow what: Post standups by 5pm",
+    });
+    await as("alex").send("POST", `${base}/cards?${G}`, {
+      column: "try",
+      text: "Shorter standups",
+    });
+    const [a, b] = (await get(as, "jordan", retro.id)).cards.map((c) => c.id) as [string, string];
+    await phase(as, retro.id, "vote");
+    type S = { actions: { id: string; text: string; cardId: string | null; status: string }[] };
+    const patch = async (cardId: string, body: object) =>
+      (await (await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, body)).json()) as S;
+    // Agreed: its Now what, else its words; agreeing again adds no second one.
+    expect((await patch(a, { decision: "agree" })).actions).toEqual([
+      expect.objectContaining({ text: "Post standups by 5pm", cardId: a, status: "proposed" }),
+    ]);
+    expect((await patch(a, { decision: "agree" })).actions).toHaveLength(1);
+    expect((await patch(b, { decision: "agree" })).actions.map((x) => x.text)).toContain(
+      "Shorter standups",
+    );
+    // Refined after agreeing: the action follows, unless reworded on its own.
+    expect(
+      (await patch(a, { text: "What: Standups at the end of the day\nNow what: Post by 6pm" }))
+        .actions,
+    ).toContainEqual(expect.objectContaining({ text: "Post by 6pm", cardId: a }));
+    const own = (await get(as, "jordan", retro.id)) as unknown as S;
+    const bAction = own.actions.find((x) => x.cardId === b)?.id as string;
+    await as("jordan").send("PATCH", `${base}/actions/${bAction}?${G}`, { text: "Timebox to 10m" });
+    expect((await patch(b, { text: "Shorter standups, please" })).actions).toContainEqual(
+      expect.objectContaining({ text: "Timebox to 10m", cardId: b }),
+    );
+    // Disagreed, or cleared: its action goes.
+    expect((await patch(a, { decision: "disagree" })).actions.map((x) => x.cardId)).toEqual([b]);
+    expect((await patch(b, { decision: null })).actions).toEqual([]);
+    // Grouped under another card: its decision goes, and its action with it.
+    await patch(b, { decision: "agree" });
+    expect((await patch(b, { groupedUnder: a })).actions).toEqual([]);
+    // Only a lead records it.
+    expect(
+      (await as("sam").send("PATCH", `${base}/cards/${a}?${G}`, { decision: "agree" })).status,
+    ).toBe(403);
+  });
+
   it("decides, refines and commits to actions in one step when deciding together (#398)", async () => {
     const { as, gl, milestones, clock } = await setup();
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
@@ -6213,16 +6265,17 @@ describe("retro API", () => {
       (await refine("jordan", "What: Reviews waited two days\nNow what: Pair on every review"))
         .status,
     ).toBe(200);
-    await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, { decision: "agree" });
-    // Its action, agreed at Decide: no Actions step.
+    // Agreeing makes its Now what the action (#409): no Actions step, no second press.
+    const agreed = (await (
+      await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, { decision: "agree" })
+    ).json()) as { actions: { id: string; text: string; cardId: string | null }[] };
+    expect(agreed.actions).toEqual([
+      expect.objectContaining({ text: "Pair on every review", cardId }),
+    ]);
+    const actionId = agreed.actions[0]?.id as string;
     expect(
-      (
-        await as("jordan").send("POST", `${base}/actions?${G}`, {
-          text: "Pair on every review",
-          cardId,
-          owner: "sam",
-        })
-      ).status,
+      (await as("jordan").send("PATCH", `${base}/actions/${actionId}?${G}`, { owner: "sam" }))
+        .status,
     ).toBe(200);
     // Not done past its actions: they'd never come back.
     expect((await phase(as, retro.id, "done")).status).toBe(400);

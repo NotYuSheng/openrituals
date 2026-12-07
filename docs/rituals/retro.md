@@ -63,9 +63,9 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    date.
 
    A team that decides together does this at **Decide** instead (#398): a lead (or the card's
-   author) refines a card's words with **Edit**, and an agreed card becomes an action with
-   **Make it an action**, its "Now what" as the text; set each one's owner and due date under
-   Actions, and propose others there.
+   author) refines a card's words with **Edit**, and pressing **Agree** makes the card's
+   "Now what" its action (#409): set its owner and due date right on the card. Disagreeing or
+   clearing the decision takes the action back. Propose other actions under Actions.
 5. **Done.** A lead presses **Commit to these actions and finish**: the actions are kept, with
    their owners and due dates, and the retro says it's complete, with a link to the sprint
    session. They come back at the start of the next retro, to say how each went. A team can
