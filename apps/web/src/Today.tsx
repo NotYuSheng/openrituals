@@ -1557,6 +1557,7 @@ export function nextRitualLine(next: NextRituals | null, today: string): string 
   const coming = [
     next?.retro && { name: "Retro", ...next.retro },
     next?.session && { name: "Sprint session", ...next.session },
+    next?.refinement && { name: "Refinement meeting", ...next.refinement },
   ]
     .filter((r): r is NonNullable<typeof r> & { name: string } => Boolean(r))
     .filter((r) => r.date >= today)

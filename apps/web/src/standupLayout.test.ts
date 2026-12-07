@@ -541,17 +541,36 @@ describe("what's next when all's clear (#189)", () => {
         {
           retro: { milestone: sprint, date: "2026-12-11", every: 1 },
           session: { milestone: sprint, date: "2026-12-10", every: 1 },
+          refinement: null,
+          refinementDay: "none",
         },
         "2026-12-07",
       ),
     ).toMatch(/^Next: Sprint session on .+ \(Sprint 3\)\.$/);
     expect(
       nextRitualLine(
-        { retro: { milestone: sprint, date: "2026-12-07", every: 1 }, session: null },
+        {
+          retro: { milestone: sprint, date: "2026-12-07", every: 1 },
+          session: null,
+          refinement: null,
+          refinementDay: "none",
+        },
         "2026-12-07",
       ),
     ).toBe("Next: Retro today (Sprint 3).");
     expect(nextRitualLine(null, "2026-12-07")).toBeNull();
+    // A refinement meeting (#358) when it's the soonest.
+    expect(
+      nextRitualLine(
+        {
+          retro: { milestone: sprint, date: "2026-12-11", every: 1 },
+          session: { milestone: sprint, date: "2026-12-11", every: 1 },
+          refinement: { milestone: sprint, date: "2026-12-09", every: 1 },
+          refinementDay: 2,
+        },
+        "2026-12-07",
+      ),
+    ).toMatch(/^Next: Refinement meeting on .+ \(Sprint 3\)\.$/);
   });
 });
 

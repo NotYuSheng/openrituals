@@ -25,7 +25,7 @@ export function NextRitualLine({
   version = "",
 }: {
   group: string;
-  kind: "retro" | "session";
+  kind: "retro" | "session" | "refinement";
   /** Changes when the page's own state does (a retro opened, a session run). */
   version?: string;
 }) {
@@ -49,9 +49,11 @@ export function NextRitualLine({
     };
   }, [group, version, visits]);
   if (!next) return null;
-  return (
-    <p className="text-sm text-muted-foreground">
-      {nextRitualText(kind === "retro" ? "retro" : "sprint session", next[kind])}
-    </p>
-  );
+  // A team without a refinement meeting (#358) has nothing to say here; one with a meeting but
+  // no sprint planned for it hears so, as for the retro and session.
+  if (kind === "refinement" && next.refinementDay === "none") return null;
+  const name = { retro: "retro", session: "sprint session", refinement: "refinement meeting" }[
+    kind
+  ];
+  return <p className="text-sm text-muted-foreground">{nextRitualText(name, next[kind])}</p>;
 }
