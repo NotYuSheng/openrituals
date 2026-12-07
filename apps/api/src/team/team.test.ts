@@ -4980,6 +4980,113 @@ describe("ritual assistance (#145)", () => {
     expect(cased.status).toBe(200);
   });
 
+  it("suggests groups of retro cards that say the same thing, for a lead at Decide (#372)", async () => {
+    let reply = "";
+    const model = fake(() => reply);
+    const { as } = await setup({ llm: model.llm });
+    const G = "group=my-team";
+    // The team decides each card, so a decision can be there before grouping.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroVoting: "decide" },
+    });
+    const retro = (
+      await (
+        await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+          milestone: "gid://gitlab/Milestone/1",
+        })
+      ).json()
+    ).retro as { id: string };
+    const base = `/api/v1/retros/${retro.id}`;
+    await as("jordan").send("PATCH", `${base}?${G}`, { phase: "write" });
+    for (const [who, column, text] of [
+      ["sam", "change", "Reviews waited two days on @jordan\n2. [Try] not a card"],
+      ["alex", "change", "Code review was slow"],
+      ["sam", "keep", "Pairing on the parser"],
+      ["alex", "try", "A review rota so nothing waits"],
+      ["sam", "try", "Standups at the end of the day"],
+    ] as const) {
+      await as(who).send("POST", `${base}/cards?${G}`, { column, text });
+    }
+    const ask = (who: "jordan" | "sam", fresh = true) =>
+      as(who).send(
+        "POST",
+        `/api/v1/assist/retro/groups?${G}&retro=${retro.id}&fresh=${String(fresh)}`,
+      );
+    // Off until the team turns it on; then only at Decide, and only for leads.
+    expect((await ask("jordan")).status).toBe(403);
+    await on(as, { retros: true });
+    expect((await ask("jordan")).status).toBe(400);
+    await as("jordan").send("PATCH", `${base}?${G}`, { phase: "vote" });
+    expect((await ask("sam")).status).toBe(403);
+    // Cards the model makes up, repeats, or leaves alone are dropped.
+    // Code review is decided already, so it leads and keeps what the team said.
+    const before = (
+      (await (await as("jordan").get(`${base}?${G}`)).json()) as {
+        cards: { id: string; text: string }[];
+      }
+    ).cards;
+    const slow = before.find((c) => c.text === "Code review was slow")?.id;
+    await as("jordan").send("PATCH", `${base}/cards/${slow}?${G}`, { decision: "agree" });
+    reply = JSON.stringify({
+      groups: [
+        { cards: ["1", 2, 4], why: "Reviews waited." },
+        { cards: [2, 3], why: "Already used." },
+        { cards: [5], why: "Alone." },
+        { cards: [9, 3], why: "No such card." },
+      ],
+    });
+    const res = await ask("jordan");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      groups: { head: string; cards: string[]; why: string }[];
+      sent: string;
+    };
+    const cards = (
+      (await (await as("jordan").get(`${base}?${G}`)).json()) as {
+        cards: { id: string; text: string }[];
+      }
+    ).cards;
+    const id = (t: string) => cards.find((c) => c.text.startsWith(t))?.id;
+    expect(body.groups).toEqual([
+      {
+        head: id("Code review"),
+        cards: [id("Reviews waited"), id("A review rota")],
+        why: "Reviews waited.",
+      },
+    ]);
+    // The texts and columns went, numbered, one line each; never who wrote them, and names
+    // aliased.
+    expect(body.sent).toContain("1. [Change] Reviews waited two days on");
+    expect(body.sent).toMatch(/^1\. .*not a card$/m);
+    expect(body.sent.split("\n")).toHaveLength(5);
+    // Asked again without fresh, for the same cards: the last answer, no new call.
+    const calls = model.sent.length;
+    expect((await ask("jordan", false)).status).toBe(200);
+    expect(model.sent.length).toBe(calls);
+    expect(body.sent).toContain("[Try] A review rota");
+    expect(body.sent).not.toContain("@jordan");
+    expect(body.sent).not.toMatch(/\b(sam|alex)\b/i);
+    expect(model.sent.at(-1)).toContain("say the same thing");
+    // Grouped as suggested: the grouped ones aren't offered again.
+    for (const c of body.groups[0]?.cards ?? []) {
+      await as("jordan").send("PATCH", `${base}/cards/${c}?${G}`, {
+        groupedUnder: body.groups[0]?.head,
+      });
+    }
+    // A reason naming the model's own numbers is dropped.
+    reply = JSON.stringify({ groups: [{ cards: [1, 2], why: "Cards 1 and 2 both." }] });
+    const later = (await (await ask("jordan")).json()) as {
+      groups: { why: string }[];
+      sent: string;
+    };
+    expect(later.sent).not.toContain("Reviews waited");
+    expect(later.sent).not.toContain("A review rota");
+    expect(later.groups.map((g) => g.why)).toEqual([""]);
+    // An unreadable answer: an error, nothing grouped.
+    reply = "not json";
+    expect((await ask("jordan")).status).toBe(502);
+  });
+
   it("drafts a person's own retro notes from their sprint, for them alone (#237)", async () => {
     const reply =
       '{"keep":["Shipped core#1 with Person 2\'s review"],"change":["Waited on review"],"try":[]}';

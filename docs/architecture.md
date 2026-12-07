@@ -492,6 +492,12 @@ retro's sprint, and the tickets they're on with done, slipped, blocked or added)
 with draft cards for Keep, Change and Try. The drafts live in that person's page alone: they
 edit, add or discard each, and nothing is posted until they add it. Without assistance, the
 same panel shows a few prompts per column ("A ticket that went well, and why").
+At the Decide step, a lead sees **Suggested groups** (#372, `assist.retros`,
+`POST /api/v1/assist/retro/groups`): checked once when the step opens, and again on **Check
+again**. Only the ungrouped cards' texts and columns are sent, numbered, never who wrote them;
+the answer is kept to cards that exist, each in one suggestion at most, two or more each. Each
+suggestion has **Group these** (the cards go under the first, as "Group with…" does) and
+**Dismiss**; nothing is grouped until the lead presses.
 Each answer carries exactly what was sent. The routes read the plan through the public API as
 the caller, and are POSTs, so each use is in the audit log.
 
