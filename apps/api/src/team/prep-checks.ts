@@ -281,7 +281,10 @@ export async function prepChecks(
     (i) =>
       i.state === "open" &&
       i.type !== "MergeRequest" &&
-      !["in_progress", "review", "done"].includes(ticketStatus(i, settings.statusLabels).status),
+      // Waiting on someone (#273) means work began; blocked ones may not have.
+      !["in_progress", "review", "waiting", "done"].includes(
+        ticketStatus(i, settings.statusLabels).status,
+      ),
   );
   const labelledReady = (i: SprintItem) =>
     readiness({ description: "", labels: i.labels, estimate: i.timeEstimate }, readySettings).ready;
@@ -289,11 +292,18 @@ export async function prepChecks(
   // needs it, at most READ_CAP of each person's and of the backlog's. Absent: couldn't check.
   const readyOf = new Map<string, ReadyCheck[]>();
   if (nextItems && next) {
-    const wanted = [
-      ...mineOf(notStarted).slice(0, READ_CAP),
-      ...(ownsBacklog ? notStarted.filter((i) => !labelledReady(i)).slice(0, READ_CAP * 2) : []),
-    ].filter((i, n, all) => all.findIndex((x) => x.ref === i.ref) === n);
     const needsText = readySettings.needs.some((n) => n === "why" || n === "criteria");
+    // Capped only when descriptions are read: labels and estimates are here already.
+    const cap = <T>(xs: T[], n: number) => (needsText ? xs.slice(0, n) : xs);
+    const wanted = [
+      ...cap(mineOf(notStarted), READ_CAP),
+      ...(ownsBacklog
+        ? cap(
+            notStarted.filter((i) => !labelledReady(i)),
+            READ_CAP * 2,
+          )
+        : []),
+    ].filter((i, n, all) => all.findIndex((x) => x.ref === i.ref) === n);
     const gitlab = deps.gitlab;
     const read = await Promise.all(
       wanted.map((i) =>
@@ -378,23 +388,26 @@ export async function prepChecks(
       const missing = readyOf.get(i.ref);
       if (missing === undefined) unchecked++;
       else if (!missing.length) toMark.push(line(i, "passes every check: yours to mark Ready"));
-      else {
-        const who = i.assignees.length
-          ? names(i.assignees.map((a) => a.name))
-          : "someone to take it on";
+      else if (!i.assignees.length) {
+        // Nobody's list has it: the owner finds someone, or fills it in.
+        toMark.push(line(i, `no one on it: find someone, or ${needs(missing)}`));
+      } else {
+        const who = names(
+          i.assignees.map((a) => (a.username.toLowerCase() === myName ? "you" : a.name)),
+        );
         waiting.push(line(i, `waiting on ${who}: ${needs(missing)}`));
       }
     }
     const check: PrepCheck = toMark.length
       ? {
           state: "todo",
-          summary: `${plural(toMark.length, "ticket")} in ${next.title} ready for your OK${waiting.length ? `; ${waiting.length} waiting on their assignee` : ""}`,
+          summary: `${plural(toMark.length, "ticket")} in ${next.title} for you to see to${waiting.length ? `; ${waiting.length} waiting on their assignees` : ""}`,
           items: [...toMark, ...waiting],
         }
       : waiting.length
         ? {
             state: "info",
-            summary: `${plural(waiting.length, "ticket")} in ${next.title} waiting on their assignee`,
+            summary: `${plural(waiting.length, "ticket")} in ${next.title} waiting on their assignees`,
             items: waiting,
           }
         : {

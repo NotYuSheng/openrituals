@@ -116,7 +116,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "next-estimates",
     "refine",
     "everyone",
-    "Get your tickets for the next sprint ready: say why, add acceptance criteria and a priority, and give your own estimate; flag the unclear ones",
+    "Get your tickets for the next sprint ready by the team's checks (an estimate is yours to give); flag the unclear ones",
     "planning",
   ),
   item(

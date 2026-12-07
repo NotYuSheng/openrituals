@@ -2986,7 +2986,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       ).items.find((i) => i.id === id);
     // Sam's own: core#2 misses its why and criteria; core#1 has what it needs.
     const sam = await item("sam", "next-estimates");
-    expect(sam?.text).toContain("give your own estimate");
+    expect(sam?.text).toContain("an estimate is yours to give");
     expect(sam?.check).toMatchObject({
       state: "todo",
       summary: "1 ticket of yours in Sprint 3 to get ready",
@@ -3001,14 +3001,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const lead = await item("jordan", "backlog-ready");
     expect(lead?.check?.state).toBe("todo");
     expect(lead?.check?.summary).toBe(
-      "2 tickets in Sprint 3 ready for your OK; 1 waiting on their assignee",
+      "2 tickets in Sprint 3 for you to see to; 1 waiting on their assignees",
     );
     expect(lead?.check?.items.map((i) => [i.ref, i.why])).toEqual([
       ["my-team/core#1", "passes every check: yours to mark Ready"],
       ["my-team/core#3", "passes every check: yours to mark Ready"],
       [
         "my-team/core#2",
-        "waiting on sam and jordan: needs a description saying why and acceptance criteria (a task list)",
+        // Jordan, the lead, is one of them: "you".
+        "waiting on sam and you: needs a description saying why and acceptance criteria (a task list)",
       ],
     ]);
     // Done ones are past refinement: left out of both.
@@ -3017,7 +3018,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const after = await item("jordan", "backlog-ready");
     expect(after?.check).toMatchObject({
       state: "info",
-      summary: "1 ticket in Sprint 3 waiting on their assignee",
+      summary: "1 ticket in Sprint 3 waiting on their assignees",
     });
   });
 
