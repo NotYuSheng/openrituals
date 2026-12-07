@@ -6207,9 +6207,18 @@ describe("retro API", () => {
     expect((await vote(2)).status).toBe(200);
     // Still writing, and grouping, on the same step.
     expect((await add("alex", "Shorter standups")).status).toBe(200);
+    // A card voted on stays: removing it would take the votes with it.
+    expect((await as("sam").send("DELETE", `${base}/cards/${cardId}?${G}`)).status).toBe(400);
+    const fresh = (await get(as, "alex", retro.id)).cards.find((c) => c.text === "Shorter standups")
+      ?.id as string;
+    expect((await as("alex").send("DELETE", `${base}/cards/${fresh}?${G}`)).status).toBe(200);
     // Ending voting shows the totals; votes stop.
     expect((await phase(as, retro.id, "actions")).status).toBe(200);
     expect(await (await vote(1)).json()).toMatchObject({ message: "Voting has ended" });
+    // Reopened (an End voting pressed too soon), then ended again.
+    expect((await phase(as, retro.id, "vote")).status).toBe(200);
+    expect((await vote(1)).status).toBe(200);
+    expect((await phase(as, retro.id, "actions")).status).toBe(200);
     expect(
       (await as("jordan").send("POST", `${base}/actions?${G}`, { text: "Keep pairing" })).status,
     ).toBe(200);
@@ -7093,6 +7102,10 @@ describe("retro API", () => {
 
   it("offers facts from the sprint's data, keeps teams apart, and sets a timer", async () => {
     const { as } = await setup();
+    // The lead moves everyone from step to step (#413).
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
     const { retro } = await open(as);
     // Facts are offered while writing.
     await phase(as, retro.id, "write");

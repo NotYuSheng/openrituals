@@ -437,8 +437,9 @@ export function registerRetroRoutes(
             });
           })()
         : [];
+    // In a free retro (#413), while cards are still being written: until voting ends.
     const factDetails: RetroFact[] =
-      r.phase === "write" || freeOpen(r)
+      r.phase === "write" || (freeOpen(r) && phaseAt(r.phase) <= phaseAt("vote"))
         ? await remember(`facts:${r.id}`, async () => {
             try {
               const today = clock().toISOString().slice(0, 10);
@@ -493,7 +494,7 @@ export function registerRetroRoutes(
         counted ||
         r.phase === "last_actions" ||
         (r.phase === "vote" && r.voting === "decide") ||
-        freeOpen(r)
+        (freeOpen(r) && !hiding(r))
           ? team.members.map((m) => ({
               username: m.username,
               name: m.name,
@@ -669,7 +670,8 @@ export function registerRetroRoutes(
         }
         // The timer after this change (#281). A new phase stops it, unless the same change
         // starts a fresh one; a pause or nudge with it doesn't keep the old one going.
-        const phaseMoves = Boolean(body.phase && body.phase !== r.phase);
+        // A free retro's phase only reveals cards or ends voting (#413): its timer runs on.
+        const phaseMoves = Boolean(body.phase && body.phase !== r.phase) && r.steps !== "free";
         const touched =
           body.timerMinutes !== undefined ||
           body.timer !== undefined ||
@@ -900,10 +902,28 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, me, r }) => {
         inPhase(r, "write", "Removing cards");
-        const card = (await stored(d.retros.cards(r.id))).find((x) => x.id === cardId);
+        const cards = await stored(d.retros.cards(r.id));
+        const card = cards.find((x) => x.id === cardId);
         if (!card) throw new Refusal(404, "not_found", "No such card");
         if (card.authorId !== me.gitlabUserId) {
           throw new Refusal(403, "forbidden", "You can only remove your own cards");
+        }
+        // A free retro (#413) writes on any step, but a card the team has worked on stays:
+        // decided, grouped, or voted on, removing it would take that work with it.
+        if (r.phase !== "write" && r.steps === "free") {
+          const votes = await stored(d.retros.votes(r.id));
+          if (
+            card.decision ||
+            card.groupedUnder ||
+            cards.some((x) => x.groupedUnder === card.id) ||
+            votes.some((v) => v.cardId === card.id && v.votes > 0)
+          ) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              "The team has decided, grouped or voted on this card, so it stays",
+            );
+          }
         }
         await stored(d.retros.deleteCard(r.id, cardId));
       });
