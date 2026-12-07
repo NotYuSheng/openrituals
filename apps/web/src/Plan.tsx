@@ -209,6 +209,8 @@ export function PlanView({ group }: { group: string }) {
     setReviewing(false);
     setResults(null);
     setStatus("");
+    // A note about another sprint's goal isn't this one's (#396).
+    setGoalNote("");
     setPlanError(null);
     const q = new URLSearchParams({ group, milestone, today });
     fetchParsed(`/api/v1/plans?${q}`, (v) => PlanningResponseSchema.parse(v))
@@ -259,6 +261,8 @@ export function PlanView({ group }: { group: string }) {
       JSON.stringify(sorting) !== JSON.stringify(data.sorting));
 
   const save = async () => {
+    // Said by the goal only when the goal is what changed (#396).
+    const goalChanged = goal !== data?.goal;
     setBusy(true);
     setStatus("");
     try {
@@ -268,7 +272,7 @@ export function PlanView({ group }: { group: string }) {
         ),
       );
       setStatus("Plan saved. Nothing has been written to GitLab yet.");
-      setGoalNote("Saved with the plan.");
+      setGoalNote(goalChanged ? "Saved with the plan." : "");
     } catch (err) {
       setStatus((err as Error).message);
     } finally {
@@ -543,6 +547,8 @@ export function PlanView({ group }: { group: string }) {
               maxLength={1000}
               value={goal}
               disabled={!lead}
+              // While it saves: the answer replaces the goal, so nothing typed then is lost.
+              readOnly={busy}
               placeholder="What this sprint is for, in a sentence"
               aria-describedby="plan-goal-help plan-goal-note"
               className="field-sizing-content min-h-16 w-full resize-y rounded-md border border-input bg-card px-3 py-2 leading-snug"
@@ -551,7 +557,15 @@ export function PlanView({ group }: { group: string }) {
                 setGoalNote("");
               }}
               onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                // Not the Enter that confirms an input method's text (Safari sends keyCode 229).
+                if (
+                  e.key !== "Enter" ||
+                  e.shiftKey ||
+                  e.nativeEvent.isComposing ||
+                  e.nativeEvent.keyCode === 229
+                ) {
+                  return;
+                }
                 e.preventDefault();
                 if (busy) return;
                 if (dirty) void save();
@@ -581,7 +595,11 @@ export function PlanView({ group }: { group: string }) {
               onUse={(g) => {
                 // Filled in where it's seen (#396): the field is above the suggestions.
                 setGoal(g);
-                setGoalNote("Filled in from the suggestion. Press Enter or Save plan to keep it.");
+                setGoalNote(
+                  g === goal
+                    ? "That's the goal already."
+                    : "Filled in from the suggestion. Press Enter or Save plan to keep it.",
+                );
                 goalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
                 goalRef.current?.focus({ preventScroll: true });
               }}
