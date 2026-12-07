@@ -1663,6 +1663,22 @@ describe("standup API", () => {
       ...(body as Record<string, unknown>),
     });
 
+  it("keeps each ticket's tags: last update, doing next, or both (#404)", async () => {
+    const { as } = await setup();
+    const res = await post(as, "sam", {
+      milestone: "gid://gitlab/Milestone/1",
+      tickets: ["my-team/core#1", "my-team/core#2"],
+      // core#1 both, core#2 next; a tag on a ticket not listed is dropped.
+      doneTickets: ["my-team/core#1", "my-team/core#9"],
+      nextTickets: ["my-team/core#1", "my-team/core#2", "my-team/core#2"],
+      rag: "green",
+    });
+    expect(res.status).toBe(200);
+    const saved = (await res.json()) as { doneTickets: string[]; nextTickets: string[] };
+    expect(saved.doneTickets).toEqual(["my-team/core#1"]);
+    expect(saved.nextTickets).toEqual(["my-team/core#1", "my-team/core#2"]);
+  });
+
   it("saves a standup, sets the reported RAG, and records posted, off and missed days", async () => {
     const { as } = await setup();
     await as("alex").send("POST", "/api/v1/availability/time-off?group=my-team", {

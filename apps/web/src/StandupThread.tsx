@@ -3,6 +3,8 @@ import {
   type StandupEntry,
   type StandupResponse,
   StandupSchema,
+  taggedTickets,
+  tagWords,
   zonedNow,
 } from "@openrituals/shared";
 import { Eye, EyeOff, HandHelping, Pencil, Reply, Trash2, X } from "lucide-react";
@@ -579,7 +581,13 @@ export function UpdateThread({
               <div className="flex flex-col gap-3">
                 {entry.tickets.length > 0 && (
                   <p className="font-mono text-sm text-accent-foreground">
-                    <LinkedText text={entry.tickets.join(", ")} ctx={ctx} />
+                    {/* Each with its tags (#404): last update, doing next, or both. */}
+                    <LinkedText
+                      text={taggedTickets(entry)
+                        .map((t) => (tagWords(t) ? `${t.ref} (${tagWords(t)})` : t.ref))
+                        .join(", ")}
+                      ctx={ctx}
+                    />
                   </p>
                 )}
                 <dl className="flex flex-col gap-2">

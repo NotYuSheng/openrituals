@@ -8259,6 +8259,20 @@
               "type": "string"
             }
           },
+          "doneTickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `tickets`, those the last update covers (#404)"
+          },
+          "nextTickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `tickets`, those up next (#404)"
+          },
           "done": {
             "type": "string"
           },
@@ -9265,6 +9279,20 @@
                   "type": "string"
                 }
               },
+              "doneTickets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Of `tickets`, those the last update covers (#404)"
+              },
+              "nextTickets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Of `tickets`, those up next (#404)"
+              },
               "done": {
                 "type": "string"
               },
@@ -9588,6 +9616,20 @@
               "type": "string"
             }
           },
+          "doneTickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `tickets`, those the last update covers (#404)"
+          },
+          "nextTickets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `tickets`, those up next (#404)"
+          },
           "done": {
             "type": "string"
           },
@@ -9750,6 +9792,28 @@
             "maxItems": 50,
             "default": [],
             "description": "Tickets and merge requests touched: my-team/core#5, my-team/core!34"
+          },
+          "doneTickets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 50,
+            "default": [],
+            "description": "Of `tickets`, those the last update covers (#404); a ticket can be in both lists"
+          },
+          "nextTickets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "maxItems": 50,
+            "default": [],
+            "description": "Of `tickets`, those up next (#404)"
           },
           "done": {
             "type": "string",

@@ -705,6 +705,13 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         date,
         milestone: input.notWorking ? null : milestone,
         tickets: input.notWorking ? [] : input.tickets,
+        // Only tickets it lists, each tag at most once (#404).
+        doneTickets: input.notWorking
+          ? []
+          : [...new Set(input.doneTickets.filter((r) => input.tickets.includes(r)))],
+        nextTickets: input.notWorking
+          ? []
+          : [...new Set(input.nextTickets.filter((r) => input.tickets.includes(r)))],
         done: input.notWorking ? "" : input.done,
         next: input.notWorking ? "" : input.next,
         blockers: input.notWorking ? "" : input.blockers,
@@ -912,7 +919,8 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
             team,
             me,
             a.date,
-            { ...taken, notWorking: false },
+            // Written ahead with no tags (#404): its mentions say them when shown.
+            { ...taken, notWorking: false, doneTickets: [], nextTickets: [] },
             taken.milestone,
           ));
         } catch (err) {
