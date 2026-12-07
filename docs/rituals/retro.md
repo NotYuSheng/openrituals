@@ -59,10 +59,18 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    presses **Agree** or **Disagree** for what the team decided. Everyone sees it at once, and the
    agreed cards come first when agreeing actions.
 
-4. **Actions.** Turn the top cards into actions, each with an owner and a due date. A lead can
-   approve them as GitLab issues, so they're followed up like any other work (with the `api`
-   scope).
-5. **Done.** The retro closes; its actions come back at the start of the next one.
+4. **Actions** (dot votes only). Turn the top cards into actions, each with an owner and a due
+   date.
+
+   A team that decides together does this at **Decide** instead (#398): a lead (or the card's
+   author) refines a card's words with **Edit**, and an agreed card becomes an action with
+   **Make it an action**, its "Now what" as the text; set each one's owner and due date under
+   Actions, and propose others there.
+5. **Done.** A lead presses **Commit to these actions and finish**: the actions are kept, with
+   their owners and due dates, and the retro says it's complete, with a link to the sprint
+   session. They come back at the start of the next retro, to say how each went. A team can
+   also have them filed as GitLab issues, labelled `retro` (Settings → Retros & sessions; off by
+   default, and it needs the `api` scope).
 
 ```{image} ../screenshots/retro.png
 :alt: The retro board with Keep, Change and Try columns, votes, and actions with owners
