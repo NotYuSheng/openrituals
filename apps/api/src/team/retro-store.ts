@@ -124,6 +124,15 @@ export interface RetroStore {
     a: Omit<ActionRow, "id" | "status" | "issue">,
     by: number,
   ): Promise<ActionRow>;
+  /**
+   * Adds a card's action unless the card has one (#409): checked and written together, so two
+   * agrees at once make one. Null when it had one already.
+   */
+  addCardAction(
+    retroId: string,
+    a: Omit<ActionRow, "id" | "status" | "issue"> & { cardId: string },
+    by: number,
+  ): Promise<ActionRow | null>;
   /** Claims a proposed action for approval; false if someone else got there first. */
   claimAction(retroId: string, actionId: string): Promise<boolean>;
   /** Hands a claimed action back (its issue couldn't be made). */
@@ -434,6 +443,27 @@ export class PgRetroStore implements RetroStore {
     return { ...a, id: (row as { id: string }).id, status: "proposed" as const, issue: null };
   }
 
+  async addCardAction(
+    retroId: string,
+    a: Omit<ActionRow, "id" | "status" | "issue"> & { cardId: string },
+    by: number,
+  ) {
+    if (!UUID.test(a.cardId)) return null;
+    const id = await this.sql.begin(async (tx) => {
+      // One at a time per card, so the check and the insert can't interleave.
+      await tx`select pg_advisory_xact_lock(hashtext(${a.cardId}))`;
+      const [row] = await tx<{ id: string }[]>`
+        insert into retro_actions (retro_id, text, owner, card_id, due_date, created_by)
+        select ${retroId}::uuid, ${a.text}, ${a.owner}, ${a.cardId}::uuid,
+          ${a.dueDate ?? null}::date, ${by}
+        where not exists (
+          select 1 from retro_actions where retro_id = ${retroId}::uuid and card_id = ${a.cardId}::uuid)
+        returning id`;
+      return row?.id ?? null;
+    });
+    return id ? { ...a, id, status: "proposed" as const, issue: null } : null;
+  }
+
   async carryAction(
     retroId: string,
     a: Pick<ActionRow, "text" | "owner" | "dueDate" | "issue"> & { carriedFrom: string },
@@ -686,6 +716,12 @@ export class MemoryRetroStore implements RetroStore {
     const action = { ...a, id: crypto.randomUUID(), status: "proposed" as const, issue: null };
     this.#actions.set(action.id, { ...action, retroId });
     return { ...action };
+  }
+  async addCardAction(retroId: string, a: Omit<ActionRow, "id" | "status" | "issue">) {
+    for (const x of this.#actions.values()) {
+      if (x.retroId === retroId && x.cardId === a.cardId) return null;
+    }
+    return this.addAction(retroId, a);
   }
   async claimAction(retroId: string, actionId: string) {
     const a = this.#actions.get(actionId);

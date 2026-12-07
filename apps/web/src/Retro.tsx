@@ -3,9 +3,12 @@ import {
   type ActionReview,
   type AssistStatus,
   AvailabilityResponseSchema,
+  actionFrom,
   addDays,
   CalendarResponseSchema,
   COLUMN_NAMES,
+  cardPlain,
+  cardTitle,
   factCard,
   type Milestone,
   MilestonesResponseSchema,
@@ -61,6 +64,8 @@ import { refContext } from "./StandupRefs.js";
 import { openingSprint } from "./standupLayout.js";
 
 export { clockText } from "./RetroTimer.js";
+// Tested here, where they were first written.
+export { actionFrom, cardPlain, cardTitle };
 
 /** Group heads with the cards grouped under them, most votes first once they're counted. */
 export function grouped(cards: readonly RetroCard[], column: RetroColumn) {
@@ -1097,9 +1102,9 @@ function Columns({
                     // At Decide, deciding together (#398): a lead (or its author) refines it.
                     canEdit={decideNow && s.retro.phase === "vote" && (s.lead || head.mine)}
                   />
-                  {/* An agreed card becomes an action in one press, from its Now what (#398). */}
+                  {/* Agreeing made it an action, from its Now what (#409). */}
                   {deciding && s.retro.phase === "vote" && head.decision === "agree" && (
-                    <CardAction s={s} card={head} act={act} busy={busy} />
+                    <CardAction s={s} card={head} act={act} />
                   )}
                   {children.length > 0 && (
                     // Grouped under it: smaller cards, set in (#382).
@@ -1318,7 +1323,8 @@ function GroupSuggestions({
               </ul>
               {g.cards.some((id) => byId.get(id)?.decision) && (
                 <p className="text-warn-ink">
-                  Grouping clears what the team decided on the cards that go under the first one.
+                  Grouping clears what the team decided on the cards that go under the first one,
+                  and their actions if no owner, due date or wording was set.
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
@@ -1427,7 +1433,7 @@ function Actions({
         {issues ? "; committing also files it as a GitLab issue, labelled retro." : "."}
         {deciding &&
           !done &&
-          " Make an agreed card an action with its Now what, or propose one here."}
+          " Agreeing a card makes its Now what an action; you can also propose one here."}
       </p>
       {s.actions.length === 0 && <p className="text-sm text-muted-foreground">No actions yet.</p>}
       <ul className="grid gap-3">
@@ -1775,16 +1781,6 @@ export function cardMarkdown(text: string): string {
     .join("\n");
 }
 
-/** A card as plain words (#343), for labels read aloud and short option text. */
-export function cardPlain(text: string): string {
-  return text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]/g, "")
-    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** The cards' links, from the team (#343). */
 function useCardContext() {
   const { group, projects, people } = useContext(RetroGroup);
@@ -1794,63 +1790,6 @@ function useCardContext() {
 
 function CardText({ text }: { text: string }) {
   return <Markdown text={cardMarkdown(text)} ctx={useCardContext()} className="gap-1" />;
-}
-
-/**
- * A card's title and the rest (#382): its first line, or what follows "What:" on a
- * What / So what / Now what card. No title when the first line says nothing as one (a code
- * block, a rule): then the whole card is its body.
- */
-export function cardTitle(text: string): { title: string | null; rest: string } {
-  const lines = text.split("\n");
-  const at = lines.findIndex((l) => l.trim() !== "");
-  if (at < 0) return { title: null, rest: text };
-  const first = lines[at] as string;
-  const next = lines[at + 1] ?? "";
-  const none = { title: null, rest: text };
-  // A line that starts a block of its own isn't a title: a code block (fenced or indented), a
-  // rule, a table, a list, or a heading underlined on the next line.
-  if (
-    /^(\s{0,3}(```|~~~)| {4}|\t)/.test(first) ||
-    /^\s*([-*_])(\s*\1){2,}\s*$/.test(first) ||
-    /^\s*\|/.test(first) ||
-    /^\s*([-*+]|\d+[.)])\s/.test(first) ||
-    /^\s*(=+|-+)\s*$/.test(next)
-  ) {
-    return none;
-  }
-  // "What: …", however its label is bolded (What:, **What:**, **What**:), or the line itself.
-  const what = /^\s*(?:\*\*|__)?What(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/i.exec(first);
-  let title = (what ? (what[1] ?? "") : first.replace(/^\s*(#{1,6}\s+|>\s*)/, "")).trim();
-  // One bold run around it all goes (the title is bold already); a mark left alone by the
-  // label's ("**What: Reviews waited**") goes too. Bold runs inside it stay as they are.
-  title = title.replace(/^(\*\*|__)((?:(?!\1).)*)\1$/, "$2");
-  for (const mark of ["**", "__"]) {
-    if (title.split(mark).length % 2 === 0) {
-      if (title.endsWith(mark)) title = title.slice(0, -mark.length);
-      else if (title.startsWith(mark)) title = title.slice(mark.length);
-    }
-  }
-  title = title.trim();
-  if (!cardPlain(title)) return none;
-  // The rest as written: only blank lines at its start go.
-  const rest = lines.slice(at + 1);
-  while (rest.length && (rest[0] as string).trim() === "") rest.shift();
-  return { title, rest: rest.join("\n").trimEnd() };
-}
-
-/** What a card's action says (#398): its Now what, else its title, else its words. */
-export function actionFrom(text: string): string {
-  // After a list mark or a quote mark too, as cardMarkdown reads the labels.
-  const now =
-    /^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?(?:\*\*|__)?Now what(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/im.exec(
-      text,
-    );
-  const said =
-    cardPlain(now?.[1] ?? "") || cardPlain(cardTitle(text).title ?? "") || cardPlain(text);
-  // By UTF-16 units, as the API counts, never splitting a character in two.
-  const cut = said.slice(0, 250);
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
 /** A card's face, and (#398) its words refined in place at Decide by a lead or its author. */
@@ -1923,38 +1862,39 @@ function RefinableCard({
   );
 }
 
-/** On an agreed card (#398): its action, or one press to make it one from its Now what. */
-function CardAction({
-  s,
-  card,
-  act,
-  busy,
-}: {
-  s: RetroState;
-  card: RetroCard;
-  act: Act;
-  busy: boolean;
-}) {
+/**
+ * On an agreed card (#398, #409): its action, made when the team agreed, with its owner and
+ * due date set right here by a lead until the team commits.
+ */
+function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act }) {
   const action = s.actions.find((a) => a.cardId === card.id);
-  if (action) {
-    return (
-      <p className="mt-1.5 rounded-md bg-ok-soft px-2 py-1 text-sm text-ok-ink">
-        <span className="font-semibold">Action:</span> {action.text}
-        {action.status === "proposed" && " (set its owner and due date under Actions)"}
-      </p>
-    );
-  }
-  if (!s.lead) return null;
-  const text = actionFrom(card.text);
+  if (!action) return null;
   return (
-    <button
-      type="button"
-      disabled={busy || !text}
-      className="mt-1.5 min-h-11 rounded-md border border-ok-ink bg-card px-3 text-sm font-semibold text-ok-ink"
-      onClick={() => act("POST", "/actions", { text, cardId: card.id })}
-    >
-      Make it an action<span className="sr-only">: {text}</span>
-    </button>
+    <div className="mt-1.5 flex flex-col gap-1.5 rounded-md bg-ok-soft px-2 py-1.5 text-sm text-ok-ink">
+      <p>
+        <span className="font-semibold">Action:</span> {action.text}
+      </p>
+      {s.lead && action.status === "proposed" ? (
+        <ActionFields
+          people={s.people}
+          owner={action.owner}
+          dueDate={action.dueDate}
+          // Not the same name as the fields under Actions, for the same action.
+          label={`the agreed card's action, ${action.text}`}
+          saved
+          onChange={(change) => act("PATCH", `/actions/${action.id}`, change)}
+        />
+      ) : (
+        <span className="flex flex-wrap items-center gap-x-2 text-foreground">
+          <Person
+            name={action.owner ? (nameOf(s.people, action.owner) ?? action.owner) : null}
+            avatarUrl={s.people.find((p) => p.username === action.owner)?.avatarUrl ?? null}
+            nobody={action.status === "approved" ? "The team" : "No owner"}
+          />
+          {action.dueDate && <span className="text-ink-2">{dueText(action.dueDate)}</span>}
+        </span>
+      )}
+    </div>
   );
 }
 

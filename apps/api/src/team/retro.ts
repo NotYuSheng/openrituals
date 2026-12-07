@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   ActionChangeSchema,
   ApproveActionSchema,
+  actionFrom,
   CardChangeSchema,
   CommitRetroSchema,
   DraftSchema,
@@ -125,7 +126,10 @@ const changeCardRoute = createRoute({
   method: "patch",
   path: "/api/v1/retros/{id}/cards/{cardId}",
   tags: ["rituals"],
-  summary: "Edit your own card while writing, or (leads) group cards together",
+  summary:
+    "Edit your own card while writing, or (leads) group cards together or record the team's decision",
+  description:
+    "When the team decides each card, recording Agree also adds a proposed action from the card's Now what (once per card). Disagreeing, clearing the decision or grouping the card removes that action while it is still as agreed: no owner, no due date and the same words. Refining an agreed card's words updates its action unless the action was reworded.",
   request: {
     params: cardParam,
     query: groupQuery,
@@ -808,6 +812,46 @@ export function registerRetroRoutes(
         // Votes go with the card to the group's head, so nobody's votes are stuck.
         if (body.groupedUnder) {
           await stored(d.retros.moveVotes(r.id, cardId, body.groupedUnder, VOTES_EACH));
+        }
+        // Agreeing is the decision (#409): the card's Now what becomes its action, proposed
+        // until the team commits. Taking it back takes back that action while it is as agreed:
+        // one given an owner, a due date or its own words stays, for the team to drop.
+        if (r.voting === "decide") {
+          const text = actionFrom(body.text ?? card.text);
+          const was = actionFrom(card.text);
+          const untouched = (a: {
+            status: string;
+            text: string;
+            owner: string | null;
+            dueDate: string | null;
+          }) => a.status === "proposed" && a.text === was && !a.owner && !a.dueDate;
+          const ofCard = () =>
+            stored(d.retros.actions(r.id)).then((all) => all.filter((a) => a.cardId === cardId));
+          const decision = body.groupedUnder
+            ? null
+            : body.decision !== undefined
+              ? body.decision
+              : card.decision;
+          if (body.decision === "agree" && !body.groupedUnder && text) {
+            await stored(
+              d.retros.addCardAction(
+                r.id,
+                { text, owner: null, cardId, dueDate: null },
+                me.gitlabUserId,
+              ),
+            );
+          } else if (decision === "agree" && body.text !== undefined && text) {
+            // Refined after agreeing: its action follows, unless it was reworded itself.
+            for (const a of await ofCard()) {
+              if (a.status === "proposed" && a.text === was) {
+                await stored(d.retros.updateAction(r.id, a.id, { text }));
+              }
+            }
+          } else if (decision !== "agree" && (body.decision !== undefined || body.groupedUnder)) {
+            for (const a of await ofCard()) {
+              if (untouched(a)) await stored(d.retros.deleteAction(r.id, a.id));
+            }
+          }
         }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
