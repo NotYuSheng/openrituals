@@ -1,9 +1,10 @@
 import {
   phaseGuide,
   phaseName,
-  RETRO_PHASES,
+  type RetroOrder,
   type RetroPhase,
   type RetroVoting,
+  retroPhases,
 } from "@openrituals/shared";
 import { Check, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,17 +19,21 @@ export function RetroSteps({
   busy,
   onGo,
   voting = "dots",
+  order = "last_actions_first",
 }: {
   phase: RetroPhase;
   lead: boolean;
   busy: boolean;
   onGo: (phase: RetroPhase) => void;
   voting?: RetroVoting;
+  /** Write first or last retro's actions first (#374). */
+  order?: RetroOrder;
 }) {
-  const at = RETRO_PHASES.indexOf(phase);
+  const phases = retroPhases(order);
+  const at = phases.indexOf(phase);
   return (
     <ol aria-label="Retro steps" className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm">
-      {RETRO_PHASES.map((p, i) => {
+      {phases.map((p, i) => {
         const current = i === at;
         const done = i < at;
         const look = cn(
@@ -84,16 +89,25 @@ export function RetroSteps({
 }
 
 /** What the current step is, what it's for and what to do (#289). */
-export function StepGuide({ phase, voting = "dots" }: { phase: RetroPhase; voting?: RetroVoting }) {
-  const g = phaseGuide(phase, voting);
-  const n = RETRO_PHASES.indexOf(phase) + 1;
+export function StepGuide({
+  phase,
+  voting = "dots",
+  order = "last_actions_first",
+}: {
+  phase: RetroPhase;
+  voting?: RetroVoting;
+  order?: RetroOrder;
+}) {
+  const g = phaseGuide(phase, voting, order);
+  const phases = retroPhases(order);
+  const n = phases.indexOf(phase) + 1;
   return (
     <section
       aria-labelledby="step-guide-h"
       className="flex flex-col gap-1 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
     >
       <h4 id="step-guide-h" className="font-bold">
-        Step {n} of {RETRO_PHASES.length}: {phaseName(phase, voting)}
+        Step {n} of {phases.length}: {phaseName(phase, voting)}
       </h4>
       <p>
         {g.what} <span className="text-ink-2">{g.why}</span>

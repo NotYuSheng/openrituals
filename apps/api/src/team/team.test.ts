@@ -2909,7 +2909,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     });
     expect(res.status).toBe(200);
     const saved = (await res.json()).settings.prep.items;
-    expect(saved[0].text).toBe("Make sure the actions you agreed to at the last retro are done");
+    expect(saved[0].text).toBe(
+      "Be ready to say how your actions from the last retro went: the team goes through them together",
+    );
   });
 
   it("lists someone's tickets waiting on others, quietest first (#273)", async () => {
@@ -5889,7 +5891,7 @@ describe("retro API", () => {
       lastActions: { text: string; issue: { ref: string; state: string | null } | null }[];
       facts: string[];
       writers: number;
-      retro: { phase: string; timerEndsAt: string | null };
+      retro: { phase: string; timerEndsAt: string | null; order?: string };
     };
 
   it("lets the team decide each card, a lead recording it (#345)", async () => {
@@ -6303,6 +6305,54 @@ describe("retro API", () => {
     // Past the first step, it can't be changed.
     await phase(as, next.retro.id, "write");
     expect((await review("jordan", pair.id, null)).status).toBe(400);
+  });
+
+  it("writes first and goes through last retro's actions after, when the team says (#374)", async () => {
+    const { as, milestones, clock } = await setup();
+    // Last sprint's retro, the usual way round, with one action agreed.
+    const { retro } = await open(as);
+    expect((await get(as, "sam", retro.id)).retro.phase).toBe("last_actions");
+    await phase(as, retro.id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, {
+      text: "Pair on reviews",
+    });
+    const first = (await get(as, "jordan", retro.id)).actions[0]?.id;
+    await as("jordan").send("POST", `/api/v1/retros/${retro.id}/actions/${first}/approve?${G}`, {
+      project: "my-team/core",
+    });
+    // The team writes first from now on: a new retro opens on Write.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroOrder: "write_first" },
+    });
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    let view = await get(as, "alex", next.retro.id);
+    expect(view.retro).toMatchObject({ phase: "write", order: "write_first" });
+    expect(view.lastActions).toEqual([]);
+    expect(
+      (
+        await as("sam").send("POST", `/api/v1/retros/${next.retro.id}/cards?${G}`, {
+          column: "change",
+          text: "Reviews waited",
+        })
+      ).status,
+    ).toBe(200);
+    // Then last retro's actions, together: the cards stay hidden until the next step.
+    await phase(as, next.retro.id, "last_actions");
+    view = await get(as, "alex", next.retro.id);
+    expect(view.lastActions.map((a) => a.text)).toEqual(["Pair on reviews"]);
+    expect(view.cards).toEqual([expect.objectContaining({ hidden: true })]);
+    await phase(as, next.retro.id, "vote");
+    expect((await get(as, "alex", next.retro.id)).cards[0]).toMatchObject({ hidden: false });
+    // The retro that was open already keeps its order.
+    expect((await get(as, "alex", retro.id)).retro.order).toBe("last_actions_first");
   });
 
   it("gives actions a due date, editable until the issue exists, set on the issue", async () => {

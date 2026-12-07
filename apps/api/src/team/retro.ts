@@ -443,6 +443,7 @@ export function registerRetroRoutes(
         timerTotal: r.timerTotal,
         hideAuthors: r.hideAuthors,
         voting: r.voting,
+        order: r.order,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -524,6 +525,7 @@ export function registerRetroRoutes(
             timerTotal: r.timerTotal,
             hideAuthors: r.hideAuthors,
             voting: r.voting,
+            order: r.order,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -562,6 +564,7 @@ export function registerRetroRoutes(
           me.gitlabUserId,
           settings.cadence.retroAnonymous,
           settings.cadence.retroVoting,
+          settings.cadence.retroOrder,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);

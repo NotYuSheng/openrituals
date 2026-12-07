@@ -2378,6 +2378,15 @@
             "default": "dots",
             "description": "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)"
           },
+          "retroOrder": {
+            "type": "string",
+            "enum": [
+              "last_actions_first",
+              "write_first"
+            ],
+            "default": "last_actions_first",
+            "description": "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)"
+          },
           "refinementDay": {
             "$ref": "#/components/schemas/RefinementDay"
           }
@@ -2389,6 +2398,7 @@
           "sessionDay": "last",
           "retroAnonymous": false,
           "retroVoting": "dots",
+          "retroOrder": "last_actions_first",
           "refinementDay": "none"
         }
       },
@@ -2518,7 +2528,7 @@
                 "id": "retro-actions",
                 "part": "retro",
                 "who": "everyone",
-                "text": "Make sure the actions you agreed to at the last retro are done",
+                "text": "Be ready to say how your actions from the last retro went: the team goes through them together",
                 "link": "retro"
               },
               {
@@ -2633,7 +2643,7 @@
               "id": "retro-actions",
               "part": "retro",
               "who": "everyone",
-              "text": "Make sure the actions you agreed to at the last retro are done",
+              "text": "Be ready to say how your actions from the last retro went: the team goes through them together",
               "link": "retro"
             },
             {
@@ -3960,6 +3970,14 @@
               },
               "refinementDay": {
                 "$ref": "#/components/schemas/RefinementDay"
+              },
+              "retroOrder": {
+                "type": "string",
+                "enum": [
+                  "last_actions_first",
+                  "write_first"
+                ],
+                "description": "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)"
               },
               "retroVoting": {
                 "type": "string",
@@ -7280,6 +7298,15 @@
             ],
             "default": "dots",
             "description": "How the vote step goes (#345), from the team's cadence.retroVoting"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "last_actions_first",
+              "write_first"
+            ],
+            "default": "last_actions_first",
+            "description": "The order of the first two steps (#374), from the team's cadence.retroOrder when it opened"
           },
           "createdAt": {
             "type": "string",

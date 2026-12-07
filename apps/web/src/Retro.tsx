@@ -328,8 +328,9 @@ function Board({ group, id }: { group: string; id: string }) {
           busy={busy}
           onGo={go}
           voting={s.retro.voting}
+          order={s.retro.order}
         />
-        <StepGuide phase={s.retro.phase} voting={s.retro.voting} />
+        <StepGuide phase={s.retro.phase} voting={s.retro.voting} order={s.retro.order} />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
           retro={s.retro}

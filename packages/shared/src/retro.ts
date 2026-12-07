@@ -12,6 +12,21 @@ export const RETRO_PHASES = ["last_actions", "write", "vote", "actions", "done"]
 export const RetroPhaseSchema = z.enum(RETRO_PHASES).meta({ id: "RetroPhase" });
 export type RetroPhase = z.infer<typeof RetroPhaseSchema>;
 
+/**
+ * The order of a retro's first two steps (#374): last retro's actions then Write, or Write first
+ * (written on your own before the session) and last retro's actions together at its start.
+ */
+export const RETRO_ORDERS = ["last_actions_first", "write_first"] as const;
+export const RetroOrderSchema = z.enum(RETRO_ORDERS).meta({ id: "RetroOrder" });
+export type RetroOrder = z.infer<typeof RetroOrderSchema>;
+
+/** The steps in the order this retro goes through them (#374). */
+export function retroPhases(order: RetroOrder = "last_actions_first"): readonly RetroPhase[] {
+  return order === "write_first"
+    ? ["write", "last_actions", "vote", "actions", "done"]
+    : RETRO_PHASES;
+}
+
 export const PHASE_NAMES: Record<RetroPhase, string> = {
   last_actions: "Last actions",
   write: "Write",
@@ -123,6 +138,10 @@ export const RetroSchema = z
     }),
     voting: z.enum(["dots", "decide"]).default("dots").meta({
       description: "How the vote step goes (#345), from the team's cadence.retroVoting",
+    }),
+    order: RetroOrderSchema.default("last_actions_first").meta({
+      description:
+        "The order of the first two steps (#374), from the team's cadence.retroOrder when it opened",
     }),
     createdAt: z.iso.datetime({ offset: true }),
     version: z.number().int().meta({ description: "Changes on every update; events carry it" }),
@@ -530,7 +549,33 @@ export const phaseName = (phase: RetroPhase, voting: RetroVoting = "dots") =>
   phase === "vote" && voting === "decide" ? "Decide" : PHASE_NAMES[phase];
 
 /** A step's guidance, as the team runs it (#345). */
-export function phaseGuide(phase: RetroPhase, voting: RetroVoting = "dots") {
+export function phaseGuide(
+  phase: RetroPhase,
+  voting: RetroVoting = "dots",
+  order: RetroOrder = "last_actions_first",
+) {
+  const g = byVoting(phase, voting);
+  if (order !== "write_first") return g;
+  // Written on your own before the session; last retro's actions together at its start (#374).
+  const next = phaseName("vote", voting);
+  if (phase === "write") {
+    return {
+      ...g,
+      what: "Everyone writes cards under Keep, Change and Try, on their own before the session.",
+      lead: "Start the timer if writing in the session; move to Last actions when people have written what they want to.",
+    };
+  }
+  if (phase === "last_actions") {
+    return {
+      ...g,
+      what: "At the start of the session, go through the actions the team agreed at the last retro, together.",
+      lead: `Go through each action and mark it Done, Bring forward (it joins this retro's actions) or Drop; move to ${next} when the team has had its say.`,
+    };
+  }
+  return g;
+}
+
+function byVoting(phase: RetroPhase, voting: RetroVoting) {
   if (voting !== "decide") return PHASE_GUIDE[phase];
   if (phase === "vote") {
     return {
