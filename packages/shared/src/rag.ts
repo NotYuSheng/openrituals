@@ -512,6 +512,10 @@ const cadenceField = {
       "New retros hide who wrote each card (#279); the lead can still change it during a retro",
   }),
   refinementDay: RefinementDaySchema,
+  retroActionIssues: z.boolean().meta({
+    description:
+      "Committed retro actions also become GitLab issues (#398), labelled retro, with their owner and due date; off (the default), they're kept in OpenRituals and checked at the next retro",
+  }),
   retroCardsWhileWriting: z.enum(["hidden", "shown"]).meta({
     description:
       "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written",
@@ -535,6 +539,8 @@ export const CadenceSettingsSchema = z
     retroVoting: cadenceField.retroVoting.default("dots"),
     retroOrder: cadenceField.retroOrder.default("last_actions_first"),
     retroCardsWhileWriting: cadenceField.retroCardsWhileWriting.default("hidden"),
+    // Off by default (#398): actions are kept and checked in OpenRituals.
+    retroActionIssues: cadenceField.retroActionIssues.default(false),
     refinementDay: cadenceField.refinementDay.default("none"),
   })
   .meta({ id: "CadenceSettings" });

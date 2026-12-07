@@ -217,7 +217,7 @@ export class PgRetroStore implements RetroStore {
       insert into retros (group_id, milestone_id, milestone_title, milestone_due, created_by,
         hide_authors, voting, phase_order, phase, cards_while_writing)
       values (${groupId}, ${milestone.id}, ${milestone.title}, ${milestone.dueDate}::date, ${by},
-        ${hideAuthors}, ${voting}, ${order}, ${retroPhases(order)[0] as RetroPhase},
+        ${hideAuthors}, ${voting}, ${order}, ${retroPhases(order, voting)[0] as RetroPhase},
         ${cardsWhileWriting})
       on conflict (group_id, milestone_id) do update set milestone_title = excluded.milestone_title,
         milestone_due = excluded.milestone_due
@@ -555,7 +555,7 @@ export class MemoryRetroStore implements RetroStore {
       milestoneId: milestone.id,
       milestoneTitle: milestone.title,
       milestoneDue: milestone.dueDate,
-      phase: retroPhases(order)[0] as RetroPhase,
+      phase: retroPhases(order, voting)[0] as RetroPhase,
       timerEndsAt: null,
       timerPausedLeft: null,
       timerTotal: null,

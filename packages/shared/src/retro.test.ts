@@ -4,6 +4,9 @@ import { phaseGuide, phaseWhen, RETRO_PHASES, retroPhases } from "./retro.js";
 describe("the retro's step order (#374)", () => {
   it("goes through last retro's actions first, or writes first", () => {
     expect(retroPhases()).toEqual(RETRO_PHASES);
+    // Deciding together, actions are agreed at Decide (#398): no Actions step.
+    expect(retroPhases("write_first", "decide")).toEqual(["write", "last_actions", "vote", "done"]);
+    expect(retroPhases("last_actions_first", "dots")).toContain("actions");
     expect(retroPhases("write_first")).toEqual([
       "write",
       "last_actions",

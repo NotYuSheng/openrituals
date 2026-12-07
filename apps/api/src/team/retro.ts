@@ -3,6 +3,7 @@ import {
   ActionChangeSchema,
   ApproveActionSchema,
   CardChangeSchema,
+  CommitRetroSchema,
   DraftSchema,
   ErrorSchema,
   NewActionSchema,
@@ -19,6 +20,7 @@ import {
   type RetroTimer,
   ReviewActionSchema,
   readTeamSettings,
+  retroPhases,
   STATUS_NAMES,
   sprintFactDetails,
   sprintHealth,
@@ -175,6 +177,20 @@ const addActionRoute = createRoute({
 });
 
 const actionParam = z.object({ id: z.string().min(1), actionId: z.string().min(1) });
+
+const commitRoute = createRoute({
+  method: "post",
+  path: "/api/v1/retros/{id}/commit",
+  tags: ["rituals"],
+  summary:
+    "Commit to the retro's actions and finish it (#398): each proposed action is kept (as a GitLab issue when the team files them), then the retro is done (Maintainers and Owners)",
+  request: {
+    params: idParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: CommitRetroSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro, done"), ...retroErrors },
+});
 
 const approveRoute = createRoute({
   method: "post",
@@ -462,7 +478,7 @@ export function registerRetroRoutes(
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
-        counted || r.phase === "last_actions"
+        counted || r.phase === "last_actions" || (r.phase === "vote" && r.voting === "decide")
           ? team.members.map((m) => ({
               username: m.username,
               name: m.name,
@@ -604,6 +620,24 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        // Only this retro's own steps (#398): deciding together has no Actions step.
+        if (body.phase && !retroPhases(r.order, r.voting).includes(body.phase)) {
+          throw new Refusal(400, "wrong_phase", `This retro has no ${body.phase} step`);
+        }
+        // Done only once its actions are committed (#398), or dropped: otherwise they'd never
+        // come back at the next retro.
+        if (body.phase === "done" && body.phase !== r.phase) {
+          const open = (await stored(d.retros.actions(r.id))).filter(
+            (a) => a.status !== "approved",
+          );
+          if (open.length) {
+            throw new Refusal(
+              400,
+              "wrong_phase",
+              `Commit to the ${open.length === 1 ? "action" : `${open.length} actions`} first, or drop ${open.length === 1 ? "it" : "them"}`,
+            );
+          }
+        }
         // The timer after this change (#281). A new phase stops it, unless the same change
         // starts a fresh one; a pause or nudge with it doesn't keep the old one going.
         const phaseMoves = Boolean(body.phase && body.phase !== r.phase);
@@ -710,8 +744,13 @@ export function registerRetroRoutes(
         const card = cards.find((x) => x.id === cardId);
         if (!card) throw new Refusal(404, "not_found", "No such card");
         if (body.text !== undefined) {
-          inPhase(r, "write", "Editing cards");
-          if (card.authorId !== me.gitlabUserId) {
+          // Your own while writing; at Decide (#398) a lead refines any with the team, and
+          // you still your own.
+          const refining = r.phase === "vote" && r.voting === "decide";
+          if (r.phase !== "write" && !refining) {
+            throw new Refusal(400, "wrong_phase", "Cards are edited while writing, or at Decide");
+          }
+          if (card.authorId !== me.gitlabUserId && !(refining && me.lead)) {
             throw new Refusal(403, "forbidden", "You can only edit your own cards");
           }
         }
@@ -836,7 +875,10 @@ export function registerRetroRoutes(
     const action = c.req.valid("json");
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
-        inPhase(r, "actions", "Proposing actions");
+        // At Decide too when the team decides each card (#398): its actions are agreed there.
+        if (!(r.phase === "actions" || (r.phase === "vote" && r.voting === "decide"))) {
+          throw new Refusal(400, "wrong_phase", "Actions are proposed at Decide or Actions");
+        }
         if (action.owner && !team.members.some((m) => m.username === action.owner)) {
           throw new Refusal(400, "invalid_request", `${action.owner} isn't in ${team.group.path}`);
         }
@@ -855,6 +897,143 @@ export function registerRetroRoutes(
     }
   });
 
+  /** Files an action as a GitLab issue in `project`, as its owner's, with its due date. */
+  async function fileIssue(
+    session: Session,
+    team: Team,
+    r: RetroRow,
+    a: ActionRow,
+    project: string,
+  ): Promise<NonNullable<ActionRow["issue"]>> {
+    const gitlab = deps.gitlab as GitLabClient;
+    const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
+    const res = await gitlab.fetch(
+      session,
+      `/api/v4/projects/${encodeURIComponent(project)}/issues`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: a.text,
+          description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
+          // Labelled, so the retro's actions can be found on the board (#398).
+          labels: "retro",
+          ...(owner && { assignee_ids: [owner.gitlabUserId] }),
+          ...(a.dueDate && { due_date: a.dueDate }),
+        }),
+      },
+    );
+    if (!res.ok) throw new Refusal(400, "gitlab_refused", `GitLab answered ${res.status}`);
+    const issue = (await res.json()) as {
+      iid: number;
+      project_id: number;
+      web_url: string;
+      references?: { full?: string };
+    };
+    return {
+      ref: issue.references?.full ?? `${project}#${issue.iid}`,
+      url: issue.web_url,
+      projectId: issue.project_id,
+      iid: issue.iid,
+    };
+  }
+
+  /** May this session file issues for the team (a lead's sign-in that writes, not drafted)? */
+  async function mayFile(session: Session, team: Team, project: string | undefined) {
+    const refused = deps.availability
+      ? await agentRefusal(deps.availability, session, team, "gitlab_issue")
+      : null;
+    if (refused) throw new Refusal(403, refused.error, refused.message);
+    if (!canWrite(session) || !deps.gitlab) {
+      throw new Refusal(
+        403,
+        "forbidden",
+        deps.gitlab ? `Creating issues: ${whyCantWrite(session)}` : "GitLab isn't connected here",
+      );
+    }
+    // Only projects inside the team's group, so actions can't be filed elsewhere.
+    if (!project || !project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
+      throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
+    }
+    return project;
+  }
+
+  app.openapi(commitRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const { project } = c.req.valid("json");
+    // What couldn't be kept: said after the change is saved and published, so every board
+    // shows the ones that were (#398).
+    let failed: string[] = [];
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        // At Decide when deciding together, or at Actions with dot votes: not mid-writing.
+        if (!(r.phase === "actions" || (r.phase === "vote" && r.voting === "decide"))) {
+          throw new Refusal(400, "wrong_phase", "Actions are committed at Decide or Actions");
+        }
+        const { settings } = readTeamSettings(
+          await stored(d.availability.store.getSettings(team.group.id)),
+        );
+        const proposed = (await stored(d.retros.actions(r.id))).filter(
+          (a) => a.status === "proposed",
+        );
+        // Only when there's something to file: finishing with none needs no GitLab.
+        const where =
+          settings.cadence.retroActionIssues && proposed.length
+            ? await mayFile(session, team, project)
+            : null;
+        for (const p of proposed) {
+          // Claimed first, so a double press or a second lead never keeps one twice.
+          if (!(await stored(d.retros.claimAction(r.id, p.id)))) continue;
+          // Everything after the claim in the try, so a failure always hands it back.
+          try {
+            const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === p.id) ?? p;
+            const issue = where ? await fileIssue(session, team, r, a, where) : null;
+            await stored(d.retros.approveAction(r.id, a.id, issue));
+          } catch (err) {
+            await d.retros.releaseAction(r.id, p.id).catch(() => undefined);
+            failed.push(`"${p.text}" (${(err as Error).message})`);
+          }
+        }
+        // Done only when every action is kept: one another lead is still approving (or that
+        // failed) stays to try again.
+        const left = (await stored(d.retros.actions(r.id))).filter((a) => a.status !== "approved");
+        if (failed.length || left.length) {
+          if (!failed.length) failed = ["one being approved meanwhile"];
+          return;
+        }
+        // Only if nothing else changed meanwhile (an action proposed, the step moved): those
+        // would otherwise end up in a done retro, or a step be overwritten.
+        const finished = await stored(
+          d.retros.updateIf(r.id, r.version, {
+            phase: "done",
+            timerEndsAt: null,
+            timerPausedLeft: null,
+            timerTotal: null,
+          }),
+        );
+        if (!finished) failed = ["the retro, which changed meanwhile"];
+      });
+      if (!s) return c.json(unauthenticated, 401);
+      if (failed.length) {
+        return c.json(
+          {
+            error: "gitlab_refused",
+            message: `Couldn't keep ${failed.join(", ")}; the others are kept. Try again.`,
+          },
+          400,
+        );
+      }
+      return c.json(s, 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(approveRoute, async (c) => {
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
@@ -865,23 +1044,7 @@ export function registerRetroRoutes(
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
         // A token the team wants drafted never writes here, however the request arrived (#31).
-        const refused = deps.availability
-          ? await agentRefusal(deps.availability, session, team, "gitlab_issue")
-          : null;
-        if (refused) throw new Refusal(403, refused.error, refused.message);
-        if (!canWrite(session) || !deps.gitlab) {
-          throw new Refusal(
-            403,
-            "forbidden",
-            deps.gitlab
-              ? `Creating issues: ${whyCantWrite(session)}`
-              : "GitLab isn't connected here",
-          );
-        }
-        // Only projects inside the team's group, so actions can't be filed elsewhere.
-        if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
-          throw new Refusal(400, "invalid_request", `Pick a project in ${team.group.path}`);
-        }
+        const where = await mayFile(session, team, project);
         // Claimed before GitLab is asked, so a double click or a second lead can't make two;
         // read after the claim, so an edit just before it isn't lost (edits stop at the claim).
         if (!(await stored(d.retros.claimAction(r.id, actionId)))) {
@@ -889,37 +1052,9 @@ export function registerRetroRoutes(
         }
         const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === actionId);
         if (!a) throw new Refusal(404, "not_found", "No such proposed action");
-        const gitlab = deps.gitlab;
         try {
-          const owner = a.owner ? team.members.find((m) => m.username === a.owner) : undefined;
-          const res = await gitlab.fetch(
-            session,
-            `/api/v4/projects/${encodeURIComponent(project)}/issues`,
-            {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                title: a.text,
-                description: `Action from the ${r.milestoneTitle} retro, created by OpenRituals.`,
-                ...(owner && { assignee_ids: [owner.gitlabUserId] }),
-                ...(a.dueDate && { due_date: a.dueDate }),
-              }),
-            },
-          );
-          if (!res.ok) throw new Refusal(400, "gitlab_refused", `GitLab answered ${res.status}`);
-          const issue = (await res.json()) as {
-            iid: number;
-            project_id: number;
-            web_url: string;
-            references?: { full?: string };
-          };
           await stored(
-            d.retros.approveAction(r.id, actionId, {
-              ref: issue.references?.full ?? `${project}#${issue.iid}`,
-              url: issue.web_url,
-              projectId: issue.project_id,
-              iid: issue.iid,
-            }),
+            d.retros.approveAction(r.id, actionId, await fileIssue(session, team, r, a, where)),
           );
         } catch (err) {
           // No issue recorded: hand the action back so it can be tried again.

@@ -28,9 +28,10 @@ import {
   RetroStateSchema,
   StandupReferencesSchema,
   shortRef,
+  TeamSettingsSchema,
   withoutEmptyParts,
 } from "@openrituals/shared";
-import { Plus, Sparkles, Users } from "lucide-react";
+import { Check, Plus, Sparkles, Users } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -50,7 +51,7 @@ import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
-import { useUrlRequest } from "./nav.js";
+import { pageHref, SETTINGS_CHANGED, useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
 import { dayText, earlyMoveQuestion, RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
@@ -86,6 +87,8 @@ export function RetroSection({ group }: { group: string }) {
   // The sprint the next retro closes, as the team's cadence says (#351); undefined until known.
   const [retroSprint, setRetroSprint] = useState<string | null | undefined>(undefined);
   const [lead, setLead] = useState(false);
+  // Unknown (null) until the team's settings are read: never taken as off (#398).
+  const [actionIssues, setActionIssues] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
   // A link can ask for a retro (?retro=, e.g. from a draft in the Inbox): open it.
@@ -125,15 +128,26 @@ export function RetroSection({ group }: { group: string }) {
     fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
       .then((v) => setMilestones(v.milestones))
       .catch(() => setMilestones([]));
-    fetchParsed(`/api/v1/team-settings?group=${g}`, (v) =>
-      Boolean((v as { editable?: boolean }).editable),
-    )
-      .then(setLead)
-      .catch(() => undefined);
+    const readSettings = () =>
+      fetchParsed(
+        `/api/v1/team-settings?group=${g}`,
+        (v) => v as { editable?: boolean; settings?: unknown },
+      )
+        .then((v) => {
+          setLead(Boolean(v.editable));
+          // Whether committed actions also become GitLab issues (#398).
+          const parsed = TeamSettingsSchema.safeParse(v.settings);
+          setActionIssues(parsed.success ? parsed.data.cadence.retroActionIssues : null);
+        })
+        .catch(() => undefined);
+    void readSettings();
+    // Changed in Settings while this page stays open: read again.
+    window.addEventListener(SETTINGS_CHANGED, readSettings);
     const q = new URLSearchParams({ group, today: localToday() });
     fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
       .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
       .catch(() => setRetroSprint(null));
+    return () => window.removeEventListener(SETTINGS_CHANGED, readSettings);
   }, [g, group, load]);
 
   // The sprint being closed (#351): as the cadence says, else as other pages choose it.
@@ -209,7 +223,15 @@ export function RetroSection({ group }: { group: string }) {
           {lead ? " Start one for a sprint." : " A Maintainer or Owner can start one."}
         </p>
       )}
-      {open && <Board key={open} group={group} id={open} milestones={milestones} />}
+      {open && (
+        <Board
+          key={open}
+          group={group}
+          id={open}
+          milestones={milestones}
+          actionIssues={actionIssues}
+        />
+      )}
     </section>
   );
 }
@@ -257,11 +279,14 @@ function Board({
   group,
   id,
   milestones,
+  actionIssues,
 }: {
   group: string;
   id: string;
   /** The team's sprints, for this retro's day (#376). */
   milestones: Milestone[] | null;
+  /** Committed actions also become GitLab issues (#398); null until known. */
+  actionIssues: boolean | null;
 }) {
   const [s, setS] = useState<RetroState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -459,8 +484,11 @@ function Board({
         {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
           <Columns s={s} act={act} busy={busy} group={group} />
         )}
-        {(s.retro.phase === "actions" || s.retro.phase === "done") && (
-          <Actions s={s} group={group} act={act} busy={busy} />
+        {(s.retro.phase === "actions" ||
+          s.retro.phase === "done" ||
+          // Deciding together (#398): actions are agreed and committed at Decide.
+          (s.retro.phase === "vote" && s.retro.voting === "decide")) && (
+          <Actions s={s} group={group} act={act} busy={busy} issues={actionIssues} />
         )}
       </div>
     </RetroGroup.Provider>
@@ -1010,13 +1038,27 @@ function Columns({
                   key={head.id}
                   className="rounded-lg border border-border bg-background p-2.5 text-sm"
                 >
-                  <CardFace card={head} />
+                  <RefinableCard
+                    card={head}
+                    act={act}
+                    // At Decide, deciding together (#398): a lead (or its author) refines it.
+                    canEdit={decideNow && s.retro.phase === "vote" && (s.lead || head.mine)}
+                  />
+                  {/* An agreed card becomes an action in one press, from its Now what (#398). */}
+                  {deciding && s.retro.phase === "vote" && head.decision === "agree" && (
+                    <CardAction s={s} card={head} act={act} busy={busy} />
+                  )}
                   {children.length > 0 && (
                     // Grouped under it: smaller cards, set in (#382).
                     <ul className="mt-2 flex flex-col gap-2 border-l-2 border-border pl-3 text-[13px]">
                       {children.map((c) => (
                         <li key={c.id}>
-                          <CardFace card={c} small />
+                          <RefinableCard
+                            card={c}
+                            act={act}
+                            small
+                            canEdit={decideNow && s.retro.phase === "vote" && (s.lead || c.mine)}
+                          />
                           {s.lead && grouping && (
                             <button
                               type="button"
@@ -1287,27 +1329,52 @@ function Actions({
   group,
   act,
   busy,
+  issues,
 }: {
   s: RetroState;
   group: string;
   act: Act;
   busy: boolean;
+  /** Committed actions also become GitLab issues (#398); null until the settings are read. */
+  issues: boolean | null;
 }) {
   const id = useId();
   const [text, setText] = useState("");
   const [owner, setOwner] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [project, setProject] = useState(`${group}/`);
-  const proposing = s.retro.phase === "actions";
+  // Deciding together (#398): agreed at Decide and committed in one press.
+  const deciding = s.retro.voting === "decide";
+  const proposing = s.retro.phase === "actions" || (deciding && s.retro.phase === "vote");
+  const proposed = s.actions.filter((a) => a.status === "proposed");
+  const done = s.retro.phase === "done";
   return (
     <section
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
       aria-labelledby={`${id}-h`}
     >
       <h4 id={`${id}-h`}>Actions</h4>
+      {done && (
+        <p className="flex items-start gap-2 rounded-lg border border-ok-ink bg-ok-soft px-3 py-2 font-semibold text-ok-ink">
+          <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Retro complete:{" "}
+            {s.actions.filter((a) => a.status === "approved").length === 1
+              ? "1 action"
+              : `${s.actions.filter((a) => a.status === "approved").length} actions`}{" "}
+            committed. The next retro checks how each went.{" "}
+            <a href={pageHref("session", group)} className="text-ok-ink underline">
+              On to the sprint session
+            </a>
+          </span>
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
-        Each action becomes a GitLab issue with an owner and a due date, and comes back at the next
-        retro.
+        Each action has an owner and a due date, and comes back at the next retro
+        {issues ? "; committing also files it as a GitLab issue, labelled retro." : "."}
+        {deciding &&
+          !done &&
+          " Make an agreed card an action with its Now what, or propose one here."}
       </p>
       {s.actions.length === 0 && <p className="text-sm text-muted-foreground">No actions yet.</p>}
       <ul className="grid gap-3">
@@ -1346,9 +1413,20 @@ function Actions({
                   {a.issue.ref}
                 </a>
               ) : (
-                <span className="text-sm text-muted-foreground">proposed</span>
+                <span className="text-sm text-muted-foreground">
+                  {a.status === "approved" ? "committed" : "proposed"}
+                </span>
               )}
-              {s.lead && a.status === "proposed" && (
+              {s.lead && a.status === "proposed" && (deciding || !issues) && (
+                <button
+                  type="button"
+                  className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
+                  onClick={() => act("DELETE", `/actions/${a.id}`)}
+                >
+                  Drop<span className="sr-only">: {a.text}</span>
+                </button>
+              )}
+              {s.lead && a.status === "proposed" && !deciding && issues && (
                 <span className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1373,7 +1451,7 @@ function Actions({
           </li>
         ))}
       </ul>
-      {s.lead && s.actions.some((a) => a.status === "proposed") && (
+      {s.lead && proposed.length > 0 && issues && (
         <div className="flex flex-col gap-1" style={{ maxWidth: 360 }}>
           <label htmlFor={`${id}-project`}>Create issues in project</label>
           <input
@@ -1387,6 +1465,34 @@ function Actions({
               Creating issues needs OpenRituals to have write access to GitLab.
             </span>
           )}
+        </div>
+      )}
+      {/* One press (#398): every proposed action kept (filed when the team files them), done. */}
+      {s.lead && proposing && (deciding || !issues) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            className="min-h-11"
+            disabled={busy || issues === null || (issues && proposed.length > 0 && !s.canWrite)}
+            onClick={() => {
+              const n = proposed.length;
+              if (
+                !window.confirm(
+                  n
+                    ? `Commit to ${n === 1 ? "this action" : `these ${n} actions`} and finish the retro?`
+                    : "Finish the retro with no actions?",
+                )
+              )
+                return;
+              void act("POST", "/commit", issues ? { project: project.trim() } : {});
+            }}
+          >
+            {proposed.length
+              ? `Commit to ${proposed.length === 1 ? "this action" : `these ${proposed.length} actions`} and finish`
+              : "Finish the retro"}
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            Then the retro is complete; the next one checks how each went.
+          </span>
         </div>
       )}
       {proposing && (
@@ -1678,6 +1784,125 @@ export function cardTitle(text: string): { title: string | null; rest: string } 
   const rest = lines.slice(at + 1);
   while (rest.length && (rest[0] as string).trim() === "") rest.shift();
   return { title, rest: rest.join("\n").trimEnd() };
+}
+
+/** What a card's action says (#398): its Now what, else its title, else its words. */
+export function actionFrom(text: string): string {
+  // After a list mark or a quote mark too, as cardMarkdown reads the labels.
+  const now =
+    /^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?(?:\*\*|__)?Now what(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/im.exec(
+      text,
+    );
+  const said =
+    cardPlain(now?.[1] ?? "") || cardPlain(cardTitle(text).title ?? "") || cardPlain(text);
+  // By UTF-16 units, as the API counts, never splitting a character in two.
+  const cut = said.slice(0, 250);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/** A card's face, and (#398) its words refined in place at Decide by a lead or its author. */
+function RefinableCard({
+  card,
+  act,
+  canEdit,
+  small = false,
+}: {
+  card: RetroCard;
+  act: Act;
+  canEdit: boolean;
+  small?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(card.text);
+  const id = useId();
+  // No longer editable (the retro moved on): the editor closes.
+  useEffect(() => {
+    if (!canEdit) setEditing(false);
+  }, [canEdit]);
+  if (!editing || !canEdit) {
+    return (
+      <div className="flex flex-col gap-1">
+        <CardFace card={card} small={small} />
+        {canEdit && (
+          <button
+            type="button"
+            className="min-h-11 self-start rounded-md border border-input bg-card px-3 text-sm"
+            onClick={() => {
+              setText(card.text);
+              setEditing(true);
+            }}
+          >
+            Edit<span className="sr-only">: {cardPlain(card.text).slice(0, 60)}</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <form
+      className="flex flex-col gap-1.5 [&_textarea]:min-h-24 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (text.trim() && (await act("PATCH", `/cards/${card.id}`, { text: text.trim() }))) {
+          setEditing(false);
+        }
+      }}
+    >
+      <label className="sr-only" htmlFor={id}>
+        Refine the card
+      </label>
+      <CardWriter value={text} label="Refine the card">
+        <textarea
+          id={id}
+          rows={4}
+          maxLength={500}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </CardWriter>
+      <span className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+        <button type="submit">Save</button>
+        <button type="button" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </span>
+    </form>
+  );
+}
+
+/** On an agreed card (#398): its action, or one press to make it one from its Now what. */
+function CardAction({
+  s,
+  card,
+  act,
+  busy,
+}: {
+  s: RetroState;
+  card: RetroCard;
+  act: Act;
+  busy: boolean;
+}) {
+  const action = s.actions.find((a) => a.cardId === card.id);
+  if (action) {
+    return (
+      <p className="mt-1.5 rounded-md bg-ok-soft px-2 py-1 text-sm text-ok-ink">
+        <span className="font-semibold">Action:</span> {action.text}
+        {action.status === "proposed" && " (set its owner and due date under Actions)"}
+      </p>
+    );
+  }
+  if (!s.lead) return null;
+  const text = actionFrom(card.text);
+  return (
+    <button
+      type="button"
+      disabled={busy || !text}
+      className="mt-1.5 min-h-11 rounded-md border border-ok-ink bg-card px-3 text-sm font-semibold text-ok-ink"
+      onClick={() => act("POST", "/actions", { text, cardId: card.id })}
+    >
+      Make it an action<span className="sr-only">: {text}</span>
+    </button>
+  );
 }
 
 /** Someone, as on Planning and last retro's action cards (#368, #382): picture and name. */
