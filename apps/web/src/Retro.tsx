@@ -289,6 +289,8 @@ function Board({
   actionIssues: boolean | null;
 }) {
   const [s, setS] = useState<RetroState | null>(null);
+  // Opened from "In the session" (#402): offer to start the session's part while it's writing.
+  const [sessionAsked, doneSessionAsk] = useUrlRequest("step", "retro");
   const [error, setError] = useState<string | null>(null);
   // This retro's own day (#376), from the Calendar: held, scheduled or by the cadence.
   const [due, setDue] = useState<string | null>(null);
@@ -397,6 +399,32 @@ function Board({
     <RetroGroup.Provider value={{ group, projects, people }}>
       <div className="flex flex-col gap-3 [&_a]:text-primary [&_a]:underline">
         {/* The steps in order (#289); a lead moves by pressing one. */}
+        {sessionAsked === "session" &&
+          s.retro.order === "write_first" &&
+          s.retro.phase === "write" && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-accent px-4 py-3 text-sm text-accent-foreground">
+              <Users aria-hidden="true" className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 font-medium">
+                {s.lead
+                  ? "This retro is still on Write. When the session starts, move it on to Last actions, together."
+                  : "This retro is still on Write. The lead moves it on to Last actions when the session starts."}
+              </span>
+              {s.lead && (
+                <Button
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await go("last_actions")) doneSessionAsk();
+                  }}
+                >
+                  Start the session: move to Last actions
+                </Button>
+              )}
+              <Button variant="outline" className="min-h-11" onClick={doneSessionAsk}>
+                Dismiss
+              </Button>
+            </div>
+          )}
         <RetroSteps
           phase={s.retro.phase}
           lead={s.lead}
