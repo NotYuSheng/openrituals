@@ -6203,9 +6203,25 @@ describe("retro API", () => {
       column: "try",
       text: "Shorter standups",
     });
-    const [a, b] = (await get(as, "jordan", retro.id)).cards.map((c) => c.id) as [string, string];
+    // Written with names shown (#411): its action is its writer's.
+    await as("sam").send("POST", `${base}/cards?${G}`, {
+      column: "keep",
+      text: "Pairing on reviews\nNow what: Keep pairing",
+      named: true,
+    });
     await phase(as, retro.id, "vote");
-    type S = { actions: { id: string; text: string; cardId: string | null; status: string }[] };
+    const cards0 = (await get(as, "jordan", retro.id)).cards;
+    const idOf = (t: string) => cards0.find((c) => c.text.startsWith(t))?.id as string;
+    const [a, b] = [idOf("What: Standups"), idOf("Shorter")];
+    type S = {
+      actions: {
+        id: string;
+        text: string;
+        cardId: string | null;
+        status: string;
+        owner: string | null;
+      }[];
+    };
     const patch = async (cardId: string, body: object) =>
       (await (await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, body)).json()) as S;
     // Agreed: its Now what, else its words; agreeing again adds no second one.
@@ -6254,6 +6270,16 @@ describe("retro API", () => {
         await patch(a, { text: "What: Standups at the end of the day\nNow what: Post by 7pm" })
       ).actions.map((x) => x.cardId),
     ).not.toContain(a);
+    const named = (await get(as, "jordan", retro.id)).cards.find((c) =>
+      c.text.startsWith("Pairing"),
+    )?.id as string;
+    expect((await patch(named, { decision: "agree" })).actions).toContainEqual(
+      expect.objectContaining({ text: "Keep pairing", owner: "sam", cardId: named }),
+    );
+    // Still its writer's and as agreed: clearing takes it back.
+    expect((await patch(named, { decision: null })).actions.map((x) => x.cardId)).not.toContain(
+      named,
+    );
     // Grouped under another card: its decision goes, and its action while as agreed.
     expect((await patch(a, { decision: "agree" })).actions.map((x) => x.cardId)).toContain(a);
     expect((await patch(a, { groupedUnder: b })).actions.map((x) => x.cardId)).toEqual([b]);

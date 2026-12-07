@@ -64,9 +64,12 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
 
    A team that decides together does this at **Decide** instead (#398): a lead (or the card's
    author) refines a card's words with **Edit**, and pressing **Agree** makes the card's
-   "Now what" its action (#409): set its owner and due date right on the card. Disagreeing or
-   clearing the decision takes the action back, unless it was given an owner, a due date or
-   its own words: then it stays under Actions for the team to drop. Propose other actions under Actions.
+   "Now what" its action (#409). Whoever wrote the card owns it (#411); an anonymous card's
+   action is the team's. There is nothing to fill in. Disagreeing or clearing the decision
+   takes the action back, unless its words were changed: then it stays in the **Commit** box
+   for the team to drop. The Commit box lists every action and holds the commit button: actions
+   brought forward from the last retro keep their owner, and **Add an action not from a card**
+   adds one that no card says.
 5. **Done.** A lead presses **Commit to these actions and finish**: the actions are kept, with
    their owners and due dates, and the retro says it's complete, with a link to the sprint
    session. They come back at the start of the next retro, to say how each went. A team can
