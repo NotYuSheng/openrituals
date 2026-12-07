@@ -910,7 +910,7 @@ export function registerRetroRoutes(
         }
         // A free retro (#413) writes on any step, but a card the team has worked on stays:
         // decided, grouped, or voted on, removing it would take that work with it.
-        if (r.phase !== "write" && r.steps === "free") {
+        if (r.steps === "free") {
           const votes = await stored(d.retros.votes(r.id));
           if (
             card.decision ||

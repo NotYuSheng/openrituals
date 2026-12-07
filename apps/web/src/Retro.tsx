@@ -329,7 +329,7 @@ function Board({
     }
     // A lead retro shows its own step: "write" asks nothing; "session" offers to start it.
     if (sessionAsked === "write" || (sessionAsked === "session" && !offerHolds)) doneSessionAsk();
-  }, [sessionAsked, s, offerHolds, doneSessionAsk]);
+  }, [sessionAsked, s, offerHolds, doneSessionAsk, closing]);
   // The step open in a free retro (#413), whatever step anyone else has open; null until
   // chosen, then the one for today.
   const [view, setView] = useState<RetroPhase | null>(null);
@@ -587,7 +587,18 @@ function Board({
         )}
 
         {seen === "last_actions" && <LastActions s={v} act={act} busy={busy} />}
-        {seen === "write" && <Write s={v} act={act} group={group} revealed={free && !hiding} />}
+        {/* In a free retro Write stays mounted, so a card being typed survives a look at
+            another step (#413). */}
+        {(seen === "write" || (free && s.retro.phase !== "done")) && (
+          <div className={seen === "write" ? "contents" : "hidden"}>
+            <Write
+              s={seen === "write" ? v : { ...s, retro: { ...s.retro, phase: "write" } }}
+              act={act}
+              group={group}
+              revealed={free && !hiding}
+            />
+          </div>
+        )}
         {(seen === "vote" || seen === "actions" || seen === "done") &&
           (free && hiding ? (
             <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
@@ -899,6 +910,17 @@ function Write({
                 .map((c) =>
                   c.mine ? (
                     <MyCard key={c.id} card={c} act={act} />
+                  ) : !c.hidden ? (
+                    // Shown while writing (#394), or revealed already (#413).
+                    <li
+                      key={c.id}
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-background p-2.5 text-sm"
+                    >
+                      <CardText text={c.text} />
+                      {c.author && (
+                        <Person name={c.author} avatarUrl={c.authorAvatarUrl} size={20} />
+                      )}
+                    </li>
                   ) : (
                     <li
                       key={c.id}
@@ -1193,7 +1215,9 @@ function Columns({
   // The team decides each card (#345), or votes with dots.
   const deciding = s.retro.voting === "decide";
   const voting = s.retro.phase === "vote" && !deciding;
-  const grouping = s.retro.phase === "vote";
+  // A free retro (#413) groups until it's committed, after voting ends too.
+  const grouping =
+    s.retro.phase === "vote" || (s.retro.steps === "free" && s.retro.phase === "actions");
   const decideNow = deciding && (s.retro.phase === "vote" || s.retro.phase === "actions");
   // Once decided, agreed cards first (not while deciding, so cards don't jump about).
   const RANK = { agree: 0, undefined: 1, null: 1, disagree: 2 } as Record<string, number>;

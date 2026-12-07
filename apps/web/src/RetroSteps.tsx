@@ -72,7 +72,10 @@ export function RetroSteps({
    */
   free?: boolean;
 }) {
-  const phases = retroPhases(order, voting);
+  // A free retro is done by committing, not by a tab (#413): Done shows once it is.
+  const phases = retroPhases(order, voting).filter(
+    (p) => !free || p !== "done" || phase === "done",
+  );
   const at = phases.indexOf(phase);
   const parts = (["before", "session"] as const)
     .map((when) => ({ when, steps: phases.filter((p) => phaseWhen(p, order) === when) }))

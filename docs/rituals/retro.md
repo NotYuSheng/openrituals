@@ -38,7 +38,8 @@ it's for and what to do (#289).
 
 By default the steps are **tabs** (#413): anyone opens any step, and nobody else's screen
 changes, as for a team in one room or on a shared screen. Each step's actions work on it until
-the retro is committed: write or remove your cards, go through last retro's actions, group,
+the retro is committed: write your cards, or remove one nobody has voted on, decided, or
+grouped yet, go through last retro's actions, group,
 decide or vote, propose actions. Only what has to happen for everyone at once is a lead's
 button: **Reveal the cards** (when cards are hidden while written), **End voting** (dot votes,
 to show the totals) and committing. In the sidebar, **Before the session → Retro** opens Write

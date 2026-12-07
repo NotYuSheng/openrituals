@@ -6252,6 +6252,8 @@ describe("retro API", () => {
     expect(((await agreed.json()) as { actions: { text: string }[] }).actions).toEqual([
       expect.objectContaining({ text: "Order two more" }),
     ]);
+    // Decided on Write already: its writer can't remove it now.
+    expect((await as("sam").send("DELETE", `${base}/cards/${cardId}?${G}`)).status).toBe(400);
     const done = await as("jordan").send("POST", `${base}/commit?${G}`, {});
     expect(done.status).toBe(200);
     expect(((await done.json()) as { retro: { phase: string } }).retro.phase).toBe("done");
