@@ -1016,7 +1016,8 @@ export async function describeWrite(
     return { kind, title: `Comment on ${ref} from refinement: ${excerpt(text)}`, preview: text };
   }
   if (path.endsWith("/sessions/refinement/estimates")) {
-    // Checked again by the route when it's approved: each ticket in refinement, no estimate yet.
+    // Checked again by the route when it's approved: each ticket in refinement, and a lead's or
+    // its assignee's, with no estimate yet unless the assignee replaces the one they saw.
     // One the route would refuse isn't drafted: it says why at once.
     const parsed = EstimatesInputSchema.safeParse(body);
     if (!milestone || !parsed.success) return null;
@@ -1184,9 +1185,10 @@ export function draftGitLabWrites(deps: {
       }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
       // Creating a sprint is up to GitLab's permissions, not the team's leads (#175).
-      // Nor is refinement's editing and creating (#349): the whole team refines.
+      // Nor is refinement's editing and creating (#349): the whole team refines. Nor an
+      // assignee's estimate on their own ticket (#392): the route checks each ticket.
       const leadsOnly =
-        kind !== "gitlab_milestone" && !/\/sessions\/refinement\/issues?$/.test(path);
+        kind !== "gitlab_milestone" && !/\/sessions\/refinement\/(issues?|estimates)$/.test(path);
       if (mode === "write" || (leadsOnly && !me.lead) || !scopesCanWrite(session.scopes)) {
         return next();
       }

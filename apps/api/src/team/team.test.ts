@@ -4736,10 +4736,34 @@ describe("ritual assistance (#145)", () => {
 
   it("suggests estimates for every unestimated ticket at once, and sets the kept ones (#341)", async () => {
     const { llm, sent } = fake(
-      '{"estimates":[{"ref":"my-team/core#11","days":2.3,"reason":"A parser change plus tests"},{"ref":"my-team/core#99","days":1}]}',
+      JSON.stringify({
+        estimates: [
+          {
+            ref: "my-team/core#11",
+            days: 2.3,
+            reason: "A parser change plus tests",
+            // Options (#392): one repeated, one without what it assumes, more than three.
+            options: [
+              { days: 4, assumes: "the retries need a new queue" },
+              { days: 1, assumes: "the retry helper is reused" },
+              { days: 1, assumes: "the same again" },
+              { days: 2.3, assumes: "the helper needs changes" },
+              { days: 6 },
+              { days: 9, assumes: "a rewrite" },
+            ],
+          },
+          { ref: "my-team/core#99", days: 1 },
+        ],
+      }),
     );
-    const { as, backlog, gl, app, planning } = await setup({ llm });
+    const { as, backlog, gl, app, planning, sessions } = await setup({ llm });
     await on(as, { planning: true });
+    // Sam signed in with write access too, to set estimates as an assignee (#392).
+    await sessions.create({
+      ...session("sam"),
+      idHash: sha256("sid-sam-api"),
+      scopes: "read_api api",
+    });
     // core#1, finished in the sprint with time logged: the calibration.
     planning.closed = [1];
     // One backlog issue to refine, with no estimate (#339).
@@ -4763,8 +4787,19 @@ describe("ritual assistance (#145)", () => {
     const body = await res.json();
     // To the half day; only tickets it was asked about; the rest said.
     expect(body.estimates).toEqual([
-      { ref: "my-team/core#11", days: 2.5, reason: "A parser change plus tests" },
+      {
+        ref: "my-team/core#11",
+        days: 2.5,
+        reason: "A parser change plus tests",
+        // Smallest first, each a different number of days, at most three.
+        options: [
+          { days: 1, assumes: "the retry helper is reused" },
+          { days: 2.5, assumes: "the helper needs changes" },
+          { days: 4, assumes: "the retries need a new queue" },
+        ],
+      },
     ]);
+    expect(sent[0]).toContain("give two or three options");
     expect(body.skipped).toEqual(["my-team/core#42"]);
     expect(sent[0]).toContain("my-team/core#11 Ticket 11");
     expect(sent[0]).toContain("Why: retries lose rows.");
@@ -4823,14 +4858,46 @@ describe("ritual assistance (#145)", () => {
     });
     expect(drafted.status).toBe(202);
     expect(gl.state.estimates).toHaveLength(1);
-    // Not a lead: refused.
+    // Not a lead, nor its assignee: not theirs to set (#392).
+    const samSets = (days: number, replaces?: number) =>
+      app.request(`/api/v1/sessions/refinement/estimates?${q}`, {
+        method: "POST",
+        headers: { cookie: "or_session=sid-sam-api", "content-type": "application/json" },
+        body: JSON.stringify({ estimates: [{ ref: "my-team/core#11", days, replaces }] }),
+      });
+    // Nor does anyone else ask the model about tickets that aren't theirs.
     expect(
       (
-        await as("sam").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
-          estimates: [{ ref: "my-team/core#11", days: 1 }],
+        await app.request(`/api/v1/assist/estimates?${q}`, {
+          method: "POST",
+          headers: { cookie: "or_session=sid-sam-api", "content-type": "application/json" },
+          body: JSON.stringify({ refs: ["my-team/core#11"] }),
         })
       ).status,
-    ).toBe(403);
+    ).toBe(404);
+    expect((await (await samSets(1)).json()).results).toEqual([
+      { ref: "my-team/core#11", ok: false, error: "Only its assignee or a lead sets it" },
+    ]);
+    // Its assignee sets their own, and may replace one already there (theirs to give), but
+    // only the one they saw: one set meanwhile is never overwritten unseen.
+    gl.state.issueFields[11] = {
+      labels: ["status::In Refinement"],
+      assignees: [{ username: "sam", name: "Sam" }],
+      time_stats: { time_estimate: 3600 },
+    };
+    expect((await (await samSets(3)).json()).results[0].error).toBe("Already estimated");
+    expect((await (await samSets(3, 7200)).json()).results[0].error).toBe("Already estimated");
+    expect((await (await samSets(3, 3600)).json()).results).toEqual([
+      { ref: "my-team/core#11", ok: true, error: null },
+    ]);
+    expect(gl.state.estimates.at(-1)).toBe(
+      "/api/v4/projects/my-team%2Fcore/issues/11/time_estimate?duration=24h",
+    );
+    // A lead still doesn't replace one, even saying which.
+    const lead = await as("jordan").send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
+      estimates: [{ ref: "my-team/core#11", days: 1, replaces: 3600 }],
+    });
+    expect((await lead.json()).results[0].error).toBe("Already estimated");
   });
 
   it("suggests and checks sprint goals from the plan, without names unless allowed", async () => {

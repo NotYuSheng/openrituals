@@ -218,9 +218,9 @@ const estimatesRoute = createRoute({
   path: "/api/v1/sessions/refinement/estimates",
   tags: ["rituals"],
   summary:
-    "Set estimates on tickets in refinement (#341), as you: each in days of 8 hours; Maintainers and Owners, with the api scope",
+    "Set estimates on tickets in refinement (#341), as you: each in days of 8 hours; Maintainers and Owners, or (#392) a ticket's own assignee, with the api scope",
   description:
-    "For the suggestions a lead kept (POST /api/v1/assist/estimates suggests them). Each ticket is checked to be in refinement and set on its own; each has its own result.",
+    "POST /api/v1/assist/estimates suggests them. Each ticket is checked to be in refinement and set on its own; each has its own result. A lead sets only tickets without an estimate; an assignee may also replace one on their own ticket, since the estimate is theirs to give.",
   request: {
     query,
     body: { required: true, content: { "application/json": { schema: EstimatesInputSchema } } },
@@ -926,6 +926,7 @@ export function registerSessionRoutes(
       backlogLabel: sortLabelsOf(settings)?.backlog ?? null,
       lead: me.lead,
       canWrite: canWrite(session),
+      me: me.username,
     };
   }
 
@@ -1026,9 +1027,11 @@ export function registerSessionRoutes(
     const q = c.req.valid("query");
     const { estimates } = c.req.valid("json");
     try {
-      const ctx = await asLead(session, q.group, q.milestone, true, "gitlab_change");
+      // Leads, or (#392) each ticket's own assignee: checked per ticket below.
+      const ctx = await asLead(session, q.group, q.milestone, true, "gitlab_change", false);
       if (!ctx || !deps.gitlab) return c.json(unauthenticated, 401);
       const gitlab = deps.gitlab;
+      const myName = ctx.me.username.toLowerCase();
       // What refinement shows, once; backlog issues checked one by one (#339).
       const { refs, sortLabels, readyLabels } = await refineRefs(ctx.d, session, ctx.team, ctx.m, {
         withBacklog: false,
@@ -1052,7 +1055,15 @@ export function registerSessionRoutes(
             results.push({ ref: e.ref, ok: false, error: "Not in refinement" });
             continue;
           }
-          if ((g.time_stats?.time_estimate ?? 0) > 0) {
+          const assignee = (g.assignees ?? []).some((a) => a.username.toLowerCase() === myName);
+          if (!ctx.me.lead && !assignee) {
+            results.push({ ref: e.ref, ok: false, error: "Only its assignee or a lead sets it" });
+            continue;
+          }
+          // Only the assignee replaces one (it's theirs to give), and only the one they saw:
+          // an estimate set meanwhile is never replaced unseen.
+          const now = g.time_stats?.time_estimate ?? 0;
+          if (now > 0 && !(assignee && e.replaces === now)) {
             results.push({ ref: e.ref, ok: false, error: "Already estimated" });
             continue;
           }
