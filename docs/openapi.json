@@ -5735,6 +5735,11 @@
                   "minimum": 0.125,
                   "maximum": 60,
                   "description": "In days of 8 hours, to the quarter hour"
+                },
+                "replaces": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The estimate you're replacing, in seconds, as you saw it (#392): only a ticket's assignee replaces one, and only while GitLab still has that one. Left out: only a ticket without one is set."
                 }
               },
               "required": [

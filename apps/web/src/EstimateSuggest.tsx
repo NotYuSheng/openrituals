@@ -20,7 +20,11 @@ export type Suggestion = {
   sent: string;
   /** Estimates with what each assumes (#392), to pick from. */
   options: { days: number; assumes: string }[];
+  /** The one the model would pick, and why (`reason`), whatever's in the box now. */
+  picked: number;
 };
+
+const daysText = (d: number | string) => `${d} ${Number(d) === 1 ? "day" : "days"}`;
 
 /** What GitLab takes: from an hour (0.125 of a day) to 60 days. Others are marked, not sent. */
 const inRange = (d: string) => Number(d) >= 0.125 && Number(d) <= 60;
@@ -76,6 +80,7 @@ export function useEstimates(q: string, onSet: () => void) {
                 reason: e.reason,
                 sent: batch ? "" : r.sent,
                 options: e.options,
+                picked: e.days,
               },
             ]),
           ),
@@ -117,14 +122,15 @@ export function useEstimates(q: string, onSet: () => void) {
     setSaid((x) => without(x, [ref]));
   };
 
-  const apply = async (ref: string) => {
+  /** `replaces`: the estimate the ticket had when shown, in seconds (0: none). */
+  const apply = async (ref: string, replaces = 0) => {
     const s = suggested[ref];
     if (!s || !inRange(s.days)) return;
     setSetting(ref);
     try {
       const { results } = EstimatesResultSchema.parse(
         await send("POST", `/api/v1/sessions/refinement/estimates?${q}`, {
-          estimates: [{ ref, days: Number(s.days) }],
+          estimates: [{ ref, days: Number(s.days), ...(replaces > 0 && { replaces }) }],
         }),
       );
       if (current.current !== q) return;
@@ -169,17 +175,20 @@ export function SuggestAll({
   e,
   tickets,
   model,
+  canAll,
 }: {
   e: Estimates;
   tickets: readonly RefineTicket[];
   model: string | null;
+  /** Leads ask about every ticket at once; everyone sees what's been said here (#392). */
+  canAll: boolean;
 }) {
   // Not ones already suggested (edited days are kept) or being asked about.
   const open = tickets.filter((t) => !e.suggested[t.ref] && !e.asking.has(t.ref));
   const n = Math.min(open.length, ESTIMATE_MAX);
   return (
     <div className="flex flex-col gap-1">
-      {open.length > 0 && (
+      {canAll && open.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -288,7 +297,7 @@ export function TicketEstimate({
             size="sm"
             className="min-h-11"
             disabled={!ok || e.setting !== null || (mine && !confirmed)}
-            onClick={() => void e.apply(t.ref)}
+            onClick={() => void e.apply(t.ref, t.estimate)}
           >
             {e.setting === t.ref ? "Setting…" : mine ? "Set as my estimate" : "Set in GitLab"}
             <span className="sr-only"> for {t.ref}</span>
@@ -322,9 +331,7 @@ export function TicketEstimate({
                 onChange={() => e.change(t.ref, String(o.days))}
               />
               <span>
-                <span className="font-semibold">
-                  {o.days} {o.days === 1 ? "day" : "days"}
-                </span>{" "}
+                <span className="font-semibold">{daysText(o.days)}</span>{" "}
                 <span className="text-ink-2">if {o.assumes.replace(/^if\s+/i, "")}</span>
               </span>
             </label>
@@ -333,7 +340,8 @@ export function TicketEstimate({
       )}
       {s.reason && (
         <p className="text-ink-2">
-          <span className="font-semibold">Suggested {s.days} days:</span> {s.reason}
+          <span className="font-semibold">The assistant would pick {daysText(s.picked)}:</span>{" "}
+          {s.reason}
         </p>
       )}
       {mine && canSet && (
@@ -346,7 +354,7 @@ export function TicketEstimate({
             onChange={(ev) => setConfirmed(ev.target.checked)}
           />
           <span>
-            I can get {t.ref} done in {s.days || "…"} days of work.
+            I can get {t.ref} done in {s.days ? daysText(s.days) : "…"} of work.
           </span>
         </label>
       )}

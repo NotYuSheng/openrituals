@@ -213,6 +213,10 @@ Suggest two to four actions, most useful first, each one sentence a person can d
 Use only the facts given. NEVER invent tickets, people, numbers or dates; name tickets exactly as written. Give each action a short reason from those facts.
 Answer with JSON only.`;
 
+/** Where a window of three starts so it holds index `i` (or the first three without one). */
+const all3 = (i: number, n: number) =>
+  i < 0 ? 0 : Math.min(Math.max(0, i - 1), Math.max(0, n - 3));
+
 /** Finds retro cards that say the same thing (#372). */
 const GROUPER = `You help a team run a sprint retrospective. Below are its cards, numbered, each with its column (Keep, Change or Try).
 Find cards that say the same thing, or nearly: duplicates, or the same problem or idea in other words. Group only those; cards that are merely about a similar topic stay apart. A card can be grouped with cards in other columns.
@@ -752,12 +756,17 @@ export function registerAssistRoutes(
     const q = c.req.valid("query");
     const { refs } = c.req.valid("json");
     try {
-      const { llm, includeNames, people } = await ready(c, q.group, "planning");
+      const { llm, includeNames, people, me } = await ready(c, q.group, "planning");
       const g = new URLSearchParams({ group: q.group, milestone: q.milestone });
-      // Only refinement's tickets, as the caller reads them (#341).
+      // Only refinement's tickets, as the caller reads them (#341); a lead's any, anyone
+      // else's only their own (#392), as for setting them.
       const r = RefinementSchema.parse(await required(c, `/api/v1/sessions/refinement?${g}`));
       const wanted = new Set(refs);
-      const tickets = r.tickets.filter((t) => wanted.has(t.ref) && t.estimate === 0);
+      const mine = (t: (typeof r.tickets)[number]) =>
+        t.assignees.some((a) => a.username.toLowerCase() === me.username.toLowerCase());
+      const tickets = r.tickets.filter(
+        (t) => wanted.has(t.ref) && t.estimate === 0 && (me.lead || mine(t)),
+      );
       const skipped = refs.filter((ref) => !tickets.some((t) => t.ref === ref));
       if (!tickets.length) {
         throw new AssistFailure(
@@ -833,8 +842,16 @@ export function registerAssistRoutes(
             return Number.isFinite(x) && x > 0 && assumes ? [{ days: half(x), assumes }] : [];
           })
           .filter((o, k, all) => all.findIndex((x) => x.days === o.days) === k)
-          .sort((a, b) => a.days - b.days)
-          .slice(0, 3);
+          .sort((a, b) => a.days - b.days);
+        // At most three, always keeping the one it would pick, with its neighbours.
+        const at = Math.max(
+          0,
+          all3(
+            options.findIndex((o) => o.days === d),
+            options.length,
+          ),
+        );
+        const kept = options.slice(at, at + 3);
         return [
           {
             ref,
@@ -842,7 +859,7 @@ export function registerAssistRoutes(
             reason: String(e?.reason ?? "")
               .trim()
               .slice(0, 300),
-            options,
+            options: kept,
           },
         ];
       });

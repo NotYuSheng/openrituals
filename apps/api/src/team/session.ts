@@ -1060,8 +1060,10 @@ export function registerSessionRoutes(
             results.push({ ref: e.ref, ok: false, error: "Only its assignee or a lead sets it" });
             continue;
           }
-          // A lead never replaces one; the assignee may, since it's theirs to give.
-          if ((g.time_stats?.time_estimate ?? 0) > 0 && !assignee) {
+          // Only the assignee replaces one (it's theirs to give), and only the one they saw:
+          // an estimate set meanwhile is never replaced unseen.
+          const now = g.time_stats?.time_estimate ?? 0;
+          if (now > 0 && !(assignee && e.replaces === now)) {
             results.push({ ref: e.ref, ok: false, error: "Already estimated" });
             continue;
           }

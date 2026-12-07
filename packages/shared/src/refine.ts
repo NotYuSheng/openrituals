@@ -280,6 +280,10 @@ export const EstimatesInputSchema = z
               "In quarter hours (0.03125 days)",
             )
             .meta({ description: "In days of 8 hours, to the quarter hour" }),
+          replaces: z.number().int().min(0).optional().meta({
+            description:
+              "The estimate you're replacing, in seconds, as you saw it (#392): only a ticket's assignee replaces one, and only while GitLab still has that one. Left out: only a ticket without one is set.",
+          }),
         }),
       )
       .min(1)
