@@ -6,7 +6,7 @@ import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { MemoryTokenStore } from "../auth/tokens.js";
 import { GitLabClient } from "../gitlab/client.js";
-import { GitLabOAuth } from "../gitlab/oauth.js";
+import { GitLabError, GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
@@ -346,6 +346,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     // Tickets (by iid) the sprint shows as closed, on 28 Nov.
     closed: [] as number[],
     starts: {} as Record<string, string>,
+    busy: false,
   };
   // Open tickets by assignee across the group (#273): one waiting outside any sprint and quiet
   // for 11 days, one waiting in Sprint 2 and changed 2 days ago, one in progress.
@@ -392,6 +393,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     },
     updateWorkItem: async (_s: Session, id: string, change: unknown) => {
       if (id.endsWith("/2")) throw new Error("GitLab refused it");
+      if (planning.busy) throw new GitLabError("GitLab GraphQL returned 503", 503);
       await planning.onWrite();
       writes.push({ id, change });
     },
@@ -6747,6 +6749,12 @@ describe("sprint session API", () => {
     expect((await unread.json()).message).toContain("couldn't be read");
     planning.starts["my-team/core#2"] = "2026-12-05";
     expect(writes.length).toBe(wrote);
+    // GitLab busy: said as such (502, "answered 503"), so an approved draft is tried again.
+    planning.busy = true;
+    const busy = await edit({ startDate: "2026-12-06" });
+    expect(busy.status).toBe(502);
+    expect((await busy.json()).message).toContain("GitLab answered 503");
+    planning.busy = false;
     expect(gl.state.labelPuts.length).toBe(puts);
 
     // Refused: not a priority label, someone outside the team, nothing to change, a ticket

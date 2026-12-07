@@ -63,6 +63,10 @@ describe("refinement edits (#349)", () => {
     // Already out of order in GitLab, and only the title changes: sent.
     expect(editProblem({ title: "Export CSV" }, wrong)).toBeNull();
     expect(editProblem({ title: "" }, same)).toBe("The title can't be empty.");
+    // A date only partly typed reads as empty: never sent as clearing it.
+    expect(editProblem({ dueDate: null }, same, ["dueDate"])).toBe(
+      "The due date isn't complete: finish it, or clear it.",
+    );
   });
 
   it("never sends a description it only saw part of", () => {

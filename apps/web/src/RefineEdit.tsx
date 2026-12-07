@@ -5,7 +5,7 @@ import {
   type RefineTicket,
   RefineTicketSchema,
 } from "@openrituals/shared";
-import { useState } from "react";
+import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,8 +64,17 @@ export function editBody(t: RefineTicket, d: Draft): Record<string, unknown> {
  * Why the edit can't be sent as is, or null. The dates' order only matters when one of them
  * changes: dates already out of order in GitLab never block an edit of something else.
  */
-export function editProblem(body: Record<string, unknown>, d: Draft): string | null {
+export function editProblem(
+  body: Record<string, unknown>,
+  d: Draft,
+  /** Date fields holding a date only partly typed: the browser reports those as empty. */
+  partial: readonly ("startDate" | "dueDate")[] = [],
+): string | null {
   if (body.title === "") return "The title can't be empty.";
+  // Never read as clearing it (review): finished or cleared on purpose first.
+  if (partial.length) {
+    return `The ${partial[0] === "startDate" ? "start" : "due"} date isn't complete: finish it, or clear it.`;
+  }
   const dated = "startDate" in body || "dueDate" in body;
   if (dated && d.startDate && d.dueDate && d.startDate > d.dueDate) {
     return "The start date is after the due date.";
@@ -98,6 +107,12 @@ export function RefineEditForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof Draft) => (v: string) => setD((x) => ({ ...x, [k]: v }));
+  const [partial, setPartial] = useState<("startDate" | "dueDate")[]>([]);
+  const setDate = (k: "startDate" | "dueDate") => (e: ChangeEvent<HTMLInputElement>) => {
+    set(k)(e.target.value);
+    const bad = e.target.validity.badInput;
+    setPartial((p) => (bad ? [...p.filter((x) => x !== k), k] : p.filter((x) => x !== k)));
+  };
   const people =
     r.people.some((p) => p.username === d.assignee) || !d.assignee
       ? r.people
@@ -111,11 +126,11 @@ export function RefineEditForm({
       onSubmit={(e) => {
         e.preventDefault();
         const body = editBody(base, d);
-        if (!Object.keys(body).length) {
+        if (!Object.keys(body).length && !partial.length) {
           onCancel();
           return;
         }
-        const problem = editProblem(body, d);
+        const problem = editProblem(body, d, partial);
         if (problem) {
           setError(problem);
           return;
@@ -204,7 +219,7 @@ export function RefineEditForm({
                 type="date"
                 value={d.startDate}
                 max={d.dueDate || undefined}
-                onChange={(e) => set("startDate")(e.target.value)}
+                onChange={setDate("startDate")}
               />
             )}
           </Field>
@@ -217,7 +232,7 @@ export function RefineEditForm({
                 type="date"
                 value={d.dueDate}
                 min={d.startDate || undefined}
-                onChange={(e) => set("dueDate")(e.target.value)}
+                onChange={setDate("dueDate")}
               />
             )}
           </Field>

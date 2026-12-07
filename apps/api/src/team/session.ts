@@ -1270,13 +1270,35 @@ export function registerSessionRoutes(
       }
       const written = Object.keys(put).length > 0;
       if (body.startDate !== undefined && dates) {
+        // The widget writes both dates: a due date not being changed is read again just
+        // before, so a teammate's change meanwhile is kept (GitLab has no conditional write;
+        // this narrows the window to the moment between the read and the write).
+        if (body.dueDate === undefined) {
+          const fresh = await readIssue(session, body.ref);
+          if (fresh) dates = { ...dates, dueDate: fresh.due_date ?? null };
+          if (dates.startDate && dates.dueDate && dates.startDate > dates.dueDate) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              written
+                ? "Saved the rest, but the start date is after the due date, which just changed"
+                : "The start date is after the due date",
+            );
+          }
+        }
         try {
           await d.sprints.updateWorkItem(session, `gid://gitlab/WorkItem/${now.id}`, { dates });
         } catch (err) {
-          const why = err instanceof GitLabError ? `: ${err.message}` : "";
+          // GitLab down or busy: said as such, so an approved draft is tried again (review).
+          const busy = err instanceof GitLabError && (err.status >= 500 || err.status === 429);
+          const why = busy
+            ? ` (GitLab answered ${(err as GitLabError).status})`
+            : err instanceof GitLabError
+              ? `: ${err.message}`
+              : "";
           throw new Refusal(
-            400,
-            "invalid_request",
+            busy ? 502 : 400,
+            busy ? "gitlab_unavailable" : "invalid_request",
             written
               ? `Saved the rest, but GitLab didn't take the dates${why}`
               : `GitLab didn't take the dates${why}`,
@@ -1316,8 +1338,11 @@ export function registerSessionRoutes(
                 toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
             ),
           ),
-          // Unread after the write: the dates as written, else unknown.
-          startDate: (await startOf(d, session, body.ref)) ?? dates?.startDate ?? null,
+          startDate: await (async () => {
+            // Unreadable after the write: the date as written. A read that says unset stands.
+            const read = await startOf(d, session, body.ref);
+            return read === undefined ? (dates?.startDate ?? null) : read;
+          })(),
         },
         200,
       );
