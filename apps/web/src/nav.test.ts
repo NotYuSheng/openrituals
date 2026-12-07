@@ -52,7 +52,9 @@ describe("navigation", () => {
   });
 
   it("builds page links that carry only the group", () => {
-    expect(pageHref("availability", "my-org/app")).toBe("/team?group=my-org%2Fapp");
+    expect(pageHref("availability", "my-org/app")).toBe("/rituals/availability?group=my-org%2Fapp");
+    // Its old home still opens it (#415).
+    expect(pageOf("/rituals/availability")).toBe("availability");
     expect(pageHref("roadmap", "")).toBe("/");
     expect(pageHref("planning", "g")).toBe("/rituals/planning?group=g");
     expect(pageHref("planning", "g", { milestone: "gid://gitlab/Milestone/3" })).toBe(

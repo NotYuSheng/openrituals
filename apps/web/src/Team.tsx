@@ -53,7 +53,7 @@ import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
 import { Field } from "./ui.js";
 
 /**
- * Team → Availability (#17, rebuilt on the kit in #78): who is around, day by day; working
+ * Availability, before the session (#415; #17, rebuilt on the kit in #78): who is around, day by day; working
  * patterns; time off with its effect on capacity. As in the Availability draft.
  */
 

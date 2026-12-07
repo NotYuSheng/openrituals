@@ -35,7 +35,7 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { NewSprintButton } from "./NewSprint.js";
-import { useUrlRequest } from "./nav.js";
+import { pageHref, useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 
 /** The milestone to plan: the next one to start, else the one running now. */
@@ -534,6 +534,28 @@ export function PlanView({ group }: { group: string }) {
               Only Maintainers and Owners can change the plan.
             </p>
           )}
+          {/* The last sprint is closed at its Review (#415); only what's left there is said. */}
+          {data.lastSprint &&
+            data.lastSprint.undecided.length + data.lastSprint.pending.length > 0 && (
+              <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">
+                {data.lastSprint.undecided.length + data.lastSprint.pending.length === 1
+                  ? "1 ticket"
+                  : `${data.lastSprint.undecided.length + data.lastSprint.pending.length} tickets`}{" "}
+                in {data.lastSprint.milestone.title}{" "}
+                {data.lastSprint.undecided.length && data.lastSprint.pending.length
+                  ? "still need a decision, or one carried out in GitLab"
+                  : data.lastSprint.undecided.length
+                    ? "still open with no decision"
+                    : "decided but not carried out in GitLab yet"}
+                .{" "}
+                <a
+                  href={pageHref("review", group, { milestone: data.lastSprint.milestone.id })}
+                  className="inline-flex min-h-11 items-center font-semibold text-warn-ink underline"
+                >
+                  Close {data.lastSprint.milestone.title} at its Review
+                </a>
+              </p>
+            )}
           <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold">
             <label htmlFor="plan-goal">Sprint goal</label>
             {/* Wraps and grows with its sentence (#396); Enter saves, Shift+Enter a new line. */}

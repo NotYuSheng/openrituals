@@ -44,7 +44,8 @@ export const PAGE_PATH: Record<Page, string> = {
   planning: "/rituals/planning",
   retro: "/rituals/retro",
   session: "/rituals",
-  availability: "/team",
+  // Before the session (#415); /team, its old home, still opens it.
+  availability: "/rituals/availability",
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
@@ -182,6 +183,7 @@ export function pageOf(pathname: string, search = ""): Page {
   if (path === "/team" && view === "calendar") return "calendar";
   if (path === "/sprint") return "roadmap";
   if (path === "/rituals/session") return "session";
+  if (path === "/team") return "availability";
   const found = (Object.keys(PAGE_PATH) as Page[]).find((p) => PAGE_PATH[p] === path);
   return found ?? "roadmap";
 }
