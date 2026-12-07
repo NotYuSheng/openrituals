@@ -1501,7 +1501,12 @@ describe("calendar API", () => {
         "Refinement meeting: Sprint 2",
         `http://x/rituals/refinement?group=my-team&milestone=${m}`,
       ],
-      ["2026-11-30", "retro", "Retro: Sprint 2", "http://x/rituals/retro?group=my-team"],
+      [
+        "2026-11-30",
+        "retro",
+        "Retro: Sprint 2",
+        `http://x/rituals/retro?group=my-team&milestone=${m}`,
+      ],
       [
         "2026-11-30",
         "session",
@@ -1533,6 +1538,14 @@ describe("calendar API", () => {
     expect((await rituals()).find((r: string[]) => r[1] === "retro")?.[3]).toBe(
       `http://x/rituals/retro?group=my-team&retro=${retro.id}`,
     );
+    // The session is run today (23 Nov) and stopped: it stays on the day it was held, though
+    // the timer is cleared and the scheduled day is later.
+    const session = `/api/v1/sessions?group=my-team&milestone=${m}`;
+    await as("jordan").send("PATCH", session, { current: 0, notes: "Ran it" });
+    await as("jordan").send("PATCH", session, { current: -1 });
+    expect(
+      (await rituals("&today=2026-11-24")).find((r: string[]) => r[1] === "session")?.[0],
+    ).toBe("2026-11-23");
   });
 
   it("lets members add team events, and only their author or a lead change them (#111)", async () => {

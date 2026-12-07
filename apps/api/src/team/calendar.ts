@@ -36,9 +36,9 @@ import {
 } from "./routes.js";
 import type { StoredFeed, StoredTeamEvent } from "./store.js";
 
-/** What a ritual's page opens on: the retro opened for it, or its sprint. */
+/** What a ritual's page opens on: the retro opened for it, or else its sprint. */
 const ritualParams = (r: DatedRitual): Record<string, string> =>
-  r.ritual === "retro" ? (r.retroId ? { retro: r.retroId } : {}) : { milestone: r.milestone.id };
+  r.ritual === "retro" && r.retroId ? { retro: r.retroId } : { milestone: r.milestone.id };
 
 /** Each ritual's page in the app, for links from feeds. */
 const RITUAL_PATH: Record<RitualKind, string> = {

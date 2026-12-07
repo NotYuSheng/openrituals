@@ -89,6 +89,19 @@ export function RetroSection({ group }: { group: string }) {
     }
     done();
   }, [wanted, done, retros]);
+  // Or for a sprint (?milestone=, from the Calendar, #361): its retro if open, else it's the
+  // sprint offered for a new one.
+  const [wantedSprint, sprintDone] = useUrlRequest("milestone", "retro");
+  const [askedSprint, setAskedSprint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wantedSprint || !retros) return;
+    const found = retros.find((r) => r.milestone.id === wantedSprint);
+    if (found) {
+      setOpen(found.id);
+      setPicked(true);
+    } else setAskedSprint(wantedSprint);
+    sprintDone();
+  }, [wantedSprint, sprintDone, retros]);
 
   const load = useCallback(() => {
     fetchParsed(`/api/v1/retros?group=${g}`, (v) => RetroListSchema.parse(v))
@@ -116,7 +129,9 @@ export function RetroSection({ group }: { group: string }) {
 
   // The sprint being closed (#351): as the cadence says, else as other pages choose it.
   const closing =
-    retroSprint ?? (milestones ? (openingSprint(milestones, localToday())?.id ?? null) : null);
+    askedSprint ??
+    retroSprint ??
+    (milestones ? (openingSprint(milestones, localToday())?.id ?? null) : null);
   // The newest retro at once; then, unless the person chose one, the closing sprint's.
   useEffect(() => {
     if (!retros) return;

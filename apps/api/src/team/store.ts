@@ -260,6 +260,8 @@ export interface AvailabilityStore {
   /** Drops a dead endpoint (the push service said it's gone) for everyone. */
   dropEndpoint(endpoint: string): Promise<void>;
   getSession(groupId: number, milestoneId: string): Promise<StoredSession | null>;
+  /** All of a team's sessions, by milestone ID (#361): when each was scheduled and held. */
+  listSessions(groupId: number): Promise<Map<string, StoredSession>>;
   /**
    * Creates or changes a team's session for a milestone; fields left out are kept, and
    * decision changes (null clears one) are merged with the saved decisions under the lock,
@@ -738,6 +740,8 @@ export interface StoredSession {
   stakeholders: boolean;
   /** The slot booked for the session, in minutes; null: the agenda's total (#240). */
   slotMinutes: number | null;
+  /** When an item was first started (#361): the day it was held. Set once, by the store. */
+  firstStartedAt: string | null;
 }
 
 /** Saved send-backs with changes applied (true adds, false removes). */
@@ -780,6 +784,7 @@ const NEW_SESSION: StoredSession = {
   review: EMPTY_REVIEW,
   stakeholders: false,
   slotMinutes: null,
+  firstStartedAt: null,
 };
 
 interface SessionRow {
@@ -799,6 +804,7 @@ interface SessionRow {
   review: Review | null;
   stakeholders: boolean | null;
   slot_minutes: number | null;
+  first_started_at: Date | null;
 }
 
 /** An agenda as stored: ones saved before #235 have no steps. */
@@ -822,11 +828,12 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   review: r.review ?? EMPTY_REVIEW,
   stakeholders: r.stakeholders ?? false,
   slotMinutes: r.slot_minutes ?? null,
+  firstStartedAt: r.first_started_at?.toISOString() ?? null,
 });
 
 const SESSION_COLUMNS = `agenda, current_item, item_started_at, notes, decisions, next_milestone,
   exported_at, planned_refs, scheduled_at, goal_outcome, goal_note, send_back, steps_done, review,
-  stakeholders, slot_minutes`;
+  stakeholders, slot_minutes, first_started_at`;
 
 export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
@@ -1094,6 +1101,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return row ? fromSessionRow(row) : null;
   }
 
+  async listSessions(groupId: number) {
+    const rows = await this.sql<(SessionRow & { milestone_id: string })[]>`
+      select milestone_id, ${this.sql.unsafe(SESSION_COLUMNS)} from sprint_sessions
+      where group_id = ${groupId}`;
+    return new Map(rows.map((r) => [r.milestone_id, fromSessionRow(r)]));
+  }
+
   async saveSession(groupId: number, milestoneId: string, change: SessionChange, by: number) {
     // Read, merge and write in one transaction, so two leads' changes don't undo each other.
     return this.sql.begin(async (tx) => {
@@ -1114,19 +1128,22 @@ export class PgAvailabilityStore implements AvailabilityStore {
         sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
         stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
         review: reviewChange ? applyReview(base.review, reviewChange) : base.review,
+        // Set once, when an item first starts; never by a change.
+        firstStartedAt: base.firstStartedAt ?? rest.itemStartedAt ?? null,
       };
       const [saved] = await q<SessionRow[]>`
         insert into sprint_sessions (group_id, milestone_id, agenda, current_item, item_started_at,
           notes, decisions, next_milestone, exported_at, planned_refs, scheduled_at,
           goal_outcome, goal_note, send_back, steps_done, review, stakeholders, slot_minutes,
-          updated_by)
+          first_started_at, updated_by)
         values (${groupId}, ${milestoneId}, ${q.json(next.agenda as never)}, ${next.current},
           ${next.itemStartedAt}::timestamptz, ${next.notes}, ${q.json(next.decisions as never)},
           ${next.nextMilestone}, ${next.exportedAt}::timestamptz,
           ${next.plannedRefs === null ? null : q.json(next.plannedRefs as never)},
           ${next.scheduledAt}::timestamptz, ${next.goalOutcome}, ${next.goalNote},
           ${q.json(next.sendBack as never)}, ${q.json(next.stepsDone as never)},
-          ${q.json(next.review as never)}, ${next.stakeholders}, ${next.slotMinutes}, ${by})
+          ${q.json(next.review as never)}, ${next.stakeholders}, ${next.slotMinutes},
+          ${next.firstStartedAt}::timestamptz, ${by})
         on conflict (group_id, milestone_id) do update set agenda = excluded.agenda,
           current_item = excluded.current_item, item_started_at = excluded.item_started_at,
           notes = excluded.notes, decisions = excluded.decisions,
@@ -1135,7 +1152,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
           goal_outcome = excluded.goal_outcome, goal_note = excluded.goal_note,
           send_back = excluded.send_back, steps_done = excluded.steps_done,
           review = excluded.review, stakeholders = excluded.stakeholders,
-          slot_minutes = excluded.slot_minutes,
+          slot_minutes = excluded.slot_minutes, first_started_at = excluded.first_started_at,
           updated_by = excluded.updated_by, updated_at = now()
         returning ${q.unsafe(SESSION_COLUMNS)}`;
       return fromSessionRow(saved as SessionRow);
@@ -2289,6 +2306,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const s = this.#sessions.get(`${groupId}\n${milestoneId}`);
     return s ? { ...structuredClone(s), agenda: withSteps(structuredClone(s.agenda)) } : null;
   }
+  async listSessions(groupId: number) {
+    const out = new Map<string, StoredSession>();
+    for (const [key, s] of this.#sessions) {
+      const [g, milestoneId] = key.split("\n");
+      if (Number(g) === groupId && milestoneId) out.set(milestoneId, structuredClone(s));
+    }
+    return out;
+  }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
     const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ifNotStarted, ...rest } =
@@ -2302,6 +2327,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       sendBack: mergeSendBack(rest.sendBack ?? base.sendBack, sendBackChanges),
       stepsDone: mergeSendBack(rest.stepsDone ?? base.stepsDone, stepChanges),
       review: reviewChange ? applyReview(base.review, reviewChange) : (base.review ?? EMPTY_REVIEW),
+      firstStartedAt: base.firstStartedAt ?? rest.itemStartedAt ?? null,
     };
     this.#sessions.set(key, next);
     return structuredClone(next);

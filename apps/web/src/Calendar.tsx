@@ -82,12 +82,10 @@ const asEntry = (e: CalendarEvent): DayEntry => ({
   retro: e.retro ?? null,
 });
 
-/** What a ritual's page opens on: the retro opened for that sprint, or the sprint itself. */
+/** What a ritual's page opens on: the retro opened for that sprint, or else the sprint. */
 const ritualParams = (e: DayEntry): Record<string, string> =>
-  e.ritual === "retro"
-    ? e.retro
-      ? { retro: e.retro }
-      : {}
+  e.ritual === "retro" && e.retro
+    ? { retro: e.retro }
     : e.milestone
       ? { milestone: e.milestone }
       : {};
@@ -264,7 +262,7 @@ export function CalendarView({
       from,
       to,
       spans: "true",
-      today: localToday(),
+      today,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(person && { person }),
     });
@@ -275,7 +273,7 @@ export function CalendarView({
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
-  }, [group, from, to, person, reload, refresh]);
+  }, [group, from, to, person, reload, refresh, today]);
   // Availability for the month (#264); optional: the calendar works without it.
   useEffect(() => {
     let live = true;

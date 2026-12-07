@@ -187,24 +187,19 @@ async function ritualPlan(
   const zone = settings.standup.timeZone ?? (known(opts.askerZone) ? opts.askerZone : "UTC");
   const today = asked ?? zonedNow(zone, opts.now ?? new Date()).date;
   // A session counts as held once it was run: an item started, notes or decisions.
-  // The same sprints for both: recent ones and those ahead (planned early counts only once
-  // its date has passed, see nextRitual), and any whose ritual could fall in from–to.
+  // For the Next line, the same sprints for both: recent ones and those ahead (planned early
+  // counts only once its date has passed, see nextRitual).
   const { from, to } = opts;
   const checked = new Map(
     [
       ...dated.filter((s) => s.dueDate < today).slice(-LOOK_BACK),
       ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
-      ...(from && to
-        ? dated.filter(
-            (s) =>
-              s.dueDate >= addDays(from, -RITUAL_SPILL_DAYS) && (s.startDate ?? s.dueDate) <= to,
-          )
-        : []),
     ].map((s) => [s.id, s]),
   );
   // The team's holidays, so a session on "the next working day" doesn't land on one.
   const { paths, own } = await teamHolidays(availability, team);
-  const holidayFrom = from && from < today ? from : today;
+  // From well before: a held ritual or a meeting can be moved back past a day off into from–to.
+  const holidayFrom = addDays(from && from < today ? from : today, -RITUAL_SPILL_DAYS);
   const ahead = addDays(today, 120);
   const holidayTo =
     to && addDays(to, RITUAL_SPILL_DAYS) > ahead ? addDays(to, RITUAL_SPILL_DAYS) : ahead;
@@ -214,19 +209,25 @@ async function ritualPlan(
     ),
   );
   const workday = (d: string) => weekdayIndex(d) < 5 && !holidays.has(d);
+  // The Calendar (from–to given) goes by every session the team has: one scheduled far from
+  // its sprint, or the last one held long ago, still counts. The Next line keeps to the
+  // sprints around today, as before.
+  const all = Boolean(from && to);
+  const stores = await stored(availability.store.listSessions(team.group.id));
   const dates = new Map<string, string>();
-  // The day each session was run (its first item started), for the Calendar (#361).
+  // The day each session was held (its first item started), for the Calendar (#361).
   const heldOn = new Map<string, string>();
+  const ran = new Set<string>();
   const dayOf = (at: string) => zonedNow(zone, new Date(at)).date;
-  const ran = await Promise.all(
-    [...checked.values()].map(async (s) => {
-      const st = await stored(availability.store.getSession(team.group.id, s.id));
-      if (st?.scheduledAt) dates.set(s.id, dayOf(st.scheduledAt));
-      if (st?.itemStartedAt) heldOn.set(s.id, dayOf(st.itemStartedAt));
-      const held = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
-      return held ? s.id : null;
-    }),
-  );
+  for (const [id, st] of stores) {
+    if (!all && !checked.has(id)) continue;
+    if (st.scheduledAt) dates.set(id, dayOf(st.scheduledAt));
+    if (st.firstStartedAt) heldOn.set(id, dayOf(st.firstStartedAt));
+    // Held, as before: an item running, notes or decisions.
+    if (st.itemStartedAt || st.notes || Object.keys(st.decisions).length) {
+      ran.add(id);
+    }
+  }
   const { cadence } = settings;
   return {
     today,
@@ -235,14 +236,14 @@ async function ritualPlan(
     workday,
     retroIds: new Map(retros.map((r) => [r.milestoneId, r.id])),
     retro: {
-      held: new Set(retros.map((r) => r.milestoneId).filter((id) => checked.has(id))),
+      held: new Set(retros.map((r) => r.milestoneId).filter((id) => all || checked.has(id))),
       every: cadence.retroEvery,
       day: cadence.retroDay,
       // A retro held in the session (the same day) moves with it.
       ...(cadence.retroDay === cadence.sessionDay && { dates }),
     },
     session: {
-      held: new Set(ran.filter((s): s is string => s !== null)),
+      held: ran,
       every: cadence.sessionEvery,
       day: cadence.sessionDay,
       dates,

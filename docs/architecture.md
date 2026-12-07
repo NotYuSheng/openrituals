@@ -200,8 +200,10 @@ Rituals (#361) are `ritual` events, one day each, saying which ritual (`retro`, 
 Today does (every N sprints, on the chosen day, skipping holidays; a session a lead scheduled
 on its day, with a same-day retro moving along). The page sends its `today` and `timeZone`, as
 Today does; a feed goes by the team's time zone. Retros and sessions that were held always
-show, a session on the day it was run; the cadence adds the planned ones from today. Refinement
-meetings show from today on, and only when the team set a day for them: nothing records which
+show, a session on the day it was first started (`first_started_at`, kept when the timer
+stops); the cadence adds the planned ones from today, counting from the last one held however
+long ago, and a session scheduled far from its sprint still shows. Refinement meetings show
+from today on, and only when the team set a day for them: nothing records which
 past ones took place. Rituals are the team's, so they stay when one person is picked, and
 they're in personal feeds too, linked to their page in the app when `PUBLIC_URL` is set. On the
 Calendar page they link to that page, open on their sprint (or on the sprint's retro once it
