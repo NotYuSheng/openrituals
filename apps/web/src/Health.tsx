@@ -740,7 +740,8 @@ function NeedsAttention({ health }: { health: HealthResponse }) {
                           {t.assignees.map((a) => (
                             <li key={a.username} className="flex items-center gap-2">
                               <Avatar name={a.name} url={a.avatarUrl} size={28} />
-                              <span className="flex flex-col leading-tight">
+                              {/* A long name wraps rather than widening the table. */}
+                              <span className="flex min-w-0 flex-col leading-tight break-words [overflow-wrap:anywhere]">
                                 <span className="font-semibold">{a.name}</span>
                                 <span className="text-xs text-muted-foreground">@{a.username}</span>
                               </span>
