@@ -1328,6 +1328,17 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await store.updateIf(r.id, now, { timerTotal: 60 }))?.timerTotal).toBe(60);
     const hidden = await store.open(5, { ...m1, id: "gid://gitlab/Milestone/9" }, 4, true);
     expect(hidden.hideAuthors).toBe(true);
+    // Write first (#374): it opens on Write, and says so.
+    const writeFirst = await store.open(
+      5,
+      { ...m1, id: "gid://gitlab/Milestone/10" },
+      4,
+      false,
+      "decide",
+      "write_first",
+    );
+    expect(writeFirst).toMatchObject({ phase: "write", order: "write_first" });
+    expect(r.order).toBe("last_actions_first");
     expect(await store.updateCard(r.id, b.id, { groupedUnder: a.id })).toBe(true);
     expect(await store.vote(r.id, a.id, 3, 2, 3)).toBe(true);
     expect(await store.vote(r.id, b.id, 3, 2, 3)).toBe(false); // 2 + 2 > 3

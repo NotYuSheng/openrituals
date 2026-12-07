@@ -95,7 +95,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "retro-actions",
     "retro",
     "everyone",
-    "Make sure the actions you agreed to at the last retro are done",
+    "Be ready to say how your actions from the last retro went: the team goes through them together",
     "retro",
   ),
   item(
@@ -251,7 +251,10 @@ export const PrepTickSchema = z
  * team wrote itself is never touched.
  */
 export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
-  "retro-actions": ["Check the actions you took on at the last retro are done"],
+  "retro-actions": [
+    "Check the actions you took on at the last retro are done",
+    "Make sure the actions you agreed to at the last retro are done",
+  ],
   "goal-draft": [
     "Draft the next sprint goal, checked against the product goal; look over capacity",
   ],

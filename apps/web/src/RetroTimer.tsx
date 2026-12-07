@@ -27,7 +27,7 @@ export function RetroTimer({
   now,
   onChange,
 }: {
-  retro: Pick<Retro, "timerEndsAt" | "timerPausedLeft" | "timerTotal" | "voting">;
+  retro: Pick<Retro, "timerEndsAt" | "timerPausedLeft" | "timerTotal" | "voting" | "order">;
   /** The step it timeboxes (#289), for its suggested length. */
   phase: RetroPhase;
   lead: boolean;
@@ -38,7 +38,7 @@ export function RetroTimer({
 }) {
   const id = useId();
   // Starts at the step's suggested length (#289), and follows the step.
-  const suggested = phaseGuide(phase, retro.voting).minutes;
+  const suggested = phaseGuide(phase, retro.voting, retro.order).minutes;
   const [minutes, setMinutes] = useState(suggested ?? 5);
   useEffect(() => {
     if (suggested !== null) setMinutes(suggested);

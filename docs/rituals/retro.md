@@ -22,6 +22,11 @@ edit, add or discard each one.
 
 ## Running it in OpenRituals
 
+A team can **write first** instead (Settings → Retros & sessions → "The retro's first two
+steps", #374): the retro opens on **Write**, so everyone writes their cards on their own before
+the session, and the session starts with **last retro's actions**, together. A lead opens the
+retro early for that (Get ready reminds leads). The other steps are the same either way.
+
 The steps show in order at the top, numbered, with the done ones ticked; under them, the current
 step says what it is, what it's for and what to do (#289). The lead moves the retro on by
 pressing a step. To keep a step from running over, the lead can **timebox** it with a shared
@@ -29,8 +34,9 @@ timer, which starts at that step's suggested length (last actions 5 minutes, wri
 actions 10): start it, then pause, resume, add or take five seconds, change its length (the time
 already used still counts) or stop it. Everyone sees the time left. The steps:
 
-1. **Last retro's actions.** What was agreed last time, with whether each action's GitLab issue
-   is done now. Talk about the ones that aren't.
+1. **Last retro's actions.** What was agreed last time, each as a card with its owner and the
+   card it came from, and whether its GitLab issue is done now. Talk about the ones that aren't;
+   the lead marks each **Done**, **Bring forward** (it joins this retro's actions) or **Drop**.
 2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards show their author
    unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
    during a retro), and others' cards stay hidden until voting, so nobody is

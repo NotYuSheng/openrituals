@@ -547,10 +547,14 @@ change went through.
 ## Retro
 
 Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
-(with their issues' state in GitLab now), write, vote, actions, done. Last retro's actions show
+(with their issues' state in GitLab now), write, vote, actions, done. A team can write first
+instead (#374, Settings → Retros & sessions, `cadence.retroOrder: "write_first"`): cards are
+written on your own before the session, and the session starts by going through last retro's
+actions together; cards stay hidden until the vote or decide step either way. The order is
+fixed when a retro opens (`retro.order`), and a new retro opens on its first step. Last retro's actions show
 as cards (#368): whose each is (avatar and name, or the team), the card and column it came from,
 its due date and issue. A lead marks each Done, Bring forward or Drop
-(`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the first step only); bringing one forward
+(`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the Last actions step only); bringing one forward
 adds it to this retro's actions once (a unique index, so two leads at once can't add it twice),
 with its owner if still in the team, and with its issue if it had one (approved already, so the
 work keeps one issue); otherwise it's proposed. Changing that takes the copy back while it's

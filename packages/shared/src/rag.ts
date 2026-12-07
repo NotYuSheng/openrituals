@@ -512,6 +512,10 @@ const cadenceField = {
       "New retros hide who wrote each card (#279); the lead can still change it during a retro",
   }),
   refinementDay: RefinementDaySchema,
+  retroOrder: z.enum(["last_actions_first", "write_first"]).meta({
+    description:
+      "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)",
+  }),
   retroVoting: z.enum(["dots", "decide"]).meta({
     description:
       "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)",
@@ -525,6 +529,7 @@ export const CadenceSettingsSchema = z
     sessionDay: cadenceField.sessionDay.default("last"),
     retroAnonymous: cadenceField.retroAnonymous.default(false),
     retroVoting: cadenceField.retroVoting.default("dots"),
+    retroOrder: cadenceField.retroOrder.default("last_actions_first"),
     refinementDay: cadenceField.refinementDay.default("none"),
   })
   .meta({ id: "CadenceSettings" });

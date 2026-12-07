@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { phaseGuide, RETRO_PHASES, retroPhases } from "./retro.js";
+
+describe("the retro's step order (#374)", () => {
+  it("goes through last retro's actions first, or writes first", () => {
+    expect(retroPhases()).toEqual(RETRO_PHASES);
+    expect(retroPhases("write_first")).toEqual([
+      "write",
+      "last_actions",
+      "vote",
+      "actions",
+      "done",
+    ]);
+  });
+
+  it("tells the lead the next step in that order", () => {
+    expect(phaseGuide("last_actions").lead).toContain("move to Write");
+    expect(phaseGuide("write", "decide").lead).toContain("move to Decide");
+    expect(phaseGuide("write", "decide", "write_first").lead).toContain("move to Last actions");
+    expect(phaseGuide("write", "decide", "write_first").what).toContain("before the session");
+    expect(phaseGuide("last_actions", "decide", "write_first").lead).toContain("move to Decide");
+    expect(phaseGuide("last_actions", "dots", "write_first").lead).toContain("move to Vote");
+    expect(phaseGuide("done", "decide", "write_first").lead).toContain("before its session");
+    // The other steps read the same either way.
+    expect(phaseGuide("vote", "decide", "write_first")).toEqual(phaseGuide("vote", "decide"));
+  });
+});

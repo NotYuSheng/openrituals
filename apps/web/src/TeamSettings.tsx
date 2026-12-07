@@ -857,6 +857,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     sessionDay: String(c.sessionDay),
     retroAnonymous: c.retroAnonymous,
     retroVoting: c.retroVoting,
+    retroOrder: c.retroOrder,
     refinementDay: String(c.refinementDay),
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
@@ -909,6 +910,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               sessionDay: ritualDay(draft.sessionDay),
               retroAnonymous: draft.retroAnonymous,
               retroVoting: draft.retroVoting,
+              retroOrder: draft.retroOrder,
               refinementDay: refinementDay(draft.refinementDay),
             },
             prep: {
@@ -930,6 +932,37 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         checked={draft.retroAnonymous}
         onChange={(v) => set({ retroAnonymous: v })}
       />
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-sm font-semibold">The retro's first two steps (#374)</legend>
+        {(
+          [
+            [
+              "last_actions_first",
+              "Last retro's actions, then write",
+              "The retro starts with last retro's actions, then everyone writes their cards.",
+            ],
+            [
+              "write_first",
+              "Write first, then last retro's actions",
+              "Everyone writes their cards on their own before the session; the session starts by going through last retro's actions together. New retros only.",
+            ],
+          ] as const
+        ).map(([value, label, hint]) => (
+          <label key={value} className="flex min-h-11 cursor-pointer items-start gap-2 py-1">
+            <input
+              type="radio"
+              name="retro-order"
+              className="mt-1 size-5"
+              checked={draft.retroOrder === value}
+              onChange={() => set({ retroOrder: value })}
+            />
+            <span>
+              <span className="font-medium">{label}</span>
+              <span className="block text-sm text-muted-foreground">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-sm font-semibold">The retro's third step (#345)</legend>
         {(

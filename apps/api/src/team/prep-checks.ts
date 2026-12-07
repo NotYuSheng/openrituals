@@ -194,9 +194,13 @@ export async function prepChecks(
           }
         : { state: "todo", summary: "No cards of yours in the retro yet", items: [] };
     } else {
+      // A team that writes first (#374) needs it open before the session: leads are told.
       out["retro-notes"] = {
         state: "info",
-        summary: "The retro isn't open yet: jot your notes down to add when it is",
+        summary:
+          settings.cadence.retroOrder === "write_first" && me.lead
+            ? "The retro isn't open yet: open it (Rituals → Retro) so everyone can write before the session"
+            : "The retro isn't open yet: jot your notes down to add when it is",
         items: [],
       };
     }
