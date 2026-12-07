@@ -306,6 +306,27 @@ export const RetroCardRefineSchema = z
   .meta({ id: "RetroCardRefine" });
 export type RetroCardRefine = z.infer<typeof RetroCardRefineSchema>;
 
+/**
+ * Groups of retro cards that say the same thing (#372), suggested at the Decide step; the lead
+ * groups each with one press, or not. Each card is in one suggestion at most.
+ */
+export const RetroGroupsSchema = z
+  .object({
+    groups: z.array(
+      z.object({
+        head: z.string().meta({ description: "The card the others go under" }),
+        cards: z
+          .array(z.string())
+          .min(1)
+          .meta({ description: "The cards that go under it: ungrouped, none with cards under it" }),
+        why: z.string().meta({ description: "Why they say the same thing, in one sentence" }),
+      }),
+    ),
+    sent: Sent,
+  })
+  .meta({ id: "RetroGroups" });
+export type RetroGroups = z.infer<typeof RetroGroupsSchema>;
+
 /** Without assistance (#237): a nudge per column, for people new to writing retro notes. */
 export const RETRO_PROMPTS = {
   keep: [

@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   AssistStatusSchema,
   addDays,
+  COLUMN_NAMES,
   EstimateRequestSchema,
   EstimateSuggestionsSchema,
   GOAL_CRITERIA,
@@ -21,6 +22,7 @@ import {
   RefinementSchema,
   RetroCardRefineInputSchema,
   RetroCardRefineSchema,
+  RetroGroupsSchema,
   RetroNotesSchema,
   RetroStateSchema,
   SessionStateSchema,
@@ -170,6 +172,24 @@ const retroCardRoute = createRoute({
   responses: { 200: json(RetroCardRefineSchema, "The clearer card, not added"), ...failures },
 });
 
+const retroGroupsRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/retro/groups",
+  tags: ["rituals"],
+  summary:
+    "Suggest groups of retro cards that say the same thing (#372), at the Decide step: only the cards' texts and columns are sent, never who wrote them; nothing is grouped (LLM, Maintainers and Owners)",
+  request: {
+    query: z.object({ group: groupParam, retro: z.string().min(1).max(100) }),
+  },
+  responses: { 200: json(RetroGroupsSchema, "Suggested groups, not made"), ...failures },
+});
+
+/** Finds retro cards that say the same thing (#372). */
+const GROUPER = `You help a team run a sprint retrospective. Below are its cards, numbered, each with its column (Keep, Change or Try).
+Find cards that say the same thing, or nearly: duplicates, or the same problem or idea in other words. Group only those; cards that are merely about a similar topic stay apart. A card can be grouped with cards in other columns.
+Each card is in one group at most. A group has at least two cards. Leave out cards that go with no other. Give each group one short sentence saying what they have in common.
+Answer with JSON only.`;
+
 /** What each retro column is for, as the model is told it (#277). */
 const RETRO_COLUMN_MEANING = {
   keep: "Keep: something that went well and is worth keeping",
@@ -198,7 +218,7 @@ Answer with JSON only.`;
 
 class AssistFailure extends Error {
   constructor(
-    readonly status: 401 | 403 | 404 | 429 | 502 | 503,
+    readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503,
     readonly code: string,
     message: string,
   ) {
@@ -1007,6 +1027,77 @@ export function registerAssistRoutes(
         );
       }
       return c.json({ text, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(retroGroupsRoute, async (c) => {
+    const { group, retro } = c.req.valid("query");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "retros");
+      const state = RetroStateSchema.safeParse(
+        await required(
+          c,
+          `/api/v1/retros/${encodeURIComponent(retro)}?group=${encodeURIComponent(group)}`,
+        ),
+      );
+      if (!state.success) {
+        throw new AssistFailure(502, "model_failed", "The retro couldn't be read");
+      }
+      const { lead, cards, retro: r } = state.data;
+      if (!lead) {
+        throw new AssistFailure(403, "forbidden", "Only Maintainers and Owners group cards");
+      }
+      if (r.phase !== "vote") {
+        throw new AssistFailure(400, "wrong_phase", "Cards are grouped at the Decide step");
+      }
+      // The cards that can still be grouped: not under another. Numbered, so the model
+      // never sees an ID, and nobody's name: the text only.
+      const open = cards.filter((x) => !x.groupedUnder && !x.hidden);
+      if (open.length < 2) return c.json({ groups: [], sent: "" }, 200);
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const sent = open
+        .map((x, i) => `${i + 1}. [${COLUMN_NAMES[x.column]}] ${names.hide(x.text)}`)
+        .join("\n");
+      const answer = (await ask(
+        llm,
+        GROUPER,
+        `${sent}\n\nReply as JSON: {"groups":[{"cards":[1,4],"why":"one sentence"}]}`,
+        "groups",
+      )) as { groups?: unknown };
+      const groups: { head: string; cards: string[]; why: string }[] = [];
+      const used = new Set<number>();
+      for (const g of Array.isArray(answer.groups) ? answer.groups : []) {
+        const raw = (g as { cards?: unknown }).cards;
+        const why = (g as { why?: unknown }).why;
+        // Only cards that exist, once each across all suggestions.
+        const nums = [
+          ...new Set(
+            (Array.isArray(raw) ? raw : []).filter(
+              (n): n is number => Number.isInteger(n) && n >= 1 && n <= open.length,
+            ),
+          ),
+        ].filter((n) => !used.has(n));
+        const members = nums.map((n) => open[n - 1] as (typeof open)[number]);
+        // One with cards under it already leads; at most one such card in a group.
+        const parents = members.filter((m) => cards.some((x) => x.groupedUnder === m.id));
+        const head = parents[0] ?? members[0];
+        const under = members.filter((m) => m !== head && !parents.includes(m));
+        if (!head || under.length === 0) continue;
+        for (const n of nums) {
+          const m = open[n - 1];
+          if (m === head || under.includes(m as (typeof open)[number])) used.add(n);
+        }
+        groups.push({
+          head: head.id,
+          cards: under.map((m) => m.id),
+          why: typeof why === "string" ? names.show(why.trim()).slice(0, 300) : "",
+        });
+      }
+      return c.json({ groups: groups.slice(0, 20), sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

@@ -17,6 +17,8 @@ import {
   RetroCardRefineSchema,
   type RetroColumn,
   type RetroFact,
+  type RetroGroups,
+  RetroGroupsSchema,
   RetroListSchema,
   type RetroPhase,
   type RetroState,
@@ -377,7 +379,7 @@ function Board({ group, id }: { group: string; id: string }) {
         {s.retro.phase === "last_actions" && <LastActions s={s} act={act} busy={busy} />}
         {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
         {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
-          <Columns s={s} act={act} busy={busy} />
+          <Columns s={s} act={act} busy={busy} group={group} />
         )}
         {(s.retro.phase === "actions" || s.retro.phase === "done") && (
           <Actions s={s} group={group} act={act} busy={busy} />
@@ -877,7 +879,17 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
   );
 }
 
-function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
+function Columns({
+  s,
+  act,
+  busy,
+  group,
+}: {
+  s: RetroState;
+  act: Act;
+  busy: boolean;
+  group: string;
+}) {
   // The team decides each card (#345), or votes with dots.
   const deciding = s.retro.voting === "decide";
   const voting = s.retro.phase === "vote" && !deciding;
@@ -907,11 +919,13 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
           {s.cards.filter((c) => !c.groupedUnder).length} decided.
         </p>
       )}
+      {s.lead && grouping && <GroupSuggestions s={s} group={group} act={act} busy={busy} />}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
         {RETRO_COLUMNS.map((col) => (
           <section
             key={col}
-            className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
+            // min-w-0: a long card or its menu wraps instead of widening the page (#372).
+            className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3"
             aria-labelledby={`vcol-${col}`}
           >
             <ColumnHead id={`vcol-${col}`} col={col} />
@@ -1010,6 +1024,157 @@ function Columns({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
   );
 }
 
+/**
+ * The assistant's suggested groups (#372): cards that say the same thing, checked once when a
+ * lead opens the Decide step. Each is grouped with one press, or dismissed; nothing by itself.
+ */
+function GroupSuggestions({
+  s,
+  group,
+  act,
+  busy,
+}: {
+  s: RetroState;
+  group: string;
+  act: Act;
+  busy: boolean;
+}) {
+  const assist = useAssist(group);
+  const on = Boolean(assist?.available && assist.retros);
+  const [result, setResult] = useState<RetroGroups | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const asked = useRef<string | null>(null);
+  const retroId = s.retro.id;
+  const check = useCallback(async () => {
+    setAsking(true);
+    setError(null);
+    try {
+      const q = new URLSearchParams({ group, retro: retroId });
+      setResult(RetroGroupsSchema.parse(await send("POST", `/api/v1/assist/retro/groups?${q}`)));
+      setDismissed(new Set());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAsking(false);
+    }
+  }, [group, retroId]);
+  // Once per retro, on opening the step.
+  useEffect(() => {
+    if (on && asked.current !== retroId) {
+      asked.current = retroId;
+      void check();
+    }
+  }, [on, retroId, check]);
+  if (!on) return null;
+  const byId = new Map(s.cards.map((c) => [c.id, c]));
+  const hasUnder = (id: string) => s.cards.some((x) => x.groupedUnder === id);
+  // Only what can still be done: grouped since, by hand or here, drops out.
+  const live = (result?.groups ?? [])
+    .filter((g) => !dismissed.has(g.head))
+    .map((g) => ({
+      ...g,
+      cards: g.cards.filter((id) => {
+        const c = byId.get(id);
+        return c && !c.groupedUnder && !hasUnder(id);
+      }),
+    }))
+    .filter((g) => {
+      const head = byId.get(g.head);
+      return head && !head.groupedUnder && g.cards.length > 0;
+    });
+  const groupThese = async (g: (typeof live)[number]) => {
+    for (const id of g.cards) {
+      if (!(await act("PATCH", `/cards/${id}`, { groupedUnder: g.head }))) break;
+    }
+  };
+  const line = (id: string, lead: boolean) => {
+    const c = byId.get(id);
+    if (!c) return null;
+    return (
+      <li key={id} className="flex flex-wrap items-baseline gap-x-2">
+        <span className={cn("text-xs font-semibold", COLUMN_LOOK[c.column].ink)}>
+          {COLUMN_NAMES[c.column]}
+        </span>
+        <span className={cn("min-w-0 flex-1 break-words", lead && "font-semibold")}>
+          {cardPlain(c.text).slice(0, 160)}
+        </span>
+      </li>
+    );
+  };
+  return (
+    <section
+      aria-labelledby="rg-h"
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 id="rg-h" className="flex items-center gap-2 text-[15px] font-bold">
+          <Sparkles className="size-4" aria-hidden="true" />
+          Suggested groups
+        </h4>
+        <Button
+          variant="outline"
+          className="min-h-11"
+          disabled={asking || busy}
+          onClick={() => void check()}
+        >
+          {asking ? "Checking…" : "Check again"}
+        </Button>
+      </div>
+      <p aria-live="polite" className="text-muted-foreground">
+        {asking
+          ? "The assistant is reading the cards for ones that say the same thing…"
+          : error
+            ? ""
+            : result
+              ? live.length
+                ? `${live.length} ${live.length === 1 ? "group" : "groups"} of cards that say the same thing. Group them, or dismiss what doesn't fit; nothing is grouped until you press.`
+                : "No cards left that say the same thing."
+              : ""}
+      </p>
+      {error && (
+        <p role="alert" className="text-warn-ink">
+          {error}
+        </p>
+      )}
+      {live.length > 0 && (
+        <ul className="grid gap-2">
+          {live.map((g) => (
+            <li key={g.head} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              {g.why && <p className="font-medium">{g.why}</p>}
+              <ul className="flex flex-col gap-1">
+                {line(g.head, true)}
+                {g.cards.map((id) => line(id, false))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={() => void groupThese(g)}
+                  aria-label={`Group these ${g.cards.length + 1} cards: ${g.why || cardPlain(byId.get(g.head)?.text ?? "")}`}
+                >
+                  Group these
+                </Button>
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={() => setDismissed((d) => new Set(d).add(g.head))}
+                  aria-label={`Dismiss: ${g.why || cardPlain(byId.get(g.head)?.text ?? "")}`}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {result?.sent && <SentToModel sent={result.sent} model={assist?.model ?? null} />}
+    </section>
+  );
+}
+
 function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard[]; act: Act }) {
   const id = useId();
   if (!options.length) return null;
@@ -1021,6 +1186,8 @@ function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard
       <select
         id={id}
         value=""
+        // As wide as the card at most: its options are card texts (#372, a phone overflowed).
+        className="w-full max-w-full min-w-0 sm:w-auto"
         onChange={(e) =>
           e.target.value && act("PATCH", `/cards/${card.id}`, { groupedUnder: e.target.value })
         }
