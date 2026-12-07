@@ -1295,7 +1295,8 @@ function CardWriter({
 }) {
   const ctx = useCardContext();
   return (
-    <div className={cn("min-w-0 flex-1", className)}>
+    // The box fills the card (#363): inside the tabs it isn't a flex item of the form any more.
+    <div className={cn("min-w-0 flex-1 [&_textarea]:w-full", className)}>
       <WritePreview
         value={cardMarkdown(value)}
         label={label}
