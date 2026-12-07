@@ -41,6 +41,7 @@ import {
   patternSummary,
   previewImpact,
   type Row,
+  shownPatternDay,
   sprintOn,
   startOfWeek,
 } from "./availabilityLayout.js";
@@ -186,6 +187,10 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
   const sprint = mode === "sprint" ? (sprints?.[sprintAt] ?? null) : null;
   const from = sprint ? sprint.startDate : weekFrom;
   const to = sprint ? sprint.dueDate : addDays(weekFrom, WEEKS * 7 - 1);
+  // The day whose working pattern is shown, and where a change starts by default: today while
+  // it's in the days shown, else the first of them. Another sprint shows its own pattern, and a
+  // change made while looking at it starts with it (#421).
+  const shownDay = shownPatternDay(today, from, to);
   const ready = sprints !== null;
   const [data, setData] = useState<Load<AvailabilityResponse>>({ kind: "idle" });
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -369,7 +374,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             {/* Working patterns first: they're this page's job (#264). */}
             <Patterns
               data={d}
-              today={today}
+              today={shownDay}
               onEdit={(person) => setEditing({ kind: "pattern", person })}
             />
             <h3 className="-mb-2 text-base font-bold">Who's in</h3>
@@ -379,6 +384,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             <AvailabilityGrid
               data={d}
               today={today}
+              shownDay={shownDay}
               onCell={(_row, cell) => openPage("calendar", group, { day: cell.date })}
             />
             <Legend types={d.types} />
@@ -417,7 +423,9 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
         <PatternDialog
           group={group}
           person={editing.person}
-          today={today}
+          // A later sprint's first day when one is shown; never a past day, which would rewrite
+          // past sprints and replace changes after it (#421 review).
+          today={shownDay > today ? shownDay : today}
           onClose={(changed) => {
             setEditing(null);
             if (changed) load();
@@ -431,10 +439,13 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
 function AvailabilityGrid({
   data,
   today,
+  shownDay = today,
   onCell,
 }: {
   data: AvailabilityResponse;
   today: string;
+  /** Whose pattern each row sums up: the sprint shown's (#421). */
+  shownDay?: string;
   onCell: (row: Row, cell: Cell) => void;
 }) {
   const grid = buildGrid(data, today);
@@ -505,14 +516,23 @@ function AvailabilityGrid({
                   )}
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {patternSummary(patternNow(row.person, today).days)}
-                  {(() => {
-                    // A change ahead (#315), as the patterns table shows it.
-                    const next = patternNow(row.person, today).next;
-                    return next?.from
-                      ? ` · from ${rangeText(next.from, next.from)}: ${patternSummary(next.days)}`
-                      : null;
-                  })()}
+                  {patternSummary(patternNow(row.person, shownDay).days)}
+                  {
+                    // Changes ahead (#315): each one inside the days shown, as their totals
+                    // count them (#421 review), else the next one after.
+                    (() => {
+                      const ahead = (row.person.changes ?? []).filter(
+                        (c) => c.from !== null && c.from > shownDay,
+                      );
+                      const inside = ahead.filter((c) => (c.from ?? "") <= data.to);
+                      return (inside.length ? inside : ahead.slice(0, 1))
+                        .map(
+                          (c) =>
+                            ` · from ${rangeText(c.from ?? "", c.from ?? "")}: ${patternSummary(c.days)}`,
+                        )
+                        .join("");
+                    })()
+                  }
                 </span>
               </th>
               {cols.map(({ i }) => {
@@ -636,7 +656,8 @@ function Patterns({
           Working patterns
         </h3>
         <span className="text-muted-foreground">
-          The usual week. Time off is added in the Calendar, on top of it.
+          The usual week{today !== localToday() ? `, as of ${rangeText(today, today)}` : ""}. Time
+          off is added in the Calendar, on top of it.
         </span>
       </div>
       <div className="relative overflow-x-auto">
@@ -661,7 +682,7 @@ function Patterns({
           </thead>
           <tbody>
             {rows.map((r) => {
-              // Today's, with any change set ahead (#315).
+              // The shown sprint's (#421; today's in the current one), with any change ahead (#315).
               const now = patternNow(r.person, today);
               return (
                 <tr key={r.person.gitlabUserId} className="border-t border-line-soft">
@@ -1232,7 +1253,12 @@ function PatternDialog({
                   <span className="text-sm text-muted-foreground">
                     {missingDate
                       ? "Choose the first day it applies."
-                      : "Earlier days, and past sprints, keep the pattern they had."}
+                      : from < localToday()
+                        ? "Days from this date change, past ones too; earlier days keep the pattern they had."
+                        : "Earlier days, and past sprints, keep the pattern they had."}
+                    {!missingDate &&
+                      person.changes?.some((c) => c.from !== null && c.from > from) &&
+                      " A change already set after this date is replaced."}
                   </span>
                 </div>
                 <Label
