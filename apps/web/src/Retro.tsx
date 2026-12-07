@@ -1461,7 +1461,7 @@ function Actions({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             className="min-h-11"
-            disabled={busy || (issues && !s.canWrite)}
+            disabled={busy || (issues && proposed.length > 0 && !s.canWrite)}
             onClick={() => {
               const n = proposed.length;
               if (
@@ -1780,7 +1780,9 @@ export function actionFrom(text: string): string {
   const now = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?Now what(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/im.exec(text);
   const said =
     cardPlain(now?.[1] ?? "") || cardPlain(cardTitle(text).title ?? "") || cardPlain(text);
-  return Array.from(said).slice(0, 250).join("");
+  // By UTF-16 units, as the API counts, never splitting a character in two.
+  const cut = said.slice(0, 250);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
 /** A card's face, and (#398) its words refined in place at Decide by a lead or its author. */

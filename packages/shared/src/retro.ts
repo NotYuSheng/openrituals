@@ -276,7 +276,10 @@ export const NewCardSchema = z
 
 export const CardChangeSchema = z
   .object({
-    text: z.string().trim().min(1).max(500).optional().meta({ description: "Your own cards only" }),
+    text: z.string().trim().min(1).max(500).optional().meta({
+      description:
+        "Your own cards while writing; at Decide, deciding together (#398), a lead may refine any",
+    }),
     groupedUnder: z.string().nullable().optional().meta({ description: "Leads only" }),
     decision: z.enum(["agree", "disagree"]).nullable().optional().meta({
       description:

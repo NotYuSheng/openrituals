@@ -6119,7 +6119,11 @@ describe("retro API", () => {
       text: "What: Reviews waited\nSo what: the parser slipped\nNow what: Pair on reviews",
     });
     const cardId = (await get(as, "jordan", retro.id)).cards[0]?.id as string;
+    // Not committed mid-writing.
+    expect((await as("jordan").send("POST", `${base}/commit?${G}`, {})).status).toBe(400);
     await phase(as, retro.id, "vote");
+    // No Actions step when deciding together.
+    expect((await phase(as, retro.id, "actions")).status).toBe(400);
     // Refined at Decide: a lead (or its author), not anyone else.
     const refine = (who: Who, text: string) =>
       as(who).send("PATCH", `${base}/cards/${cardId}?${G}`, { text });
@@ -6139,6 +6143,8 @@ describe("retro API", () => {
         })
       ).status,
     ).toBe(200);
+    // Not done past its actions: they'd never come back.
+    expect((await phase(as, retro.id, "done")).status).toBe(400);
     // Committing is a lead's; issues are off by default, so it's kept in OpenRituals alone.
     expect((await as("sam").send("POST", `${base}/commit?${G}`, {})).status).toBe(403);
     const done = await as("jordan").send("POST", `${base}/commit?${G}`, {});

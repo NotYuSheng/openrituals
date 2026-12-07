@@ -7830,7 +7830,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "Your own cards only"
+            "description": "Your own cards while writing; at Decide, deciding together (#398), a lead may refine any"
           },
           "groupedUnder": {
             "type": [

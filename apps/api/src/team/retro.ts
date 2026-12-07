@@ -20,6 +20,7 @@ import {
   type RetroTimer,
   ReviewActionSchema,
   readTeamSettings,
+  retroPhases,
   STATUS_NAMES,
   sprintFactDetails,
   sprintHealth,
@@ -619,6 +620,24 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        // Only this retro's own steps (#398): deciding together has no Actions step.
+        if (body.phase && !retroPhases(r.order, r.voting).includes(body.phase)) {
+          throw new Refusal(400, "wrong_phase", `This retro has no ${body.phase} step`);
+        }
+        // Done only once its actions are committed (#398), or dropped: otherwise they'd never
+        // come back at the next retro.
+        if (body.phase === "done" && body.phase !== r.phase) {
+          const open = (await stored(d.retros.actions(r.id))).filter(
+            (a) => a.status !== "approved",
+          );
+          if (open.length) {
+            throw new Refusal(
+              400,
+              "wrong_phase",
+              `Commit to the ${open.length === 1 ? "action" : `${open.length} actions`} first, or drop ${open.length === 1 ? "it" : "them"}`,
+            );
+          }
+        }
         // The timer after this change (#281). A new phase stops it, unless the same change
         // starts a fresh one; a pause or nudge with it doesn't keep the old one going.
         const phaseMoves = Boolean(body.phase && body.phase !== r.phase);
@@ -945,18 +964,27 @@ export function registerRetroRoutes(
     const { id } = c.req.valid("param");
     const { group } = c.req.valid("query");
     const { project } = c.req.valid("json");
+    // What couldn't be kept: said after the change is saved and published, so every board
+    // shows the ones that were (#398).
+    let failed: string[] = [];
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        // At Decide when deciding together, or at Actions with dot votes: not mid-writing.
+        if (!(r.phase === "actions" || (r.phase === "vote" && r.voting === "decide"))) {
+          throw new Refusal(400, "wrong_phase", "Actions are committed at Decide or Actions");
+        }
         const { settings } = readTeamSettings(
           await stored(d.availability.store.getSettings(team.group.id)),
         );
-        const issues = settings.cadence.retroActionIssues;
-        const where = issues ? await mayFile(session, team, project) : null;
         const proposed = (await stored(d.retros.actions(r.id))).filter(
           (a) => a.status === "proposed",
         );
-        const failed: string[] = [];
+        // Only when there's something to file: finishing with none needs no GitLab.
+        const where =
+          settings.cadence.retroActionIssues && proposed.length
+            ? await mayFile(session, team, project)
+            : null;
         for (const p of proposed) {
           // Claimed first, so a double press or a second lead never keeps one twice.
           if (!(await stored(d.retros.claimAction(r.id, p.id)))) continue;
@@ -969,13 +997,12 @@ export function registerRetroRoutes(
             failed.push(`"${a.text}" (${(err as Error).message})`);
           }
         }
-        if (failed.length) {
-          // The rest are kept; the retro stays where it is to try these again.
-          throw new Refusal(
-            400,
-            "gitlab_refused",
-            `Couldn't file ${failed.join(", ")}; the others are kept. Try again.`,
-          );
+        // Done only when every action is kept: one another lead is still approving (or that
+        // failed) stays to try again.
+        const left = (await stored(d.retros.actions(r.id))).filter((a) => a.status !== "approved");
+        if (failed.length || left.length) {
+          if (!failed.length) failed = ["one being approved meanwhile"];
+          return;
         }
         await stored(
           d.retros.update(r.id, {
@@ -986,7 +1013,17 @@ export function registerRetroRoutes(
           }),
         );
       });
-      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+      if (!s) return c.json(unauthenticated, 401);
+      if (failed.length) {
+        return c.json(
+          {
+            error: "gitlab_refused",
+            message: `Couldn't keep ${failed.join(", ")}; the others are kept. Try again.`,
+          },
+          400,
+        );
+      }
+      return c.json(s, 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
