@@ -186,14 +186,23 @@ ticket, and a plain-text summary to copy into a standup thread.
 
 ## Calendar
 
-`GET /api/v1/calendar` lists sprint dates, team events, open tickets' starts and due dates,
-time off and holidays for up to 62 days. With `?spans=true` (the Calendar page), an open ticket
+`GET /api/v1/calendar` lists sprint dates, rituals, team events, open tickets' starts and due
+dates, time off and holidays for up to 62 days. With `?spans=true` (the Calendar page), an open ticket
 with both dates is one `ticket` event from start to due; feeds keep separate starts and dues.
 The page draws each week as a grid with events as bars across their days (#136), packed into
 rows so none overlap (sprints first, then longer ones), wrapping across weeks with a "goes on"
 mark; three rows show, and "+N more" opens the day. Sprints, tickets, time off, events and
 holidays can each be hidden (remembered in this browser). Phones get an agenda: each item once,
 with its dates.
+
+Rituals (#361) are `ritual` events, one day each, saying which ritual (`retro`, `session` or
+`refinement`) and which sprint: they follow the team's cadence settings as the Next line on
+Today does (every N sprints, on the chosen day, skipping holidays; a session a lead scheduled
+on its day, with a same-day retro moving along). Before today, only retros and sessions that
+were held show (a retro opened, a session run); from today, the planned ones. Refinement
+meetings show only when the team set a day for them. They're the team's, so they stay when one
+person is picked, and they're in personal feeds too, linked to their page in the app when
+`PUBLIC_URL` is set. On the Calendar page they link to that page and can be hidden as Rituals.
 
 Team events (#111) are a team's own dates: a release, a demo, an offsite. They're stored per
 team by GitLab group ID (`/api/v1/calendar/events`), up to 31 days long. Any member adds one;

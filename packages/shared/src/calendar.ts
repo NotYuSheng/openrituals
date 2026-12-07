@@ -11,13 +11,14 @@ import {
 import type { Sprint } from "./sprints.js";
 
 /**
- * Calendar (#22): sprint dates, ticket starts and due dates, time off and holidays as one
- * list of events, for the month grid and for .ics feeds. Feeds leave out time-off notes,
- * since a feed address is easily shared.
+ * Calendar (#22): sprint dates, rituals (#361), ticket starts and due dates, time off and
+ * holidays as one list of events, for the month grid and for .ics feeds. Feeds leave out
+ * time-off notes, since a feed address is easily shared.
  */
 
 export const CALENDAR_KINDS = [
   "sprint",
+  "ritual",
   "event",
   "ticket",
   "start",
@@ -27,6 +28,17 @@ export const CALENDAR_KINDS = [
 ] as const;
 export const CalendarKindSchema = z.enum(CALENDAR_KINDS).meta({ id: "CalendarEventKind" });
 export type CalendarKind = z.infer<typeof CalendarKindSchema>;
+
+export const RITUAL_KINDS = ["retro", "session", "refinement"] as const;
+export const RitualKindSchema = z.enum(RITUAL_KINDS).meta({ id: "RitualKind" });
+export type RitualKind = z.infer<typeof RitualKindSchema>;
+
+/** How a ritual reads on the Calendar and in feeds. */
+export const RITUAL_NAME: Record<RitualKind, string> = {
+  retro: "Retro",
+  session: "Sprint session",
+  refinement: "Refinement meeting",
+};
 
 /** Longest range one calendar request covers, in days. */
 export const MAX_CALENDAR_DAYS = 62;
@@ -41,7 +53,7 @@ export const CalendarEventSchema = z
     person: z
       .object({ username: z.string(), name: z.string() })
       .nullable()
-      .meta({ description: "Whose time off or ticket; null for sprints and holidays" }),
+      .meta({ description: "Whose time off or ticket; null for sprints, rituals and holidays" }),
     ref: z
       .string()
       .nullable()
@@ -53,6 +65,9 @@ export const CalendarEventSchema = z
     }),
     portion: PortionSchema.nullable().optional().meta({
       description: "For time off: full day, morning (am) or afternoon (pm); null otherwise",
+    }),
+    ritual: RitualKindSchema.nullable().optional().meta({
+      description: "For a ritual (#361): which one; null otherwise",
     }),
   })
   .meta({ id: "CalendarEvent" });
@@ -166,6 +181,16 @@ export interface CalendarInput {
    * bar; otherwise (calendar feeds) a "start" and a "due" event.
    */
   ticketSpans?: boolean;
+  /**
+   * The team's retros, sprint sessions and refinement meetings (#361), each on its day, for the
+   * sprint it belongs to; with a link to its page when there is one.
+   */
+  rituals?: readonly {
+    ritual: RitualKind;
+    milestone: { id: string; title: string };
+    date: string;
+    url?: string | null;
+  }[];
 }
 
 const overlaps = (start: string, end: string, from: string, to: string) =>
@@ -278,6 +303,22 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       ref: null,
       url: null,
       timeOffType: null,
+    });
+  }
+
+  for (const r of input.rituals ?? []) {
+    if (r.date < from || r.date > to) continue;
+    events.push({
+      id: `${r.ritual}:${r.milestone.id}`,
+      kind: "ritual",
+      start: r.date,
+      end: r.date,
+      title: `${RITUAL_NAME[r.ritual]}: ${r.milestone.title}`,
+      person: null,
+      ref: null,
+      url: r.url ?? null,
+      timeOffType: null,
+      ritual: r.ritual,
     });
   }
 

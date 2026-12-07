@@ -10,6 +10,7 @@ import {
   ErrorSchema,
   MAX_CALENDAR_DAYS,
   type Milestone,
+  type RitualKind,
   type Sprint,
   type TeamEvent,
   TeamEventInputSchema,
@@ -20,8 +21,10 @@ import type { AuthVariables } from "../auth/routes.js";
 import type { Session, SessionStore } from "../auth/sessions.js";
 import { browserOnly, json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
+import { ritualsBetween } from "./cadence.js";
 import type { Member, Team } from "./directory.js";
 import { toIcs } from "./ics-writer.js";
+import type { RetroStore } from "./retro-store.js";
 import {
   type AvailabilityDeps,
   errors,
@@ -33,9 +36,18 @@ import {
 } from "./routes.js";
 import type { StoredFeed, StoredTeamEvent } from "./store.js";
 
+/** Each ritual's page in the app, for links from feeds. */
+const RITUAL_PATH: Record<RitualKind, string> = {
+  retro: "/rituals/retro",
+  session: "/rituals",
+  refinement: "/rituals/refinement",
+};
+
 export interface CalendarDeps {
   availability: AvailabilityDeps | null;
   sprints: SprintService | null;
+  /** For which sprints had a retro (#361); without it, only planned retros show. */
+  retros: RetroStore | null;
   sessions: SessionStore | null;
   /** Origin people open, for feed addresses. */
   publicUrl: string | null;
@@ -55,7 +67,7 @@ const calendarRoute = createRoute({
   path: "/api/v1/calendar",
   tags: ["team"],
   summary:
-    "Sprint dates, team events, ticket starts and due dates, time off and holidays in a date range",
+    "Sprint dates, rituals, team events, ticket starts and due dates, time off and holidays in a date range",
   request: {
     query: z.object({
       group: groupParam,
@@ -235,7 +247,12 @@ export function nearestSprints<M extends Pick<Milestone, "startDate" | "dueDate"
 
 /** Events for the team in from–to, read as `session`. */
 async function loadEvents(
-  deps: { availability: AvailabilityDeps; sprints: SprintService },
+  deps: {
+    availability: AvailabilityDeps;
+    sprints: SprintService;
+    retros: RetroStore | null;
+    publicUrl: string | null;
+  },
   session: Session,
   team: Team,
   q: {
@@ -246,6 +263,8 @@ async function loadEvents(
     focus: string;
     maxSprints: number;
     ticketSpans?: boolean;
+    /** Today, for which rituals were held and which are planned. */
+    today: string;
   },
 ) {
   const { availability, sprints } = deps;
@@ -257,14 +276,19 @@ async function loadEvents(
   const scope = await scopeOf(availability, team);
   const ids = team.members.map((m) => m.gitlabUserId);
   const { paths, own } = await teamHolidays(availability, team);
-  const [timeOff, holidays, types, teamEvents] = await stored(
-    Promise.all([
-      availability.store.timeOff(scope, ids, q.from, q.to),
-      availability.store.holidays(paths, own, q.from, q.to),
-      availability.store.timeOffTypes(scope),
-      availability.store.teamEvents(team.group.id, q.from, q.to),
-    ]),
-  );
+  const [[timeOff, holidays, types, teamEvents], rituals] = await Promise.all([
+    stored(
+      Promise.all([
+        availability.store.timeOff(scope, ids, q.from, q.to),
+        availability.store.holidays(paths, own, q.from, q.to),
+        availability.store.timeOffTypes(scope),
+        availability.store.teamEvents(team.group.id, q.from, q.to),
+      ]),
+    ),
+    ritualsBetween(deps, session, team, { today: q.today, from: q.from, to: q.to }),
+  ]);
+  const link = (r: RitualKind) =>
+    deps.publicUrl ? `${deps.publicUrl}${RITUAL_PATH[r]}?${new URLSearchParams({ group })}` : null;
   const events = buildCalendar({
     sprints: sprintList,
     people: team.members,
@@ -276,6 +300,7 @@ async function loadEvents(
     to: q.to,
     username: q.username,
     ticketSpans: q.ticketSpans ?? false,
+    rituals: rituals.map((r) => ({ ...r, url: link(r.ritual) })),
   });
   return { events, teamEvents };
 }
@@ -309,7 +334,7 @@ export function registerCalendarRoutes(
 ) {
   app.openapi(calendarRoute, async (c) => {
     const session = c.get("session");
-    const { availability, sprints } = deps;
+    const { availability, sprints, retros, publicUrl } = deps;
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
     const { group, from, to, person, spans } = c.req.valid("query");
     if (to < from || daysBetween(from, to) >= MAX_CALENDAR_DAYS) {
@@ -323,14 +348,20 @@ export function registerCalendarRoutes(
     }
     try {
       const { team, me } = await availability.directory.team(session, group);
-      const { events, teamEvents } = await loadEvents({ availability, sprints }, session, team, {
-        from,
-        to,
-        username: person ?? null,
-        focus: from,
-        maxSprints: MAX_SPRINTS,
-        ticketSpans: spans,
-      });
+      const { events, teamEvents } = await loadEvents(
+        { availability, sprints, retros, publicUrl },
+        session,
+        team,
+        {
+          from,
+          to,
+          username: person ?? null,
+          focus: from,
+          maxSprints: MAX_SPRINTS,
+          ticketSpans: spans,
+          today: clock().toISOString().slice(0, 10),
+        },
+      );
       return c.json(
         {
           group,
@@ -482,7 +513,7 @@ export function registerCalendarRoutes(
   });
 
   app.openapi(feedRoute, async (c) => {
-    const { availability, sprints, sessions } = deps;
+    const { availability, sprints, sessions, retros, publicUrl } = deps;
     const gone = (message: string) => c.json({ error: "feed_unavailable", message }, 410);
     if (!availability || !sprints || !sessions) return gone("Calendar feeds aren't set up here");
     const token = c.req.valid("param").file.replace(/\.ics$/, "");
@@ -497,13 +528,19 @@ export function registerCalendarRoutes(
         fresh: true,
       });
       const today = now.toISOString().slice(0, 10);
-      const { events } = await loadEvents({ availability, sprints }, session, team, {
-        from: addDays(today, -FEED_BACK_DAYS),
-        to: addDays(today, FEED_AHEAD_DAYS),
-        username: feed.kind === "me" ? me.username : null,
-        focus: today,
-        maxSprints: MAX_FEED_SPRINTS,
-      });
+      const { events } = await loadEvents(
+        { availability, sprints, retros, publicUrl },
+        session,
+        team,
+        {
+          from: addDays(today, -FEED_BACK_DAYS),
+          to: addDays(today, FEED_AHEAD_DAYS),
+          username: feed.kind === "me" ? me.username : null,
+          focus: today,
+          maxSprints: MAX_FEED_SPRINTS,
+          today,
+        },
+      );
       const name =
         feed.kind === "me" ? `${me.name} · ${team.group.name}` : `${team.group.name} (team)`;
       return c.body(toIcs(events, `OpenRituals: ${name}`, now), 200, {

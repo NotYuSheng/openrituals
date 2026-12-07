@@ -7,6 +7,7 @@ import {
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
   patternsOf,
+  type RitualKind,
   type TeamEvent,
   type TeamMember,
   type TimeOff,
@@ -51,7 +52,7 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
-import { useUrlRequest } from "./nav.js";
+import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { TimeOffDialog } from "./Team.js";
 import { TeamEventDialog } from "./TeamEvents.js";
@@ -76,7 +77,15 @@ const asEntry = (e: CalendarEvent): DayEntry => ({
   person: e.person,
   ref: e.ref,
   timeOffType: e.timeOffType ?? null,
+  ritual: e.ritual ?? null,
 });
+
+/** Each ritual's page in the app (#361). */
+const RITUAL_PAGE: Record<RitualKind, Page> = {
+  retro: "retro",
+  session: "session",
+  refinement: "refine",
+};
 // Theme colours (#353): lighter in the dark theme, so each still stands out.
 const PEOPLE_COLOURS = [1, 2, 3, 4, 5, 6].map((n) => `var(--person-${n})`);
 
@@ -91,6 +100,8 @@ const STYLE = {
   holiday: "border border-amber-line bg-amber-soft text-amber-ink",
   event: "border border-teal-line bg-teal-soft font-medium text-teal-ink",
   sprint: "bg-foreground font-semibold text-background",
+  // Outlined in the text colour: apart from the filled sprint bar by more than colour.
+  ritual: "border border-foreground bg-card font-semibold text-foreground",
 } as const;
 
 /** "core#46" from "my-team/core#46". */
@@ -349,10 +360,25 @@ export function CalendarView({
     );
   };
 
-  /** An entry's element: a button (team events), a link (to GitLab), or plain. */
+  /**
+   * An entry's element: a button (team events, time off, holidays), a link to the ritual's page
+   * (rituals), a link to GitLab, or plain.
+   */
   const body = (e: DayEntry, cls: string, look: CSSProperties | undefined, text: ReactNode) => (
     <>
-      {e.kind === "event" ? (
+      {e.ritual ? (
+        <a
+          href={pageHref(RITUAL_PAGE[e.ritual], group)}
+          className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
+          onClick={(ev) => {
+            if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+            ev.preventDefault();
+            if (e.ritual) openPage(RITUAL_PAGE[e.ritual], group);
+          }}
+        >
+          {text}
+        </a>
+      ) : e.kind === "event" ? (
         <button
           type="button"
           data-event-id={e.id}
@@ -855,6 +881,11 @@ export function CalendarView({
             <Legend style="event" sample="event" text="Team event" />
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
+            <Legend
+              style="ritual"
+              sample="Retro"
+              text="Retro, sprint session or refinement meeting"
+            />
           </div>
         </>
       )}

@@ -339,6 +339,7 @@ export function createApp(deps: AppDeps) {
     app,
     {
       ...teamDeps,
+      retros: deps.retros?.store ?? null,
       sessions: deps.auth?.sessions ?? null,
       publicUrl: deps.auth?.publicUrl ?? null,
     },

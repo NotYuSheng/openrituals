@@ -6,6 +6,9 @@ import {
   NextRitualsSchema,
   nextRefinement,
   nextRitual,
+  type RitualKind,
+  refinementSchedule,
+  ritualSchedule,
   weekdayIndex,
   zonedNow,
 } from "@openrituals/shared";
@@ -81,13 +84,70 @@ export function registerCadenceRoutes(
  * prep checklist (#204) is for.
  */
 export async function nextRituals(
-  deps: { availability: AvailabilityDeps; sprints: SprintService; retros: RetroStore | null },
+  deps: RitualDeps,
   session: Session,
   team: Team,
   today: string,
   /** The asker's time zone, for a team that hasn't set one (#242). */
   askerZone?: string,
 ): Promise<NextRituals> {
+  const p = await ritualPlan(deps, session, team, today, { askerZone });
+  const { cadence } = p;
+  return {
+    retro: nextRitual({ ...p.retro, sprints: p.sprints, today, workday: p.workday }),
+    session: nextRitual({ ...p.session, sprints: p.sprints, today, workday: p.workday }),
+    refinement: nextRefinement({
+      sprints: p.sprints,
+      day: cadence.refinementDay,
+      today,
+      workday: p.workday,
+    }),
+    refinementDay: cadence.refinementDay,
+  };
+}
+
+/**
+ * The team's retros, sprint sessions and refinement meetings in from–to (#361), for the
+ * Calendar and its feeds: held ones before today, planned ones from today.
+ */
+export async function ritualsBetween(
+  deps: RitualDeps,
+  session: Session,
+  team: Team,
+  q: { today: string; from: string; to: string },
+): Promise<{ ritual: RitualKind; milestone: { id: string; title: string }; date: string }[]> {
+  const p = await ritualPlan(deps, session, team, q.today, { from: q.from, to: q.to });
+  const common = { sprints: p.sprints, today: q.today, from: q.from, to: q.to, workday: p.workday };
+  return [
+    ...ritualSchedule({ ...p.retro, ...common }).map((r) => ({ ...r, ritual: "retro" as const })),
+    ...ritualSchedule({ ...p.session, ...common }).map((r) => ({
+      ...r,
+      ritual: "session" as const,
+    })),
+    ...refinementSchedule({ ...common, day: p.cadence.refinementDay }).map((r) => ({
+      ...r,
+      ritual: "refinement" as const,
+    })),
+  ];
+}
+
+type RitualDeps = {
+  availability: AvailabilityDeps;
+  sprints: SprintService;
+  retros: RetroStore | null;
+};
+
+/** Days after a sprint ends that its ritual can still fall on ("first": the next one's start). */
+const RITUAL_SPILL_DAYS = 31;
+
+/** What the cadence works from: the team's sprints, which had a retro or session, and days off. */
+async function ritualPlan(
+  deps: RitualDeps,
+  session: Session,
+  team: Team,
+  today: string,
+  opts: { askerZone?: string | undefined; from?: string; to?: string },
+) {
   const { availability, sprints } = deps;
   const group = team.group.path;
   const [settings, milestones, retros] = await Promise.all([
@@ -103,12 +163,20 @@ export async function nextRituals(
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // A session counts as held once it was run: an item started, notes or decisions.
   // The same sprints for both: recent ones and those ahead (planned early counts only once
-  // its date has passed, see nextRitual).
-  const checked = [
-    ...dated.filter((s) => s.dueDate < today).slice(-LOOK_BACK),
-    ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
-  ];
-  const inRange = new Set(checked.map((s) => s.id));
+  // its date has passed, see nextRitual), and any whose ritual could fall in from–to.
+  const { from, to } = opts;
+  const checked = new Map(
+    [
+      ...dated.filter((s) => s.dueDate < today).slice(-LOOK_BACK),
+      ...dated.filter((s) => s.dueDate >= today).slice(0, LOOK_AHEAD),
+      ...(from && to
+        ? dated.filter(
+            (s) =>
+              s.dueDate >= addDays(from, -RITUAL_SPILL_DAYS) && (s.startDate ?? s.dueDate) <= to,
+          )
+        : []),
+    ].map((s) => [s.id, s]),
+  );
   // A session a lead scheduled for a particular day (#242) is held then, whatever the cadence
   // says: its date in the team's time zone.
   const known = (z: string | undefined): z is string => {
@@ -120,46 +188,45 @@ export async function nextRituals(
       return false;
     }
   };
-  const zone = settings.standup.timeZone ?? (known(askerZone) ? askerZone : "UTC");
+  const zone = settings.standup.timeZone ?? (known(opts.askerZone) ? opts.askerZone : "UTC");
   // The team's holidays, so a session on "the next working day" doesn't land on one.
   const { paths, own } = await teamHolidays(availability, team);
+  const holidayFrom = from && from < today ? from : today;
+  const ahead = addDays(today, 120);
+  const holidayTo =
+    to && addDays(to, RITUAL_SPILL_DAYS) > ahead ? addDays(to, RITUAL_SPILL_DAYS) : ahead;
   const holidays = new Set(
-    (await stored(availability.store.holidays(paths, own, today, addDays(today, 120)))).map(
+    (await stored(availability.store.holidays(paths, own, holidayFrom, holidayTo))).map(
       (h) => h.date,
     ),
   );
   const workday = (d: string) => weekdayIndex(d) < 5 && !holidays.has(d);
   const dates = new Map<string, string>();
-  const sessions = await Promise.all(
-    checked.map(async (s) => {
+  const ran = await Promise.all(
+    [...checked.values()].map(async (s) => {
       const st = await stored(availability.store.getSession(team.group.id, s.id));
       if (st?.scheduledAt) dates.set(s.id, zonedNow(zone, new Date(st.scheduledAt)).date);
-      const ran = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
-      return ran ? s.id : null;
+      const held = st && (st.itemStartedAt || st.notes || Object.keys(st.decisions).length);
+      return held ? s.id : null;
     }),
   );
   const { cadence } = settings;
   return {
-    retro: nextRitual({
-      sprints: dated,
-      held: new Set(retros.map((r) => r.milestoneId).filter((id) => inRange.has(id))),
+    sprints: dated,
+    cadence,
+    workday,
+    retro: {
+      held: new Set(retros.map((r) => r.milestoneId).filter((id) => checked.has(id))),
       every: cadence.retroEvery,
       day: cadence.retroDay,
-      today,
       // A retro held in the session (the same day) moves with it.
       ...(cadence.retroDay === cadence.sessionDay && { dates }),
-      workday,
-    }),
-    session: nextRitual({
-      sprints: dated,
-      held: new Set(sessions.filter((s): s is string => s !== null)),
+    },
+    session: {
+      held: new Set(ran.filter((s): s is string => s !== null)),
       every: cadence.sessionEvery,
       day: cadence.sessionDay,
-      today,
       dates,
-      workday,
-    }),
-    refinement: nextRefinement({ sprints: dated, day: cadence.refinementDay, today, workday }),
-    refinementDay: cadence.refinementDay,
+    },
   };
 }

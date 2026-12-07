@@ -9892,7 +9892,7 @@
               "username",
               "name"
             ],
-            "description": "Whose time off or ticket; null for sprints and holidays"
+            "description": "Whose time off or ticket; null for sprints, rituals and holidays"
           },
           "ref": {
             "type": [
@@ -9981,6 +9981,19 @@
               null
             ],
             "description": "For time off: full day, morning (am) or afternoon (pm); null otherwise"
+          },
+          "ritual": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "retro",
+              "session",
+              "refinement",
+              null
+            ],
+            "description": "For a ritual (#361): which one; null otherwise"
           }
         },
         "required": [
@@ -9998,6 +10011,7 @@
         "type": "string",
         "enum": [
           "sprint",
+          "ritual",
           "event",
           "ticket",
           "start",
@@ -22368,7 +22382,7 @@
         "tags": [
           "team"
         ],
-        "summary": "Sprint dates, team events, ticket starts and due dates, time off and holidays in a date range",
+        "summary": "Sprint dates, rituals, team events, ticket starts and due dates, time off and holidays in a date range",
         "parameters": [
           {
             "schema": {

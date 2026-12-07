@@ -1407,7 +1407,14 @@ describe("calendar API", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.events.map((e: { kind: string; start: string }) => `${e.start} ${e.kind}`)).toEqual(
-      ["2026-11-16 sprint", "2026-11-17 start", "2026-11-18 time_off", "2026-11-27 due"],
+      [
+        "2026-11-16 sprint",
+        "2026-11-17 start",
+        "2026-11-18 time_off",
+        "2026-11-27 ritual",
+        "2026-11-27 ritual",
+        "2026-11-27 due",
+      ],
     );
     expect(JSON.stringify(body)).not.toContain("private");
     const mine = await (
@@ -1415,7 +1422,13 @@ describe("calendar API", () => {
         "/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30&person=alex",
       )
     ).json();
-    expect(mine.events.map((e: { kind: string }) => e.kind)).toEqual(["sprint", "time_off"]);
+    // Sprints and rituals are the team's: they stay when one person is picked.
+    expect(mine.events.map((e: { kind: string }) => e.kind)).toEqual([
+      "sprint",
+      "time_off",
+      "ritual",
+      "ritual",
+    ]);
     expect(
       (await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-01&to=2027-01-31")).status,
     ).toBe(400);
@@ -1438,6 +1451,10 @@ describe("calendar API", () => {
     expect(ics).toContain("BEGIN:VCALENDAR");
     expect(ics).toContain("SUMMARY:Due: Ticket 1 (sam)");
     expect(ics).toContain("X-WR-CALNAME:OpenRituals: Sam · My Team");
+    // The team's rituals, linked to their pages (#361).
+    expect(ics).toContain("SUMMARY:Retro: Sprint 2");
+    expect(ics).toContain("SUMMARY:Sprint session: Sprint 2");
+    expect(ics).toContain("URL:http://x/rituals/retro?group=my-team");
 
     // Listed (without the address), marked used, and revocable.
     const list = await (await as("sam").get("/api/v1/calendar/feeds?group=my-team")).json();
@@ -1454,6 +1471,48 @@ describe("calendar API", () => {
     expect(
       (await app.request("/api/v1/calendar/feed/not-a-real-token-at-all-0000.ics")).status,
     ).toBe(404);
+  });
+
+  it("lists retros, sessions and refinement meetings by the team's cadence (#361)", async () => {
+    const { as } = await setup();
+    const rituals = async () =>
+      (
+        await (
+          await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-12-31")
+        ).json()
+      ).events
+        .filter((e: { kind: string }) => e.kind === "ritual")
+        .map((e: { start: string; ritual: string; title: string; url: string | null }) => [
+          e.start,
+          e.ritual,
+          e.title,
+          e.url,
+        ]);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      cadence: { sessionDay: "first", retroDay: "first", refinementDay: "mid" },
+    });
+    // The middle of 16–27 Nov is Sat 21 Nov: the Friday before. Each links to its page.
+    expect(await rituals()).toEqual([
+      [
+        "2026-11-20",
+        "refinement",
+        "Refinement meeting: Sprint 2",
+        "http://x/rituals/refinement?group=my-team",
+      ],
+      ["2026-11-30", "retro", "Retro: Sprint 2", "http://x/rituals/retro?group=my-team"],
+      ["2026-11-30", "session", "Sprint session: Sprint 2", "http://x/rituals?group=my-team"],
+    ]);
+    // A lead moves the session; the retro, on the same day by the cadence, moves with it.
+    await as("jordan").send(
+      "PATCH",
+      "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+      { scheduledAt: "2026-12-01T09:00:00.000Z" },
+    );
+    expect((await rituals()).map((r: string[]) => `${r[0]} ${r[1]}`)).toEqual([
+      "2026-11-20 refinement",
+      "2026-12-01 retro",
+      "2026-12-01 session",
+    ]);
   });
 
   it("lets members add team events, and only their author or a lead change them (#111)", async () => {
