@@ -2396,6 +2396,11 @@
             "default": "hidden",
             "description": "While cards are written (#394): hidden (others' cards show only once the team votes or decides, so nobody is swayed) or shown as they're written"
           },
+          "retroActionIssues": {
+            "type": "boolean",
+            "default": false,
+            "description": "Committed retro actions also become GitLab issues (#398), labelled retro, with their owner and due date; off (the default), they're kept in OpenRituals and checked at the next retro"
+          },
           "refinementDay": {
             "$ref": "#/components/schemas/RefinementDay"
           }
@@ -2409,6 +2414,7 @@
           "retroVoting": "dots",
           "retroOrder": "last_actions_first",
           "retroCardsWhileWriting": "hidden",
+          "retroActionIssues": false,
           "refinementDay": "none"
         }
       },
@@ -3986,6 +3992,10 @@
               },
               "refinementDay": {
                 "$ref": "#/components/schemas/RefinementDay"
+              },
+              "retroActionIssues": {
+                "type": "boolean",
+                "description": "Committed retro actions also become GitLab issues (#398), labelled retro, with their owner and due date; off (the default), they're kept in OpenRituals and checked at the next retro"
               },
               "retroCardsWhileWriting": {
                 "type": "string",
@@ -7878,6 +7888,18 @@
         "required": [
           "text"
         ]
+      },
+      "CommitRetro": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Project to file each action's issue in (full path), when the team files them (cadence.retroActionIssues)",
+            "example": "my-team/core"
+          }
+        }
       },
       "ApproveRetroAction": {
         "type": "object",
@@ -19012,6 +19034,139 @@
         "responses": {
           "200": {
             "description": "The retro",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetroState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed the retro at the same moment; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/retros/{id}/commit": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Commit to the retro's actions and finish it (#398): each proposed action is kept (as a GitLab issue when the team files them), then the retro is done (Maintainers and Owners)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRetro"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The retro, done",
             "content": {
               "application/json": {
                 "schema": {

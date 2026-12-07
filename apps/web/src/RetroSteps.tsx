@@ -66,7 +66,7 @@ export function RetroSteps({
   /** Write first or last retro's actions first (#374). */
   order?: RetroOrder;
 }) {
-  const phases = retroPhases(order);
+  const phases = retroPhases(order, voting);
   const at = phases.indexOf(phase);
   const parts = (["before", "session"] as const)
     .map((when) => ({ when, steps: phases.filter((p) => phaseWhen(p, order) === when) }))
@@ -171,7 +171,7 @@ export function StepGuide({
   othersShown?: boolean;
 }) {
   const g = phaseGuide(phase, voting, order, othersShown);
-  const phases = retroPhases(order);
+  const phases = retroPhases(order, voting);
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);
   // Only a write-first retro marks its steps for the session (#374), so only it warns.

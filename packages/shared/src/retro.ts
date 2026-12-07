@@ -20,11 +20,18 @@ export const RETRO_ORDERS = ["last_actions_first", "write_first"] as const;
 export const RetroOrderSchema = z.enum(RETRO_ORDERS).meta({ id: "RetroOrder" });
 export type RetroOrder = z.infer<typeof RetroOrderSchema>;
 
-/** The steps in the order this retro goes through them (#374). */
-export function retroPhases(order: RetroOrder = "last_actions_first"): readonly RetroPhase[] {
-  return order === "write_first"
-    ? ["write", "last_actions", "vote", "actions", "done"]
-    : RETRO_PHASES;
+/**
+ * The steps in the order this retro goes through them (#374). A retro that decides each card
+ * together agrees its actions at Decide (#398), so it has no Actions step; dot votes keep it,
+ * where the totals show.
+ */
+export function retroPhases(
+  order: RetroOrder = "last_actions_first",
+  voting: RetroVoting = "dots",
+): readonly RetroPhase[] {
+  const all: readonly RetroPhase[] =
+    order === "write_first" ? ["write", "last_actions", "vote", "actions", "done"] : RETRO_PHASES;
+  return voting === "decide" ? all.filter((p) => p !== "actions") : all;
 }
 
 /**
@@ -295,6 +302,17 @@ export const ActionChangeSchema = z
   })
   .meta({ id: "RetroActionChange" });
 
+/** Committing to a retro's actions and finishing it (#398). */
+export const CommitRetroSchema = z
+  .object({
+    project: z.string().min(1).max(300).optional().meta({
+      description:
+        "Project to file each action's issue in (full path), when the team files them (cadence.retroActionIssues)",
+      example: "my-team/core",
+    }),
+  })
+  .meta({ id: "CommitRetro" });
+
 export const ApproveActionSchema = z
   .object({
     project: z.string().min(1).max(300).meta({
@@ -555,8 +573,8 @@ export const PHASE_GUIDE: Record<
   },
   done: {
     what: "The retro is over.",
-    why: "Approved actions are GitLab issues, and the next retro starts with them.",
-    everyone: "Work on your actions, and close their issues when they're done.",
+    why: "The actions are committed, and the next retro checks each one happened.",
+    everyone: "Work on your actions; the next retro goes through how each went.",
     lead: "Check at the next retro that each action happened.",
     minutes: null,
   },
@@ -622,8 +640,8 @@ function byVoting(phase: RetroPhase, voting: RetroVoting) {
       what: "Go through the cards together, face to face, and decide each one.",
       why: "So the team agrees, out loud, which changes it backs before anyone commits to them.",
       everyone:
-        "Someone presents each card; say whether you agree with it and why. Disagreeing is useful: say what you'd do instead.",
-      lead: "Present each card, group the ones that say the same thing, and press Agree or Disagree for what the team decided; move to Actions when every card is decided.",
+        "Someone presents each card; say whether you agree with it and why, and help sharpen its words. Disagreeing is useful: say what you'd do instead. Take on the actions you can.",
+      lead: "Present each card, refine its words with the team (Edit), group the ones that say the same thing, and press Agree or Disagree; make each agreed card an action with an owner and a due date, then Commit to these actions.",
       minutes: PHASE_GUIDE.vote.minutes === null ? null : 15,
     };
   }

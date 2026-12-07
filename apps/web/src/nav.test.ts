@@ -115,7 +115,7 @@ describe("ritual groups (#293)", () => {
     expect(before?.hints.retro).toBe("Write your retro cards");
     expect(before?.hints.refine).toBe("Comment on and estimate tickets");
     expect(session?.pages).toEqual(["session", "review", "retro", "planning"]);
-    expect(session?.hints.retro).toBe("Last actions, Decide, Actions");
+    expect(session?.hints.retro).toBe("Last actions, Decide");
     // Every page listed has a line saying what it's for.
     for (const g of ritualGroups(null, { order: "write_first", voting: "decide" })) {
       for (const p of g.pages) expect(g.hints[p], `${g.id}:${p}`).toBeTruthy();

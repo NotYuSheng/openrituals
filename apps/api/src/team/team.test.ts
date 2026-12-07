@@ -6106,6 +6106,87 @@ describe("retro API", () => {
       retro: { phase: string; timerEndsAt: string | null; order?: string };
     };
 
+  it("decides, refines and commits to actions in one step when deciding together (#398)", async () => {
+    const { as, gl, milestones, clock } = await setup();
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroVoting: "decide" },
+    });
+    const { retro } = await open(as);
+    const base = `/api/v1/retros/${retro.id}`;
+    await phase(as, retro.id, "write");
+    await as("sam").send("POST", `${base}/cards?${G}`, {
+      column: "change",
+      text: "What: Reviews waited\nSo what: the parser slipped\nNow what: Pair on reviews",
+    });
+    const cardId = (await get(as, "jordan", retro.id)).cards[0]?.id as string;
+    await phase(as, retro.id, "vote");
+    // Refined at Decide: a lead (or its author), not anyone else.
+    const refine = (who: Who, text: string) =>
+      as(who).send("PATCH", `${base}/cards/${cardId}?${G}`, { text });
+    expect((await refine("alex", "x")).status).toBe(403);
+    expect(
+      (await refine("jordan", "What: Reviews waited two days\nNow what: Pair on every review"))
+        .status,
+    ).toBe(200);
+    await as("jordan").send("PATCH", `${base}/cards/${cardId}?${G}`, { decision: "agree" });
+    // Its action, agreed at Decide: no Actions step.
+    expect(
+      (
+        await as("jordan").send("POST", `${base}/actions?${G}`, {
+          text: "Pair on every review",
+          cardId,
+          owner: "sam",
+        })
+      ).status,
+    ).toBe(200);
+    // Committing is a lead's; issues are off by default, so it's kept in OpenRituals alone.
+    expect((await as("sam").send("POST", `${base}/commit?${G}`, {})).status).toBe(403);
+    const done = await as("jordan").send("POST", `${base}/commit?${G}`, {});
+    expect(done.status).toBe(200);
+    const after = (await done.json()) as {
+      retro: { phase: string };
+      actions: { text: string; status: string; issue: unknown; cardId: string | null }[];
+    };
+    expect(after.retro.phase).toBe("done");
+    expect(after.actions).toEqual([
+      expect.objectContaining({
+        text: "Pair on every review",
+        status: "approved",
+        issue: null,
+        cardId,
+      }),
+    ]);
+    expect(gl.state.issues).toEqual([]);
+
+    // A team that files them: committing makes each a GitLab issue labelled retro.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroActionIssues: true },
+    });
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    const nextBase = `/api/v1/retros/${next.retro.id}`;
+    await phase(as, next.retro.id, "vote");
+    await as("jordan").send("POST", `${nextBase}/actions?${G}`, { text: "Book review time" });
+    expect((await as("jordan").send("POST", `${nextBase}/commit?${G}`, {})).status).toBe(400);
+    const filed = await as("jordan").send("POST", `${nextBase}/commit?${G}`, {
+      project: "my-team/core",
+    });
+    expect(filed.status).toBe(200);
+    expect(gl.state.issues).toEqual([
+      {
+        path: "/api/v4/projects/my-team%2Fcore/issues",
+        body: expect.objectContaining({ title: "Book review time", labels: "retro" }),
+      },
+    ]);
+  });
+
   it("lets the team decide each card, a lead recording it (#345)", async () => {
     const { as } = await setup();
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {

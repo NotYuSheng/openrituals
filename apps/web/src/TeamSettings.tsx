@@ -859,6 +859,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     retroVoting: c.retroVoting,
     retroOrder: c.retroOrder,
     retroCardsWhileWriting: c.retroCardsWhileWriting,
+    retroActionIssues: c.retroActionIssues,
     refinementDay: String(c.refinementDay),
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
@@ -913,6 +914,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               retroVoting: draft.retroVoting,
               retroOrder: draft.retroOrder,
               retroCardsWhileWriting: draft.retroCardsWhileWriting,
+              retroActionIssues: draft.retroActionIssues,
               refinementDay: refinementDay(draft.refinementDay),
             },
             prep: {
@@ -933,6 +935,12 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         hint="Off: cards show their author. The lead can change it during a retro: showing names applies to cards written from then on; hiding them hides every name."
         checked={draft.retroAnonymous}
         onChange={(v) => set({ retroAnonymous: v })}
+      />
+      <Check
+        label="Committed retro actions also become GitLab issues"
+        hint="Off: actions are kept in OpenRituals, with their owner and due date, and the next retro checks each. On: committing also files each as an issue, labelled retro."
+        checked={draft.retroActionIssues}
+        onChange={(v) => set({ retroActionIssues: v })}
       />
       <Check
         label="Show everyone's cards while writing"

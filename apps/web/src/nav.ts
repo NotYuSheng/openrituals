@@ -117,7 +117,7 @@ export function ritualGroups(
   const retroInSession = inSession.includes("retro");
   const writeFirst = retro.order === "write_first";
   // The retro's steps in the session, by the names its page gives them (#378).
-  const retroSteps = retroPhases(retro.order)
+  const retroSteps = retroPhases(retro.order, retro.voting)
     .filter((p) => p !== "done" && phaseWhen(p, retro.order) === "session")
     .map((p) => phaseName(p, retro.voting))
     .join(", ");
