@@ -17,6 +17,7 @@ import {
   type RetroPhase,
   RetroStateSchema,
   type RetroTimer,
+  ReviewActionSchema,
   readTeamSettings,
   STATUS_NAMES,
   sprintFactDetails,
@@ -34,6 +35,7 @@ import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
+import { firstLine } from "./prep-checks.js";
 import type { RetroBus } from "./retro-bus.js";
 import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
@@ -216,6 +218,23 @@ const deleteActionRoute = createRoute({
   responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
+const reviewActionRoute = createRoute({
+  method: "put",
+  path: "/api/v1/retros/{id}/last-actions/{actionId}",
+  tags: ["rituals"],
+  summary:
+    "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
+  description:
+    "Only at the retro's first step. Bringing an action forward adds it, with its text and owner, " +
+    "to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
+  request: {
+    params: actionParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: ReviewActionSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
+});
+
 const eventsRoute = createRoute({
   method: "get",
   path: "/api/v1/retros/{id}/events",
@@ -321,6 +340,9 @@ export function registerRetroRoutes(
     dueDate: a.dueDate,
     status: a.status,
     issue: a.issue ? { ref: a.issue.ref, url: a.issue.url, state } : null,
+    review: a.review ?? null,
+    carriedFrom: a.carriedFrom ?? null,
+    from: null,
   });
 
   /** The retro as this person sees it. */
@@ -362,14 +384,29 @@ export function registerRetroRoutes(
     const used = votes.filter((v) => v.userId === me.gitlabUserId).reduce((t, v) => t + v.votes, 0);
     // Read only in the phase that shows them, and kept a minute: every change makes every
     // viewer read the state again, and these cost GitLab calls.
+    // The issues' states are kept a minute; what a lead said of each (#368) is read fresh.
     const lastActions =
       previous && r.phase === "last_actions"
-        ? await remember(`last:${r.id}`, async () =>
-            withIssueState(
-              session,
-              (await stored(d.retros.actions(previous.id))).filter((a) => a.status === "approved"),
-            ),
-          )
+        ? await (async () => {
+            // One read of them each time; their issues' states and the (finished) retro's cards
+            // are kept the minute.
+            const now = await stored(d.retros.actions(previous.id));
+            const { withState, previousCards } = await remember(`last:${r.id}`, async () => ({
+              withState: await withIssueState(
+                session,
+                now.filter((a) => a.status === "approved"),
+              ),
+              previousCards: await stored(d.retros.cards(previous.id)),
+            }));
+            return withState.map((a) => {
+              const card = a.cardId ? previousCards.find((x) => x.id === a.cardId) : undefined;
+              return {
+                ...a,
+                review: now.find((x) => x.id === a.id)?.review ?? null,
+                from: card ? { column: card.column, title: firstLine(card.text) } : null,
+              };
+            });
+          })()
         : [];
     const factDetails: RetroFact[] =
       r.phase === "write"
@@ -419,7 +456,15 @@ export function registerRetroRoutes(
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
-      people: counted ? team.members.map((m) => ({ username: m.username, name: m.name })) : [],
+      // Also at the first step, for whose last retro's actions were (#368).
+      people:
+        counted || r.phase === "last_actions"
+          ? team.members.map((m) => ({
+              username: m.username,
+              name: m.name,
+              avatarUrl: m.avatarUrl,
+            }))
+          : [],
     };
   }
 
@@ -915,9 +960,76 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        const gone = (await stored(d.retros.actions(r.id))).find((a) => a.id === actionId);
         if (!(await stored(d.retros.deleteAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
         }
+        // A brought-forward one dropped here: last retro's action isn't "brought forward" now.
+        if (gone?.carriedFrom) {
+          const previous = await stored(d.retros.previous(team.group.id, r));
+          if (previous) await stored(d.retros.reviewAction(previous.id, gone.carriedFrom, null));
+        }
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(reviewActionRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, actionId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const { review } = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        inPhase(r, "last_actions", "Reviewing last retro's actions");
+        const previous = await stored(d.retros.previous(team.group.id, r));
+        const last = previous
+          ? (await stored(d.retros.actions(previous.id))).find(
+              (a) => a.id === actionId && a.status === "approved",
+            )
+          : undefined;
+        if (!previous || !last) {
+          throw new Refusal(404, "not_found", "No such action from the last retro");
+        }
+        const copy = (await stored(d.retros.actions(r.id))).find((a) => a.carriedFrom === actionId);
+        if (review === "forward" && !copy) {
+          // Its issue comes with it (one issue for the work, not a second); an owner who has
+          // left the team doesn't, as when proposing.
+          const owner =
+            last.owner && team.members.some((m) => m.username === last.owner) ? last.owner : null;
+          await stored(
+            d.retros.carryAction(
+              r.id,
+              {
+                text: last.text,
+                owner,
+                dueDate: last.issue ? last.dueDate : null,
+                issue: last.issue,
+                carriedFrom: last.id,
+              },
+              me.gitlabUserId,
+            ),
+          );
+        }
+        if (review !== "forward" && copy) {
+          // The copy goes back while it's proposed, or still the same issue; once approved as
+          // an issue of its own, that issue is the record, so it's refused.
+          const sameIssue = Boolean(copy.issue && last.issue && copy.issue.ref === last.issue.ref);
+          if (copy.status !== "proposed" && !sameIssue) {
+            throw new Refusal(
+              409,
+              "conflict",
+              `It's already an action of this retro${copy.issue ? ` (${copy.issue.ref})` : ""}; close that in GitLab instead`,
+            );
+          }
+          await stored(d.retros.removeCarried(r.id, actionId));
+        }
+        await stored(d.retros.reviewAction(previous.id, actionId, review));
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {

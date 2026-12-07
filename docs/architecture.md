@@ -541,7 +541,15 @@ change went through.
 ## Retro
 
 Rituals → Retro runs a team's retro for a milestone through its phases: last retro's actions
-(with their issues' state in GitLab now), write, vote, actions, done. Leads move the phases
+(with their issues' state in GitLab now), write, vote, actions, done. Last retro's actions show
+as cards (#368): whose each is (avatar and name, or the team), the card and column it came from,
+its due date and issue. A lead marks each Done, Bring forward or Drop
+(`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the first step only); bringing one forward
+adds it to this retro's actions once (a unique index, so two leads at once can't add it twice),
+with its owner if still in the team, and with its issue if it had one (approved already, so the
+work keeps one issue); otherwise it's proposed. Changing that takes the copy back while it's
+proposed or still that issue, and is refused once it's an issue of its own; deleting the copy
+at the Actions step clears what was said of last retro's action. Leads move the phases
 and run a shared timer (#281: a length of 1 to 30 minutes set with a slider, then pause, resume,
 five seconds more or less, and stop; paused, it keeps the time left; everyone sees the time and
 a progress bar; another phase stops it); a lead moves to any phase by pressing its name in the row of phases
@@ -811,7 +819,7 @@ The built-in items are also checked from the sprint's data (#254, `check` on eac
 links: your tickets in the sprint open past their due date, open with no status label, or
 estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
 all ticked, or that have none; your unfinished tickets, to comment on; the cards you've written
-in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); your actions from the last retro whose issues are still open;
+in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); your actions from the last retro whose issues are still open, and yours and the team's with no issue, to look at yourself (#366);
 your tickets in the next sprint with no estimate; whether your working pattern is entered, and
 your time off in the next sprint; and for leads, the next sprint's tickets not marked Ready and
 whether its plan has a goal. A check that finds nothing left counts the item as done by itself
