@@ -2468,7 +2468,7 @@
           },
           "health": {
             "type": "boolean",
-            "default": false,
+            "default": true,
             "description": "Suggest what to do for someone amber or red on Health (#384), from their sprint alone"
           },
           "includeNames": {
@@ -2481,7 +2481,7 @@
           "planning": false,
           "standups": false,
           "retros": false,
-          "health": false,
+          "health": true,
           "includeNames": false
         }
       },
@@ -10497,7 +10497,7 @@
           "health": {
             "type": "boolean",
             "default": false,
-            "description": "The team turned it on for Health (#384)"
+            "description": "It's on for Health (#384; on unless the team turned it off, #388)"
           },
           "includeNames": {
             "type": "boolean",

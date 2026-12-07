@@ -556,7 +556,8 @@ export const AssistSettingsSchema = z
     planning: assistField.planning.default(false),
     standups: assistField.standups.default(false),
     retros: assistField.retros.default(false),
-    health: assistField.health.default(false),
+    // On by default (#388): it still needs a model, runs only when asked, and hides names.
+    health: assistField.health.default(true),
     includeNames: assistField.includeNames.default(false),
   })
   .meta({ id: "AssistSettings" });

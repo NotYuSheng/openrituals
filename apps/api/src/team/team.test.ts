@@ -4655,7 +4655,8 @@ describe("ritual assistance (#145)", () => {
       planning: false,
       standups: false,
       retros: false,
-      health: false,
+      // On by default (#388): the only helper that is.
+      health: true,
       includeNames: false,
     });
     const { as } = await setup({ llm: fake("{}").llm });
@@ -4985,7 +4986,8 @@ describe("ritual assistance (#145)", () => {
         "POST",
         `/api/v1/assist/health?group=my-team&milestone=${M}&today=2026-11-23&username=${username}`,
       );
-    // Off until the team turns it on.
+    // On by default (#388); a team can turn it off.
+    await on(as, { health: false });
     expect((await ask("jordan", "sam")).status).toBe(403);
     await on(as, { health: true });
     // Sam is green under the usual thresholds: nothing to suggest.
