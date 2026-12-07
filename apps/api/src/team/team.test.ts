@@ -3140,6 +3140,53 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await notes("sam")).toContain("jot your notes down");
   });
 
+  it("says who's ready for the session, from stored data alone (#406)", async () => {
+    const { as } = await setup();
+    const M = "gid://gitlab/Milestone/1";
+    await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-25", {
+      milestone: M,
+      item: "ticket-status",
+      done: true,
+    });
+    // Today, as the test clock has it (a later day would be written ahead, not posted).
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Work",
+      next: "More work",
+      rag: "green",
+    });
+    const retro = (
+      (await (
+        await as("jordan").send("POST", "/api/v1/retros?group=my-team", { milestone: M })
+      ).json()) as { retro: { id: string } }
+    ).retro;
+    await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?group=my-team`, {
+      phase: "write",
+    });
+    await as("alex").send("POST", `/api/v1/retros/${retro.id}/cards?group=my-team`, {
+      column: "keep",
+      text: "Pairing",
+    });
+    // Anyone in the team can see it.
+    const res = await as("alex").get("/api/v1/prep/team?group=my-team&today=2026-11-23");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ritual: { milestone: { id: string } } | null;
+      people: {
+        username: string;
+        items: number;
+        ticked: number;
+        cards: number | null;
+        standup: boolean;
+      }[];
+    };
+    expect(body.ritual?.milestone.id).toBe(M);
+    const who = (u: string) => body.people.find((p) => p.username === u);
+    expect(who("sam")).toMatchObject({ ticked: 1, cards: 0, standup: true });
+    expect(who("sam")?.items).toBeGreaterThan(1);
+    expect(who("alex")).toMatchObject({ ticked: 0, cards: 1, standup: false });
+    expect((await as("outsider").get("/api/v1/prep/team?group=my-team")).status).toBe(403);
+  });
+
   it("checks each prep item from the sprint's data and lists what's left (#254)", async () => {
     const { as, planning } = await setup();
     // core#1 (Sam's) is done; core#2 (Sam's and Jordan's) is still open.

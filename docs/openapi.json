@@ -6719,6 +6719,99 @@
           "items"
         ]
       },
+      "TeamReadiness": {
+        "type": "object",
+        "properties": {
+          "ritual": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "date",
+              "milestone"
+            ],
+            "description": "The next retro or sprint session; null when none is planned"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "integer",
+                  "description": "Their Get ready items"
+                },
+                "ticked": {
+                  "type": "integer",
+                  "description": "Of those, ticked by them (an item a check finds done counts only on their own page)"
+                },
+                "cards": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Cards written in the sprint's retro; null without one open"
+                },
+                "standup": {
+                  "type": "boolean",
+                  "description": "Posted today's standup"
+                }
+              },
+              "required": [
+                "username",
+                "name",
+                "avatarUrl",
+                "items",
+                "ticked",
+                "cards",
+                "standup"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ritual",
+          "people"
+        ]
+      },
       "PrepTick": {
         "type": "object",
         "properties": {
@@ -16916,6 +17009,132 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Prep"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prep/team": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Who's ready for the next retro or sprint session (#406): each person's Get ready items ticked, retro cards written and today's standup, from stored data alone",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The team's readiness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamReadiness"
                 }
               }
             }

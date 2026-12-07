@@ -15,6 +15,11 @@ together, with the prep done beforehand, keeps the whole thing to about an hour 
 
 ## Before you start
 
+The **Sprint session** page is the run sheet (#406). Before the session it shows who on the team
+is ready: each person's Get ready items ticked, their retro cards and whether they posted today's
+standup. During it, it runs the agenda (timers and steps) and links to each part's own page, where
+that part's work is done: Review, Retro, Refinement, Planning.
+
 In the days before, Today shows each person a [checklist to get ready](../architecture.md#getting-ready-for-the-next-ritual),
 grouped by the part it prepares. Anything that can be done alone is done beforehand:
 
