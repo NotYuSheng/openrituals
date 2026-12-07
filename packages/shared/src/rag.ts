@@ -487,14 +487,14 @@ export type RitualDay = z.infer<typeof RitualDaySchema>;
 
 /**
  * A refinement meeting during the sprint (#358): none, the sprint's middle day, or a weekday
- * (0 = Monday) of its last week, a few days before planning. Days off are skipped.
+ * (Monday to Friday), its last one on or before the sprint ends. Days off are skipped.
  */
 export const RefinementDaySchema = z
-  .union([z.literal("none"), z.literal("mid"), z.number().int().min(0).max(6)])
+  .union([z.literal("none"), z.literal("mid"), z.number().int().min(0).max(4)])
   .meta({
     id: "RefinementDay",
     description:
-      '"none" (no meeting; refinement is prep work), "mid" (the sprint\'s middle working day), or a weekday, 0 = Monday, in the sprint\'s last week',
+      '"none" (no meeting; refinement is prep work), "mid" (the sprint\'s middle working day), or a weekday, 0 = Monday to 4 = Friday, its last one on or before the sprint\'s last day',
   });
 export type RefinementDay = z.infer<typeof RefinementDaySchema>;
 const cadenceField = {

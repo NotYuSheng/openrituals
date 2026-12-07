@@ -964,7 +964,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
       {cadence("session", "Sprint session")}
       <Group
         title="Refinement meeting"
-        hint="Refinement is mostly prep work on Rituals → Refinement. Some teams also meet once a sprint, a few days before planning, to go through the next sprint's issues together. Today shows the meeting when it's next; a day off moves it to the working day before."
+        hint="Refinement is mostly prep work on Rituals → Refinement. Some teams also meet once a sprint to go through the next sprint's issues together: pick a day a few days before your sprint session. Today shows the meeting when it's next; a day off moves it to the working day before (or after, if there's none in the sprint)."
       >
         <Field label="On">
           {(id) => (
@@ -978,7 +978,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               <option value="mid">The middle of the sprint</option>
               {["Mon", "Tue", "Wed", "Thu", "Fri"].map((d, i) => (
                 <option key={d} value={i}>
-                  {d} of the sprint's last week
+                  The sprint's last {d}
                 </option>
               ))}
             </select>

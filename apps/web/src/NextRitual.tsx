@@ -49,8 +49,9 @@ export function NextRitualLine({
     };
   }, [group, version, visits]);
   if (!next) return null;
-  // A team without a refinement meeting (#358) has nothing to say here.
-  if (kind === "refinement" && !next.refinement) return null;
+  // A team without a refinement meeting (#358) has nothing to say here; one with a meeting but
+  // no sprint planned for it hears so, as for the retro and session.
+  if (kind === "refinement" && next.refinementDay === "none") return null;
   const name = { retro: "retro", session: "sprint session", refinement: "refinement meeting" }[
     kind
   ];

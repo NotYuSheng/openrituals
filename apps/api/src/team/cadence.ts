@@ -160,5 +160,6 @@ export async function nextRituals(
       workday,
     }),
     refinement: nextRefinement({ sprints: dated, day: cadence.refinementDay, today, workday }),
+    refinementDay: cadence.refinementDay,
   };
 }

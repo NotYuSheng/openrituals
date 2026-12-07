@@ -2432,11 +2432,11 @@
           {
             "type": "integer",
             "minimum": 0,
-            "maximum": 6
+            "maximum": 4
           }
         ],
         "default": "none",
-        "description": "\"none\" (no meeting; refinement is prep work), \"mid\" (the sprint's middle working day), or a weekday, 0 = Monday, in the sprint's last week"
+        "description": "\"none\" (no meeting; refinement is prep work), \"mid\" (the sprint's middle working day), or a weekday, 0 = Monday to 4 = Friday, its last one on or before the sprint's last day"
       },
       "AssistSettings": {
         "type": "object",
@@ -6386,7 +6386,30 @@
               "date",
               "every"
             ],
-            "description": "The next refinement meeting (#358); null when the team holds none"
+            "description": "The next refinement meeting (#358); null when the team holds none or no sprint is planned"
+          },
+          "refinementDay": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "mid"
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              }
+            ],
+            "default": "none",
+            "description": "When the team holds it (#358); none when it doesn't"
           }
         },
         "required": [

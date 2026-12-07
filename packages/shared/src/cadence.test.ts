@@ -97,6 +97,11 @@ describe("the refinement meeting (#358)", () => {
     expect(refinementDate({ ...sprint, dueDate: "2026-12-12" }, "mid")).toBe("2026-12-04");
     // No start date: no middle.
     expect(refinementDate({ ...sprint, startDate: null }, "mid")).toBeNull();
+    // Sprints ending on a Tuesday: Thursday is the one before, never the session's last day.
+    const tue = { startDate: "2026-12-02", dueDate: "2026-12-15" };
+    expect(refinementDate(tue, 3)).toBe("2026-12-10");
+    // No start date and the whole last week off: nothing, rather than in the sprint before.
+    expect(refinementDate({ startDate: null, dueDate: "2026-12-11" }, 2, () => false)).toBeNull();
   });
 
   it("is the next one from today, in this sprint or the next", async () => {

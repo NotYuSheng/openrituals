@@ -760,9 +760,11 @@ had one (a retro opened, a session run), so a skipped sprint doesn't shift the r
 it.
 
 A team can also hold a refinement meeting during the sprint (#358, Settings → Retros &
-sessions → Refinement meeting; none by default). It falls in the sprint's middle working day,
-or a weekday of its last week, a few days before planning. A day off moves it to the working
-day before, and never before the sprint starts. It's every sprint. `rituals/next` returns it as
+sessions → Refinement meeting; none by default). It falls on the sprint's middle working day,
+or on the last given weekday (Monday to Friday) on or before the sprint's last day; a team
+picks a day a few days before its session, which isn't enforced. A day off moves it to the
+working day before, never before the sprint starts; with none, the one after, never after it
+ends. It's every sprint. `rituals/next` returns it as
 `refinement` (null when there's none); Today's "Next: …" names it when it's the soonest, and
 the Refinement page says when it is. The prep checklist stays with the retro and the session.
 
