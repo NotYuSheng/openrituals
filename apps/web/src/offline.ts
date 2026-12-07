@@ -26,6 +26,14 @@ export function onOfflineData(l: Listener): () => void {
 /** Forgets cached API data, e.g. on sign-out on a shared device. */
 export async function clearOfflineData() {
   navigator.serviceWorker?.controller?.postMessage("clear-api-cache");
+  // Each team's last agenda, kept for the sidebar (#357): the teams someone is in.
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith("openrituals:agenda:")) localStorage.removeItem(k);
+    }
+  } catch {
+    // Storage unavailable: nothing was kept.
+  }
   await globalThis.caches?.delete("or-api-v1").catch(() => false);
 }
 

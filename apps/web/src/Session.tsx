@@ -465,8 +465,8 @@ const STEP_PAGE: Record<NonNullable<AgendaStep["link"]>, { page: Page; name: str
 };
 
 /**
- * A built-in part added back (#357), as it ships: a step ID already ticked in this session, or
- * used by another part, gets a new one, so the step never comes back ticked (review).
+ * A built-in part added back (#357), as it ships, with step IDs of its own: never one it had,
+ * which may be ticked by the time the agenda is saved, nor one ticked or in use (review).
  */
 export function partBack(
   part: AgendaItem,
@@ -476,8 +476,9 @@ export function partBack(
   const taken = new Set<string>(ticked);
   for (const a of agenda) for (const st of a.steps ?? []) taken.add(st.id);
   const steps = (part.steps ?? []).map((st) => {
-    let id = st.id;
-    for (let n = 2; taken.has(id); n++) id = `${st.id}-${n}`;
+    let n = 2;
+    while (taken.has(`${st.id}-${n}`)) n++;
+    const id = `${st.id}-${n}`;
     taken.add(id);
     return { ...st, id };
   });

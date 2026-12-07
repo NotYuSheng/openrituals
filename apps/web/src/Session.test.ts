@@ -91,9 +91,9 @@ describe("a built-in part added back (#357)", () => {
     const back = partBack(refine, DEFAULT_AGENDA, ["refine-present", "review-goal"]);
     expect(back.steps?.map((s) => s.id)).toEqual([
       "refine-present-2",
-      "refine-each",
-      "refine-more",
-      "refine-ready",
+      "refine-each-2",
+      "refine-more-2",
+      "refine-ready-2",
     ]);
     // Its texts as they ship, and the built-in part itself untouched.
     expect(back.steps?.map((s) => s.text)).toEqual(refine.steps?.map((s) => s.text));
