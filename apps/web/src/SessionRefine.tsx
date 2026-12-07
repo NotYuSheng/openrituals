@@ -125,8 +125,11 @@ export function RefinePanel({
   };
 
   const readyCount = r?.tickets.filter((t) => t.ready).length ?? 0;
-  // For a lead when the team has planning assistance (#341): the open tickets without one.
-  const estimating = Boolean(assist?.available && assist.planning && r?.lead);
+  // With planning assistance (#341): the open tickets without one, for a lead, and (#392) each
+  // assignee for their own.
+  const mineT = (t: RefineTicket) =>
+    Boolean(r?.me) && t.assignees.some((a) => a.username.toLowerCase() === r?.me.toLowerCase());
+  const estimating = Boolean(assist?.available && assist.planning && r);
   const unestimated = r?.tickets.filter((t) => t.estimate === 0 && t.state === "open") ?? [];
   const backlogCount = r?.tickets.filter((t) => t.inBacklog).length ?? 0;
   return (
@@ -174,7 +177,9 @@ export function RefinePanel({
               : `No next sprint yet: create its milestone to see what's proposed. Flagged tickets${backlogCount ? " and the backlog's" : ""} show here meanwhile.`}
           </p>
           {/* Estimates suggested per ticket (#380); all at once from here. */}
-          {estimating && <SuggestAll e={est} tickets={unestimated} model={assist?.model ?? null} />}
+          {estimating && r.lead && (
+            <SuggestAll e={est} tickets={unestimated} model={assist?.model ?? null} />
+          )}
           {r.tickets.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Nothing proposed, flagged or in the backlog yet. Planning sorts issues into the
@@ -218,11 +223,12 @@ export function RefinePanel({
                 onMark={(ready) => void mark(t, ready)}
                 onNote={(text) => note(t, text)}
                 estimate={
-                  estimating && unestimated.includes(t) ? (
+                  estimating && unestimated.includes(t) && (r.lead || mineT(t)) ? (
                     <TicketEstimate
                       t={t}
                       e={est}
                       canSet={r.canWrite}
+                      mine={mineT(t)}
                       model={assist?.model ?? null}
                     />
                   ) : null

@@ -810,7 +810,7 @@ export function registerAssistRoutes(
       const answer = (await ask(
         llm,
         ESTIMATOR,
-        `${sent}\n\nEstimate each ticket in days, to the half day. Reply as JSON: {"estimates":[{"ref":"the ticket reference exactly as listed","days":1.5,"reason":"why, in one short sentence"}]}`,
+        `${sent}\n\nEstimate each ticket in days, to the half day. The person doing the work decides, so give two or three options for each, smallest first, each with what it assumes (for example reusing something that exists, or building it new); then the one you would pick. Reply as JSON: {"estimates":[{"ref":"the ticket reference exactly as listed","options":[{"days":1,"assumes":"what this takes for granted, in one short sentence"},{"days":3,"assumes":"…"}],"days":1.5,"reason":"why you'd pick it, in one short sentence"}]}`,
         "estimates",
       )) as { estimates?: Record<string, unknown>[] };
       const asked = new Set(tickets.map((t) => t.ref));
@@ -821,7 +821,20 @@ export function registerAssistRoutes(
         if (!asked.has(ref) || seen.has(ref) || !Number.isFinite(n) || n <= 0) return [];
         seen.add(ref);
         // To the half day, between half a day and 20.
-        const d = Math.min(20, Math.max(0.5, Math.round(n * 2) / 2));
+        const half = (x: number) => Math.min(20, Math.max(0.5, Math.round(x * 2) / 2));
+        const d = half(n);
+        // Options (#392): each a different number of days, smallest first, at most three.
+        const options = (Array.isArray(e?.options) ? e.options : [])
+          .flatMap((o) => {
+            const x = Number((o as { days?: unknown })?.days);
+            const assumes = String((o as { assumes?: unknown })?.assumes ?? "")
+              .trim()
+              .slice(0, 200);
+            return Number.isFinite(x) && x > 0 && assumes ? [{ days: half(x), assumes }] : [];
+          })
+          .filter((o, k, all) => all.findIndex((x) => x.days === o.days) === k)
+          .sort((a, b) => a.days - b.days)
+          .slice(0, 3);
         return [
           {
             ref,
@@ -829,6 +842,7 @@ export function registerAssistRoutes(
             reason: String(e?.reason ?? "")
               .trim()
               .slice(0, 300),
+            options,
           },
         ];
       });

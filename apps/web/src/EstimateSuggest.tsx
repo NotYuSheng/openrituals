@@ -14,7 +14,13 @@ import { send } from "./api.js";
  * One ticket's suggestion, as the lead has it now: days editable. `sent` is the prompt when it
  * was asked about alone; a batch's is shown once, above the tickets.
  */
-export type Suggestion = { days: string; reason: string; sent: string };
+export type Suggestion = {
+  days: string;
+  reason: string;
+  sent: string;
+  /** Estimates with what each assumes (#392), to pick from. */
+  options: { days: number; assumes: string }[];
+};
 
 /** What GitLab takes: from an hour (0.125 of a day) to 60 days. Others are marked, not sent. */
 const inRange = (d: string) => Number(d) >= 0.125 && Number(d) <= 60;
@@ -65,7 +71,12 @@ export function useEstimates(q: string, onSet: () => void) {
           ...Object.fromEntries(
             r.estimates.map((e) => [
               e.ref,
-              { days: String(e.days), reason: e.reason, sent: batch ? "" : r.sent },
+              {
+                days: String(e.days),
+                reason: e.reason,
+                sent: batch ? "" : r.sent,
+                options: e.options,
+              },
             ]),
           ),
         }));
@@ -197,20 +208,33 @@ export function SuggestAll({
   );
 }
 
-/** On a ticket without an estimate (#380): ask, then keep, edit and set its suggestion. */
+/**
+ * On a ticket without an estimate (#380): ask, then pick from its options (#392), edit and set
+ * it. On your own ticket you confirm you can meet it first: the estimate is yours to give.
+ */
 export function TicketEstimate({
   t,
   e,
   canSet,
+  mine,
   model,
 }: {
   t: RefineTicket;
   e: Estimates;
-  /** A lead whose GitLab sign-in can write. */
+  /** Its assignee or a lead, whose GitLab sign-in can write. */
   canSet: boolean;
+  /** You're its assignee. */
+  mine: boolean;
   model: string | null;
 }) {
   const s = e.suggested[t.ref];
+  const [confirmed, setConfirmed] = useState(false);
+  // A new number to stand behind: confirmed again.
+  const days = s?.days;
+  useEffect(() => {
+    void days;
+    setConfirmed(false);
+  }, [days]);
   const asking = e.asking.has(t.ref);
   const note = e.said[t.ref] ?? "";
   // Mounted either way, so a note that appears is announced.
@@ -263,15 +287,15 @@ export function TicketEstimate({
           <Button
             size="sm"
             className="min-h-11"
-            disabled={!ok || e.setting !== null}
+            disabled={!ok || e.setting !== null || (mine && !confirmed)}
             onClick={() => void e.apply(t.ref)}
           >
-            {e.setting === t.ref ? "Setting…" : "Set in GitLab"}
+            {e.setting === t.ref ? "Setting…" : mine ? "Set as my estimate" : "Set in GitLab"}
             <span className="sr-only"> for {t.ref}</span>
           </Button>
         ) : (
           <span className="text-muted-foreground">
-            A Maintainer or Owner with write access sets it.
+            Its assignee, or a Maintainer or Owner, with write access sets it.
           </span>
         )}
         <Button
@@ -285,7 +309,47 @@ export function TicketEstimate({
         </Button>
       </div>
       {!ok && <p className="text-warn-ink">Between 0.125 and 60 days.</p>}
-      {s.reason && <p className="text-ink-2">{s.reason}</p>}
+      {s.options.length > 0 && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 font-semibold">Options (pick one, or type your own)</legend>
+          {s.options.map((o) => (
+            <label key={o.days} className="flex min-h-11 cursor-pointer items-start gap-2 py-1">
+              <input
+                type="radio"
+                name={`est-${t.ref}`}
+                className="mt-1 size-5"
+                checked={Number(s.days) === o.days}
+                onChange={() => e.change(t.ref, String(o.days))}
+              />
+              <span>
+                <span className="font-semibold">
+                  {o.days} {o.days === 1 ? "day" : "days"}
+                </span>{" "}
+                <span className="text-ink-2">if {o.assumes.replace(/^if\s+/i, "")}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {s.reason && (
+        <p className="text-ink-2">
+          <span className="font-semibold">Suggested {s.days} days:</span> {s.reason}
+        </p>
+      )}
+      {mine && canSet && (
+        <label className="flex min-h-11 cursor-pointer items-start gap-2 py-1">
+          <input
+            type="checkbox"
+            className="mt-1 size-5"
+            checked={confirmed}
+            disabled={!ok}
+            onChange={(ev) => setConfirmed(ev.target.checked)}
+          />
+          <span>
+            I can get {t.ref} done in {s.days || "…"} days of work.
+          </span>
+        </label>
+      )}
       {said}
       {s.sent && <SentToModel sent={s.sent} model={model} />}
     </div>

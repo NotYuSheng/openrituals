@@ -125,7 +125,10 @@ session, this part is a short check of what's still not ready.
    (#380), and **Suggest estimates** above the tickets asks about all of them at once (#341),
    from each ticket and how long this sprint's finished ones took. Each suggestion shows on its
    own ticket: adjust the days if you disagree, then **Set in GitLab**, or **Discard** it. The
-   person doing the work has the last word.
+   person doing the work has the last word: a ticket's assignee can ask about and set their
+   own, picking from two or three options (each with what it assumes) or typing their own, and
+   confirms they can meet it before it's set; they may also replace an estimate already there
+   (#392). A lead sets only tickets without one.
 
 **4. Sprint Planning (~30 min).** See [How to run sprint planning](planning.md): recap the product
 goal, close the last sprint (rollovers and accomplishments), set the sprint goal, check

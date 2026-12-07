@@ -256,6 +256,9 @@ export const RefinementSchema = z
     }),
     lead: z.boolean(),
     canWrite: z.boolean(),
+    me: z.string().default("").meta({
+      description: "Your username (#392), so the page knows which tickets are yours to estimate",
+    }),
   })
   .meta({ id: "Refinement" });
 export type Refinement = z.infer<typeof RefinementSchema>;

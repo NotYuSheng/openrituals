@@ -397,6 +397,18 @@ export const EstimateSuggestionsSchema = z
             .number()
             .meta({ description: "Suggested estimate in days (8 hours), to the half day" }),
           reason: z.string().meta({ description: "Why, in a line" }),
+          options: z
+            .array(
+              z.object({
+                days: z.number(),
+                assumes: z.string().meta({ description: "What this estimate takes for granted" }),
+              }),
+            )
+            .default([])
+            .meta({
+              description:
+                "Two or three estimates with what each assumes (#392), smallest first; `days` is the one the model would pick. The assignee decides.",
+            }),
         }),
       )
       .meta({ description: "One per ticket the model could estimate" }),
