@@ -6064,6 +6064,97 @@ describe("retro API", () => {
     ]);
   });
 
+  it("reviews last retro's actions: done, brought forward once, or dropped (#368)", async () => {
+    const { as, milestones, clock } = await setup();
+    const { retro } = await open(as);
+    await phase(as, retro.id, "write");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
+      column: "change",
+      text: "**Reviews waited**\nSo what: the parser slipped",
+    });
+    const cardId = (await get(as, "sam", retro.id)).cards[0]?.id as string;
+    await phase(as, retro.id, "actions");
+    for (const [text, owner] of [
+      ["Pair on reviews", "alex"],
+      ["Time-box standups", null],
+    ] as const) {
+      await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, {
+        text,
+        owner,
+        ...(owner && { cardId }),
+      });
+    }
+    for (const a of (await get(as, "jordan", retro.id)).actions) {
+      await as("jordan").send("POST", `/api/v1/retros/${retro.id}/actions/${a.id}/approve?${G}`, {
+        project: "my-team/core",
+      });
+    }
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    type Last = {
+      id: string;
+      text: string;
+      owner: string | null;
+      review: string | null;
+      from: { column: string; title: string } | null;
+    };
+    const view = async (who: Who) =>
+      (await (await as(who).get(`/api/v1/retros/${next.retro.id}?${G}`)).json()) as {
+        lastActions: Last[];
+        actions: { text: string; owner: string | null; carriedFrom: string | null }[];
+        people: { username: string; avatarUrl: string | null }[];
+      };
+    const first = await view("sam");
+    // Where each came from, and whose: the team is there at this step, with pictures.
+    expect(first.lastActions).toEqual([
+      expect.objectContaining({
+        text: "Pair on reviews",
+        owner: "alex",
+        review: null,
+        from: { column: "change", title: "Reviews waited" },
+      }),
+      expect.objectContaining({ text: "Time-box standups", owner: null, from: null }),
+    ]);
+    expect(first.people.map((p) => p.username)).toContain("alex");
+    expect(first.people[0]).toHaveProperty("avatarUrl");
+    const [pair, timebox] = first.lastActions as [Last, Last];
+    const review = (who: Who, id: string, value: string | null, on = next.retro.id) =>
+      as(who).send("PUT", `/api/v1/retros/${on}/last-actions/${id}?${G}`, { review: value });
+    // Leads only; only last retro's actions; only at the first step.
+    expect((await review("sam", pair.id, "done")).status).toBe(403);
+    expect((await review("jordan", "00000000-0000-0000-0000-000000000000", "done")).status).toBe(
+      404,
+    );
+    expect((await review("jordan", pair.id, "done", retro.id)).status).toBe(400);
+    // Brought forward: once, into this retro's proposed actions, with its owner.
+    expect((await review("jordan", pair.id, "forward")).status).toBe(200);
+    expect((await review("jordan", pair.id, "forward")).status).toBe(200);
+    let now = await view("sam");
+    expect(now.actions).toEqual([
+      expect.objectContaining({ text: "Pair on reviews", owner: "alex", carriedFrom: pair.id }),
+    ]);
+    expect(now.lastActions.map((a) => a.review)).toEqual(["forward", null]);
+    // Changed to done: the copy goes back.
+    await review("jordan", pair.id, "done");
+    await review("jordan", timebox.id, "dropped");
+    now = await view("sam");
+    expect(now.actions).toEqual([]);
+    expect(now.lastActions.map((a) => a.review)).toEqual(["done", "dropped"]);
+    // Cleared.
+    await review("jordan", timebox.id, null);
+    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["done", null]);
+    // Past the first step, it can't be changed.
+    await phase(as, next.retro.id, "write");
+    expect((await review("jordan", pair.id, null)).status).toBe(400);
+  });
+
   it("gives actions a due date, editable until the issue exists, set on the issue", async () => {
     const { as, gl } = await setup();
     const { retro } = await open(as);

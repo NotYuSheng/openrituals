@@ -17,6 +17,7 @@ import {
   type RetroPhase,
   RetroStateSchema,
   type RetroTimer,
+  ReviewActionSchema,
   readTeamSettings,
   STATUS_NAMES,
   sprintFactDetails,
@@ -34,6 +35,7 @@ import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
+import { firstLine } from "./prep-checks.js";
 import type { RetroBus } from "./retro-bus.js";
 import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
@@ -216,6 +218,23 @@ const deleteActionRoute = createRoute({
   responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
 });
 
+const reviewActionRoute = createRoute({
+  method: "put",
+  path: "/api/v1/retros/{id}/last-actions/{actionId}",
+  tags: ["rituals"],
+  summary:
+    "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
+  description:
+    "Only at the retro's first step. Bringing an action forward adds it, with its text and owner, " +
+    "to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
+  request: {
+    params: actionParam,
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: ReviewActionSchema } } },
+  },
+  responses: { 200: json(RetroStateSchema, "The retro"), ...retroErrors },
+});
+
 const eventsRoute = createRoute({
   method: "get",
   path: "/api/v1/retros/{id}/events",
@@ -321,6 +340,9 @@ export function registerRetroRoutes(
     dueDate: a.dueDate,
     status: a.status,
     issue: a.issue ? { ref: a.issue.ref, url: a.issue.url, state } : null,
+    review: a.review ?? null,
+    carriedFrom: a.carriedFrom ?? null,
+    from: null,
   });
 
   /** The retro as this person sees it. */
@@ -362,14 +384,31 @@ export function registerRetroRoutes(
     const used = votes.filter((v) => v.userId === me.gitlabUserId).reduce((t, v) => t + v.votes, 0);
     // Read only in the phase that shows them, and kept a minute: every change makes every
     // viewer read the state again, and these cost GitLab calls.
+    // The issues' states are kept a minute; what a lead said of each (#368) is read fresh.
     const lastActions =
       previous && r.phase === "last_actions"
-        ? await remember(`last:${r.id}`, async () =>
-            withIssueState(
-              session,
-              (await stored(d.retros.actions(previous.id))).filter((a) => a.status === "approved"),
-            ),
-          )
+        ? await (async () => {
+            const [withState, now, previousCards] = await Promise.all([
+              remember(`last:${r.id}`, async () =>
+                withIssueState(
+                  session,
+                  (await stored(d.retros.actions(previous.id))).filter(
+                    (a) => a.status === "approved",
+                  ),
+                ),
+              ),
+              stored(d.retros.actions(previous.id)),
+              stored(d.retros.cards(previous.id)),
+            ]);
+            return withState.map((a) => {
+              const card = a.cardId ? previousCards.find((x) => x.id === a.cardId) : undefined;
+              return {
+                ...a,
+                review: now.find((x) => x.id === a.id)?.review ?? null,
+                from: card ? { column: card.column, title: firstLine(card.text) } : null,
+              };
+            });
+          })()
         : [];
     const factDetails: RetroFact[] =
       r.phase === "write"
@@ -419,7 +458,15 @@ export function registerRetroRoutes(
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
-      people: counted ? team.members.map((m) => ({ username: m.username, name: m.name })) : [],
+      // Also at the first step, for whose last retro's actions were (#368).
+      people:
+        counted || r.phase === "last_actions"
+          ? team.members.map((m) => ({
+              username: m.username,
+              name: m.name,
+              avatarUrl: m.avatarUrl,
+            }))
+          : [],
     };
   }
 
@@ -918,6 +965,54 @@ export function registerRetroRoutes(
         if (!(await stored(d.retros.deleteAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
         }
+      });
+      return s ? c.json(s, 200) : c.json(unauthenticated, 401);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(reviewActionRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { id, actionId } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const { review } = c.req.valid("json");
+    try {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
+        leadOnly(me, team);
+        inPhase(r, "last_actions", "Reviewing last retro's actions");
+        const previous = await stored(d.retros.previous(team.group.id, r));
+        const last = previous
+          ? (await stored(d.retros.actions(previous.id))).find(
+              (a) => a.id === actionId && a.status === "approved",
+            )
+          : undefined;
+        if (!previous || !last) {
+          throw new Refusal(404, "not_found", "No such action from the last retro");
+        }
+        const copy = (await stored(d.retros.actions(r.id))).find((a) => a.carriedFrom === actionId);
+        if (review === "forward" && !copy) {
+          await stored(
+            d.retros.addAction(
+              r.id,
+              {
+                text: last.text,
+                owner: last.owner,
+                cardId: null,
+                dueDate: null,
+                carriedFrom: last.id,
+              },
+              me.gitlabUserId,
+            ),
+          );
+        }
+        // Not brought forward any more: the copy goes, unless it's already been approved.
+        if (review !== "forward" && copy && copy.status === "proposed") {
+          await stored(d.retros.deleteAction(r.id, copy.id));
+        }
+        await stored(d.retros.reviewAction(previous.id, actionId, review));
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {

@@ -1380,6 +1380,16 @@ describe.skipIf(!url)("Postgres", () => {
       4,
     );
     expect((await store.previous(5, next))?.id).toBe(r.id);
+    // Reviewed at the next retro (#368), and brought forward into it.
+    expect(await store.reviewAction(r.id, act.id, "forward")).toBe(true);
+    const copy = await store.addAction(
+      next.id,
+      { text: "Time-box", owner: "alex", cardId: null, carriedFrom: act.id },
+      4,
+    );
+    expect((await store.actions(r.id)).find((x) => x.id === act.id)?.review).toBe("forward");
+    expect((await store.actions(next.id))[0]).toMatchObject({ id: copy.id, carriedFrom: act.id });
+    expect(await store.reviewAction(next.id, copy.id, "done")).toBe(false); // not approved
     expect(await store.previous(5, r)).toBeNull();
   });
 

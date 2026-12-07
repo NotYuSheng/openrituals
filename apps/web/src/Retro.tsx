@@ -1,4 +1,6 @@
 import {
+  ACTION_REVIEWS,
+  type ActionReview,
   type AssistStatus,
   AvailabilityResponseSchema,
   COLUMN_NAMES,
@@ -9,6 +11,7 @@ import {
   phaseName,
   RETRO_COLUMNS,
   type Retro,
+  type RetroAction,
   type RetroCard,
   type RetroCardRefine,
   RetroCardRefineSchema,
@@ -22,7 +25,7 @@ import {
   shortRef,
   withoutEmptyParts,
 } from "@openrituals/shared";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus, Sparkles, Users } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -36,6 +39,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
@@ -370,7 +374,7 @@ function Board({ group, id }: { group: string; id: string }) {
           </p>
         )}
 
-        {s.retro.phase === "last_actions" && <LastActions s={s} />}
+        {s.retro.phase === "last_actions" && <LastActions s={s} act={act} busy={busy} />}
         {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
         {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
           <Columns s={s} act={act} busy={busy} />
@@ -390,7 +394,23 @@ type Act = (
   body?: unknown,
 ) => Promise<boolean>;
 
-function LastActions({ s }: { s: RetroState }) {
+/** What a lead can say of each of last retro's actions (#368), as buttons and as words. */
+const REVIEW_LOOK: Record<ActionReview, { button: string; said: string; on: string }> = {
+  done: { button: "✓ Done", said: "✓ Done", on: "!border-ok-ink !bg-ok-soft !text-ok-ink" },
+  forward: {
+    button: "→ Bring forward",
+    said: "→ Brought forward to this retro's actions",
+    on: "!border-primary !bg-accent !text-accent-foreground",
+  },
+  dropped: { button: "✗ Drop", said: "✗ Dropped", on: "!border-foreground !bg-muted" },
+};
+
+/**
+ * Last retro's actions (#368), as cards with whose each is: the team says whether each was
+ * done, and a lead records it, bringing forward what wasn't (it joins this retro's actions).
+ */
+function LastActions({ s, act, busy }: { s: RetroState; act: Act; busy: boolean }) {
+  const reviewed = s.lastActions.filter((a) => a.review).length;
   return (
     <section
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
@@ -402,34 +422,106 @@ function LastActions({ s }: { s: RetroState }) {
           None: this is the team's first retro, or it agreed no actions.
         </p>
       ) : (
-        <ul className="list-disc pl-5 text-sm">
-          {s.lastActions.map((a) => (
-            <li key={a.id}>
-              {a.text}
-              {a.owner ? ` (${a.owner})` : ""}
-              {a.dueDate && ` · ${dueText(a.dueDate)}`}
-              {a.issue && (
-                <>
-                  {" · "}
-                  <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
-                    {a.issue.ref}
-                  </a>{" "}
-                  <strong>
-                    {a.issue.state === "closed"
-                      ? "done"
-                      : a.issue.state === "open"
-                        ? overdue(a.dueDate, today())
-                          ? "overdue"
-                          : "still open"
-                        : ""}
-                  </strong>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="text-sm text-muted-foreground">
+            Go through each one: was it done? Bring forward what wasn't and still matters; drop what
+            doesn't. {reviewed} of {s.lastActions.length} gone through.
+          </p>
+          <ul className="grid gap-3 min-[720px]:grid-cols-2">
+            {s.lastActions.map((a) => (
+              <LastAction key={a.id} a={a} s={s} act={act} busy={busy} />
+            ))}
+          </ul>
+        </>
       )}
     </section>
+  );
+}
+
+function LastAction({
+  a,
+  s,
+  act,
+  busy,
+}: {
+  a: RetroAction;
+  s: RetroState;
+  act: Act;
+  busy: boolean;
+}) {
+  const person = a.owner ? s.people.find((p) => p.username === a.owner) : undefined;
+  const who = a.owner ? (person?.name ?? a.owner) : "The team";
+  const issueState =
+    a.issue?.state === "closed"
+      ? "closed"
+      : a.issue?.state === "open"
+        ? overdue(a.dueDate, today())
+          ? "overdue"
+          : "still open"
+        : null;
+  return (
+    <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+      {a.from && (
+        <p className="text-xs text-muted-foreground">
+          From{" "}
+          <span className={cn("font-semibold", COLUMN_LOOK[a.from.column].ink)}>
+            {COLUMN_NAMES[a.from.column]}
+          </span>
+          {a.from.title && `: ${a.from.title}`}
+        </p>
+      )}
+      <p className="font-medium">{a.text}</p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {a.owner ? (
+          <Avatar name={who} url={person?.avatarUrl ?? null} size={28} />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-ink-2"
+          >
+            <Users className="size-4" />
+          </span>
+        )}
+        <strong className="font-semibold">{who}</strong>
+        {a.dueDate && <span className="text-muted-foreground">· {dueText(a.dueDate)}</span>}
+        {a.issue && (
+          <span className="text-muted-foreground">
+            ·{" "}
+            <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
+              {a.issue.ref}
+            </a>
+            {issueState && ` ${issueState}`}
+          </span>
+        )}
+      </div>
+      {s.lead ? (
+        <div className="flex flex-wrap gap-1.5 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
+          {ACTION_REVIEWS.map((r) => {
+            const on = a.review === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={on}
+                disabled={busy}
+                aria-label={`${REVIEW_LOOK[r].button.slice(2)}: ${a.text}`}
+                className={cn(on && REVIEW_LOOK[r].on)}
+                onClick={() => act("PUT", `/last-actions/${a.id}`, { review: on ? null : r })}
+              >
+                {REVIEW_LOOK[r].button}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className={cn("text-sm", a.review ? "font-semibold" : "text-muted-foreground")}>
+          {a.review ? REVIEW_LOOK[a.review].said : "Not gone through yet"}
+        </p>
+      )}
+      {s.lead && a.review === "forward" && (
+        <p className="text-xs text-muted-foreground">Added to this retro's actions.</p>
+      )}
+    </li>
   );
 }
 
@@ -965,6 +1057,11 @@ function Actions({
           <li key={a.id} className="rounded-xl border border-border bg-card px-4 py-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <strong>{a.text}</strong>
+              {a.carriedFrom && (
+                <span className="rounded bg-muted px-1.5 text-xs text-ink-2">
+                  Brought forward from the last retro
+                </span>
+              )}
               {s.lead && a.status === "proposed" ? (
                 <ActionFields
                   people={s.people}

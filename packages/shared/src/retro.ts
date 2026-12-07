@@ -56,6 +56,18 @@ export const RetroCardSchema = z
   .meta({ id: "RetroCard" });
 export type RetroCard = z.infer<typeof RetroCardSchema>;
 
+export const ACTION_REVIEWS = ["done", "forward", "dropped"] as const;
+export type ActionReview = (typeof ACTION_REVIEWS)[number];
+
+export const ReviewActionSchema = z
+  .object({
+    review: z.enum(ACTION_REVIEWS).nullable().meta({
+      description:
+        "done, forward (added to this retro's proposed actions) or dropped; null clears it",
+    }),
+  })
+  .meta({ id: "ReviewAction" });
+
 export const RetroActionSchema = z
   .object({
     id: z.string(),
@@ -74,6 +86,18 @@ export const RetroActionSchema = z
           .meta({ description: "Read at the next retro" }),
       })
       .nullable(),
+    review: z.enum(ACTION_REVIEWS).nullable().default(null).meta({
+      description:
+        "At the next retro, what became of it (#368): done, brought forward or dropped; null until a lead says",
+    }),
+    carriedFrom: z.string().nullable().default(null).meta({
+      description: "The last retro's action this one was brought forward from (#368)",
+    }),
+    from: z
+      .object({ column: RetroColumnSchema, title: z.string() })
+      .nullable()
+      .default(null)
+      .meta({ description: "For last retro's actions: the card it came from (#368)" }),
   })
   .meta({ id: "RetroAction" });
 export type RetroAction = z.infer<typeof RetroActionSchema>;
@@ -147,7 +171,13 @@ export const RetroStateSchema = z
     }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
     people: z
-      .array(z.object({ username: z.string(), name: z.string() }))
+      .array(
+        z.object({
+          username: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable().default(null),
+        }),
+      )
       .meta({ description: "The team, for action owners (once actions are agreed)" }),
   })
   .meta({ id: "RetroState" });
@@ -455,7 +485,7 @@ export const PHASE_GUIDE: Record<
     what: "Look back at the actions the team agreed at the last retro.",
     why: "So what was agreed actually happens, and the same problems don't come back.",
     everyone: "Say how your actions went, and talk about the ones that aren't done.",
-    lead: "Go through each action's issue; move to Write when the team has had its say.",
+    lead: "Go through each action and mark it Done, Bring forward (it joins this retro's actions) or Drop; move to Write when the team has had its say.",
     minutes: 5,
   },
   write: {
