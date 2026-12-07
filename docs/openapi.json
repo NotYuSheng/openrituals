@@ -7390,7 +7390,7 @@
                 "name"
               ]
             },
-            "description": "The team, for action owners (once actions are agreed)"
+            "description": "The team, with pictures: at the first step (whose last retro's actions are, #368) and once actions are agreed (owners)"
           }
         },
         "required": [

@@ -178,7 +178,10 @@ export const RetroStateSchema = z
           avatarUrl: z.string().nullable().default(null),
         }),
       )
-      .meta({ description: "The team, for action owners (once actions are agreed)" }),
+      .meta({
+        description:
+          "The team, with pictures: at the first step (whose last retro's actions are, #368) and once actions are agreed (owners)",
+      }),
   })
   .meta({ id: "RetroState" });
 export type RetroState = z.infer<typeof RetroStateSchema>;

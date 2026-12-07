@@ -6065,7 +6065,7 @@ describe("retro API", () => {
   });
 
   it("reviews last retro's actions: done, brought forward once, or dropped (#368)", async () => {
-    const { as, milestones, clock } = await setup();
+    const { as, milestones, clock, gl, retroStore } = await setup();
     const { retro } = await open(as);
     await phase(as, retro.id, "write");
     await as("sam").send("POST", `/api/v1/retros/${retro.id}/cards?${G}`, {
@@ -6089,6 +6089,14 @@ describe("retro API", () => {
         project: "my-team/core",
       });
     }
+    // One brought in from notes: no issue, and an owner who has since left the team.
+    const noted = await retroStore.addAction(
+      retro.id,
+      { text: "Write the runbook", owner: "mallory", cardId: null, dueDate: null },
+      1,
+    );
+    await retroStore.claimAction(retro.id, noted.id);
+    await retroStore.approveAction(retro.id, noted.id, null);
     milestones.push({
       ...milestones[0],
       id: "gid://gitlab/Milestone/2",
@@ -6121,10 +6129,11 @@ describe("retro API", () => {
         from: { column: "change", title: "Reviews waited" },
       }),
       expect.objectContaining({ text: "Time-box standups", owner: null, from: null }),
+      expect.objectContaining({ text: "Write the runbook", owner: "mallory" }),
     ]);
     expect(first.people.map((p) => p.username)).toContain("alex");
     expect(first.people[0]).toHaveProperty("avatarUrl");
-    const [pair, timebox] = first.lastActions as [Last, Last];
+    const [pair, timebox, runbook] = first.lastActions as [Last, Last, Last];
     const review = (who: Who, id: string, value: string | null, on = next.retro.id) =>
       as(who).send("PUT", `/api/v1/retros/${on}/last-actions/${id}?${G}`, { review: value });
     // Leads only; only last retro's actions; only at the first step.
@@ -6133,23 +6142,57 @@ describe("retro API", () => {
       404,
     );
     expect((await review("jordan", pair.id, "done", retro.id)).status).toBe(400);
-    // Brought forward: once, into this retro's proposed actions, with its owner.
+    type Mine = {
+      id: string;
+      text: string;
+      owner: string | null;
+      status: string;
+      carriedFrom: string | null;
+      issue: { ref: string } | null;
+    };
+    const mine = async () => (await view("sam")).actions as unknown as Mine[];
+    // Brought forward once, with its owner and its issue (the same issue, not a second).
     expect((await review("jordan", pair.id, "forward")).status).toBe(200);
     expect((await review("jordan", pair.id, "forward")).status).toBe(200);
-    let now = await view("sam");
-    expect(now.actions).toEqual([
-      expect.objectContaining({ text: "Pair on reviews", owner: "alex", carriedFrom: pair.id }),
+    expect(await mine()).toEqual([
+      expect.objectContaining({
+        text: "Pair on reviews",
+        owner: "alex",
+        carriedFrom: pair.id,
+        status: "approved",
+        issue: expect.objectContaining({ ref: "my-team/core#41" }),
+      }),
     ]);
-    expect(now.lastActions.map((a) => a.review)).toEqual(["forward", null]);
-    // Changed to done: the copy goes back.
+    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["forward", null, null]);
+    // Changed to done: the copy, still that issue, goes back.
     await review("jordan", pair.id, "done");
     await review("jordan", timebox.id, "dropped");
-    now = await view("sam");
-    expect(now.actions).toEqual([]);
-    expect(now.lastActions.map((a) => a.review)).toEqual(["done", "dropped"]);
+    expect(await mine()).toEqual([]);
+    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["done", "dropped", null]);
     // Cleared.
     await review("jordan", timebox.id, null);
-    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["done", null]);
+    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["done", null, null]);
+    // With no issue it's proposed again; the owner who left doesn't come with it.
+    await review("jordan", runbook.id, "forward");
+    const copy = (await mine())[0] as Mine;
+    expect(copy).toMatchObject({ status: "proposed", owner: null, carriedFrom: runbook.id });
+    // Dropped at the Actions step: last retro's one isn't "brought forward" any more.
+    await phase(as, next.retro.id, "actions");
+    await as("jordan").send("DELETE", `/api/v1/retros/${next.retro.id}/actions/${copy.id}?${G}`);
+    await phase(as, next.retro.id, "last_actions");
+    expect((await view("sam")).lastActions.map((a) => a.review)).toEqual(["done", null, null]);
+    // Approved as an issue of its own: that's the record now, so it can't be taken back here.
+    await review("jordan", runbook.id, "forward");
+    const again = (await mine())[0] as Mine;
+    await phase(as, next.retro.id, "actions");
+    await as("jordan").send(
+      "POST",
+      `/api/v1/retros/${next.retro.id}/actions/${again.id}/approve?${G}`,
+      { project: "my-team/core" },
+    );
+    expect(gl.state.issues).toHaveLength(3); // two last time, one now: none twice
+    await phase(as, next.retro.id, "last_actions");
+    expect((await review("jordan", runbook.id, "dropped")).status).toBe(409);
     // Past the first step, it can't be changed.
     await phase(as, next.retro.id, "write");
     expect((await review("jordan", pair.id, null)).status).toBe(400);

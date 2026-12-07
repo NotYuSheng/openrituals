@@ -545,8 +545,11 @@ Rituals → Retro runs a team's retro for a milestone through its phases: last r
 as cards (#368): whose each is (avatar and name, or the team), the card and column it came from,
 its due date and issue. A lead marks each Done, Bring forward or Drop
 (`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the first step only); bringing one forward
-adds it, with its text and owner, to this retro's proposed actions once, and clearing that takes
-the copy back while it's still proposed. Leads move the phases
+adds it to this retro's actions once (a unique index, so two leads at once can't add it twice),
+with its owner if still in the team, and with its issue if it had one (approved already, so the
+work keeps one issue); otherwise it's proposed. Changing that takes the copy back while it's
+proposed or still that issue, and is refused once it's an issue of its own; deleting the copy
+at the Actions step clears what was said of last retro's action. Leads move the phases
 and run a shared timer (#281: a length of 1 to 30 minutes set with a slider, then pause, resume,
 five seconds more or less, and stop; paused, it keeps the time left; everyone sees the time and
 a progress bar; another phase stops it); a lead moves to any phase by pressing its name in the row of phases

@@ -388,18 +388,16 @@ export function registerRetroRoutes(
     const lastActions =
       previous && r.phase === "last_actions"
         ? await (async () => {
-            const [withState, now, previousCards] = await Promise.all([
-              remember(`last:${r.id}`, async () =>
-                withIssueState(
-                  session,
-                  (await stored(d.retros.actions(previous.id))).filter(
-                    (a) => a.status === "approved",
-                  ),
-                ),
+            // One read of them each time; their issues' states and the (finished) retro's cards
+            // are kept the minute.
+            const now = await stored(d.retros.actions(previous.id));
+            const { withState, previousCards } = await remember(`last:${r.id}`, async () => ({
+              withState: await withIssueState(
+                session,
+                now.filter((a) => a.status === "approved"),
               ),
-              stored(d.retros.actions(previous.id)),
-              stored(d.retros.cards(previous.id)),
-            ]);
+              previousCards: await stored(d.retros.cards(previous.id)),
+            }));
             return withState.map((a) => {
               const card = a.cardId ? previousCards.find((x) => x.id === a.cardId) : undefined;
               return {
@@ -962,8 +960,14 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
+        const gone = (await stored(d.retros.actions(r.id))).find((a) => a.id === actionId);
         if (!(await stored(d.retros.deleteAction(r.id, actionId)))) {
           throw new Refusal(404, "not_found", "No such proposed action");
+        }
+        // A brought-forward one dropped here: last retro's action isn't "brought forward" now.
+        if (gone?.carriedFrom) {
+          const previous = await stored(d.retros.previous(team.group.id, r));
+          if (previous) await stored(d.retros.reviewAction(previous.id, gone.carriedFrom, null));
         }
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
@@ -994,23 +998,36 @@ export function registerRetroRoutes(
         }
         const copy = (await stored(d.retros.actions(r.id))).find((a) => a.carriedFrom === actionId);
         if (review === "forward" && !copy) {
+          // Its issue comes with it (one issue for the work, not a second); an owner who has
+          // left the team doesn't, as when proposing.
+          const owner =
+            last.owner && team.members.some((m) => m.username === last.owner) ? last.owner : null;
           await stored(
-            d.retros.addAction(
+            d.retros.carryAction(
               r.id,
               {
                 text: last.text,
-                owner: last.owner,
-                cardId: null,
-                dueDate: null,
+                owner,
+                dueDate: last.issue ? last.dueDate : null,
+                issue: last.issue,
                 carriedFrom: last.id,
               },
               me.gitlabUserId,
             ),
           );
         }
-        // Not brought forward any more: the copy goes, unless it's already been approved.
-        if (review !== "forward" && copy && copy.status === "proposed") {
-          await stored(d.retros.deleteAction(r.id, copy.id));
+        if (review !== "forward" && copy) {
+          // The copy goes back while it's proposed, or still the same issue; once approved as
+          // an issue of its own, that issue is the record, so it's refused.
+          const sameIssue = Boolean(copy.issue && last.issue && copy.issue.ref === last.issue.ref);
+          if (copy.status !== "proposed" && !sameIssue) {
+            throw new Refusal(
+              409,
+              "conflict",
+              `It's already an action of this retro${copy.issue ? ` (${copy.issue.ref})` : ""}; close that in GitLab instead`,
+            );
+          }
+          await stored(d.retros.removeCarried(r.id, actionId));
         }
         await stored(d.retros.reviewAction(previous.id, actionId, review));
       });
