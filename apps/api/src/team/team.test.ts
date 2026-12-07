@@ -6,7 +6,7 @@ import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { MemoryTokenStore } from "../auth/tokens.js";
 import { GitLabClient } from "../gitlab/client.js";
-import { GitLabOAuth } from "../gitlab/oauth.js";
+import { GitLabError, GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
@@ -106,6 +106,7 @@ function fakeGitLab() {
     if (issue && (!init?.method || init.method === "GET")) {
       const iid = Number(issue[1]);
       return Response.json({
+        id: 1000 + iid,
         title: `Ticket ${iid}`,
         web_url: `${GITLAB}/my-team/core/-/issues/${iid}`,
         state: "opened",
@@ -344,6 +345,8 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     description: "Sprint notes by hand",
     // Tickets (by iid) the sprint shows as closed, on 28 Nov.
     closed: [] as number[],
+    starts: {} as Record<string, string>,
+    busy: false,
   };
   // Open tickets by assignee across the group (#273): one waiting outside any sprint and quiet
   // for 11 days, one waiting in Sprint 2 and changed 2 days ago, one in progress.
@@ -378,6 +381,11 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
       truncated: planning.backlogCut,
     }),
+    // Issues' start dates (#355), by ref; one that isn't set is null, "?" one unreadable.
+    startDates: async (_s: Session, refs: string[]) =>
+      new Map(
+        refs.filter((r) => planning.starts[r] !== "?").map((r) => [r, planning.starts[r] ?? null]),
+      ),
     workItemsByRef: async (_s: Session, refs: string[]) =>
       backlog.filter((b) => refs.includes(b.ref)).map((b) => ({ ...b })),
     setMilestoneDescription: async (_s: Session, _m: unknown, update: (d: string) => string) => {
@@ -385,6 +393,7 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     },
     updateWorkItem: async (_s: Session, id: string, change: unknown) => {
       if (id.endsWith("/2")) throw new Error("GitLab refused it");
+      if (planning.busy) throw new GitLabError("GitLab GraphQL returned 503", 503);
       await planning.onWrite();
       writes.push({ id, change });
     },
@@ -6643,7 +6652,7 @@ describe("sprint session API", () => {
   });
 
   it("lets the team edit and create issues while refining, before the session (#349)", async () => {
-    const { as, app, gl, milestones, clock, store } = await setup();
+    const { as, app, gl, milestones, clock, store, planning, writes } = await setup();
     milestones.push({
       ...milestones[0],
       id: "gid://gitlab/Milestone/2",
@@ -6705,6 +6714,49 @@ describe("sprint session API", () => {
       assignee_ids: [9],
       remove_labels: "Priority::1",
     });
+    // Start dates (#355): read from the work item, and written with the due date through it.
+    planning.starts["my-team/core#2"] = "2026-12-01";
+    const listed = (await (await as("sam").get(R)).json()) as {
+      tickets: { ref: string; startDate: string | null }[];
+    };
+    expect(listed.tickets.find((x) => x.ref === "my-team/core#2")?.startDate).toBe("2026-12-01");
+    const puts = gl.state.labelPuts.length;
+    const dated = await edit({ startDate: "2026-12-02", dueDate: "2026-12-09" });
+    expect(dated.status).toBe(200);
+    expect(writes.at(-1)).toEqual({
+      id: "gid://gitlab/WorkItem/1002",
+      change: { dates: { startDate: "2026-12-02", dueDate: "2026-12-09" } },
+    });
+    // Both dates went through the work item: no REST due date.
+    expect(gl.state.labelPuts.length).toBe(puts);
+    // Only the start cleared: the due date kept as GitLab has it.
+    gl.state.issueFields[2] = { ...gl.state.issueFields[2], due_date: "2026-12-09" };
+    expect((await edit({ startDate: null })).status).toBe(200);
+    expect(writes.at(-1)?.change).toEqual({ dates: { startDate: null, dueDate: "2026-12-09" } });
+    // Out of order, refused before anything is written: as sent, against GitLab's due date,
+    // and a due date before GitLab's start date.
+    const wrote = writes.length;
+    const order = await edit({ startDate: "2026-12-10", dueDate: "2026-12-09" });
+    expect(order.status).toBe(400);
+    expect((await order.json()).message).toContain("start date is after the due date");
+    expect((await edit({ startDate: "2026-12-10" })).status).toBe(400);
+    planning.starts["my-team/core#2"] = "2026-12-05";
+    expect((await edit({ dueDate: "2026-12-04" })).status).toBe(400);
+    // GitLab's start date unreadable: a due date isn't written unchecked.
+    planning.starts["my-team/core#2"] = "?";
+    const unread = await edit({ dueDate: "2026-12-04" });
+    expect(unread.status).toBe(502);
+    expect((await unread.json()).message).toContain("couldn't be read");
+    planning.starts["my-team/core#2"] = "2026-12-05";
+    expect(writes.length).toBe(wrote);
+    // GitLab busy: said as such (502, "answered 503"), so an approved draft is tried again.
+    planning.busy = true;
+    const busy = await edit({ startDate: "2026-12-06" });
+    expect(busy.status).toBe(502);
+    expect((await busy.json()).message).toContain("GitLab answered 503");
+    planning.busy = false;
+    expect(gl.state.labelPuts.length).toBe(puts);
+
     // Refused: not a priority label, someone outside the team, nothing to change, a ticket
     // not up for refinement, and a sign-in that can't write.
     expect((await edit({ priority: "bug" })).status).toBe(400);
@@ -6790,6 +6842,26 @@ describe("sprint session API", () => {
       "Create an issue to refine in my-team/core: From a bot",
     );
     expect(gl.state.issues.length).toBe(before);
+    // An edit's draft names the start date among what it changes (#355).
+    const startDraft = await app.request(EDIT, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({ ref: "my-team/core#2", startDate: "2026-12-03" }),
+    });
+    expect(startDraft.status).toBe(202);
+    const drafted = await startDraft.json();
+    expect(drafted).toMatchObject({
+      title: "Edit my-team/core#2 from refinement: start date",
+      preview: "Start: 2026-12-03",
+    });
+    // Approved, it's sent as the PATCH it was.
+    const approved = await (
+      await as("jordan").send("POST", `/api/v1/drafts/${drafted.id}/approve`)
+    ).json();
+    expect(approved.status).toBe("approved");
+    expect(writes.at(-1)?.change).toEqual({
+      dates: { startDate: "2026-12-03", dueDate: "2026-12-09" },
+    });
   });
 
   it("carries out an agent's session decisions at once, drafted, or not at all, as the team chose (#128)", async () => {

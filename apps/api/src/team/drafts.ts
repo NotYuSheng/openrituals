@@ -1039,6 +1039,7 @@ export async function describeWrite(
     if (e.estimateDays !== undefined) lines.push(`Estimate: ${e.estimateDays} d`);
     if (e.priority !== undefined) lines.push(`Priority: ${said(e.priority)}`);
     if (e.assignee !== undefined) lines.push(`Assignee: ${e.assignee ?? "nobody"}`);
+    if (e.startDate !== undefined) lines.push(`Start: ${said(e.startDate)}`);
     if (e.dueDate !== undefined) lines.push(`Due: ${said(e.dueDate)}`);
     if (e.description !== undefined) lines.push("", "Description:", e.description);
     // The fields in the title: a corrected edit of the same fields replaces the older draft,
@@ -1050,6 +1051,7 @@ export async function describeWrite(
         ["estimate", e.estimateDays],
         ["priority", e.priority],
         ["assignee", e.assignee],
+        ["start date", e.startDate],
         ["due date", e.dueDate],
       ] as const
     )
@@ -1159,7 +1161,11 @@ export function draftGitLabWrites(deps: {
   return createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
     const session = c.get("session");
     const availability = deps.availability;
-    if (!session?.via || c.req.method !== "POST" || !availability) return next();
+    // Every drafted route is a POST, but for editing an issue in refinement (#349), a PATCH.
+    const method = c.req.method;
+    if (!session?.via || (method !== "POST" && method !== "PATCH") || !availability) {
+      return next();
+    }
     const path = c.req.path; // decoded, as the router matched it
     if (!GITLAB_WRITES.some((w) => w.match.test(path))) return next();
     const query = new URL(c.req.url).searchParams;
@@ -1178,7 +1184,9 @@ export function draftGitLabWrites(deps: {
       }
       // Not drafted: direct writes allowed (the route writes), or the route refuses anyway.
       // Creating a sprint is up to GitLab's permissions, not the team's leads (#175).
-      const leadsOnly = kind !== "gitlab_milestone";
+      // Nor is refinement's editing and creating (#349): the whole team refines.
+      const leadsOnly =
+        kind !== "gitlab_milestone" && !/\/sessions\/refinement\/issues?$/.test(path);
       if (mode === "write" || (leadsOnly && !me.lead) || !scopesCanWrite(session.scopes)) {
         return next();
       }
@@ -1202,7 +1210,7 @@ export function draftGitLabWrites(deps: {
             title: what.title,
             preview: what.preview,
             editable: false,
-            payload: { kind: "replay", method: "POST", path: url.pathname + url.search, body },
+            payload: { kind: "replay", method, path: url.pathname + url.search, body },
           },
           deps.now(),
         ),

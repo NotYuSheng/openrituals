@@ -5563,6 +5563,15 @@
             "default": null,
             "description": "Its label giving it a priority (#349), as the team's priority labels say"
           },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "When work on it starts (#355); issues only, from the work item's dates"
+          },
           "dueDate": {
             "type": [
               "string",
@@ -5790,6 +5799,14 @@
             "minLength": 1,
             "maxLength": 255,
             "description": "A username in the team; null for nobody"
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Issues only (#355); null clears it"
           },
           "dueDate": {
             "type": [
@@ -15391,6 +15408,15 @@
                       ],
                       "default": null,
                       "description": "Its label giving it a priority (#349), as the team's priority labels say"
+                    },
+                    "startDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "description": "When work on it starts (#355); issues only, from the work item's dates"
                     },
                     "dueDate": {
                       "type": [

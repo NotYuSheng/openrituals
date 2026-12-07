@@ -92,6 +92,11 @@ export class SprintService {
     return { data, sync: { syncedAt: fetchedAt.toISOString(), stale: false, warning: null } };
   }
 
+  /** Issues' start dates by ref (#355); a ref left out couldn't be read. */
+  startDates(session: Session, refs: readonly string[]) {
+    return this.source.startDates(session, refs);
+  }
+
   /** Writes a ticket's milestone, assignees or dates (needs the api scope). */
   updateWorkItem(...args: Parameters<GitLabSprintSource["updateWorkItem"]>) {
     return this.source.updateWorkItem(...args);

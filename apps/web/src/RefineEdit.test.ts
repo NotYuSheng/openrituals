@@ -1,6 +1,6 @@
 import type { RefineTicket } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { editBody, estimateDays } from "./RefineEdit.js";
+import { editBody, editProblem, estimateDays } from "./RefineEdit.js";
 
 const t: RefineTicket = {
   ref: "my-team/core#5",
@@ -13,6 +13,7 @@ const t: RefineTicket = {
   descriptionCut: false,
   estimate: 12 * 3600,
   priority: "Priority::1",
+  startDate: "2026-12-01",
   dueDate: null,
   proposed: true,
   flagged: false,
@@ -29,6 +30,7 @@ const same = {
   estimate: "1.5",
   priority: "Priority::1",
   assignee: "sam",
+  startDate: "2026-12-01",
   dueDate: "",
 };
 
@@ -44,6 +46,27 @@ describe("refinement edits (#349)", () => {
       editBody(t, { ...same, title: " Export CSV ", estimate: "", priority: "", assignee: "" }),
     ).toEqual({ title: "Export CSV", estimateDays: 0, priority: null, assignee: null });
     expect(editBody(t, { ...same, dueDate: "2026-12-10" })).toEqual({ dueDate: "2026-12-10" });
+  });
+
+  it("sends a changed start date, and null to clear it (#355)", () => {
+    expect(editBody(t, { ...same, startDate: "2026-12-03" })).toEqual({ startDate: "2026-12-03" });
+    expect(editBody(t, { ...same, startDate: "" })).toEqual({ startDate: null });
+    expect(editBody({ ...t, startDate: null }, { ...same, startDate: "" })).toEqual({});
+  });
+
+  it("checks the dates' order only when a date changes (#355)", () => {
+    const wrong = { ...same, startDate: "2026-12-10", dueDate: "2026-12-05" };
+    expect(editProblem({ startDate: "2026-12-10" }, wrong)).toBe(
+      "The start date is after the due date.",
+    );
+    expect(editProblem({ dueDate: "2026-12-05" }, wrong)).not.toBeNull();
+    // Already out of order in GitLab, and only the title changes: sent.
+    expect(editProblem({ title: "Export CSV" }, wrong)).toBeNull();
+    expect(editProblem({ title: "" }, same)).toBe("The title can't be empty.");
+    // A date only partly typed reads as empty: never sent as clearing it.
+    expect(editProblem({ dueDate: null }, same, ["dueDate"])).toBe(
+      "The due date isn't complete: finish it, or clear it.",
+    );
   });
 
   it("never sends a description it only saw part of", () => {

@@ -313,7 +313,7 @@ const refineNewRoute = createRoute({
 
 class Refusal extends Error {
   constructor(
-    readonly status: 400 | 403 | 404,
+    readonly status: 400 | 403 | 404 | 502,
     readonly error: string,
     message: string,
   ) {
@@ -773,6 +773,7 @@ export function registerSessionRoutes(
   }
 
   type GitLabIssue = {
+    id?: number;
     title?: string;
     web_url?: string;
     state?: string;
@@ -798,6 +799,19 @@ export function registerSessionRoutes(
     if (!res.ok) throw new GitLabError(`GitLab answered ${res.status} for ${ref}`, res.status);
     return (await res.json()) as GitLabIssue;
   }
+
+  /**
+   * An issue's start date (#355): null when unset or a merge request, undefined when it
+   * couldn't be read.
+   */
+  const startOf = async (
+    d: Ready,
+    session: Session,
+    ref: string,
+  ): Promise<string | null | undefined> =>
+    ref.includes("!")
+      ? null
+      : (await d.sprints.startDates(session, [ref]).catch(() => undefined))?.get(ref);
 
   /** A ticket as refinement shows it, checked against what the team counts as ready. */
   const refineTicket = (
@@ -825,6 +839,8 @@ export function registerSessionRoutes(
       descriptionCut: (g.description ?? "").length > 4000,
       estimate,
       priority: labels.find((l) => isPriorityLabel(ready, l)) ?? null,
+      // Not in REST: filled in from the work item by the caller (#355).
+      startDate: null,
       dueDate: g.due_date ?? null,
       proposed,
       flagged,
@@ -887,6 +903,15 @@ export function registerSessionRoutes(
       (t) => isSpike(t),
     );
     for (const t of tickets) t.hints = hints.get(t.ref) ?? [];
+    // Start dates (#355) aren't in REST: one GraphQL read per project; the list never waits on
+    // it failing.
+    const starts = await d.sprints
+      .startDates(
+        session,
+        tickets.filter((t) => !t.ref.includes("!")).map((t) => t.ref),
+      )
+      .catch(() => new Map<string, string | null>());
+    for (const t of tickets) t.startDate = starts.get(t.ref) ?? null;
     return {
       next: next ? { id: next.id, title: next.title } : null,
       order,
@@ -1102,20 +1127,23 @@ export function registerSessionRoutes(
       // Only this ticket is read again: the rest of the list hasn't changed.
       const after = (change && (await readIssue(session, body.ref))) || now;
       return c.json(
-        refineTicket(
-          body.ref,
-          after,
-          ctx.proposed,
-          ctx.flagged,
-          readySettings,
-          // As it is now: marking it ready keeps it in the backlog to refine (#339).
-          Boolean(
-            ctx.sortLabels &&
-              !ctx.proposed &&
-              !ctx.flagged &&
-              toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+        {
+          ...refineTicket(
+            body.ref,
+            after,
+            ctx.proposed,
+            ctx.flagged,
+            readySettings,
+            // As it is now: marking it ready keeps it in the backlog to refine (#339).
+            Boolean(
+              ctx.sortLabels &&
+                !ctx.proposed &&
+                !ctx.flagged &&
+                toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+            ),
           ),
-        ),
+          startDate: (await startOf(ctx.d, session, body.ref)) ?? null,
+        },
         200,
       );
     } catch (err) {
@@ -1159,11 +1187,39 @@ export function registerSessionRoutes(
       const put: Record<string, unknown> = {};
       if (body.title !== undefined) put.title = body.title;
       if (body.description !== undefined) put.description = body.description;
-      if (body.dueDate !== undefined) {
-        if (t.kind !== "issues") {
-          throw new Refusal(400, "invalid_request", "A merge request has no due date");
+      if ((body.dueDate !== undefined || body.startDate !== undefined) && t.kind !== "issues") {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `A merge request has no ${body.startDate !== undefined ? "start" : "due"} date`,
+        );
+      }
+      // The dates as they'll be, checked in order before anything is written (#355).
+      let dates: { startDate: string | null; dueDate: string | null } | null = null;
+      if (body.dueDate !== undefined || body.startDate !== undefined) {
+        const startDate =
+          body.startDate !== undefined ? body.startDate : await startOf(d, session, body.ref);
+        // Unknown, the order can't be checked: nothing is written rather than risk it.
+        if (startDate === undefined) {
+          throw new Refusal(
+            502,
+            "gitlab_unavailable",
+            `${body.ref}'s start date couldn't be read from GitLab; try again`,
+          );
         }
+        const dueDate = body.dueDate !== undefined ? body.dueDate : (now.due_date ?? null);
+        if (startDate && dueDate && startDate > dueDate) {
+          throw new Refusal(400, "invalid_request", "The start date is after the due date");
+        }
+        dates = { startDate, dueDate };
+      }
+      // A start date is only the work item's (GraphQL), so both dates go that way together;
+      // a due date alone stays a REST field.
+      if (body.dueDate !== undefined && body.startDate === undefined) {
         put.due_date = body.dueDate ?? "";
+      }
+      if (body.startDate !== undefined && typeof now.id !== "number") {
+        throw new Refusal(400, "invalid_request", `${body.ref} can't be read`);
       }
       if (body.assignee !== undefined) {
         // The form shows the first assignee: that one is replaced, any others stay.
@@ -1212,6 +1268,43 @@ export function registerSessionRoutes(
           );
         }
       }
+      const written = Object.keys(put).length > 0;
+      if (body.startDate !== undefined && dates) {
+        // The widget writes both dates: a due date not being changed is read again just
+        // before, so a teammate's change meanwhile is kept (GitLab has no conditional write;
+        // this narrows the window to the moment between the read and the write).
+        if (body.dueDate === undefined) {
+          const fresh = await readIssue(session, body.ref);
+          if (fresh) dates = { ...dates, dueDate: fresh.due_date ?? null };
+          if (dates.startDate && dates.dueDate && dates.startDate > dates.dueDate) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              written
+                ? "Saved the rest, but the start date is after the due date, which just changed"
+                : "The start date is after the due date",
+            );
+          }
+        }
+        try {
+          await d.sprints.updateWorkItem(session, `gid://gitlab/WorkItem/${now.id}`, { dates });
+        } catch (err) {
+          // GitLab down or busy: said as such, so an approved draft is tried again (review).
+          const busy = err instanceof GitLabError && (err.status >= 500 || err.status === 429);
+          const why = busy
+            ? ` (GitLab answered ${(err as GitLabError).status})`
+            : err instanceof GitLabError
+              ? `: ${err.message}`
+              : "";
+          throw new Refusal(
+            busy ? 502 : 400,
+            busy ? "gitlab_unavailable" : "invalid_request",
+            written
+              ? `Saved the rest, but GitLab didn't take the dates${why}`
+              : `GitLab didn't take the dates${why}`,
+          );
+        }
+      }
       if (
         body.estimateDays !== undefined &&
         !(await setEstimate(session, gitlab, t, body.estimateDays))
@@ -1219,7 +1312,7 @@ export function registerSessionRoutes(
         throw new Refusal(
           400,
           "invalid_request",
-          Object.keys(put).length
+          written || body.startDate !== undefined
             ? "Saved the rest, but GitLab didn't take the estimate"
             : "GitLab didn't take the estimate",
         );
@@ -1227,23 +1320,30 @@ export function registerSessionRoutes(
       c.set("auditGroup", team.group.path);
       c.set(
         "auditDetail",
-        `refinement edit of ${body.ref}: ${[...Object.keys(put), ...(body.estimateDays !== undefined ? ["estimate"] : [])].join(", ")}`,
+        `refinement edit of ${body.ref}: ${[...Object.keys(put), ...(body.startDate !== undefined ? ["start and due dates"] : []), ...(body.estimateDays !== undefined ? ["estimate"] : [])].join(", ")}`,
       );
       const after = (await readIssue(session, body.ref)) ?? now;
       return c.json(
-        refineTicket(
-          body.ref,
-          after,
-          ctx.proposed,
-          ctx.flagged,
-          readySettings,
-          Boolean(
-            ctx.sortLabels &&
-              !ctx.proposed &&
-              !ctx.flagged &&
-              toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+        {
+          ...refineTicket(
+            body.ref,
+            after,
+            ctx.proposed,
+            ctx.flagged,
+            readySettings,
+            Boolean(
+              ctx.sortLabels &&
+                !ctx.proposed &&
+                !ctx.flagged &&
+                toRefine(after.labels ?? [], ctx.sortLabels, ctx.readyLabels),
+            ),
           ),
-        ),
+          startDate: await (async () => {
+            // Unreadable after the write: the date as written. A read that says unset stands.
+            const read = await startOf(d, session, body.ref);
+            return read === undefined ? (dates?.startDate ?? null) : read;
+          })(),
+        },
         200,
       );
     } catch (err) {

@@ -5,7 +5,7 @@ import {
   type RefineTicket,
   RefineTicketSchema,
 } from "@openrituals/shared";
-import { useState } from "react";
+import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +32,7 @@ type Draft = {
   estimate: string;
   priority: string;
   assignee: string;
+  startDate: string;
   dueDate: string;
 };
 
@@ -41,6 +42,7 @@ const draftOf = (t: RefineTicket): Draft => ({
   estimate: t.estimate ? String(estimateDays(t.estimate)) : "",
   priority: t.priority ?? "",
   assignee: t.assignees[0]?.username ?? "",
+  startDate: t.startDate ?? "",
   dueDate: t.dueDate ?? "",
 });
 
@@ -53,8 +55,31 @@ export function editBody(t: RefineTicket, d: Draft): Record<string, unknown> {
   if (d.estimate !== was.estimate) body.estimateDays = Number(d.estimate || 0);
   if (d.priority !== was.priority) body.priority = d.priority || null;
   if (d.assignee !== was.assignee) body.assignee = d.assignee || null;
+  if (d.startDate !== was.startDate) body.startDate = d.startDate || null;
   if (d.dueDate !== was.dueDate) body.dueDate = d.dueDate || null;
   return body;
+}
+
+/**
+ * Why the edit can't be sent as is, or null. The dates' order only matters when one of them
+ * changes: dates already out of order in GitLab never block an edit of something else.
+ */
+export function editProblem(
+  body: Record<string, unknown>,
+  d: Draft,
+  /** Date fields holding a date only partly typed: the browser reports those as empty. */
+  partial: readonly ("startDate" | "dueDate")[] = [],
+): string | null {
+  if (body.title === "") return "The title can't be empty.";
+  // Never read as clearing it (review): finished or cleared on purpose first.
+  if (partial.length) {
+    return `The ${partial[0] === "startDate" ? "start" : "due"} date isn't complete: finish it, or clear it.`;
+  }
+  const dated = "startDate" in body || "dueDate" in body;
+  if (dated && d.startDate && d.dueDate && d.startDate > d.dueDate) {
+    return "The start date is after the due date.";
+  }
+  return null;
 }
 
 /** The choices plus the current value, when the list doesn't hold it. */
@@ -82,6 +107,12 @@ export function RefineEditForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof Draft) => (v: string) => setD((x) => ({ ...x, [k]: v }));
+  const [partial, setPartial] = useState<("startDate" | "dueDate")[]>([]);
+  const setDate = (k: "startDate" | "dueDate") => (e: ChangeEvent<HTMLInputElement>) => {
+    set(k)(e.target.value);
+    const bad = e.target.validity.badInput;
+    setPartial((p) => (bad ? [...p.filter((x) => x !== k), k] : p.filter((x) => x !== k)));
+  };
   const people =
     r.people.some((p) => p.username === d.assignee) || !d.assignee
       ? r.people
@@ -89,16 +120,19 @@ export function RefineEditForm({
   return (
     <form
       aria-label={`Edit ${t.ref}`}
+      // The dates' order is checked by editProblem, and only when one changes.
+      noValidate
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();
         const body = editBody(base, d);
-        if (!Object.keys(body).length) {
+        if (!Object.keys(body).length && !partial.length) {
           onCancel();
           return;
         }
-        if (body.title === "") {
-          setError("The title can't be empty.");
+        const problem = editProblem(body, d, partial);
+        if (problem) {
+          setError(problem);
           return;
         }
         setBusy(true);
@@ -176,6 +210,33 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
+        {/* A merge request has no start or due date. */}
+        {!isMr && (
+          <Field label="Start date">
+            {(id) => (
+              <Input
+                id={id}
+                type="date"
+                value={d.startDate}
+                max={d.dueDate || undefined}
+                onChange={setDate("startDate")}
+              />
+            )}
+          </Field>
+        )}
+        {!isMr && (
+          <Field label="Due date">
+            {(id) => (
+              <Input
+                id={id}
+                type="date"
+                value={d.dueDate}
+                min={d.startDate || undefined}
+                onChange={setDate("dueDate")}
+              />
+            )}
+          </Field>
+        )}
         <Field
           label={
             t.assignees.length > 1
@@ -199,19 +260,6 @@ export function RefineEditForm({
             </select>
           )}
         </Field>
-        {/* A merge request has no due date. */}
-        {!isMr && (
-          <Field label="Due date">
-            {(id) => (
-              <Input
-                id={id}
-                type="date"
-                value={d.dueDate}
-                onChange={(e) => set("dueDate")(e.target.value)}
-              />
-            )}
-          </Field>
-        )}
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
