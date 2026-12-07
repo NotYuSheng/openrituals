@@ -83,7 +83,6 @@ export const BUILT_IN_PARTS: readonly AgendaItem[] = [
       step("review-feedback", "Take feedback as comments or new tickets", "tickets"),
       step("review-roadmap", "Review the impact on the roadmap and priorities", "roadmap"),
       step("review-flag", "Flag items for refinement or the next planning"),
-      step("review-followups", "Confirm owners and timelines for follow-ups"),
     ],
   },
   {
@@ -272,6 +271,29 @@ export const ReviewFeedbackSchema = z
   .meta({ id: "ReviewFeedback" });
 export type ReviewFeedback = z.infer<typeof ReviewFeedbackSchema>;
 
+/**
+ * What a ticket's developer recommends for it at the Review (#417), said before the session:
+ * move it on, send it back to the backlog, or close it, and why.
+ */
+export const RecommendationSchema = z
+  .object({
+    decision: DecisionSchema,
+    reason: z.string().trim().max(300).default(""),
+    by: z.string().meta({ description: "Username of who recommended it" }),
+    at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "ReviewRecommendation" });
+export type Recommendation = z.infer<typeof RecommendationSchema>;
+
+/** A recommendation, or null to take one back (#417). */
+export const RecommendInputSchema = z
+  .object({
+    ref: z.string().min(1).max(300),
+    decision: DecisionSchema.nullable(),
+    reason: z.string().trim().max(300).default(""),
+  })
+  .meta({ id: "RecommendInput" });
+
 /** What the Sprint Review records (#236), kept with the session. */
 export const ReviewSchema = z
   .object({
@@ -281,6 +303,10 @@ export const ReviewSchema = z
     flags: z.array(z.string()).meta({ description: "Tickets flagged for refinement or planning" }),
     feedback: z.array(ReviewFeedbackSchema),
     followups: z.array(FollowupSchema),
+    recommendations: z
+      .record(z.string(), RecommendationSchema)
+      .default({})
+      .meta({ description: "Each open ticket's developer's recommendation, by reference (#417)" }),
   })
   .meta({ id: "Review" });
 export type Review = z.infer<typeof ReviewSchema>;
@@ -330,6 +356,10 @@ export const SessionStateSchema = z
     current: z.number().int().meta({ description: "Index of the agenda item running; -1 before" }),
     itemStartedAt: z.iso.datetime({ offset: true }).nullable(),
     notes: z.string(),
+    me: z
+      .string()
+      .default("")
+      .meta({ description: "The viewer's username: whose tickets are theirs (#417)" }),
     nextMilestone: z.string().nullable().meta({ description: "Where 'move' sends tickets" }),
     upcoming: z.object({ id: z.string(), title: z.string() }).nullable().default(null).meta({
       description:
@@ -342,7 +372,7 @@ export const SessionStateSchema = z
       .meta({ description: "The agenda steps ticked so far (#235), by step ID" }),
     review: z
       .lazy(() => ReviewSchema)
-      .default({ deviations: {}, flags: [], feedback: [], followups: [] }),
+      .default({ deviations: {}, flags: [], feedback: [], followups: [], recommendations: {} }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
       .default([])
@@ -541,16 +571,7 @@ export function sessionSummary(s: {
     lines.push("", "### For refinement or the next planning", "");
     for (const ref of r.flags) lines.push(`- ${ref}${title(ref) ? ` ${title(ref)}` : ""}`);
   }
-  if (r?.followups.length) {
-    lines.push("", "### Follow-ups", "");
-    const name = (u: string | null) =>
-      u ? (s.people?.find((p) => p.username === u)?.name ?? u) : "no owner yet";
-    for (const f of r.followups) {
-      lines.push(
-        `- [${f.done ? "x" : " "}] ${safe(f.text)}: ${name(f.owner)}${f.due ? `, by ${f.due}` : ""}`,
-      );
-    }
-  }
+  // Follow-ups are the retro's now (#417): ones saved before aren't summed up here.
   // Notes can't carry comment markers, so they can never end the block early.
   if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim().replace(/<!--|-->/g, "–"));
   lines.push("", "_Written by OpenRituals_");
@@ -563,9 +584,17 @@ export interface ReviewChange {
   flag?: { ref: string; on: boolean };
   followup?: Followup | { id: string; remove: true };
   feedback?: ReviewFeedback;
+  /** A ticket's recommendation set, or taken back with null (#417). */
+  recommend?: { ref: string; value: Recommendation | null };
 }
 
-export const EMPTY_REVIEW: Review = { deviations: {}, flags: [], feedback: [], followups: [] };
+export const EMPTY_REVIEW: Review = {
+  deviations: {},
+  flags: [],
+  feedback: [],
+  followups: [],
+  recommendations: {},
+};
 
 /** The review's record with one change made; pure, so a store can apply it under its lock. */
 export function applyReview(r: Review | undefined, c: ReviewChange): Review {
@@ -574,6 +603,8 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     flags: [...(r?.flags ?? [])],
     feedback: [...(r?.feedback ?? [])],
     followups: [...(r?.followups ?? [])],
+    // Older records have none (#417).
+    recommendations: { ...(r?.recommendations ?? {}) },
   };
   if (c.deviation) {
     if (c.deviation.note.trim()) out.deviations[c.deviation.ref] = c.deviation.note.trim();
@@ -592,6 +623,10 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     else out.followups.push(f);
   }
   if (c.feedback) out.feedback.push(c.feedback);
+  if (c.recommend) {
+    if (c.recommend.value) out.recommendations[c.recommend.ref] = c.recommend.value;
+    else delete out.recommendations[c.recommend.ref];
+  }
   return out;
 }
 

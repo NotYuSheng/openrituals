@@ -127,6 +127,8 @@ export function ritualGroups(
     "prep",
     // Entered before the session, so planning can count on it (#415).
     "availability",
+    // Your tickets' recommendations, before the session (#417); the rest of it is in it.
+    "review",
     ...(["refine", "retro"] as Page[]).filter(
       (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
     ),
@@ -143,6 +145,7 @@ export function ritualGroups(
       hints: {
         prep: "Your checklist",
         availability: "Your days off and working pattern",
+        review: "Recommend for your unfinished tickets",
         refine: "Comment on and estimate tickets",
         retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
       },

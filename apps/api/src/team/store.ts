@@ -828,7 +828,8 @@ const fromSessionRow = (r: SessionRow): StoredSession => ({
   goalNote: r.goal_note,
   sendBack: r.send_back,
   stepsDone: r.steps_done ?? [],
-  review: r.review ?? EMPTY_REVIEW,
+  // Records from before recommendations (#417) get none.
+  review: { ...EMPTY_REVIEW, ...r.review },
   stakeholders: r.stakeholders ?? false,
   slotMinutes: r.slot_minutes ?? null,
   firstStartedAt: r.first_started_at?.toISOString() ?? null,

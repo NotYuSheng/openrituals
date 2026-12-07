@@ -63,7 +63,8 @@ describe("the Sprint Review's record (#236)", () => {
     expect(text).toContain("### Deviations from the requirements");
     expect(text).toContain("my-team/core#1: Timeout is 45 s");
     expect(text).toContain("### For refinement or the next planning");
-    expect(text).toContain("- [ ] Agree the timeout: Sam, by 2026-12-11");
+    // Follow-ups are the retro's now (#417): old ones aren't summed up.
+    expect(text).not.toContain("Agree the timeout");
     expect(text).toContain("On my-team/core#1: Show the count");
   });
 });

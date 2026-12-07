@@ -19,6 +19,7 @@ import {
   placeOf,
   ReadyInputSchema,
   type ReadySettings,
+  RecommendInputSchema,
   RefineEditInputSchema,
   type Refinement,
   RefinementSchema,
@@ -147,6 +148,19 @@ const criteriaRoute = createRoute({
     "A ticket's acceptance criteria for the review's demo (#236): its description's task list, read as you",
   request: { query: query.extend({ ref: z.string().min(1).max(300) }) },
   responses: { 200: json(CriteriaSchema, "The criteria"), ...errors },
+});
+
+const recommendRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/recommend",
+  tags: ["rituals"],
+  summary:
+    "Recommend what happens to an open ticket at the Review (#417): move it on, back to the backlog, or close it, and why; null takes it back. Its assignee, or a Maintainer or Owner; kept with the session, nothing written to GitLab",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: RecommendInputSchema } } },
+  },
+  responses: { 200: json(SessionStateSchema, "The session, with the recommendation"), ...errors },
 });
 
 const feedbackRoute = createRoute({
@@ -445,7 +459,11 @@ export function registerSessionRoutes(
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
       // A first look shows the team's agenda (#235) without saving anything.
-      agenda: saved?.agenda ?? settings.session.agenda,
+      // The Review has no follow-ups step any more (#417), whichever agenda it's in.
+      agenda: (saved?.agenda ?? settings.session.agenda).map((a) => ({
+        ...a,
+        steps: a.steps.filter((x) => x.id !== "review-followups"),
+      })),
       current: saved?.current ?? -1,
       itemStartedAt: saved?.itemStartedAt ?? null,
       notes: saved?.notes ?? "",
@@ -460,7 +478,8 @@ export function registerSessionRoutes(
       unfinished,
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
-      review: saved?.review ?? EMPTY_REVIEW,
+      review: { ...EMPTY_REVIEW, ...saved?.review },
+      me: me.username,
       people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
       scheduledAt: saved?.scheduledAt ?? null,
@@ -549,6 +568,60 @@ export function registerSessionRoutes(
         { ref, criteria: taskList(description), description: Boolean(description.trim()) },
         200,
       );
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(recommendRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      // Before the session, each developer on their own tickets (#417): any member here.
+      const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, false, timeZone);
+      const t = now.tickets.find((x) => x.ref === body.ref && x.inMilestone);
+      if (!t || t.state !== "open") {
+        throw new Refusal(400, "invalid_request", `${body.ref} isn't an open ticket in ${m.title}`);
+      }
+      const mine = t.assignees.some((a) => a.username.toLowerCase() === me.username.toLowerCase());
+      if (!mine && !me.lead) {
+        throw new Refusal(
+          403,
+          "forbidden",
+          `Only ${body.ref}'s assignees, or Maintainers and Owners, recommend for it`,
+        );
+      }
+      const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+      await stored(
+        d.availability.store.saveSession(
+          team.group.id,
+          m.id,
+          {
+            ...(!saved && { agenda: now.agenda }),
+            reviewChange: {
+              recommend: {
+                ref: body.ref,
+                value: body.decision
+                  ? {
+                      decision: body.decision,
+                      reason: body.reason,
+                      by: me.username,
+                      at: clock().toISOString(),
+                    }
+                  : null,
+              },
+            },
+          },
+          me.gitlabUserId,
+        ),
+      );
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

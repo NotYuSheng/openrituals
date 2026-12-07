@@ -3215,8 +3215,17 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(status?.check).toMatchObject({ state: "todo" });
     expect(status?.check?.items.map((i) => i.ref)).toEqual(["my-team/core#2"]);
     expect(status?.done).toBe(false);
-    // Unfinished ones are listed to comment on: only Sam can say that's done.
-    expect((await item("sam", "incomplete"))?.check).toMatchObject({ state: "info" });
+    // Unfinished ones are listed to recommend for at the Review (#417), until each has one.
+    expect((await item("sam", "incomplete"))?.check).toMatchObject({
+      state: "todo",
+      items: [expect.objectContaining({ ref: "my-team/core#2" })],
+    });
+    await as("sam").send(
+      "POST",
+      "/api/v1/sessions/review/recommend?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
+      { ref: "my-team/core#2", decision: "move", reason: "Half done" },
+    );
+    expect((await item("sam", "incomplete"))?.check).toMatchObject({ state: "done" });
     // No working pattern entered yet.
     expect((await item("sam", "time-off"))?.check).toMatchObject({ state: "todo" });
     // The retro isn't open yet.
@@ -7363,6 +7372,53 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { step: { id: "review-goal", done: true } })).status).toBe(
       400,
     );
+  });
+
+  it("keeps each developer's recommendation for their open tickets (#417)", async () => {
+    const { as } = await setup();
+    const R = S.replace("/sessions?", "/sessions/review/recommend?");
+    const s = (await (await as("sam").get(S)).json()) as {
+      tickets: {
+        ref: string;
+        state: string;
+        inMilestone: boolean;
+        assignees: { username: string }[];
+      }[];
+    };
+    const open = s.tickets.find((t) => t.state === "open" && t.inMilestone && t.assignees.length);
+    if (!open) throw new Error("the fixture has an assigned open ticket");
+    const owner = open.assignees[0]?.username as Who;
+    const other = (["alex", "sam"] as Who[]).find(
+      (w) => !open.assignees.some((a) => a.username === w),
+    ) as Who;
+    // Someone else's ticket, not a lead: refused.
+    expect(
+      (await as(other).send("POST", R, { ref: open.ref, decision: "move", reason: "x" })).status,
+    ).toBe(403);
+    const said = await as(owner).send("POST", R, {
+      ref: open.ref,
+      decision: "backlog",
+      reason: "Waiting on the vendor",
+    });
+    expect(said.status).toBe(200);
+    expect(
+      ((await said.json()) as { review: { recommendations: object } }).review.recommendations,
+    ).toEqual({
+      [open.ref]: expect.objectContaining({
+        decision: "backlog",
+        reason: "Waiting on the vendor",
+        by: owner,
+      }),
+    });
+    // A lead may too; a ticket not open in the sprint isn't recommended for.
+    expect(
+      (await as("jordan").send("POST", R, { ref: "my-team/nope#1", decision: "close" })).status,
+    ).toBe(400);
+    // Taken back.
+    const back = await as(owner).send("POST", R, { ref: open.ref, decision: null });
+    expect(
+      ((await back.json()) as { review: { recommendations: object } }).review.recommendations,
+    ).toEqual({});
   });
 
   it("runs the Sprint Review: criteria, deviations, flags, feedback and follow-ups (#236)", async () => {

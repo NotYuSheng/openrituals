@@ -1,0 +1,416 @@
+import {
+  DECISIONS,
+  type Decision,
+  type Milestone,
+  type SessionState,
+  type SessionTicket,
+} from "@openrituals/shared";
+import { Check, ChevronRight, User, Users } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+/**
+ * The Review's steps (#417), shaped like the retro's (#413): the first before the session, on
+ * your own; the rest in it, together. Each is a tab anyone opens.
+ */
+export const REVIEW_STEPS = [
+  { id: "yours", when: "before", name: "Your tickets" },
+  { id: "show", when: "session", name: "Show what's done" },
+  { id: "open", when: "session", name: "Open tickets" },
+  { id: "new", when: "session", name: "New tickets" },
+  { id: "goal", when: "session", name: "Was the goal met?" },
+  { id: "close", when: "session", name: "Close the sprint" },
+] as const;
+export type ReviewStep = (typeof REVIEW_STEPS)[number]["id"];
+
+const WHEN = {
+  before: { label: "Before the session", how: "on your own", Icon: User },
+  session: { label: "In the session", how: "together", Icon: Users },
+} as const;
+
+/** The step a sidebar link asks for: "before" opens step 1, "session" step 2. */
+export const stepFor = (asked: string | null): ReviewStep | null =>
+  asked === "before" ? "yours" : asked === "session" ? "show" : null;
+
+/** The steps as tabs, grouped by when each is done. */
+export function ReviewStepTabs({
+  step,
+  onGo,
+}: {
+  step: ReviewStep;
+  onGo: (step: ReviewStep) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Review steps"
+      className="flex flex-wrap items-end gap-x-4 gap-y-2"
+    >
+      {(["before", "session"] as const).map((when) => {
+        const { label, how, Icon } = WHEN[when];
+        const steps = REVIEW_STEPS.filter((x) => x.when === when);
+        return (
+          <div key={when} className="flex flex-col gap-1">
+            <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-2">
+              <Icon aria-hidden="true" className="size-3.5" />
+              {label} · {how}
+            </span>
+            <ol
+              aria-label={`${label}, ${how}`}
+              className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm"
+            >
+              {steps.map((x, k) => {
+                const n = REVIEW_STEPS.findIndex((y) => y.id === x.id) + 1;
+                const current = x.id === step;
+                return (
+                  <li key={x.id} className="flex items-center gap-1">
+                    {k > 0 && (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-current={current ? "step" : undefined}
+                      onClick={() => onGo(x.id)}
+                      className={cn(
+                        "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3",
+                        current
+                          ? "border-primary bg-primary font-bold text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:bg-muted",
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "grid size-5 place-items-center rounded-full text-xs font-bold",
+                          current
+                            ? "bg-primary-foreground text-primary"
+                            : "border border-border bg-card text-ink-2",
+                        )}
+                      >
+                        {n}
+                      </span>
+                      {x.name}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What each step is for, and when (#417), under the tabs. */
+const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
+  yours: {
+    what: "Your tickets in this sprint: the done ones you'll show, and for each unfinished one, what you recommend (move it on, back to the backlog, or close it) and why. The team goes through your recommendations together.",
+  },
+  show: {
+    what: "Each done ticket, one at a time: its developer shows it, against its acceptance criteria.",
+    lead: "Note any deviation from the requirements, and flag what needs refining.",
+  },
+  open: {
+    what: "Each unfinished ticket, with what its developer recommends. Agree, or pick something else.",
+    lead: "Use a recommendation with one press, or all of them at once; choose the next sprint for moved tickets.",
+  },
+  new: {
+    what: "New tickets the demo brought up, created now so Planning has them.",
+  },
+  goal: {
+    what: "Was the sprint goal met? Say how it went, in a line.",
+  },
+  close: {
+    what: "Carry out the decisions in GitLab: moved tickets go to the next sprint, others back to the backlog or closed. Then share the summary with anyone who wasn't there.",
+  },
+};
+
+export function ReviewGuide({ step, lead }: { step: ReviewStep; lead: boolean }) {
+  const x = REVIEW_STEPS.find((y) => y.id === step) ?? REVIEW_STEPS[0];
+  const n = REVIEW_STEPS.indexOf(x) + 1;
+  const g = GUIDE[step];
+  const { label, how, Icon } = WHEN[x.when];
+  return (
+    <section
+      aria-labelledby="review-guide-h"
+      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
+    >
+      <p
+        className={cn(
+          "flex items-start gap-2 rounded-lg border px-3 py-2 font-semibold",
+          x.when === "before"
+            ? "border-primary bg-accent text-accent-foreground"
+            : "border-border bg-card text-foreground",
+        )}
+      >
+        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>
+          {label}, {how}.
+        </span>
+      </p>
+      <h4 id="review-guide-h" className="font-bold">
+        Step {n} of {REVIEW_STEPS.length}: {x.name}
+      </h4>
+      <p>{g.what}</p>
+      {lead && g.lead && (
+        <p className="text-ink-2">
+          <strong>The lead:</strong> {g.lead}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** "Move to Sprint 3", "Back to the backlog", "Close". */
+export function recommendationLabel(
+  d: Decision,
+  s: Pick<SessionState, "nextMilestone" | "upcoming">,
+  milestones: Milestone[],
+) {
+  if (d === "move") {
+    const next =
+      milestones.find((m) => m.id === s.nextMilestone)?.title ?? s.upcoming?.title ?? null;
+    return next ? `Move to ${next}` : "Move to the next sprint";
+  }
+  return d === "backlog" ? "Back to the backlog" : "Close it";
+}
+
+const mineOf = (s: SessionState) => (t: SessionTicket) =>
+  t.assignees.some((a) => a.username.toLowerCase() === s.me.toLowerCase());
+
+/**
+ * Step 1 (#417): your tickets in the sprint. The done ones to show; for each unfinished one,
+ * your recommendation and why, kept for the team to go through together.
+ */
+export function YourTickets({
+  s,
+  q,
+  busy,
+  milestones,
+  onPost,
+}: {
+  s: SessionState;
+  q: string;
+  busy: boolean;
+  milestones: Milestone[];
+  onPost: (path: string, body: unknown) => Promise<{ notice?: string | null }>;
+}) {
+  const mine = s.tickets.filter((t) => t.inMilestone && mineOf(s)(t));
+  const done = mine.filter((t) => t.state === "closed");
+  const open = mine.filter((t) => t.state === "open");
+  if (!s.me || !mine.length) {
+    return (
+      <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+        No tickets of yours in {s.milestone.title}.
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <section
+        aria-labelledby="yours-done-h"
+        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+      >
+        <h4 id="yours-done-h" className="text-[15px] font-bold">
+          Done: you'll show {done.length === 1 ? "this one" : `these ${done.length}`}
+        </h4>
+        {done.length === 0 ? (
+          <p className="text-muted-foreground">None done yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {done.map((t) => (
+              <li key={t.ref}>
+                <TicketLink t={t} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {done.length > 0 && (
+          <p className="text-ink-2">
+            Tick each one's acceptance criteria in GitLab, and have it running where you'll show it.
+          </p>
+        )}
+      </section>
+      <section
+        aria-labelledby="yours-open-h"
+        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+      >
+        <h4 id="yours-open-h" className="text-[15px] font-bold">
+          Unfinished: what do you recommend?
+        </h4>
+        {open.length === 0 ? (
+          <p className="text-muted-foreground">Nothing unfinished.</p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {open.map((t) => (
+              <Recommend
+                key={t.ref}
+                s={s}
+                t={t}
+                q={q}
+                busy={busy}
+                milestones={milestones}
+                onPost={onPost}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function TicketLink({ t }: { t: SessionTicket }) {
+  return (
+    <a
+      href={t.webUrl}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="inline-flex min-h-11 items-center gap-1.5 no-underline!"
+    >
+      <span className="shrink-0 font-mono text-xs underline">{t.ref}</span>
+      <span className="text-foreground">{t.title}</span>
+    </a>
+  );
+}
+
+/** One unfinished ticket's recommendation, saved when chosen; the reason when it's left. */
+function Recommend({
+  s,
+  t,
+  q,
+  busy,
+  milestones,
+  onPost,
+}: {
+  s: SessionState;
+  t: SessionTicket;
+  q: string;
+  busy: boolean;
+  milestones: Milestone[];
+  onPost: (path: string, body: unknown) => Promise<{ notice?: string | null }>;
+}) {
+  const id = useId();
+  const said = s.review.recommendations[t.ref];
+  const [reason, setReason] = useState(said?.reason ?? "");
+  // Follow what's saved (another tab, a lead), not while typing; taking a recommendation back
+  // keeps the words typed, for the next one.
+  useEffect(() => {
+    if (said?.reason !== undefined) setReason(said.reason);
+  }, [said?.reason]);
+  const choices = useRef<HTMLFieldSetElement>(null);
+  const [status, setStatus] = useState("");
+  const save = async (decision: Decision | null, why = reason) => {
+    setStatus("");
+    try {
+      await onPost(`/api/v1/sessions/review/recommend?${q}`, {
+        ref: t.ref,
+        decision,
+        reason: why.trim(),
+      });
+      setStatus(decision ? "Saved." : "Taken back.");
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+  return (
+    <li className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
+      <TicketLink t={t} />
+      {t.blocker && <p className="text-xs text-ink-2">Blocker from standups: {t.blocker}</p>}
+      <fieldset ref={choices} className="flex flex-wrap items-center gap-2">
+        <legend className="sr-only">Your recommendation for {t.ref}</legend>
+        {DECISIONS.map((d) => {
+          const on = said?.decision === d;
+          return (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={on}
+              disabled={busy}
+              onClick={() => void save(on ? null : d)}
+              className={cn(
+                "inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3",
+                on
+                  ? "border-primary bg-accent font-semibold text-accent-foreground"
+                  : "border-input bg-card",
+              )}
+            >
+              {on && <Check aria-hidden="true" className="size-4" />}
+              {recommendationLabel(d, s, milestones)}
+            </button>
+          );
+        })}
+      </fieldset>
+      <label htmlFor={`${id}-why`} className="text-xs font-semibold">
+        Why
+      </label>
+      <input
+        id={`${id}-why`}
+        maxLength={300}
+        value={reason}
+        placeholder="Where it stands, and what's left"
+        className="min-h-11 rounded-md border border-input bg-card px-2"
+        onChange={(e) => setReason(e.target.value)}
+        onBlur={(e) => {
+          // On to one of the choices: that press saves the words with it.
+          if (choices.current?.contains(e.relatedTarget as Node | null)) return;
+          if (said && reason.trim() !== said.reason) void save(said.decision);
+        }}
+      />
+      {!said && reason.trim() && (
+        <p className="text-xs text-ink-2">Pick a recommendation above to save it.</p>
+      )}
+      <p aria-live="polite" className="text-xs text-ink-2">
+        {status}
+      </p>
+    </li>
+  );
+}
+
+/** Under a ticket's decision at step 3 (#417): what its developer recommends, to take. */
+export function RecommendationLine({
+  s,
+  t,
+  decision,
+  editable,
+  busy,
+  milestones,
+  onUse,
+}: {
+  s: SessionState;
+  t: SessionTicket;
+  decision: Decision | null;
+  editable: boolean;
+  busy: boolean;
+  milestones: Milestone[];
+  onUse: (d: Decision) => void;
+}) {
+  const r = s.review.recommendations[t.ref];
+  if (!r || t.state !== "open") return null;
+  const who = s.people.find((p) => p.username === r.by)?.name ?? r.by;
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-ink-2">
+      <span>
+        <span className="font-semibold">{who} recommends:</span>{" "}
+        {recommendationLabel(r.decision, s, milestones)}
+        {r.reason ? `. ${r.reason}` : ""}
+      </span>
+      {editable && decision !== r.decision && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11"
+          disabled={busy}
+          onClick={() => onUse(r.decision)}
+        >
+          Use it<span className="sr-only">: {t.ref}</span>
+        </Button>
+      )}
+    </p>
+  );
+}

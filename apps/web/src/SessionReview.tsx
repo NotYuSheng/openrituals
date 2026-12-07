@@ -14,6 +14,14 @@ import { fetchParsed } from "./api.js";
 
 const CARD = "rounded-xl border border-border bg-card";
 
+/** Each step's part of the Review (#417), as its heading says it. */
+const PART_TITLE = {
+  done: "Demo",
+  open: "Unfinished, and what's blocking it",
+  new: "New tickets",
+  close: "What slipped, and the summary",
+} as const;
+
 /**
  * The Sprint Review (#236): the done tickets one at a time against their acceptance criteria,
  * with a deviation note, a flag for refinement and feedback taken as a comment or a new ticket;
@@ -27,8 +35,11 @@ export function ReviewPanel({
   present,
   onChange,
   onPost,
+  only,
 }: {
   s: SessionState;
+  /** One Review step's part (#417); all of them when not given. */
+  only?: "done" | "open" | "new" | "close";
   /** The session's query string (group, milestone, time zone). */
   q: string;
   busy: boolean;
@@ -65,8 +76,6 @@ export function ReviewPanel({
       ? shownProject
       : ([...projects.keys()][0] ?? "");
   const [status, setStatus] = useState("");
-  const name = (u: string | null) =>
-    u ? (s.people.find((p) => p.username === u)?.name ?? u) : null;
 
   // The deviation box starts from the saved note when another ticket is shown, and only then:
   // a refresh mid-sentence mustn't wipe what's being typed.
@@ -78,7 +87,8 @@ export function ReviewPanel({
   // The shown ticket's criteria, read once.
   const asked = useRef(new Set<string>());
   useEffect(() => {
-    if (!shown || asked.current.has(shown)) return;
+    // Only where the demo shows (#417): another step reads nothing for it.
+    if (!shown || asked.current.has(shown) || (only && only !== "done")) return;
     asked.current.add(shown);
     fetchParsed(`/api/v1/sessions/criteria?${q}&ref=${encodeURIComponent(shown)}`, (v) =>
       CriteriaSchema.parse(v),
@@ -89,7 +99,7 @@ export function ReviewPanel({
         asked.current.delete(shown);
         setCriteria((x) => ({ ...x, [shown]: "failed" }));
       });
-  }, [shown, q]);
+  }, [shown, q, only]);
 
   const give = async (kind: "comment" | "ticket", ref: string) => {
     setStatus("");
@@ -116,11 +126,11 @@ export function ReviewPanel({
       className={cn(CARD, "flex flex-col gap-4 p-4", present && "text-lg")}
     >
       <h4 id={`${id}-h`} className="text-lg font-bold">
-        Sprint Review
+        {only ? PART_TITLE[only] : "Sprint Review"}
       </h4>
 
       {/* 1. Demo: one done ticket at a time. */}
-      <div className="flex flex-col gap-2">
+      <div className={cn("flex flex-col gap-2", only && only !== "done" && "hidden")}>
         <div className="flex flex-wrap items-center gap-2">
           <h5 className="font-semibold">
             Demo{done.length ? `: ${Math.min(at, done.length - 1) + 1} of ${done.length} done` : ""}
@@ -249,9 +259,19 @@ export function ReviewPanel({
       </div>
 
       {/* 2. Unfinished work and what's blocking it (decided in the table above). */}
-      {open.length > 0 && (
+      {only === "open" && open.length === 0 && (
+        <p className="text-sm text-muted-foreground">No unfinished tickets.</p>
+      )}
+      {only === "new" && !(s.lead && !present) && (
+        <p className="text-sm text-muted-foreground">
+          {present
+            ? "Leave present mode to create new tickets."
+            : "A lead creates the new tickets the team agrees on."}
+        </p>
+      )}
+      {open.length > 0 && (!only || only === "open") && (
         <div className="flex flex-col gap-1">
-          <h5 className="font-semibold">Unfinished, and what's blocking it</h5>
+          {!only && <h5 className="font-semibold">Unfinished, and what's blocking it</h5>}
           <ul className="flex flex-col gap-1 text-sm">
             {open.map((x) => (
               <li key={x.ref} className="flex flex-wrap items-baseline gap-x-2">
@@ -293,12 +313,13 @@ export function ReviewPanel({
       )}
 
       {/* What slipped: past due on the roadmap, and what's moving on (#236). */}
-      <SlippedLinks s={s} q={q} />
+      {(!only || only === "close") && <SlippedLinks s={s} q={q} />}
 
       {/* 3. Feedback: as a comment on the shown ticket, or a new ticket. */}
-      {s.lead && !present && (
+      {/* At the demo, feedback on the ticket shown; at New tickets, a new one (#417). */}
+      {s.lead && !present && (!only || only === "new" || only === "done") && (
         <div className="flex flex-col gap-1.5">
-          <h5 className="font-semibold">Feedback</h5>
+          {only !== "new" && <h5 className="font-semibold">Feedback</h5>}
           <Label htmlFor={`${id}-fb`} className="sr-only">
             Feedback
           </Label>
@@ -306,60 +327,71 @@ export function ReviewPanel({
             id={`${id}-fb`}
             rows={2}
             maxLength={5000}
-            placeholder="What stakeholders or the team said"
+            placeholder={
+              only === "new" ? "What the new ticket is for" : "What stakeholders or the team said"
+            }
             className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
           />
-          <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
-            Title, for a new ticket
-          </Label>
-          <Input
-            id={`${id}-title`}
-            maxLength={255}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
-            New ticket in
-          </Label>
-          <select
-            id={`${id}-proj`}
-            className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-            value={target}
-            onChange={(e) => setProject(e.target.value)}
-          >
-            {[...projects.keys()].map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+          {only !== "done" && (
+            <>
+              <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
+                Title, for a new ticket
+              </Label>
+              <Input
+                id={`${id}-title`}
+                maxLength={255}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
+                New ticket in
+              </Label>
+              <select
+                id={`${id}-proj`}
+                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                value={target}
+                onChange={(e) => setProject(e.target.value)}
+              >
+                {[...projects.keys()].map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              disabled={busy || !feedback.trim() || !t || !s.canWrite}
-              onClick={() => t && void give("comment", t.ref)}
-            >
-              <MessageSquarePlus aria-hidden="true" />
-              Comment on {t ? t.ref : "the ticket"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              disabled={
-                busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
-              }
-              onClick={() => {
-                const ref = projects.get(target);
-                if (ref) void give("ticket", ref);
-              }}
-            >
-              New ticket
-            </Button>
+            {/* At New tickets (#417) there's no ticket on show to comment on. */}
+            {only !== "new" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                disabled={busy || !feedback.trim() || !t || !s.canWrite}
+                onClick={() => t && void give("comment", t.ref)}
+              >
+                <MessageSquarePlus aria-hidden="true" />
+                Comment on {t ? t.ref : "the ticket"}
+              </Button>
+            )}
+            {only !== "done" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                disabled={
+                  busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
+                }
+                onClick={() => {
+                  const ref = projects.get(target);
+                  if (ref) void give("ticket", ref);
+                }}
+              >
+                New ticket
+              </Button>
+            )}
           </div>
           {!s.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
@@ -392,140 +424,14 @@ export function ReviewPanel({
         </div>
       )}
 
-      {/* 4. Follow-ups with owners and dates. */}
-      <Followups s={s} busy={busy} present={present} onChange={onChange} name={name} />
+      {/* Follow-ups are the retro's now (#417): who does what next is agreed there. */}
 
-      {/* 5. For stakeholders who weren't there. */}
-      {!present && <CopySummary s={s} />}
+      {/* For stakeholders who weren't there. */}
+      {!present && (!only || only === "close") && <CopySummary s={s} />}
     </section>
   );
 }
 
-function Followups({
-  s,
-  busy,
-  present,
-  onChange,
-  name,
-}: {
-  s: SessionState;
-  busy: boolean;
-  present: boolean;
-  onChange: (body: unknown) => Promise<boolean>;
-  name: (u: string | null) => string | null;
-}) {
-  const id = useId();
-  const [text, setText] = useState("");
-  const [owner, setOwner] = useState("");
-  const [due, setDue] = useState("");
-  const list = s.review.followups;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <h5 className="font-semibold">Follow-ups</h5>
-      {list.length === 0 && <p className="text-sm text-muted-foreground">None yet.</p>}
-      <ul className="flex flex-col">
-        {list.map((f) => (
-          <li key={f.id} className="flex flex-wrap items-center gap-x-2 text-sm">
-            <label className="flex min-h-11 flex-1 items-center gap-2">
-              <input
-                type="checkbox"
-                className="size-4"
-                checked={f.done}
-                disabled={!s.lead || busy}
-                onChange={(e) => void onChange({ followup: { ...f, done: e.target.checked } })}
-              />
-              <span className={f.done ? "text-muted-foreground line-through" : undefined}>
-                {f.text}: {name(f.owner) ?? "no owner yet"}
-                {f.due ? `, by ${f.due}` : ""}
-              </span>
-            </label>
-            {s.lead && !present && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="min-h-11"
-                disabled={busy}
-                onClick={() => void onChange({ followup: { id: f.id, remove: true } })}
-              >
-                Remove<span className="sr-only"> {f.text}</span>
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {s.lead && !present && (
-        <form
-          className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem_auto] sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onChange({
-              followup: {
-                id: `f-${Date.now().toString(36)}`,
-                text: text.trim(),
-                owner: owner || null,
-                due: due || null,
-                done: false,
-              },
-            }).then((ok) => {
-              if (ok) {
-                setText("");
-                setOwner("");
-                setDue("");
-              }
-            });
-          }}
-        >
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-t`} className="text-xs">
-              Follow-up
-            </Label>
-            <Input
-              id={`${id}-t`}
-              required
-              maxLength={300}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-o`} className="text-xs">
-              Owner
-            </Label>
-            <select
-              id={`${id}-o`}
-              className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-            >
-              <option value="">No one yet</option>
-              {s.people.map((p) => (
-                <option key={p.username} value={p.username}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-d`} className="text-xs">
-              By
-            </Label>
-            <Input
-              id={`${id}-d`}
-              type="date"
-              value={due}
-              onChange={(e) => setDue(e.target.value)}
-            />
-          </div>
-          <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
-            Add
-          </Button>
-        </form>
-      )}
-    </div>
-  );
-}
-
-/** The session's summary as text, to paste for stakeholders who weren't there. */
 function CopySummary({ s }: { s: SessionState }) {
   const [said, setSaid] = useState("");
   return (
