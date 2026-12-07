@@ -54,6 +54,16 @@ function fakeGitLab() {
     removeJordan: false,
     // Comments posted on tickets, as path → bodies.
     notes: [] as { path: string; body: string }[],
+    // A ticket's history, newest first, by its notes path (#408).
+    history: {} as Record<
+      string,
+      {
+        system: boolean;
+        body: string;
+        created_at: string;
+        author: { username: string; name: string };
+      }[]
+    >,
     // Issues created from retro actions, and the state GitLab reports for them.
     issues: [] as { path: string; body: Record<string, unknown> }[],
     issueState: "opened",
@@ -165,6 +175,9 @@ function fakeGitLab() {
       }
       state.milestonesMade.push(JSON.parse(String(init.body)));
       return Response.json({ id: 90, iid: 3 }, { status: 201 });
+    }
+    if (!init?.method && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
+      return Response.json(state.history[url.pathname] ?? []);
     }
     if (init?.method === "POST" && /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)) {
       state.notes.push({ path: url.pathname, body: JSON.parse(String(init.body)).body });
@@ -7372,6 +7385,67 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { step: { id: "review-goal", done: true } })).status).toBe(
       400,
     );
+  });
+
+  it("flags an estimate someone else set, for its assignee to confirm (#408)", async () => {
+    const { as, gl, clock, milestones } = await setup();
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const R = S.replace("/sessions?", "/sessions/refinement?");
+    const C = S.replace("/sessions?", "/sessions/refinement/confirm-estimate?");
+    type T = {
+      ref: string;
+      estimate: number;
+      assignees: { username: string }[];
+      estimateBy: { username: string } | null;
+      estimateToConfirm: boolean;
+    };
+    const tickets = async () =>
+      ((await (await as("jordan").get(R)).json()) as { tickets: T[] }).tickets;
+    const first = (await tickets()).find((t) => t.estimate > 0 && t.assignees.length);
+    if (!first) throw new Error("the fixture has an estimated, assigned ticket");
+    const owner = first.assignees[0]?.username as Who;
+    const setter = (["jordan", "alex", "sam"] as Who[]).find(
+      (w) => !first.assignees.some((a) => a.username === w),
+    ) as Who;
+    const [project, iid] = first.ref.split("#") as [string, string];
+    const path = `/api/v4/projects/${encodeURIComponent(project)}/issues/${iid}/notes`;
+    const note = (who: Who, body: string, at: string) => ({
+      system: true,
+      body,
+      created_at: at,
+      author: { username: who, name: who[0]?.toUpperCase() + who.slice(1) },
+    });
+    // Set by someone who isn't its assignee: flagged.
+    gl.state.history[path] = [note(setter, "changed time estimate to 1h", "2026-11-20T10:00:00Z")];
+    const flagged = (await tickets()).find((t) => t.ref === first.ref);
+    expect(flagged).toMatchObject({ estimateBy: { username: setter }, estimateToConfirm: true });
+    // Only an assignee confirms it.
+    expect((await as(setter).send("POST", C, { ref: first.ref })).status).toBe(403);
+    clock.t += 60_000;
+    expect((await as(owner).send("POST", C, { ref: first.ref })).status).toBe(200);
+    expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(false);
+    // Changed again by someone else after the confirmation: flagged again.
+    clock.t += 60_000;
+    gl.state.history[path] = [
+      note(setter, "changed time estimate to 2h", new Date(clock.t + 60_000).toISOString()),
+      ...(gl.state.history[path] ?? []),
+    ];
+    expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(true);
+    // Set by its assignee: nothing to confirm. Removed since: nothing either.
+    gl.state.history[path] = [note(owner, "changed time estimate to 2h", "2026-11-21T10:00:00Z")];
+    expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(false);
+    gl.state.history[path] = [note(setter, "removed time estimate", "2026-11-21T11:00:00Z")];
+    expect((await tickets()).find((t) => t.ref === first.ref)).toMatchObject({
+      estimateBy: null,
+      estimateToConfirm: false,
+    });
   });
 
   it("keeps each developer's recommendation for their open tickets (#417)", async () => {
