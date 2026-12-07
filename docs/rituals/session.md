@@ -91,7 +91,9 @@ opens step 2.
    ones you'll show: tick their acceptance criteria and have them running where you'll show
    them. For each unfinished one, recommend what happens to it (move it to the next sprint,
    back to the backlog, or close it) and say why. Get ready lists the ones you haven't
-   recommended for yet.
+   recommended for yet. New ticket ideas from your work (a follow-up, a bug you found, tech
+   debt) are proposed here too, with a title, what it's for and one of the sprint's projects
+   (#424); nothing is created in GitLab until the team agrees.
 2. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
    criteria from its task list; note any deviation from the requirements, flag what needs
    refining, and take feedback on it as a comment on the ticket.
@@ -99,8 +101,9 @@ opens step 2.
    standups and its developer's recommendation. A lead takes a recommendation with **Use it**,
    or all of them at once, or picks something else; closed means dropped, never "done". Choose
    the next sprint for moved tickets.
-4. **New tickets.** Ones the demo brought up, created now in one of the sprint's projects, so
-   Planning has them.
+4. **New tickets.** First the ones proposed before the session, each with who proposed it: a
+   lead presses **Create** (the issue is made in GitLab, as the lead) or **Skip** (#424). Then
+   any the demo brought up, created now in one of the sprint's projects, so Planning has them.
 5. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
    team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
    the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both

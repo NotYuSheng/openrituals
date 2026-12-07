@@ -208,10 +208,14 @@ export function YourTickets({
   const done = mine.filter((t) => t.state === "closed");
   const open = mine.filter((t) => t.state === "open");
   if (!s.me || !mine.length) {
+    // Anyone can still propose a new ticket (#424).
     return (
-      <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
-        No tickets of yours in {s.milestone.title}.
-      </p>
+      <div className="flex flex-col gap-4">
+        <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          No tickets of yours in {s.milestone.title}.
+        </p>
+        {s.me && <Propose s={s} q={q} busy={busy} onPost={onPost} />}
+      </div>
     );
   }
   return (

@@ -7514,6 +7514,8 @@ describe("sprint session API", () => {
       estimateBy: null,
       estimateToConfirm: false,
     });
+  });
+
   it("keeps proposed tickets for the review, created or skipped together (#424)", async () => {
     const { as } = await setup();
     const P = S.replace("/sessions?", "/sessions/review/proposals?");
