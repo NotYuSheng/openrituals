@@ -423,7 +423,9 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
         <PatternDialog
           group={group}
           person={editing.person}
-          today={shownDay}
+          // A later sprint's first day when one is shown; never a past day, which would rewrite
+          // past sprints and replace changes after it (#421 review).
+          today={shownDay > today ? shownDay : today}
           onClose={(changed) => {
             setEditing(null);
             if (changed) load();
@@ -515,13 +517,22 @@ function AvailabilityGrid({
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
                   {patternSummary(patternNow(row.person, shownDay).days)}
-                  {(() => {
-                    // A change ahead (#315), as the patterns table shows it.
-                    const next = patternNow(row.person, shownDay).next;
-                    return next?.from
-                      ? ` · from ${rangeText(next.from, next.from)}: ${patternSummary(next.days)}`
-                      : null;
-                  })()}
+                  {
+                    // Changes ahead (#315): each one inside the days shown, as their totals
+                    // count them (#421 review), else the next one after.
+                    (() => {
+                      const ahead = (row.person.changes ?? []).filter(
+                        (c) => c.from !== null && c.from > shownDay,
+                      );
+                      const inside = ahead.filter((c) => (c.from ?? "") <= data.to);
+                      return (inside.length ? inside : ahead.slice(0, 1))
+                        .map(
+                          (c) =>
+                            ` · from ${rangeText(c.from ?? "", c.from ?? "")}: ${patternSummary(c.days)}`,
+                        )
+                        .join("");
+                    })()
+                  }
                 </span>
               </th>
               {cols.map(({ i }) => {
@@ -645,7 +656,8 @@ function Patterns({
           Working patterns
         </h3>
         <span className="text-muted-foreground">
-          The usual week. Time off is added in the Calendar, on top of it.
+          The usual week{today !== localToday() ? `, as of ${rangeText(today, today)}` : ""}. Time
+          off is added in the Calendar, on top of it.
         </span>
       </div>
       <div className="relative overflow-x-auto">
@@ -1241,7 +1253,12 @@ function PatternDialog({
                   <span className="text-sm text-muted-foreground">
                     {missingDate
                       ? "Choose the first day it applies."
-                      : "Earlier days, and past sprints, keep the pattern they had."}
+                      : from < localToday()
+                        ? "Days from this date change, past ones too; earlier days keep the pattern they had."
+                        : "Earlier days, and past sprints, keep the pattern they had."}
+                    {!missingDate &&
+                      person.changes?.some((c) => c.from !== null && c.from > from) &&
+                      " A change already set after this date is replaced."}
                   </span>
                 </div>
                 <Label
