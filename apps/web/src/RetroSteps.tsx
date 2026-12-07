@@ -14,14 +14,36 @@ import { cn } from "@/lib/utils";
 const WHEN_LABEL = { before: "Before the session", session: "In the session" } as const;
 const WHEN_HOW = { before: "on your own", session: "together" } as const;
 
-/** "Tue 8 Dec", for a date with no time. */
-export const dayText = (date: string) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
+/** "Tue 8 Dec" (or "8 Dec" without the weekday), for a date with no time. */
+export function dayText(date: string, weekday = true) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)).toLocaleDateString("en-GB", {
+    ...(weekday && { weekday: "short" as const }),
     day: "numeric",
     month: "short",
     timeZone: "UTC",
   });
+}
+
+/**
+ * What a lead is asked before moving a write-first retro (#374) from writing into the
+ * session's steps ahead of the retro's day (#376); null when there's nothing to ask. Asked
+ * once: moving between the session's steps, or back to writing, isn't.
+ */
+export function earlyMoveQuestion(m: {
+  from: RetroPhase;
+  to: RetroPhase;
+  order: RetroOrder;
+  voting: RetroVoting;
+  due: string | null;
+  today: string;
+}): string | null {
+  if (m.order !== "write_first" || !m.due || m.today >= m.due) return null;
+  if (phaseWhen(m.from, m.order) !== "before" || phaseWhen(m.to, m.order) !== "session") {
+    return null;
+  }
+  return `${phaseName(m.to, m.voting)} is for the retro on ${dayText(m.due)}, done together in the session. Move the retro to it now anyway?`;
+}
 
 /**
  * The retro's steps as a breadcrumb (#289): numbered, in order, done ones ticked and the current
@@ -149,7 +171,8 @@ export function StepGuide({
   const phases = retroPhases(order);
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);
-  const early = Boolean(due && today < due);
+  // Only a write-first retro marks its steps for the session (#374), so only it warns.
+  const early = order === "write_first" && Boolean(due && today < due);
   return (
     <section
       aria-labelledby="step-guide-h"
@@ -174,9 +197,9 @@ export function StepGuide({
         )}
         <span>
           {when === "before"
-            ? `Before the session, on your own${due ? `: by ${dayText(due)}` : ""}.`
+            ? `Before the session, on your own${due && today <= due ? `: by the retro on ${dayText(due)}` : ""}.`
             : early && due
-              ? `In the session, together: this step is for the session on ${dayText(due)}. You can still go ahead, but the team is meant to do it together then.`
+              ? `In the session, together: this step is for the retro on ${dayText(due)}. You can still go ahead, but the team is meant to do it together then.`
               : "In the session, together."}
         </span>
       </p>

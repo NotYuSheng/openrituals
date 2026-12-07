@@ -27,6 +27,12 @@ steps", #374): the retro opens on **Write**, so everyone writes their cards on t
 the session, and the session starts with **last retro's actions**, together. A lead opens the
 retro early for that (Get ready reminds leads). The other steps are the same either way.
 
+For such a retro the steps are grouped as **Before the session · on your own** (Write) and **In
+the session · together** (the rest), and the current step's guide starts with a banner saying
+which, with the retro's day ("by the retro on Tue 8 Dec", #376). Before that day, a lead moving
+the retro from Write into the session's steps is asked first, and those steps say they're meant
+to be done together then; they still work, for a team that starts early on purpose.
+
 The steps show in order at the top, numbered, with the done ones ticked; under them, the current
 step says what it is, what it's for and what to do (#289). The lead moves the retro on by
 pressing a step. To keep a step from running over, the lead can **timebox** it with a shared

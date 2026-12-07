@@ -3,6 +3,8 @@ import {
   type ActionReview,
   type AssistStatus,
   AvailabilityResponseSchema,
+  addDays,
+  CalendarResponseSchema,
   COLUMN_NAMES,
   factCard,
   type Milestone,
@@ -50,7 +52,7 @@ import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
-import { dayText, RetroSteps, StepGuide } from "./RetroSteps.js";
+import { dayText, earlyMoveQuestion, RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { localToday } from "./Roadmap.js";
 import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
@@ -83,8 +85,6 @@ export function RetroSection({ group }: { group: string }) {
   const [picked, setPicked] = useState(false);
   // The sprint the next retro closes, as the team's cadence says (#351); undefined until known.
   const [retroSprint, setRetroSprint] = useState<string | null | undefined>(undefined);
-  // The next retro's sprint and day (#376), for saying what's before the session.
-  const [nextRetro, setNextRetro] = useState<{ id: string; date: string } | null>(null);
   const [lead, setLead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
@@ -132,10 +132,7 @@ export function RetroSection({ group }: { group: string }) {
       .catch(() => undefined);
     const q = new URLSearchParams({ group, today: localToday() });
     fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
-      .then((v) => {
-        setRetroSprint(v.retro?.milestone.id ?? null);
-        setNextRetro(v.retro ? { id: v.retro.milestone.id, date: v.retro.date } : null);
-      })
+      .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
       .catch(() => setRetroSprint(null));
   }, [g, group, load]);
 
@@ -212,7 +209,7 @@ export function RetroSection({ group }: { group: string }) {
           {lead ? " Start one for a sprint." : " A Maintainer or Owner can start one."}
         </p>
       )}
-      {open && <Board key={open} group={group} id={open} nextRetro={nextRetro} />}
+      {open && <Board key={open} group={group} id={open} milestones={milestones} />}
     </section>
   );
 }
@@ -259,15 +256,39 @@ function StartRetro({
 function Board({
   group,
   id,
-  nextRetro,
+  milestones,
 }: {
   group: string;
   id: string;
-  /** The next retro's sprint and day (#376). */
-  nextRetro: { id: string; date: string } | null;
+  /** The team's sprints, for this retro's day (#376). */
+  milestones: Milestone[] | null;
 }) {
   const [s, setS] = useState<RetroState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // This retro's own day (#376), from the Calendar: held, scheduled or by the cadence.
+  const [due, setDue] = useState<string | null>(null);
+  const sprintId = s?.retro.milestone.id;
+  const sprintDue = milestones?.find((m) => m.id === sprintId)?.dueDate ?? null;
+  useEffect(() => {
+    if (!sprintId || !sprintDue) return;
+    let live = true;
+    const q = new URLSearchParams({
+      group,
+      from: addDays(sprintDue, -31),
+      to: addDays(sprintDue, 45),
+      today: localToday(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
+      .then((cal) => {
+        const ev = cal.events.find((e) => e.ritual === "retro" && e.milestone === sprintId);
+        if (live) setDue(ev?.start ?? null);
+      })
+      .catch(() => undefined); // only for the wording: without it, no date is named
+    return () => {
+      live = false;
+    };
+  }, [group, sprintId, sprintDue]);
   const [now, setNow] = useState(Date.now());
   // A change in flight: votes are relative to the state shown, so one at a time.
   const [busy, setBusy] = useState(false);
@@ -331,21 +352,18 @@ function Board({
   };
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
-  // The day this retro is held, when it's the next one (#376); before it, a step meant for the
-  // session is moved to only once the lead says so.
-  const due = nextRetro && nextRetro.id === s.retro.milestone.id ? nextRetro.date : null;
   const today = localToday();
+  // Before its day, the lead says so before the retro moves into the session (#376).
   const go = (phase: RetroPhase) => {
-    if (
-      due &&
-      today < due &&
-      phaseWhen(phase, s.retro.order) === "session" &&
-      !window.confirm(
-        `${phaseName(phase, s.retro.voting)} is for the sprint session on ${dayText(due)}, done together. Move the retro to it now anyway?`,
-      )
-    ) {
-      return Promise.resolve(false);
-    }
+    const ask = earlyMoveQuestion({
+      from: s.retro.phase,
+      to: phase,
+      order: s.retro.order,
+      voting: s.retro.voting,
+      due,
+      today,
+    });
+    if (ask && !window.confirm(ask)) return Promise.resolve(false);
     return act("PATCH", "", { phase });
   };
 
@@ -1408,9 +1426,7 @@ const today = () => {
 
 /** "by 14 Dec" for a YYYY-MM-DD date. */
 export function dueText(date: string) {
-  const [y, m, d] = date.split("-").map(Number);
-  const when = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-  return `by ${when.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+  return `by ${dayText(date, false)}`;
 }
 
 /** Past its due date (and still open). */
