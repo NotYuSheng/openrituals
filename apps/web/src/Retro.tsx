@@ -29,6 +29,7 @@ import {
   type RetroPhase,
   type RetroState,
   RetroStateSchema,
+  retroPhases,
   StandupReferencesSchema,
   shortRef,
   TeamSettingsSchema,
@@ -313,8 +314,25 @@ function Board({
       s.retro.phase === "write",
   );
   useEffect(() => {
-    if (sessionAsked === "session" && s && !offerHolds) doneSessionAsk();
-  }, [sessionAsked, s, offerHolds, doneSessionAsk]);
+    if (!s) return;
+    // A free retro (#413): the sidebar's link opens the step it names, and that's all.
+    // Only the session's retro (the closing sprint's) answers it: another retro open for a
+    // moment leaves it for the one the page switches to.
+    if (s.retro.steps === "free" && sessionAsked) {
+      if (s.retro.milestone.id !== closing) return;
+      const phases = retroPhases(s.retro.order, s.retro.voting);
+      const when = sessionAsked === "write" ? "before" : "session";
+      const first = phases.find((p) => p !== "done" && phaseWhen(p, s.retro.order) === when);
+      if (first) setView(first);
+      doneSessionAsk();
+      return;
+    }
+    // A lead retro shows its own step: "write" asks nothing; "session" offers to start it.
+    if (sessionAsked === "write" || (sessionAsked === "session" && !offerHolds)) doneSessionAsk();
+  }, [sessionAsked, s, offerHolds, doneSessionAsk, closing]);
+  // The step open in a free retro (#413), whatever step anyone else has open; null until
+  // chosen, then the one for today.
+  const [view, setView] = useState<RetroPhase | null>(null);
   const [error, setError] = useState<string | null>(null);
   // This retro's own day (#376), from the Calendar: held, scheduled or by the cadence.
   const [due, setDue] = useState<string | null>(null);
@@ -407,11 +425,33 @@ function Board({
   const today = localToday();
   // Opened from "In the session" (#402): offered only for the session's retro while it's still
   // on Write; otherwise the request is spent, so it never comes back for another retro.
+  const free = s.retro.steps === "free";
   const sessionOffer =
+    !free &&
     sessionAsked === "session" &&
     s.retro.milestone.id === closing &&
     s.retro.order === "write_first" &&
     s.retro.phase === "write";
+  // The step shown (#413): in a free retro the one opened here, else the one for today (the
+  // session's first step from the retro's day, before it the first step before the session);
+  // in a lead retro, or once committed, the retro's own.
+  const phases = retroPhases(s.retro.order, s.retro.voting);
+  const firstOf = (when: "before" | "session") =>
+    phases.find((p) => p !== "done" && phaseWhen(p, s.retro.order) === when) ?? null;
+  const forToday = (due && today >= due ? firstOf("session") : null) ?? phases[0] ?? "write";
+  const seen: RetroPhase =
+    !free || s.retro.phase === "done"
+      ? s.retro.phase
+      : // Voting ended: its step shows the totals.
+        (view ?? forToday) === "vote" && s.retro.phase === "actions"
+        ? "actions"
+        : (view ?? forToday);
+  // Others' cards still hidden (#394): a lead reveals them, together.
+  const hiding =
+    (s.retro.phase === "write" || s.retro.phase === "last_actions") &&
+    s.retro.cardsWhileWriting !== "shown";
+  // The retro as the open step shows it.
+  const v: RetroState = seen === s.retro.phase ? s : { ...s, retro: { ...s.retro, phase: seen } };
   // Before its day, the lead says so before the retro moves into the session (#376).
   const go = (phase: RetroPhase) => {
     const ask = earlyMoveQuestion({
@@ -456,25 +496,34 @@ function Board({
         )}
         {/* The steps in order (#289); a lead moves by pressing one. */}
         <RetroSteps
-          phase={s.retro.phase}
+          phase={seen}
           lead={s.lead}
           busy={busy}
-          onGo={go}
+          onGo={free && s.retro.phase !== "done" ? setView : go}
           voting={s.retro.voting}
           order={s.retro.order}
+          free={free && s.retro.phase !== "done"}
         />
+        {/* Only in the session's steps: before it, nobody needs to reveal anything yet. */}
+        {free &&
+          s.lead &&
+          s.retro.phase !== "done" &&
+          phaseWhen(seen, s.retro.order) === "session" && (
+            <Together s={s} seen={seen} hiding={hiding} busy={busy} act={act} />
+          )}
         <StepGuide
-          phase={s.retro.phase}
+          phase={seen}
           voting={s.retro.voting}
           order={s.retro.order}
           due={due}
           today={today}
           othersShown={s.retro.cardsWhileWriting === "shown"}
+          free={free}
         />
         {/* Outside the toolbar, so its round icon buttons keep their own look. */}
         <RetroTimer
           retro={s.retro}
-          phase={s.retro.phase}
+          phase={seen}
           lead={s.lead}
           busy={busy}
           now={now}
@@ -537,17 +586,49 @@ function Board({
           </p>
         )}
 
-        {s.retro.phase === "last_actions" && <LastActions s={s} act={act} busy={busy} />}
-        {s.retro.phase === "write" && <Write s={s} act={act} group={group} />}
-        {(s.retro.phase === "vote" || s.retro.phase === "actions" || s.retro.phase === "done") && (
-          <Columns s={s} act={act} busy={busy} group={group} />
+        {seen === "last_actions" && <LastActions s={v} act={act} busy={busy} />}
+        {/* In a free retro Write stays mounted, so a card being typed survives a look at
+            another step (#413). */}
+        {(seen === "write" || (free && s.retro.phase !== "done")) && (
+          <div className={seen === "write" ? "contents" : "hidden"}>
+            <Write
+              s={seen === "write" ? v : { ...s, retro: { ...s.retro, phase: "write" } }}
+              act={act}
+              group={group}
+              revealed={free && !hiding}
+            />
+          </div>
         )}
-        {(s.retro.phase === "actions" ||
-          s.retro.phase === "done" ||
+        {(seen === "vote" || seen === "actions" || seen === "done") &&
+          (free && hiding ? (
+            <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
+              Everyone's cards are hidden while they're written.{" "}
+              {s.lead
+                ? "Reveal them, above, once the team is together."
+                : "The lead reveals them once the team is together."}
+            </p>
+          ) : (
+            <Columns s={v} act={act} busy={busy} group={group} />
+          ))}
+        {(seen === "actions" ||
+          seen === "done" ||
           // Deciding together (#398): actions are agreed and committed at Decide.
-          (s.retro.phase === "vote" && s.retro.voting === "decide")) && (
-          <Actions s={s} group={group} act={act} busy={busy} issues={actionIssues} />
-        )}
+          (seen === "vote" && s.retro.voting === "decide")) &&
+          !(free && hiding) && (
+            <Actions
+              s={v}
+              group={group}
+              act={act}
+              busy={busy}
+              issues={actionIssues}
+              // A free dot-vote retro commits once voting has ended (#413).
+              commitWaits={
+                free && s.retro.voting === "dots" && s.retro.phase !== "actions"
+                  ? "End voting first, above, so the totals show before committing."
+                  : null
+              }
+            />
+          )}
       </div>
     </RetroGroup.Provider>
   );
@@ -559,6 +640,62 @@ type Act = (
   path: string,
   body?: unknown,
 ) => Promise<boolean>;
+
+/**
+ * What a free retro (#413) still does together, for a lead: reveal everyone's cards when they're
+ * hidden while written, and end the dot vote so the totals show. Committing is in Actions.
+ */
+function Together({
+  s,
+  seen,
+  hiding,
+  busy,
+  act,
+}: {
+  s: RetroState;
+  seen: RetroPhase;
+  hiding: boolean;
+  busy: boolean;
+  act: Act;
+}) {
+  const dots = s.retro.voting === "dots" && !hiding && (seen === "vote" || seen === "actions");
+  const ended = s.retro.phase === "actions";
+  if (!hiding && !dots) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-accent px-4 py-3 text-sm text-accent-foreground">
+      <Users aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 font-medium">
+        {hiding
+          ? `Everyone's cards are hidden while they're written (${s.writers === 1 ? "1 person has" : `${s.writers} people have`} written). Reveal them when the team is together.`
+          : ended
+            ? "Voting has ended; the totals show. Reopen it if someone hadn't finished."
+            : "Everyone votes; end voting to show the totals to all at once."}
+      </span>
+      <Button
+        className="min-h-11"
+        disabled={busy}
+        onClick={() => {
+          if (hiding) {
+            if (
+              !window.confirm(
+                "Reveal everyone's cards? Writing goes on, but cards show as they're written.",
+              )
+            )
+              return;
+            void act("PATCH", "", { phase: "vote" });
+          } else if (ended) {
+            void act("PATCH", "", { phase: "vote" });
+          } else {
+            if (!window.confirm("End voting and show the totals?")) return;
+            void act("PATCH", "", { phase: "actions" });
+          }
+        }}
+      >
+        {hiding ? "Reveal the cards" : ended ? "Reopen voting" : "End voting"}
+      </Button>
+    </div>
+  );
+}
 
 /** What a lead can say of each of last retro's actions (#368), as buttons and as words. */
 const REVIEW_LOOK: Record<ActionReview, { button: string; said: string; on: string }> = {
@@ -703,7 +840,18 @@ function LastAction({
   );
 }
 
-function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
+function Write({
+  s,
+  act,
+  group,
+  revealed = false,
+}: {
+  s: RetroState;
+  act: Act;
+  group: string;
+  /** A free retro's cards revealed already (#413), wherever it is. */
+  revealed?: boolean;
+}) {
   // A card started from a fact (#284), handed to its column's form.
   const [seeds, setSeeds] = useState<Partial<Record<RetroColumn, { text: string; n: number }>>>({});
   const startCard = (column: RetroColumn, text: string) =>
@@ -727,9 +875,11 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
         A good card says <strong>What</strong> happened, <strong>So what</strong> (what it meant)
         and <strong>Now what</strong> (what to do next), one point per card.{" "}
         {s.retro.hideAuthors ? "Cards are anonymous." : "New cards show their author."}{" "}
-        {s.retro.cardsWhileWriting === "shown"
+        {s.retro.cardsWhileWriting === "shown" || revealed
           ? "Everyone's cards show as they're written"
-          : "Others' cards appear when voting starts"}
+          : s.retro.steps === "free"
+            ? "Others' cards show once the lead reveals them, in the session"
+            : "Others' cards appear when voting starts"}
         ; {s.writers} {s.writers === 1 ? "person has" : "people have"} added some so far.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:grid-cols-1 min-[864px]:grid-cols-3">
@@ -760,6 +910,17 @@ function Write({ s, act, group }: { s: RetroState; act: Act; group: string }) {
                 .map((c) =>
                   c.mine ? (
                     <MyCard key={c.id} card={c} act={act} />
+                  ) : !c.hidden ? (
+                    // Shown while writing (#394), or revealed already (#413).
+                    <li
+                      key={c.id}
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-background p-2.5 text-sm"
+                    >
+                      <CardText text={c.text} />
+                      {c.author && (
+                        <Person name={c.author} avatarUrl={c.authorAvatarUrl} size={20} />
+                      )}
+                    </li>
                   ) : (
                     <li
                       key={c.id}
@@ -1054,7 +1215,9 @@ function Columns({
   // The team decides each card (#345), or votes with dots.
   const deciding = s.retro.voting === "decide";
   const voting = s.retro.phase === "vote" && !deciding;
-  const grouping = s.retro.phase === "vote";
+  // A free retro (#413) groups until it's committed, after voting ends too.
+  const grouping =
+    s.retro.phase === "vote" || (s.retro.steps === "free" && s.retro.phase === "actions");
   const decideNow = deciding && (s.retro.phase === "vote" || s.retro.phase === "actions");
   // Once decided, agreed cards first (not while deciding, so cards don't jump about).
   const RANK = { agree: 0, undefined: 1, null: 1, disagree: 2 } as Record<string, number>;
@@ -1389,6 +1552,7 @@ function Actions({
   act,
   busy,
   issues,
+  commitWaits = null,
 }: {
   s: RetroState;
   group: string;
@@ -1396,6 +1560,8 @@ function Actions({
   busy: boolean;
   /** Committed actions also become GitLab issues (#398); null until the settings are read. */
   issues: boolean | null;
+  /** Why committing waits, when it does (#413). */
+  commitWaits?: string | null;
 }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -1552,7 +1718,10 @@ function Actions({
         </div>
       )}
       {/* One press (#398): every proposed action kept (filed when the team files them), done. */}
-      {s.lead && proposing && (deciding || !issues) && (
+      {s.lead && proposing && commitWaits && (
+        <p className="text-sm text-muted-foreground">{commitWaits}</p>
+      )}
+      {s.lead && proposing && (deciding || !issues) && !commitWaits && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             className="min-h-11"

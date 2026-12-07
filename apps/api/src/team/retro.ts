@@ -285,6 +285,13 @@ class Refusal extends Error {
 
 const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 
+/** A free retro not yet committed (#413): each step's actions work whichever step is open. */
+const freeOpen = (r: RetroRow) => r.steps === "free" && r.phase !== "done";
+
+/** Others' cards still hidden (#394): while writing, until shown (a lead reveals them). */
+const hiding = (r: RetroRow) =>
+  phaseAt(r.phase) <= phaseAt("write") && r.cardsWhileWriting !== "shown";
+
 export function registerRetroRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: RetroDeps,
@@ -408,7 +415,7 @@ export function registerRetroRoutes(
     // viewer read the state again, and these cost GitLab calls.
     // The issues' states are kept a minute; what a lead said of each (#368) is read fresh.
     const lastActions =
-      previous && r.phase === "last_actions"
+      previous && (r.phase === "last_actions" || freeOpen(r))
         ? await (async () => {
             // One read of them each time; their issues' states and the (finished) retro's cards
             // are kept the minute.
@@ -430,8 +437,9 @@ export function registerRetroRoutes(
             });
           })()
         : [];
+    // In a free retro (#413), while cards are still being written: until voting ends.
     const factDetails: RetroFact[] =
-      r.phase === "write"
+      r.phase === "write" || (freeOpen(r) && phaseAt(r.phase) <= phaseAt("vote"))
         ? await remember(`facts:${r.id}`, async () => {
             try {
               const today = clock().toISOString().slice(0, 10);
@@ -467,6 +475,7 @@ export function registerRetroRoutes(
         voting: r.voting,
         order: r.order,
         cardsWhileWriting: r.cardsWhileWriting,
+        steps: r.steps,
         createdAt: r.createdAt,
         version: r.version,
       },
@@ -482,7 +491,10 @@ export function registerRetroRoutes(
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
-        counted || r.phase === "last_actions" || (r.phase === "vote" && r.voting === "decide")
+        counted ||
+        r.phase === "last_actions" ||
+        (r.phase === "vote" && r.voting === "decide") ||
+        (freeOpen(r) && !hiding(r))
           ? team.members.map((m) => ({
               username: m.username,
               name: m.name,
@@ -524,9 +536,21 @@ export function registerRetroRoutes(
     }
   };
   const inPhase = (r: RetroRow, phase: RetroPhase, what: string) => {
-    if (r.phase !== phase)
-      throw new Refusal(400, "wrong_phase", `${what} happens in the ${phase} phase`);
+    if (r.phase === phase) return;
+    // A free retro (#413): each step's actions work whichever step is open, until committed;
+    // votes wait until the cards are shown, and stop once voting has ended.
+    if (freeOpen(r)) {
+      if (phase !== "vote") return;
+      if (hiding(r)) throw new Refusal(400, "wrong_phase", "Reveal the cards first");
+      if (phaseAt(r.phase) <= phaseAt("vote")) return;
+      throw new Refusal(400, "wrong_phase", "Voting has ended");
+    }
+    throw new Refusal(400, "wrong_phase", `${what} happens in the ${phase} phase`);
   };
+  /** Decided together, until committed (#398); in a free retro, once the cards show (#413). */
+  const deciding = (r: RetroRow) =>
+    r.voting === "decide" &&
+    (r.phase === "vote" || r.phase === "actions" || (freeOpen(r) && !hiding(r)));
 
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
@@ -550,6 +574,7 @@ export function registerRetroRoutes(
             voting: r.voting,
             order: r.order,
             cardsWhileWriting: r.cardsWhileWriting,
+            steps: r.steps,
             createdAt: r.createdAt,
             version: r.version,
           })),
@@ -590,6 +615,7 @@ export function registerRetroRoutes(
           settings.cadence.retroVoting,
           settings.cadence.retroOrder,
           settings.cadence.retroCardsWhileWriting,
+          settings.cadence.retroSteps,
         ),
       );
       return c.json(await state(d, session, team, me, r), 200);
@@ -644,7 +670,8 @@ export function registerRetroRoutes(
         }
         // The timer after this change (#281). A new phase stops it, unless the same change
         // starts a fresh one; a pause or nudge with it doesn't keep the old one going.
-        const phaseMoves = Boolean(body.phase && body.phase !== r.phase);
+        // A free retro's phase only reveals cards or ends voting (#413): its timer runs on.
+        const phaseMoves = Boolean(body.phase && body.phase !== r.phase) && r.steps !== "free";
         const touched =
           body.timerMinutes !== undefined ||
           body.timer !== undefined ||
@@ -750,8 +777,8 @@ export function registerRetroRoutes(
         if (body.text !== undefined) {
           // Your own while writing; at Decide (#398) a lead refines any with the team, and
           // you still your own.
-          const refining = r.phase === "vote" && r.voting === "decide";
-          if (r.phase !== "write" && !refining) {
+          const refining = deciding(r) && r.phase !== "actions";
+          if (r.phase !== "write" && !freeOpen(r) && !refining) {
             throw new Refusal(400, "wrong_phase", "Cards are edited while writing, or at Decide");
           }
           if (card.authorId !== me.gitlabUserId && !(refining && me.lead)) {
@@ -764,7 +791,7 @@ export function registerRetroRoutes(
           if (r.voting !== "decide") {
             throw new Refusal(400, "invalid_request", "This retro uses dot votes");
           }
-          if (r.phase !== "vote" && r.phase !== "actions") {
+          if (!deciding(r)) {
             throw new Refusal(
               400,
               "wrong_phase",
@@ -781,7 +808,7 @@ export function registerRetroRoutes(
         }
         if (body.groupedUnder !== undefined) {
           leadOnly(me, team);
-          if (phaseAt(r.phase) < phaseAt("vote")) {
+          if (phaseAt(r.phase) < phaseAt("vote") && !(freeOpen(r) && !hiding(r))) {
             throw new Refusal(400, "wrong_phase", "Cards are grouped once everyone can see them");
           }
           if (body.groupedUnder !== null) {
@@ -875,10 +902,28 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, me, r }) => {
         inPhase(r, "write", "Removing cards");
-        const card = (await stored(d.retros.cards(r.id))).find((x) => x.id === cardId);
+        const cards = await stored(d.retros.cards(r.id));
+        const card = cards.find((x) => x.id === cardId);
         if (!card) throw new Refusal(404, "not_found", "No such card");
         if (card.authorId !== me.gitlabUserId) {
           throw new Refusal(403, "forbidden", "You can only remove your own cards");
+        }
+        // A free retro (#413) writes on any step, but a card the team has worked on stays:
+        // decided, grouped, or voted on, removing it would take that work with it.
+        if (r.steps === "free") {
+          const votes = await stored(d.retros.votes(r.id));
+          if (
+            card.decision ||
+            card.groupedUnder ||
+            cards.some((x) => x.groupedUnder === card.id) ||
+            votes.some((v) => v.cardId === card.id && v.votes > 0)
+          ) {
+            throw new Refusal(
+              400,
+              "invalid_request",
+              "The team has decided, grouped or voted on this card, so it stays",
+            );
+          }
         }
         await stored(d.retros.deleteCard(r.id, cardId));
       });
@@ -925,8 +970,9 @@ export function registerRetroRoutes(
     const action = c.req.valid("json");
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
-        // At Decide too when the team decides each card (#398): its actions are agreed there.
-        if (!(r.phase === "actions" || (r.phase === "vote" && r.voting === "decide"))) {
+        // At Decide too when the team decides each card (#398): its actions are agreed there;
+        // in a free retro (#413) on any step until it's committed.
+        if (!(r.phase === "actions" || deciding(r) || freeOpen(r))) {
           throw new Refusal(400, "wrong_phase", "Actions are proposed at Decide or Actions");
         }
         if (action.owner && !team.members.some((m) => m.username === action.owner)) {
@@ -1020,8 +1066,17 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
-        // At Decide when deciding together, or at Actions with dot votes: not mid-writing.
-        if (!(r.phase === "actions" || (r.phase === "vote" && r.voting === "decide"))) {
+        // At Decide when deciding together, or at Actions with dot votes: not mid-writing. A
+        // free retro (#413) commits from any step once its cards show and voting has ended.
+        if (
+          !(
+            r.phase === "actions" ||
+            deciding(r) ||
+            (freeOpen(r) &&
+              !hiding(r) &&
+              (r.voting === "decide" || phaseAt(r.phase) > phaseAt("vote")))
+          )
+        ) {
           throw new Refusal(400, "wrong_phase", "Actions are committed at Decide or Actions");
         }
         const { settings } = readTeamSettings(

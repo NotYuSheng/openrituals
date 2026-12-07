@@ -524,6 +524,10 @@ const cadenceField = {
     description:
       "The retro's first two steps (#374): last_actions_first (last retro's actions, then write) or write_first (cards written before the session, then last retro's actions together)",
   }),
+  retroSteps: z.enum(["free", "lead"]).meta({
+    description:
+      "How retros move between steps (#413): free (each step is a tab anyone opens, for a team in one room or on a shared screen) or lead (the lead moves everyone's screen from step to step)",
+  }),
   retroVoting: z.enum(["dots", "decide"]).meta({
     description:
       "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)",
@@ -539,6 +543,7 @@ export const CadenceSettingsSchema = z
     retroVoting: cadenceField.retroVoting.default("dots"),
     retroOrder: cadenceField.retroOrder.default("last_actions_first"),
     retroCardsWhileWriting: cadenceField.retroCardsWhileWriting.default("hidden"),
+    retroSteps: cadenceField.retroSteps.default("free"),
     // Off by default (#398): actions are kept and checked in OpenRituals.
     retroActionIssues: cadenceField.retroActionIssues.default(false),
     refinementDay: cadenceField.refinementDay.default("none"),

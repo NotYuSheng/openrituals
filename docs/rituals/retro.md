@@ -33,9 +33,22 @@ which, with the retro's day ("by the retro on Tue 8 Dec", #376). Before that day
 the retro from Write into the session's steps is asked first, and those steps say they're meant
 to be done together then; they still work, for a team that starts early on purpose.
 
-The steps show in order at the top, numbered, with the done ones ticked; under them, the current
-step says what it is, what it's for and what to do (#289). The lead moves the retro on by
-pressing a step. To keep a step from running over, the lead can **timebox** it with a shared
+The steps show in order at the top, numbered; under them, the open step says what it is, what
+it's for and what to do (#289).
+
+By default the steps are **tabs** (#413): anyone opens any step, and nobody else's screen
+changes, as for a team in one room or on a shared screen. Each step's actions work on it until
+the retro is committed: write your cards, or remove one nobody has voted on, decided, or
+grouped yet, go through last retro's actions, group,
+decide or vote, propose actions. Only what has to happen for everyone at once is a lead's
+button: **Reveal the cards** (when cards are hidden while written), **End voting** (dot votes,
+to show the totals) and committing. In the sidebar, **Before the session → Retro** opens Write
+and **In the session → Retro** opens the session's first step.
+
+A team on its own screens can have **the lead move everyone's screen from step to step**
+instead (Settings → Retros & sessions); each retro keeps the way it opened with. Then the steps
+show the done ones ticked, each step's actions work only on the step the retro is on, and the
+lead moves the retro on by pressing a step. To keep a step from running over, the lead can **timebox** it with a shared
 timer, which starts at that step's suggested length (last actions 5 minutes, write 7, vote 3,
 actions 10): start it, then pause, resume, add or take five seconds, change its length (the time
 already used still counts) or stop it. Everyone sees the time left. The steps:
