@@ -7397,6 +7397,11 @@ describe("sprint session API", () => {
       dueDate: "2026-12-11",
     } as never);
     clock.t += 30_000;
+    // core#1 is Sam's, estimated at an hour.
+    gl.state.issueFields[1] = {
+      assignees: [{ id: 3, username: "sam", name: "Sam" }],
+      time_stats: { time_estimate: 3600 },
+    };
     const R = S.replace("/sessions?", "/sessions/refinement?");
     const C = S.replace("/sessions?", "/sessions/refinement/confirm-estimate?");
     type T = {
@@ -7432,15 +7437,18 @@ describe("sprint session API", () => {
     expect((await as(owner).send("POST", C, { ref: first.ref })).status).toBe(200);
     expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(false);
     // Changed again by someone else after the confirmation: flagged again.
-    clock.t += 60_000;
+    clock.t += 10 * 60_000; // past the cached tickets
+    gl.state.issueFields[1] = { ...gl.state.issueFields[1], time_stats: { time_estimate: 7200 } };
     gl.state.history[path] = [
-      note(setter, "changed time estimate to 2h", new Date(clock.t + 60_000).toISOString()),
+      note(setter, "changed time estimate to 2h", new Date(clock.t).toISOString()),
       ...(gl.state.history[path] ?? []),
     ];
     expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(true);
     // Set by its assignee: nothing to confirm. Removed since: nothing either.
+    clock.t += 10 * 60_000;
     gl.state.history[path] = [note(owner, "changed time estimate to 2h", "2026-11-21T10:00:00Z")];
     expect((await tickets()).find((t) => t.ref === first.ref)?.estimateToConfirm).toBe(false);
+    clock.t += 10 * 60_000;
     gl.state.history[path] = [note(setter, "removed time estimate", "2026-11-21T11:00:00Z")];
     expect((await tickets()).find((t) => t.ref === first.ref)).toMatchObject({
       estimateBy: null,
