@@ -1,7 +1,7 @@
 import type { RetroCard } from "@openrituals/shared";
 import { timerLeft } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { clockText, grouped } from "./Retro.js";
+import { cardTitle, clockText, grouped } from "./Retro.js";
 
 const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
   id,
@@ -11,6 +11,7 @@ const card = (id: string, over: Partial<RetroCard> = {}): RetroCard => ({
   mine: false,
   fact: false,
   author: null,
+  authorAvatarUrl: null,
   groupedUnder: null,
   votes: null,
   myVotes: 0,
@@ -125,5 +126,30 @@ describe("which retro the page opens (#351)", () => {
     const { startable } = await import("./Retro.js");
     expect(startable(milestones, [], "s2").map((x) => x.id)).toEqual(["s2", "s3", "s1"]);
     expect(startable(milestones, [retro("r2", "s2")], "s2").map((x) => x.id)).toEqual(["s3", "s1"]);
+  });
+});
+
+describe("a card's title (#382)", () => {
+  it("is its first line, or what follows What:", () => {
+    expect(cardTitle("**Reviews waited**\n- The parser slipped")).toEqual({
+      title: "Reviews waited",
+      rest: "- The parser slipped",
+    });
+    expect(cardTitle("What: Reviews waited two days\nSo what: the parser slipped")).toEqual({
+      title: "Reviews waited two days",
+      rest: "So what: the parser slipped",
+    });
+    expect(cardTitle("**What:** Pairing on core#5").title).toBe("Pairing on core#5");
+    expect(cardTitle("Standups at the end of the day")).toEqual({
+      title: "Standups at the end of the day",
+      rest: "",
+    });
+    expect(cardTitle("\n\n# Heading card\nmore").title).toBe("Heading card");
+  });
+
+  it("has none when the first line says nothing as one", () => {
+    expect(cardTitle("---\nAfter a rule").title).toBeNull();
+    expect(cardTitle("```\ncode\n```").title).toBeNull();
+    expect(cardTitle("What:\nSo what: nothing said").title).toBeNull();
   });
 });

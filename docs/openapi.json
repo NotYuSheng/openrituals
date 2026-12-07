@@ -7464,6 +7464,14 @@
             ],
             "description": "Author's name: only while authors are shown, and only on cards written while they were"
           },
+          "authorAvatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "The author's GitLab picture, with the name and only when it's shown (#382)"
+          },
           "groupedUnder": {
             "type": [
               "string",

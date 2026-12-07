@@ -68,6 +68,9 @@ export const RetroCardSchema = z
       description:
         "Author's name: only while authors are shown, and only on cards written while they were",
     }),
+    authorAvatarUrl: z.string().nullable().default(null).meta({
+      description: "The author's GitLab picture, with the name and only when it's shown (#382)",
+    }),
     groupedUnder: z.string().nullable().meta({ description: "The card it's grouped with" }),
     votes: z.number().int().nullable().meta({ description: "Shown once voting ends" }),
     myVotes: z.number().int(),
