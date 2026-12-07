@@ -734,7 +734,22 @@ function NeedsAttention({ health }: { health: HealthResponse }) {
                       </a>
                     </th>
                     <td className="px-3 py-2.5">
-                      {t.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+                      {/* Who, as on the person cards (#386): picture, name and @username. */}
+                      {t.assignees.length ? (
+                        <ul className="flex flex-col gap-1.5">
+                          {t.assignees.map((a) => (
+                            <li key={a.username} className="flex items-center gap-2">
+                              <Avatar name={a.name} url={a.avatarUrl} size={28} />
+                              <span className="flex flex-col leading-tight">
+                                <span className="font-semibold">{a.name}</span>
+                                <span className="text-xs text-muted-foreground">@{a.username}</span>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="text-muted-foreground">Unassigned</span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       <span className={cn("rounded px-2 py-0.5 font-semibold", tag.tone)}>
