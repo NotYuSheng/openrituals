@@ -170,16 +170,40 @@ describe("ritual schedule for the Calendar (#361)", () => {
     ]);
   });
 
-  it("lists every sprint's refinement meeting, skipping days off, and none when off", () => {
+  it("puts a held one on the day it took place, and shows one held in a skipped sprint", () => {
+    // s1's session ran on Wed 11 Nov; the cadence day since moved. It stays on the 11th.
+    expect(at(["s1"], 2, "2026-12-01", { heldOn: new Map([["s1", "2026-11-11"]]) })).toEqual([
+      "2026-11-11 s1",
+      "2026-12-11 s3",
+    ]);
+    // Every 2 from s1 skips s2, but one was held in s2 early (its day still ahead): it shows.
+    expect(at(["s1", "s2"], 2, "2026-11-23")).toEqual([
+      "2026-11-13 s1",
+      "2026-11-27 s2",
+      "2026-12-11 s3",
+    ]);
+  });
+
+  it("lists each sprint's refinement meeting from today, skipping days off; none when off", () => {
     const off = (d: string) => d !== "2026-11-20" && !["Sat", "Sun"].includes(dow(d));
     expect(
-      refinementSchedule({ sprints, day: "mid", ...all, workday: off }).map((r) => r.date),
-    ).toEqual(["2026-11-06", "2026-11-19", "2026-12-04", "2026-12-18"]);
-    expect(refinementSchedule({ sprints, day: "none", ...all })).toEqual([]);
-    expect(
-      refinementSchedule({ sprints, day: 2, from: "2026-12-01", to: "2026-12-20" }).map(
-        (r) => `${r.date} ${r.milestone.id}`,
+      refinementSchedule({ sprints, day: "mid", ...all, today: "2026-11-01", workday: off }).map(
+        (r) => r.date,
       ),
+    ).toEqual(["2026-11-06", "2026-11-19", "2026-12-04", "2026-12-18"]);
+    // Not before today: nothing says the past ones took place.
+    expect(
+      refinementSchedule({ sprints, day: "mid", ...all, today: "2026-11-20" }).map((r) => r.date),
+    ).toEqual(["2026-11-20", "2026-12-04", "2026-12-18"]);
+    expect(refinementSchedule({ sprints, day: "none", ...all, today: "2026-11-01" })).toEqual([]);
+    expect(
+      refinementSchedule({
+        sprints,
+        day: 2,
+        from: "2026-12-01",
+        to: "2026-12-20",
+        today: "2026-11-01",
+      }).map((r) => `${r.date} ${r.milestone.id}`),
     ).toEqual(["2026-12-09 s3"]);
   });
 });

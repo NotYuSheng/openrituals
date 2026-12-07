@@ -35,8 +35,10 @@ export interface DayEntry {
   ref: string | null;
   /** For time off: its type, for the look. */
   timeOffType?: TimeOffType | null;
-  /** For a ritual (#361): which one, for the link to its page. */
+  /** For a ritual (#361): which one, and what its page opens on (its sprint, its retro). */
   ritual?: RitualKind | null;
+  milestone?: string | null;
+  retro?: string | null;
 }
 
 export interface MonthDay {
@@ -100,6 +102,9 @@ export function monthGrid(month: string, events: readonly CalendarEvent[], today
           person: e.person,
           ref: e.ref,
           timeOffType: e.timeOffType ?? null,
+          ritual: e.ritual ?? null,
+          milestone: e.milestone ?? null,
+          retro: e.retro ?? null,
         });
       }
     }

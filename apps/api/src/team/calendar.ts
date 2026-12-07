@@ -21,7 +21,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import type { Session, SessionStore } from "../auth/sessions.js";
 import { browserOnly, json, unauthenticated } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
-import { ritualsBetween } from "./cadence.js";
+import { type DatedRitual, ritualsBetween } from "./cadence.js";
 import type { Member, Team } from "./directory.js";
 import { toIcs } from "./ics-writer.js";
 import type { RetroStore } from "./retro-store.js";
@@ -35,6 +35,10 @@ import {
   teamHolidays,
 } from "./routes.js";
 import type { StoredFeed, StoredTeamEvent } from "./store.js";
+
+/** What a ritual's page opens on: the retro opened for it, or its sprint. */
+const ritualParams = (r: DatedRitual): Record<string, string> =>
+  r.ritual === "retro" ? (r.retroId ? { retro: r.retroId } : {}) : { milestone: r.milestone.id };
 
 /** Each ritual's page in the app, for links from feeds. */
 const RITUAL_PATH: Record<RitualKind, string> = {
@@ -75,6 +79,12 @@ const calendarRoute = createRoute({
       to: z.iso.date().meta({ example: "2026-12-31", description: "Inclusive" }),
       person: z.string().min(1).optional().meta({
         description: "A username: only their tickets and time off (sprints and holidays stay)",
+      }),
+      today: z.iso.date().optional().meta({
+        description: "Today in your time zone, for which rituals are past and which planned",
+      }),
+      timeZone: z.string().max(64).optional().meta({
+        description: "Your time zone, for a team that hasn't set one (a scheduled session's day)",
       }),
       spans: z
         .enum(["true", "false"])
@@ -263,8 +273,10 @@ async function loadEvents(
     focus: string;
     maxSprints: number;
     ticketSpans?: boolean;
-    /** Today, for which rituals were held and which are planned. */
-    today: string;
+    /** The asker's today and time zone, for rituals; a feed goes by the team's. */
+    today?: string | undefined;
+    askerZone?: string | undefined;
+    now: Date;
   },
 ) {
   const { availability, sprints } = deps;
@@ -285,10 +297,16 @@ async function loadEvents(
         availability.store.teamEvents(team.group.id, q.from, q.to),
       ]),
     ),
-    ritualsBetween(deps, session, team, { today: q.today, from: q.from, to: q.to }),
+    // The rituals are a help: without them, the rest of the Calendar still shows.
+    ritualsBetween(deps, session, team, q, q.now).catch((err: unknown) => {
+      console.warn("calendar: rituals left out:", err instanceof Error ? err.message : err);
+      return [];
+    }),
   ]);
-  const link = (r: RitualKind) =>
-    deps.publicUrl ? `${deps.publicUrl}${RITUAL_PATH[r]}?${new URLSearchParams({ group })}` : null;
+  const link = (r: DatedRitual) =>
+    deps.publicUrl
+      ? `${deps.publicUrl}${RITUAL_PATH[r.ritual]}?${new URLSearchParams({ group, ...ritualParams(r) })}`
+      : null;
   const events = buildCalendar({
     sprints: sprintList,
     people: team.members,
@@ -300,7 +318,7 @@ async function loadEvents(
     to: q.to,
     username: q.username,
     ticketSpans: q.ticketSpans ?? false,
-    rituals: rituals.map((r) => ({ ...r, url: link(r.ritual) })),
+    rituals: rituals.map((r) => ({ ...r, url: link(r) })),
   });
   return { events, teamEvents };
 }
@@ -336,7 +354,7 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability, sprints, retros, publicUrl } = deps;
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
-    const { group, from, to, person, spans } = c.req.valid("query");
+    const { group, from, to, person, spans, today, timeZone } = c.req.valid("query");
     if (to < from || daysBetween(from, to) >= MAX_CALENDAR_DAYS) {
       return c.json(
         {
@@ -359,7 +377,9 @@ export function registerCalendarRoutes(
           focus: from,
           maxSprints: MAX_SPRINTS,
           ticketSpans: spans,
-          today: clock().toISOString().slice(0, 10),
+          today,
+          askerZone: timeZone,
+          now: clock(),
         },
       );
       return c.json(
@@ -538,7 +558,7 @@ export function registerCalendarRoutes(
           username: feed.kind === "me" ? me.username : null,
           focus: today,
           maxSprints: MAX_FEED_SPRINTS,
-          today,
+          now,
         },
       );
       const name =

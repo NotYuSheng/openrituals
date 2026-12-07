@@ -135,23 +135,35 @@ export interface RitualOccurrence {
 }
 
 /**
- * Every retro or sprint session in from–to, for the Calendar (#361): before today, the ones
- * held (on their day); from today, the ones the cadence plans and the ones a lead scheduled.
- * One per sprint, by date.
+ * Every retro or sprint session in from–to, for the Calendar (#361): each one held (on the day
+ * it was, when known; otherwise its day), and from today the ones the cadence plans and the
+ * ones a lead scheduled. One per sprint, by date.
  */
 export function ritualSchedule(
-  input: Parameters<typeof nextRitual>[0] & { from: string; to: string },
+  input: Parameters<typeof nextRitual>[0] & {
+    from: string;
+    to: string;
+    /**
+     * The day each held one took place, when known (a session run): a setting changed since
+     * doesn't move it. Others show on their day.
+     */
+    heldOn?: ReadonlyMap<string, string>;
+  },
 ): RitualOccurrence[] {
   const sprints = [...input.sprints].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const dateOf = ritualDateOf(sprints, input);
   const out = new Map<string, RitualOccurrence>();
   sprints.forEach((s, i) => {
-    const date = dateOf(i);
-    if (input.held.has(s.id) && date < input.today) {
-      out.set(s.id, { milestone: { id: s.id, title: s.title }, date });
-    }
+    if (!input.held.has(s.id)) return;
+    out.set(s.id, {
+      milestone: { id: s.id, title: s.title },
+      date: input.heldOn?.get(s.id) ?? dateOf(i),
+    });
   });
-  for (const r of cadenceRituals(input)) out.set(r.milestone.id, r);
+  for (const r of cadenceRituals(input)) {
+    // A held one keeps its day; the cadence adds the ones still to come.
+    if (!out.has(r.milestone.id)) out.set(r.milestone.id, r);
+  }
   // Scheduled in a sprint the cadence skips: held then all the same.
   for (const [id, date] of input.dates ?? []) {
     const s = sprints.find((x) => x.id === id);
@@ -216,19 +228,25 @@ export function nextRefinement(input: {
   return null;
 }
 
-/** Every sprint's refinement meeting in from–to (#361), by date; none when the team holds none. */
+/**
+ * Each sprint's refinement meeting in from–to (#361), from today on, by date; none when the team
+ * holds none. Not before today: nothing records which past ones took place, and the setting may
+ * be newer than they are.
+ */
 export function refinementSchedule(input: {
   sprints: readonly DatedSprint[];
   day: RefinementDay;
   from: string;
   to: string;
+  today: string;
   workday?: (date: string) => boolean;
 }): RitualOccurrence[] {
   if (input.day === "none") return [];
+  const from = input.from > input.today ? input.from : input.today;
   return input.sprints
     .flatMap((s) => {
       const date = refinementDate(s, input.day, input.workday);
-      return date && date >= input.from && date <= input.to
+      return date && date >= from && date <= input.to
         ? [{ milestone: { id: s.id, title: s.title }, date }]
         : [];
     })

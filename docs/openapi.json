@@ -9994,6 +9994,20 @@
               null
             ],
             "description": "For a ritual (#361): which one; null otherwise"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a ritual: its sprint's milestone ID; null otherwise"
+          },
+          "retro": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a retro: the retro opened for that sprint, if one was; null otherwise"
           }
         },
         "required": [
@@ -22427,6 +22441,28 @@
             "required": false,
             "description": "A username: only their tickets and time off (sprints and holidays stay)",
             "name": "person",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone, for which rituals are past and which planned"
+            },
+            "required": false,
+            "description": "Today in your time zone, for which rituals are past and which planned",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
             "in": "query"
           },
           {

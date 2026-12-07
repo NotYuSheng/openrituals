@@ -198,11 +198,15 @@ with its dates.
 Rituals (#361) are `ritual` events, one day each, saying which ritual (`retro`, `session` or
 `refinement`) and which sprint: they follow the team's cadence settings as the Next line on
 Today does (every N sprints, on the chosen day, skipping holidays; a session a lead scheduled
-on its day, with a same-day retro moving along). Before today, only retros and sessions that
-were held show (a retro opened, a session run); from today, the planned ones. Refinement
-meetings show only when the team set a day for them. They're the team's, so they stay when one
-person is picked, and they're in personal feeds too, linked to their page in the app when
-`PUBLIC_URL` is set. On the Calendar page they link to that page and can be hidden as Rituals.
+on its day, with a same-day retro moving along). The page sends its `today` and `timeZone`, as
+Today does; a feed goes by the team's time zone. Retros and sessions that were held always
+show, a session on the day it was run; the cadence adds the planned ones from today. Refinement
+meetings show from today on, and only when the team set a day for them: nothing records which
+past ones took place. Rituals are the team's, so they stay when one person is picked, and
+they're in personal feeds too, linked to their page in the app when `PUBLIC_URL` is set. On the
+Calendar page they link to that page, open on their sprint (or on the sprint's retro once it
+is open), and can be hidden as Rituals. If they can't be worked out, the rest of the Calendar
+still shows.
 
 Team events (#111) are a team's own dates: a release, a demo, an offsite. They're stored per
 team by GitLab group ID (`/api/v1/calendar/events`), up to 31 days long. Any member adds one;

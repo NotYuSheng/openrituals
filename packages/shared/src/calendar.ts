@@ -69,6 +69,12 @@ export const CalendarEventSchema = z
     ritual: RitualKindSchema.nullable().optional().meta({
       description: "For a ritual (#361): which one; null otherwise",
     }),
+    milestone: z.string().nullable().optional().meta({
+      description: "For a ritual: its sprint's milestone ID; null otherwise",
+    }),
+    retro: z.string().nullable().optional().meta({
+      description: "For a retro: the retro opened for that sprint, if one was; null otherwise",
+    }),
   })
   .meta({ id: "CalendarEvent" });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
@@ -189,6 +195,7 @@ export interface CalendarInput {
     ritual: RitualKind;
     milestone: { id: string; title: string };
     date: string;
+    retroId?: string | null;
     url?: string | null;
   }[];
 }
@@ -319,6 +326,8 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       url: r.url ?? null,
       timeOffType: null,
       ritual: r.ritual,
+      milestone: r.milestone.id,
+      retro: r.retroId ?? null,
     });
   }
 

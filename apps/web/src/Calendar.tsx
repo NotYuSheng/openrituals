@@ -78,7 +78,19 @@ const asEntry = (e: CalendarEvent): DayEntry => ({
   ref: e.ref,
   timeOffType: e.timeOffType ?? null,
   ritual: e.ritual ?? null,
+  milestone: e.milestone ?? null,
+  retro: e.retro ?? null,
 });
+
+/** What a ritual's page opens on: the retro opened for that sprint, or the sprint itself. */
+const ritualParams = (e: DayEntry): Record<string, string> =>
+  e.ritual === "retro"
+    ? e.retro
+      ? { retro: e.retro }
+      : {}
+    : e.milestone
+      ? { milestone: e.milestone }
+      : {};
 
 /** Each ritual's page in the app (#361). */
 const RITUAL_PAGE: Record<RitualKind, Page> = {
@@ -246,7 +258,16 @@ export function CalendarView({
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
-    const q = new URLSearchParams({ group, from, to, spans: "true", ...(person && { person }) });
+    // Today and the time zone here, so rituals are past or planned as on Today (#361).
+    const q = new URLSearchParams({
+      group,
+      from,
+      to,
+      spans: "true",
+      today: localToday(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(person && { person }),
+    });
     // Never show another group's, person's or month's events while this loads; a reload of
     // the same view keeps them, so the button that opened a dialog keeps its focus.
     if (shownFor.current !== q.toString()) setData(null);
@@ -368,12 +389,12 @@ export function CalendarView({
     <>
       {e.ritual ? (
         <a
-          href={pageHref(RITUAL_PAGE[e.ritual], group)}
+          href={pageHref(RITUAL_PAGE[e.ritual], group, ritualParams(e))}
           className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
           onClick={(ev) => {
             if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
             ev.preventDefault();
-            if (e.ritual) openPage(RITUAL_PAGE[e.ritual], group);
+            if (e.ritual) openPage(RITUAL_PAGE[e.ritual], group, ritualParams(e));
           }}
         >
           {text}

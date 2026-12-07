@@ -1475,10 +1475,10 @@ describe("calendar API", () => {
 
   it("lists retros, sessions and refinement meetings by the team's cadence (#361)", async () => {
     const { as } = await setup();
-    const rituals = async () =>
+    const rituals = async (q = "") =>
       (
         await (
-          await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-12-31")
+          await as("sam").get(`/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-12-31${q}`)
         ).json()
       ).events
         .filter((e: { kind: string }) => e.kind === "ritual")
@@ -1491,28 +1491,48 @@ describe("calendar API", () => {
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       cadence: { sessionDay: "first", retroDay: "first", refinementDay: "mid" },
     });
-    // The middle of 16–27 Nov is Sat 21 Nov: the Friday before. Each links to its page.
-    expect(await rituals()).toEqual([
+    const m = "gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+    // The middle of 16–27 Nov is Sat 21 Nov: the Friday before. Each links to its page, on its
+    // sprint. The asker's today decides what is still to come.
+    expect(await rituals("&today=2026-11-19")).toEqual([
       [
         "2026-11-20",
         "refinement",
         "Refinement meeting: Sprint 2",
-        "http://x/rituals/refinement?group=my-team",
+        `http://x/rituals/refinement?group=my-team&milestone=${m}`,
       ],
       ["2026-11-30", "retro", "Retro: Sprint 2", "http://x/rituals/retro?group=my-team"],
-      ["2026-11-30", "session", "Sprint session: Sprint 2", "http://x/rituals?group=my-team"],
+      [
+        "2026-11-30",
+        "session",
+        "Sprint session: Sprint 2",
+        `http://x/rituals?group=my-team&milestone=${m}`,
+      ],
     ]);
-    // A lead moves the session; the retro, on the same day by the cadence, moves with it.
-    await as("jordan").send(
-      "PATCH",
-      "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1",
-      { scheduledAt: "2026-12-01T09:00:00.000Z" },
+    // Without one, the team's today (23 Nov here): that refinement meeting has passed, and
+    // nothing records that it took place.
+    expect((await rituals()).map((r: string[]) => r[1])).toEqual(["retro", "session"]);
+    // A lead moves the session to 1 Dec at 07:00 in Singapore (still 30 Nov in UTC). The team
+    // has no time zone, so the asker's decides, as on Today; the same-day retro moves with it.
+    await as("jordan").send("PATCH", `/api/v1/sessions?group=my-team&milestone=${m}`, {
+      scheduledAt: "2026-11-30T23:00:00.000Z",
+    });
+    expect(
+      (await rituals("&today=2026-11-23&timeZone=Asia%2FSingapore")).map(
+        (r: string[]) => `${r[0]} ${r[1]}`,
+      ),
+    ).toEqual(["2026-12-01 retro", "2026-12-01 session"]);
+    // Once the sprint's retro is open, its link opens that retro.
+    const retro = (
+      await (
+        await as("jordan").send("POST", "/api/v1/retros?group=my-team", {
+          milestone: "gid://gitlab/Milestone/1",
+        })
+      ).json()
+    ).retro as { id: string };
+    expect((await rituals()).find((r: string[]) => r[1] === "retro")?.[3]).toBe(
+      `http://x/rituals/retro?group=my-team&retro=${retro.id}`,
     );
-    expect((await rituals()).map((r: string[]) => `${r[0]} ${r[1]}`)).toEqual([
-      "2026-11-20 refinement",
-      "2026-12-01 retro",
-      "2026-12-01 session",
-    ]);
   });
 
   it("lets members add team events, and only their author or a lead change them (#111)", async () => {
