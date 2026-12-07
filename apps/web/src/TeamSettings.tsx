@@ -16,6 +16,7 @@ import {
   READY_CHECK_NAMES,
   READY_CHECKS,
   type ReadyCheck,
+  type RefinementDay,
   type RitualDay,
   ROLE_NAMES,
   STATUS_NAMES,
@@ -844,6 +845,7 @@ const DAY_OPTIONS = (
   </>
 );
 const ritualDay = (v: string): RitualDay => (v === "last" || v === "first" ? v : Number(v));
+const refinementDay = (v: string): RefinementDay => (v === "none" || v === "mid" ? v : Number(v));
 
 /** Retros & sessions (#258): how often and when, and the checklist to get ready (#204). */
 export function RitualsSection({ group, settings, editable, onSaved }: SectionProps) {
@@ -855,6 +857,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
     sessionDay: String(c.sessionDay),
     retroAnonymous: c.retroAnonymous,
     retroVoting: c.retroVoting,
+    refinementDay: String(c.refinementDay),
     prepDays: String(settings.prep.daysBefore),
     prepItems: settings.prep.items as PrepItem[],
   });
@@ -906,6 +909,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
               sessionDay: ritualDay(draft.sessionDay),
               retroAnonymous: draft.retroAnonymous,
               retroVoting: draft.retroVoting,
+              refinementDay: refinementDay(draft.refinementDay),
             },
             prep: {
               // A cleared field keeps what was saved; otherwise a whole number of days, 0 to 10.
@@ -958,6 +962,29 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         ))}
       </fieldset>
       {cadence("session", "Sprint session")}
+      <Group
+        title="Refinement meeting"
+        hint="Refinement is mostly prep work on Rituals → Refinement. Some teams also meet once a sprint, a few days before planning, to go through the next sprint's issues together. Today shows the meeting when it's next; a day off moves it to the working day before."
+      >
+        <Field label="On">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={draft.refinementDay}
+              onChange={(e) => set({ refinementDay: e.target.value })}
+            >
+              <option value="none">No meeting</option>
+              <option value="mid">The middle of the sprint</option>
+              {["Mon", "Tue", "Wed", "Thu", "Fri"].map((d, i) => (
+                <option key={d} value={i}>
+                  {d} of the sprint's last week
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </Group>
       <Group
         title="Getting ready for the sprint session"
         hint="A checklist on Today in the days before the next retro or sprint session, each person ticking off their own. Built-in items whose text is unchanged check themselves against the sprint. Remove every item to turn it off."

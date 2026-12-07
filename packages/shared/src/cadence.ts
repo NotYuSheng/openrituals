@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { addDays, weekdayIndex } from "./availability.js";
-import type { RitualDay } from "./rag.js";
+import type { RefinementDay, RitualDay } from "./rag.js";
 
 /**
  * When the next retro or sprint session is due (#133): every N sprints, counting on from the
@@ -26,6 +26,9 @@ export const NextRitualsSchema = z
   .object({
     retro: NextRitualSchema.nullable().meta({ description: "Null when no sprint is planned" }),
     session: NextRitualSchema.nullable(),
+    refinement: NextRitualSchema.nullable().default(null).meta({
+      description: "The next refinement meeting (#358); null when the team holds none",
+    }),
   })
   .meta({ id: "NextRituals" });
 export type NextRituals = z.infer<typeof NextRitualsSchema>;
@@ -106,6 +109,54 @@ function cadenceRitual(input: Parameters<typeof nextRitual>[0]): NextRitual | nu
     const date = dateOf(i);
     if (date >= input.today) {
       return { milestone: { id: s.id, title: s.title }, date, every: input.every };
+    }
+  }
+  return null;
+}
+
+/**
+ * The day of a sprint's refinement meeting (#358): its middle day, or that weekday of its last
+ * week (as `ritualDate` has it). A day off moves it earlier, never before the sprint starts;
+ * with no earlier working day, later, never after it ends. Null when there's none.
+ */
+export function refinementDate(
+  sprint: Pick<DatedSprint, "startDate" | "dueDate">,
+  day: RefinementDay,
+  workday: (date: string) => boolean = (d) => weekdayIndex(d) < 5,
+): string | null {
+  if (day === "none") return null;
+  const start = sprint.startDate && sprint.startDate <= sprint.dueDate ? sprint.startDate : null;
+  let d: string;
+  if (day === "mid") {
+    // The middle needs both ends.
+    if (!start) return null;
+    const length = Math.round(
+      (Date.parse(`${sprint.dueDate}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
+    );
+    d = addDays(start, Math.floor(length / 2));
+  } else {
+    d = ritualDate(sprint, day);
+  }
+  const first = start ?? addDays(sprint.dueDate, -31);
+  for (let e = d; e >= first; e = addDays(e, -1)) if (workday(e)) return e;
+  for (let e = addDays(d, 1); e <= sprint.dueDate; e = addDays(e, 1)) if (workday(e)) return e;
+  return null;
+}
+
+/** The next refinement meeting from today (#358): in each sprint, as the team set it. */
+export function nextRefinement(input: {
+  sprints: readonly DatedSprint[];
+  day: RefinementDay;
+  today: string;
+  workday?: (date: string) => boolean;
+}): NextRitual | null {
+  if (input.day === "none") return null;
+  const sprints = [...input.sprints].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  for (const s of sprints) {
+    if (s.dueDate < input.today) continue;
+    const date = refinementDate(s, input.day, input.workday);
+    if (date && date >= input.today) {
+      return { milestone: { id: s.id, title: s.title }, date, every: 1 };
     }
   }
   return null;

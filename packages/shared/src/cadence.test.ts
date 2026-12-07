@@ -79,3 +79,36 @@ describe("dates a lead sets (#242)", () => {
     ).toBe("2026-12-29");
   });
 });
+
+describe("the refinement meeting (#358)", () => {
+  // A two-week sprint, Mon 30 Nov – Fri 11 Dec 2026.
+  const sprint = { id: "m3", title: "Sprint 3", startDate: "2026-11-30", dueDate: "2026-12-11" };
+
+  it("falls mid-sprint, or on a weekday of the last week, skipping days off", async () => {
+    const { refinementDate } = await import("./cadence.js");
+    expect(refinementDate(sprint, "none")).toBeNull();
+    expect(refinementDate(sprint, "mid")).toBe("2026-12-04"); // Fri, day 5 of 11
+    expect(refinementDate(sprint, 2)).toBe("2026-12-09"); // Wed of the last week
+    // A holiday that Wednesday: the working day before.
+    const off = (d: string) =>
+      d !== "2026-12-09" && ![5, 6].includes((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7);
+    expect(refinementDate(sprint, 2, off)).toBe("2026-12-08");
+    // Mid-sprint on a weekend: the Friday before.
+    expect(refinementDate({ ...sprint, dueDate: "2026-12-12" }, "mid")).toBe("2026-12-04");
+    // No start date: no middle.
+    expect(refinementDate({ ...sprint, startDate: null }, "mid")).toBeNull();
+  });
+
+  it("is the next one from today, in this sprint or the next", async () => {
+    const { nextRefinement } = await import("./cadence.js");
+    const next = { id: "m4", title: "Sprint 4", startDate: "2026-12-14", dueDate: "2026-12-25" };
+    const sprints = [next, sprint];
+    expect(nextRefinement({ sprints, day: 2, today: "2026-12-07" })).toEqual({
+      milestone: { id: "m3", title: "Sprint 3" },
+      date: "2026-12-09",
+      every: 1,
+    });
+    expect(nextRefinement({ sprints, day: 2, today: "2026-12-10" })?.date).toBe("2026-12-23");
+    expect(nextRefinement({ sprints, day: "none", today: "2026-12-07" })).toBeNull();
+  });
+});

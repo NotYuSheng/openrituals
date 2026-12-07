@@ -484,6 +484,19 @@ export const RitualDaySchema = z
       '"last" (the sprint\'s last day), "first" (the first day of the next sprint), or a weekday, 0 = Monday, in the sprint\'s last week',
   });
 export type RitualDay = z.infer<typeof RitualDaySchema>;
+
+/**
+ * A refinement meeting during the sprint (#358): none, the sprint's middle day, or a weekday
+ * (0 = Monday) of its last week, a few days before planning. Days off are skipped.
+ */
+export const RefinementDaySchema = z
+  .union([z.literal("none"), z.literal("mid"), z.number().int().min(0).max(6)])
+  .meta({
+    id: "RefinementDay",
+    description:
+      '"none" (no meeting; refinement is prep work), "mid" (the sprint\'s middle working day), or a weekday, 0 = Monday, in the sprint\'s last week',
+  });
+export type RefinementDay = z.infer<typeof RefinementDaySchema>;
 const cadenceField = {
   retroEvery: z.number().int().min(1).max(6).meta({ description: "A retro every N sprints" }),
   retroDay: RitualDaySchema,
@@ -498,6 +511,7 @@ const cadenceField = {
     description:
       "New retros hide who wrote each card (#279); the lead can still change it during a retro",
   }),
+  refinementDay: RefinementDaySchema,
   retroVoting: z.enum(["dots", "decide"]).meta({
     description:
       "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)",
@@ -511,6 +525,7 @@ export const CadenceSettingsSchema = z
     sessionDay: cadenceField.sessionDay.default("last"),
     retroAnonymous: cadenceField.retroAnonymous.default(false),
     retroVoting: cadenceField.retroVoting.default("dots"),
+    refinementDay: cadenceField.refinementDay.default("none"),
   })
   .meta({ id: "CadenceSettings" });
 export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;

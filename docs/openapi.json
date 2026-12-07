@@ -2377,6 +2377,9 @@
             ],
             "default": "dots",
             "description": "The retro's vote step (#345): dots (each person has votes for what to discuss first) or decide (the team goes through each card together and a lead records whether it agrees)"
+          },
+          "refinementDay": {
+            "$ref": "#/components/schemas/RefinementDay"
           }
         },
         "default": {
@@ -2385,7 +2388,8 @@
           "sessionEvery": 1,
           "sessionDay": "last",
           "retroAnonymous": false,
-          "retroVoting": "dots"
+          "retroVoting": "dots",
+          "refinementDay": "none"
         }
       },
       "RitualDay": {
@@ -2410,6 +2414,29 @@
         ],
         "default": "last",
         "description": "\"last\" (the sprint's last day), \"first\" (the first day of the next sprint), or a weekday, 0 = Monday, in the sprint's last week"
+      },
+      "RefinementDay": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "mid"
+            ]
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        ],
+        "default": "none",
+        "description": "\"none\" (no meeting; refinement is prep work), \"mid\" (the sprint's middle working day), or a weekday, 0 = Monday, in the sprint's last week"
       },
       "AssistSettings": {
         "type": "object",
@@ -3930,6 +3957,9 @@
               "retroAnonymous": {
                 "type": "boolean",
                 "description": "New retros hide who wrote each card (#279); the lead can still change it during a retro"
+              },
+              "refinementDay": {
+                "$ref": "#/components/schemas/RefinementDay"
               },
               "retroVoting": {
                 "type": "string",
@@ -6320,6 +6350,43 @@
           },
           "session": {
             "$ref": "#/components/schemas/NextRitual"
+          },
+          "refinement": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "every": {
+                "type": "integer"
+              }
+            },
+            "default": null,
+            "required": [
+              "milestone",
+              "date",
+              "every"
+            ],
+            "description": "The next refinement meeting (#358); null when the team holds none"
           }
         },
         "required": [
@@ -16238,7 +16305,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "When the next retro and sprint session are due, by the team's cadence (#133)",
+        "summary": "When the next retro, sprint session and refinement meeting are due, by the team's cadence (#133, #358)",
         "parameters": [
           {
             "schema": {

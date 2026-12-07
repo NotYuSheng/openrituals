@@ -302,6 +302,8 @@ export function SessionSection({
             </span>
           )}
           {!present && <GuideLink ritual="session" />}
+          {/* When the team meets to refine (#358), if it does. */}
+          {!present && part === "refine" && <NextRitualLine group={group} kind="refinement" />}
           {!present && !part && (
             <NextRitualLine
               group={group}

@@ -4,6 +4,7 @@ import {
   type DatedSprint,
   type NextRituals,
   NextRitualsSchema,
+  nextRefinement,
   nextRitual,
   weekdayIndex,
   zonedNow,
@@ -33,7 +34,8 @@ const nextRoute = createRoute({
   method: "get",
   path: "/api/v1/rituals/next",
   tags: ["rituals"],
-  summary: "When the next retro and sprint session are due, by the team's cadence (#133)",
+  summary:
+    "When the next retro, sprint session and refinement meeting are due, by the team's cadence (#133, #358)",
   request: {
     query: z.object({
       group: groupParam,
@@ -157,5 +159,6 @@ export async function nextRituals(
       dates,
       workday,
     }),
+    refinement: nextRefinement({ sprints: dated, day: cadence.refinementDay, today, workday }),
   };
 }
