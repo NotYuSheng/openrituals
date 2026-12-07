@@ -4655,6 +4655,7 @@ describe("ritual assistance (#145)", () => {
       planning: false,
       standups: false,
       retros: false,
+      health: false,
       includeNames: false,
     });
     const { as } = await setup({ llm: fake("{}").llm });
@@ -4962,6 +4963,61 @@ describe("ritual assistance (#145)", () => {
     // A model that fails: a clear error, nothing else.
     reply = "not json at all";
     expect((await tidy({ done: "x" })).status).toBe(502);
+  });
+
+  it("suggests what to do for someone amber or red, for a lead or themselves (#384)", async () => {
+    let reply = JSON.stringify({
+      actions: [
+        { text: "Move my-team/core#2 to the next sprint.", why: "It doesn't fit the days left." },
+        { text: "Hand my-team/core#99 to someone else.", why: "Made up." },
+        // Short forms of tickets never sent are made up too (#384 review).
+        { text: "Unblock #99 first.", why: "It holds up !34." },
+        { text: "Pair on my-team/core#22.", why: "A near miss of a real one." },
+        null,
+        { text: "Check in about the load.", why: "Work is more than the days left." },
+      ],
+    });
+    const model = fake(() => reply);
+    const { as } = await setup({ llm: model.llm });
+    const M = "gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+    const ask = (who: Who, username: string) =>
+      as(who).send(
+        "POST",
+        `/api/v1/assist/health?group=my-team&milestone=${M}&today=2026-11-23&username=${username}`,
+      );
+    // Off until the team turns it on.
+    expect((await ask("jordan", "sam")).status).toBe(403);
+    await on(as, { health: true });
+    // Sam is green under the usual thresholds: nothing to suggest.
+    expect((await ask("jordan", "sam")).status).toBe(400);
+    // A tighter load threshold makes Sam amber.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      rag: { amberLoad: 0.3, redLoad: 3 },
+    });
+    // Someone else's card: leads only. Your own: you.
+    expect((await ask("alex", "sam")).status).toBe(403);
+    const own = await ask("sam", "sam");
+    expect(own.status).toBe(200);
+    const res = await ask("jordan", "sam");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      actions: { text: string; why: string }[];
+      sent: string;
+    };
+    // The one naming a ticket that wasn't sent is dropped.
+    expect(body.actions.map((a) => a.text)).toEqual([
+      "Move my-team/core#2 to the next sprint.",
+      "Check in about the load.",
+    ]);
+    // Their sprint only, names hidden by default; the coach is told not to invent.
+    expect(body.sent).toContain("The tickets say amber");
+    expect(body.sent).toContain("Capacity:");
+    expect(body.sent).not.toMatch(/\bSam\b/);
+    expect(model.sent.at(-1)).toContain("NEVER invent");
+    // Nothing usable: an error.
+    reply = JSON.stringify({ actions: [{ text: "Drop my-team/core#77.", why: "x" }] });
+    expect((await ask("jordan", "sam")).status).toBe(502);
+    expect((await ask("jordan", "nobody")).status).toBe(404);
   });
 
   it("refines a retro card from its text alone, keeping references and mentions (#277)", async () => {

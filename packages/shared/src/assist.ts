@@ -16,6 +16,10 @@ export const AssistStatusSchema = z
       .boolean()
       .default(false)
       .meta({ description: "The team turned it on for retros (#237)" }),
+    health: z
+      .boolean()
+      .default(false)
+      .meta({ description: "The team turned it on for Health (#384)" }),
     includeNames: z
       .boolean()
       .meta({ description: "Whether people's names are sent; otherwise they're replaced" }),
@@ -326,6 +330,29 @@ export const RetroGroupsSchema = z
   })
   .meta({ id: "RetroGroups" });
 export type RetroGroups = z.infer<typeof RetroGroupsSchema>;
+
+/** The query for what to do about someone amber or red on Health (#384). */
+export const HealthAdviceQuerySchema = z.object({
+  milestone: z.string().min(1).max(200),
+  username: z.string().min(1).max(255),
+  today: z.iso.date().optional(),
+});
+
+/** What the assistant suggests doing for someone amber or red (#384): advice only. */
+export const HealthAdviceSchema = z
+  .object({
+    actions: z
+      .array(
+        z.object({
+          text: z.string().meta({ description: "A concrete action, in one sentence" }),
+          why: z.string().meta({ description: "Why it helps, in one short sentence" }),
+        }),
+      )
+      .meta({ description: "Two to four, most useful first; none changed or posted" }),
+    sent: Sent,
+  })
+  .meta({ id: "HealthAdvice" });
+export type HealthAdvice = z.infer<typeof HealthAdviceSchema>;
 
 /** Without assistance (#237): a nudge per column, for people new to writing retro notes. */
 export const RETRO_PROMPTS = {

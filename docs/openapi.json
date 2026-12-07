@@ -2466,6 +2466,11 @@
             "default": false,
             "description": "Help a person draft their own retro notes from their sprint (#237)"
           },
+          "health": {
+            "type": "boolean",
+            "default": false,
+            "description": "Suggest what to do for someone amber or red on Health (#384), from their sprint alone"
+          },
           "includeNames": {
             "type": "boolean",
             "default": false,
@@ -2476,6 +2481,7 @@
           "planning": false,
           "standups": false,
           "retros": false,
+          "health": false,
           "includeNames": false
         }
       },
@@ -4004,6 +4010,10 @@
               "retros": {
                 "type": "boolean",
                 "description": "Help a person draft their own retro notes from their sprint (#237)"
+              },
+              "health": {
+                "type": "boolean",
+                "description": "Suggest what to do for someone amber or red on Health (#384), from their sprint alone"
               },
               "includeNames": {
                 "type": "boolean",
@@ -10484,6 +10494,11 @@
             "default": false,
             "description": "The team turned it on for retros (#237)"
           },
+          "health": {
+            "type": "boolean",
+            "default": false,
+            "description": "The team turned it on for Health (#384)"
+          },
           "includeNames": {
             "type": "boolean",
             "description": "Whether people's names are sent; otherwise they're replaced"
@@ -10990,6 +11005,40 @@
         },
         "required": [
           "groups",
+          "sent"
+        ]
+      },
+      "HealthAdvice": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "A concrete action, in one sentence"
+                },
+                "why": {
+                  "type": "string",
+                  "description": "Why it helps, in one short sentence"
+                }
+              },
+              "required": [
+                "text",
+                "why"
+              ]
+            },
+            "description": "Two to four, most useful first; none changed or posted"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "actions",
           "sent"
         ]
       },
@@ -24865,6 +24914,163 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetroGroups"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/health": {
+      "post": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Suggest what to do for someone amber or red on Health (#384): only their sprint is sent; nothing is changed or posted (LLM; leads, or the person themselves)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "required": true,
+            "name": "username",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggested actions, not taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthAdvice"
                 }
               }
             }

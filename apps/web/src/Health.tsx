@@ -34,9 +34,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+import { useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
+import { HealthAdvice } from "./HealthAdvice.js";
 import {
   dayStrip,
   healthSummary,
@@ -171,6 +173,8 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [reporting, setReporting] = useState<HealthPerson | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  // Assistance (#384): whether the team asks the model what to do for someone amber or red.
+  const assist = useAssist(group);
 
   // Leads can change the team's thresholds and status labels; the standup feed gives each
   // person's last standup.
@@ -332,6 +336,12 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
             feed={feed}
             myId={myId}
             onReport={setReporting}
+            // What to do for someone amber or red (#384): leads, and each person for themselves.
+            advice={
+              assist?.available && assist.health
+                ? { group, lead: canEdit, model: assist.model }
+                : null
+            }
           />
           <NeedsAttention health={h} />
           <StandupHistoryCard
@@ -430,12 +440,15 @@ function People({
   feed,
   myId,
   onReport,
+  advice,
 }: {
   health: HealthResponse;
   availability: AvailabilityResponse | null;
   feed: StandupFeed | null;
   myId: number;
   onReport: (p: HealthPerson) => void;
+  /** The assistant's suggestions (#384), when the team has them on. */
+  advice: { group: string; lead: boolean; model: string | null } | null;
 }) {
   const people = health.people.filter((p) => p.inGroup && listedPerson(p, myId));
   // One scale for every bar, so lengths compare across people.
@@ -540,6 +553,17 @@ function People({
                   ))}
                 </ul>
               </div>
+            )}
+
+            {advice && p.level !== "green" && (advice.lead || p.gitlabUserId === myId) && (
+              <HealthAdvice
+                group={advice.group}
+                milestone={health.milestone.id}
+                today={health.today}
+                username={p.username}
+                name={p.name}
+                model={advice.model}
+              />
             )}
 
             {p.availableDays !== null && (

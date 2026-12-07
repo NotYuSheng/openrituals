@@ -1323,6 +1323,12 @@ export function AssistSection({ group, settings, editable, onSaved }: SectionPro
           onChange={(v) => set({ retros: v })}
         />
         <Check
+          label="Suggest what to do for someone amber or red on Health"
+          hint="Sends that person's sprint (their reasons, capacity and tickets) when a lead or they ask."
+          checked={draft.health}
+          onChange={(v) => set({ health: v })}
+        />
+        <Check
           label="Send people's names"
           hint="Otherwise they're replaced: Person A, Person B…"
           checked={draft.includeNames}

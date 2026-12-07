@@ -182,7 +182,9 @@ telling editions apart is still open (#4), so nothing switches on Premium behavi
 The Health page (`/health`) shows this per person next to what they **reported**
 (`PUT /api/v1/health/report`, your own only, per sprint), with bars of work left against days
 left, a strip of the days they have left, a "needs attention" table with a suggested fix per
-ticket, and a plain-text summary to copy into a standup thread.
+ticket, and a plain-text summary to copy into a standup thread. With the health assistance
+switch on, an amber or red person's card can ask the model what to do (#384,
+`POST /api/v1/assist/health`, leads or the person themselves; see [LLM](llm.md)).
 
 ## Calendar
 
