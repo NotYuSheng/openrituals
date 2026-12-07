@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextRitual, ritualDate } from "./cadence.js";
+import { nextRitual, refinementSchedule, ritualDate, ritualSchedule } from "./cadence.js";
 
 // Two-week sprints, Mon–Fri: 2 Nov–13 Nov, 16 Nov–27 Nov, 30 Nov–11 Dec, 14 Dec–25 Dec.
 const sprints = [
@@ -117,3 +117,98 @@ describe("the refinement meeting (#358)", () => {
     expect(nextRefinement({ sprints, day: "none", today: "2026-12-07" })).toBeNull();
   });
 });
+
+describe("ritual schedule for the Calendar (#361)", () => {
+  const all = { from: "2026-11-01", to: "2026-12-31" };
+  const at = (
+    held: string[],
+    every: number,
+    today: string,
+    extra: Partial<Parameters<typeof ritualSchedule>[0]> = {},
+  ) =>
+    ritualSchedule({
+      sprints,
+      held: new Set(held),
+      every,
+      day: "last",
+      today,
+      ...all,
+      ...extra,
+    }).map((r) => `${r.date} ${r.milestone.id}`);
+
+  it("shows held ones before today and every N sprints from the last one held", () => {
+    // s1 had one; s2 didn't: only s1 shows in the past. Then every 2 from s1: s3.
+    expect(at(["s1"], 2, "2026-12-01")).toEqual(["2026-11-13 s1", "2026-12-11 s3"]);
+    expect(at(["s1"], 1, "2026-12-01")).toEqual([
+      "2026-11-13 s1",
+      "2026-12-11 s3",
+      "2026-12-25 s4",
+    ]);
+    // None held yet: from the current sprint, every N.
+    expect(at([], 2, "2026-11-20")).toEqual(["2026-11-27 s2", "2026-12-25 s4"]);
+    // Agrees with the next one.
+    expect(at(["s1"], 2, "2026-12-01")[1]).toContain(
+      nextRitual({ sprints, held: new Set(["s1"]), every: 2, day: "last", today: "2026-12-01" })
+        ?.date,
+    );
+  });
+
+  it("keeps to from–to, and adds a session a lead scheduled in a skipped sprint", () => {
+    expect(at(["s1"], 1, "2026-12-01", { from: "2026-12-01", to: "2026-12-20" })).toEqual([
+      "2026-12-11 s3",
+    ]);
+    // Every 2 from s1 skips s2; a lead scheduled one in s2 all the same.
+    expect(at(["s1"], 2, "2026-11-20", { dates: new Map([["s2", "2026-11-26"]]) })).toEqual([
+      "2026-11-13 s1",
+      "2026-11-26 s2",
+      "2026-12-11 s3",
+    ]);
+    // A date set in the past for a sprint that didn't hold one doesn't show.
+    expect(at([], 1, "2026-12-01", { dates: new Map([["s2", "2026-11-26"]]) })).toEqual([
+      "2026-12-11 s3",
+      "2026-12-25 s4",
+    ]);
+  });
+
+  it("puts a held one on the day it took place, and shows one held in a skipped sprint", () => {
+    // s1's session ran on Wed 11 Nov; the cadence day since moved. It stays on the 11th.
+    expect(at(["s1"], 2, "2026-12-01", { heldOn: new Map([["s1", "2026-11-11"]]) })).toEqual([
+      "2026-11-11 s1",
+      "2026-12-11 s3",
+    ]);
+    // Every 2 from s1 skips s2, but one was held in s2 early (its day still ahead): it shows.
+    expect(at(["s1", "s2"], 2, "2026-11-23")).toEqual([
+      "2026-11-13 s1",
+      "2026-11-27 s2",
+      "2026-12-11 s3",
+    ]);
+  });
+
+  it("lists each sprint's refinement meeting from today, skipping days off; none when off", () => {
+    const off = (d: string) => d !== "2026-11-20" && !["Sat", "Sun"].includes(dow(d));
+    expect(
+      refinementSchedule({ sprints, day: "mid", ...all, today: "2026-11-01", workday: off }).map(
+        (r) => r.date,
+      ),
+    ).toEqual(["2026-11-06", "2026-11-19", "2026-12-04", "2026-12-18"]);
+    // Not before today: nothing says the past ones took place.
+    expect(
+      refinementSchedule({ sprints, day: "mid", ...all, today: "2026-11-20" }).map((r) => r.date),
+    ).toEqual(["2026-11-20", "2026-12-04", "2026-12-18"]);
+    expect(refinementSchedule({ sprints, day: "none", ...all, today: "2026-11-01" })).toEqual([]);
+    expect(
+      refinementSchedule({
+        sprints,
+        day: 2,
+        from: "2026-12-01",
+        to: "2026-12-20",
+        today: "2026-11-01",
+      }).map((r) => `${r.date} ${r.milestone.id}`),
+    ).toEqual(["2026-12-09 s3"]);
+  });
+});
+
+const dow = (d: string) =>
+  ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
+    new Date(`${d}T00:00:00Z`).getUTCDay()
+  ] as string;

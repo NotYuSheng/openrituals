@@ -7,6 +7,7 @@ import {
   CalendarResponseSchema,
   CreatedCalendarFeedSchema,
   patternsOf,
+  type RitualKind,
   type TeamEvent,
   type TeamMember,
   type TimeOff,
@@ -51,7 +52,7 @@ import {
   withKind,
 } from "./calendarLayout.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
-import { useUrlRequest } from "./nav.js";
+import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { TimeOffDialog } from "./Team.js";
 import { TeamEventDialog } from "./TeamEvents.js";
@@ -76,7 +77,25 @@ const asEntry = (e: CalendarEvent): DayEntry => ({
   person: e.person,
   ref: e.ref,
   timeOffType: e.timeOffType ?? null,
+  ritual: e.ritual ?? null,
+  milestone: e.milestone ?? null,
+  retro: e.retro ?? null,
 });
+
+/** What a ritual's page opens on: the retro opened for that sprint, or else the sprint. */
+const ritualParams = (e: DayEntry): Record<string, string> =>
+  e.ritual === "retro" && e.retro
+    ? { retro: e.retro }
+    : e.milestone
+      ? { milestone: e.milestone }
+      : {};
+
+/** Each ritual's page in the app (#361). */
+const RITUAL_PAGE: Record<RitualKind, Page> = {
+  retro: "retro",
+  session: "session",
+  refinement: "refine",
+};
 // Theme colours (#353): lighter in the dark theme, so each still stands out.
 const PEOPLE_COLOURS = [1, 2, 3, 4, 5, 6].map((n) => `var(--person-${n})`);
 
@@ -91,6 +110,8 @@ const STYLE = {
   holiday: "border border-amber-line bg-amber-soft text-amber-ink",
   event: "border border-teal-line bg-teal-soft font-medium text-teal-ink",
   sprint: "bg-foreground font-semibold text-background",
+  // Outlined in the text colour: apart from the filled sprint bar by more than colour.
+  ritual: "border border-foreground bg-card font-semibold text-foreground",
 } as const;
 
 /** "core#46" from "my-team/core#46". */
@@ -235,7 +256,16 @@ export function CalendarView({
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
-    const q = new URLSearchParams({ group, from, to, spans: "true", ...(person && { person }) });
+    // Today and the time zone here, so rituals are past or planned as on Today (#361).
+    const q = new URLSearchParams({
+      group,
+      from,
+      to,
+      spans: "true",
+      today,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(person && { person }),
+    });
     // Never show another group's, person's or month's events while this loads; a reload of
     // the same view keeps them, so the button that opened a dialog keeps its focus.
     if (shownFor.current !== q.toString()) setData(null);
@@ -243,7 +273,7 @@ export function CalendarView({
     fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
       .catch((err: Error) => n === seq.current && setError(err.message));
-  }, [group, from, to, person, reload, refresh]);
+  }, [group, from, to, person, reload, refresh, today]);
   // Availability for the month (#264); optional: the calendar works without it.
   useEffect(() => {
     let live = true;
@@ -349,10 +379,25 @@ export function CalendarView({
     );
   };
 
-  /** An entry's element: a button (team events), a link (to GitLab), or plain. */
+  /**
+   * An entry's element: a button (team events, time off, holidays), a link to the ritual's page
+   * (rituals), a link to GitLab, or plain.
+   */
   const body = (e: DayEntry, cls: string, look: CSSProperties | undefined, text: ReactNode) => (
     <>
-      {e.kind === "event" ? (
+      {e.ritual ? (
+        <a
+          href={pageHref(RITUAL_PAGE[e.ritual], group, ritualParams(e))}
+          className={cn(cls, "min-h-11 items-center no-underline hover:underline")}
+          onClick={(ev) => {
+            if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+            ev.preventDefault();
+            if (e.ritual) openPage(RITUAL_PAGE[e.ritual], group, ritualParams(e));
+          }}
+        >
+          {text}
+        </a>
+      ) : e.kind === "event" ? (
         <button
           type="button"
           data-event-id={e.id}
@@ -855,6 +900,11 @@ export function CalendarView({
             <Legend style="event" sample="event" text="Team event" />
             <Legend style="holiday" sample="holiday" text="Public holiday" />
             <Legend style="sprint" sample="milestone" text="Sprint dates" />
+            <Legend
+              style="ritual"
+              sample="Retro"
+              text="Retro, sprint session or refinement meeting"
+            />
           </div>
         </>
       )}

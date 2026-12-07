@@ -2,12 +2,14 @@ import {
   addDays,
   type CalendarEvent,
   type CalendarKind,
+  type RitualKind,
   type TimeOffType,
 } from "@openrituals/shared";
 import { startOfWeek } from "./availabilityLayout.js";
 
 export const KIND_NAME: Record<CalendarKind, string> = {
   sprint: "Sprint",
+  ritual: "Ritual",
   ticket: "Ticket",
   event: "Team event",
   start: "Starts",
@@ -33,6 +35,10 @@ export interface DayEntry {
   ref: string | null;
   /** For time off: its type, for the look. */
   timeOffType?: TimeOffType | null;
+  /** For a ritual (#361): which one, and what its page opens on (its sprint, its retro). */
+  ritual?: RitualKind | null;
+  milestone?: string | null;
+  retro?: string | null;
 }
 
 export interface MonthDay {
@@ -96,6 +102,9 @@ export function monthGrid(month: string, events: readonly CalendarEvent[], today
           person: e.person,
           ref: e.ref,
           timeOffType: e.timeOffType ?? null,
+          ritual: e.ritual ?? null,
+          milestone: e.milestone ?? null,
+          retro: e.retro ?? null,
         });
       }
     }
@@ -136,6 +145,7 @@ export const VISIBLE_LANES = 3;
 /** The kinds a viewer can show or hide, in words. */
 export const FILTER_KINDS = [
   { id: "sprint", name: "Sprints", kinds: ["sprint"] },
+  { id: "ritual", name: "Rituals", kinds: ["ritual"] },
   { id: "tickets", name: "Tickets", kinds: ["ticket", "start", "due"] },
   { id: "time_off", name: "Time off", kinds: ["time_off"] },
   { id: "event", name: "Events", kinds: ["event"] },

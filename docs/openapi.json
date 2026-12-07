@@ -9892,7 +9892,7 @@
               "username",
               "name"
             ],
-            "description": "Whose time off or ticket; null for sprints and holidays"
+            "description": "Whose time off or ticket; null for sprints, rituals and holidays"
           },
           "ref": {
             "type": [
@@ -9981,6 +9981,33 @@
               null
             ],
             "description": "For time off: full day, morning (am) or afternoon (pm); null otherwise"
+          },
+          "ritual": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "retro",
+              "session",
+              "refinement",
+              null
+            ],
+            "description": "For a ritual (#361): which one; null otherwise"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a ritual: its sprint's milestone ID; null otherwise"
+          },
+          "retro": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a retro: the retro opened for that sprint, if one was; null otherwise"
           }
         },
         "required": [
@@ -9998,6 +10025,7 @@
         "type": "string",
         "enum": [
           "sprint",
+          "ritual",
           "event",
           "ticket",
           "start",
@@ -22368,7 +22396,7 @@
         "tags": [
           "team"
         ],
-        "summary": "Sprint dates, team events, ticket starts and due dates, time off and holidays in a date range",
+        "summary": "Sprint dates, rituals, team events, ticket starts and due dates, time off and holidays in a date range",
         "parameters": [
           {
             "schema": {
@@ -22413,6 +22441,28 @@
             "required": false,
             "description": "A username: only their tickets and time off (sprints and holidays stay)",
             "name": "person",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone, for which rituals are past and which planned"
+            },
+            "required": false,
+            "description": "Today in your time zone, for which rituals are past and which planned",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
             "in": "query"
           },
           {

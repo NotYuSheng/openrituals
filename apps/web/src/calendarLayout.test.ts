@@ -203,6 +203,9 @@ describe("multi-day bars (#136)", () => {
     expect(shown({ kind: "ticket" }, hidden)).toBe(false);
     expect(shown({ kind: "due" }, hidden)).toBe(false);
     expect(shown({ kind: "sprint" }, hidden)).toBe(true);
+    // Rituals (#361) have a filter of their own.
+    expect(shown({ kind: "ritual" }, hidden)).toBe(true);
+    expect(shown({ kind: "ritual" }, new Set<FilterKind>(["ritual"]))).toBe(false);
     expect(dateRange("2026-12-01", "2026-12-04")).toBe("Tue 1 – Fri 4 Dec");
     expect(dateRange("2026-11-30", "2026-12-02")).toBe("Mon 30 Nov – Wed 2 Dec");
     expect(dateRange("2026-12-01", "2026-12-01")).toBe("Tue 1 Dec");
