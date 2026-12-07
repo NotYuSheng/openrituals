@@ -7553,6 +7553,8 @@ describe("sprint session API", () => {
       await as("jordan").send("POST", one(alexId, "/skip"))
     ).json()) as Review;
     expect(skipped.review.proposals.find((p) => p.id === alexId)?.status).toBe("skipped");
+    // Skipped by the team: not its proposer's to take back now.
+    expect((await as("alex").send("DELETE", one(alexId))).status).toBe(400);
     // Created in GitLab as the lead: it links to its issue, and can't be taken back now.
     const created = await as("jordan").send("POST", one(id, "/create"));
     expect(created.status).toBe(200);
@@ -7563,6 +7565,16 @@ describe("sprint session API", () => {
     });
     expect((await as("jordan").send("POST", one(id, "/create"))).status).toBe(400);
     expect((await as("sam").send("DELETE", one(id))).status).toBe(400);
+    // Two Creates at once: one claims it, the other is refused; one issue.
+    const twin = (await (
+      await propose("sam", { title: "Twin", project: "my-team/core" })
+    ).json()) as Review;
+    const twinId = twin.review.proposals.find((p) => p.title === "Twin")?.id as string;
+    const both = await Promise.all([
+      as("jordan").send("POST", one(twinId, "/create")),
+      as("jordan").send("POST", one(twinId, "/create")),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
     // A proposal still open is taken back by its proposer.
     const again = (await (
       await propose("sam", { title: "Spike: streaming", project: "my-team/core" })

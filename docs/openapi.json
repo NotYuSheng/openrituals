@@ -5555,10 +5555,20 @@
             "type": "string",
             "enum": [
               "proposed",
+              "creating",
               "created",
               "skipped"
             ],
-            "default": "proposed"
+            "default": "proposed",
+            "description": "creating: a lead's request is making it in GitLab now (#425 review)"
+          },
+          "claim": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Which request is creating it, so two never both do"
           },
           "ref": {
             "type": [

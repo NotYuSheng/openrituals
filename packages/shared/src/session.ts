@@ -270,7 +270,12 @@ export const ReviewProposalSchema = z
     project: z.string().min(1).max(300).meta({ description: "One of the sprint's projects" }),
     by: z.string().meta({ description: "Username of who proposed it" }),
     at: z.iso.datetime({ offset: true }),
-    status: z.enum(["proposed", "created", "skipped"]).default("proposed"),
+    status: z.enum(["proposed", "creating", "created", "skipped"]).default("proposed").meta({
+      description: "creating: a lead's request is making it in GitLab now (#425 review)",
+    }),
+    claim: z.string().nullable().default(null).meta({
+      description: "Which request is creating it, so two never both do",
+    }),
     ref: z.string().nullable().default(null).meta({ description: "The issue, once created" }),
     url: z.string().nullable().default(null),
   })
@@ -626,6 +631,18 @@ export interface ReviewChange {
   recommend?: { ref: string; value: Recommendation | null };
   /** A proposal added or changed (by id), or taken back (#424). */
   proposal?: ReviewProposal | { id: string; remove: true };
+  /**
+   * A proposal moved on, only from the statuses given, under the store's lock: creating it is
+   * claimed, so two requests never both make its issue (#425 review).
+   */
+  proposalMove?: {
+    id: string;
+    from: ReviewProposal["status"][];
+    to: ReviewProposal["status"];
+    claim?: string | null;
+    ref?: string | null;
+    url?: string | null;
+  };
 }
 
 export const EMPTY_REVIEW: Review = {
@@ -672,6 +689,20 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
       if (i >= 0) out.proposals.splice(i, 1);
     } else if (i >= 0) out.proposals[i] = x;
     else out.proposals.push(x);
+  }
+  if (c.proposalMove) {
+    const m = c.proposalMove;
+    const i = out.proposals.findIndex((y) => y.id === m.id);
+    const p = out.proposals[i];
+    if (p && m.from.includes(p.status)) {
+      out.proposals[i] = {
+        ...p,
+        status: m.to,
+        ...(m.claim !== undefined && { claim: m.claim }),
+        ...(m.ref !== undefined && { ref: m.ref }),
+        ...(m.url !== undefined && { url: m.url }),
+      };
+    }
   }
   if (c.recommend) {
     if (c.recommend.value) out.recommendations[c.recommend.ref] = c.recommend.value;

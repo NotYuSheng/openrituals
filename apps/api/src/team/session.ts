@@ -29,6 +29,7 @@ import {
   RefineNoteInputSchema,
   type RefineTicket,
   RefineTicketSchema,
+  type ReviewChange,
   type ReviewProposal,
   readiness,
   readTeamSettings,
@@ -668,18 +669,21 @@ export function registerSessionRoutes(
     m: { id: string },
     now: SessionState,
     me: Member,
-    proposal: ReviewProposal | { id: string; remove: true },
+    change: ReviewChange,
   ) => {
     const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
-    await stored(
+    return stored(
       d.availability.store.saveSession(
         team.group.id,
         m.id,
-        { ...(!saved && { agenda: now.agenda }), reviewChange: { proposal } },
+        { ...(!saved && { agenda: now.agenda }), reviewChange: change },
         me.gitlabUserId,
       ),
     );
   };
+  /** A proposal as saved, after a change. */
+  const proposalIn = (saved: { review?: { proposals?: ReviewProposal[] } }, id: string) =>
+    saved.review?.proposals?.find((x) => x.id === id);
 
   app.openapi(proposeRoute, async (c) => {
     const session = c.get("session");
@@ -703,15 +707,18 @@ export function registerSessionRoutes(
         throw new Refusal(400, "invalid_request", "There are 50 proposals already");
       }
       await saveProposal(d, team, m, now, me, {
-        id: crypto.randomUUID(),
-        title: body.title,
-        text: body.text,
-        project: body.project,
-        by: me.username,
-        at: clock().toISOString(),
-        status: "proposed",
-        ref: null,
-        url: null,
+        proposal: {
+          id: crypto.randomUUID(),
+          title: body.title,
+          text: body.text,
+          project: body.project,
+          by: me.username,
+          at: clock().toISOString(),
+          status: "proposed",
+          claim: null,
+          ref: null,
+          url: null,
+        },
       });
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
@@ -735,10 +742,14 @@ export function registerSessionRoutes(
       if (p.by.toLowerCase() !== me.username.toLowerCase() && !me.lead) {
         throw new Refusal(403, "forbidden", "You can only take back your own proposals");
       }
-      if (p.status === "created") {
+      // Yours while it's proposed; once the team has decided, a lead's (#425 review).
+      if (p.status === "created" || p.status === "creating") {
         throw new Refusal(400, "invalid_request", "It's a ticket in GitLab now");
       }
-      await saveProposal(d, team, m, now, me, { id, remove: true });
+      if (p.status !== "proposed" && !me.lead) {
+        throw new Refusal(400, "invalid_request", `The team has ${p.status} it`);
+      }
+      await saveProposal(d, team, m, now, me, { proposal: { id, remove: true } });
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
@@ -758,10 +769,17 @@ export function registerSessionRoutes(
       const now = await load(d, session, team, me, m, false, timeZone);
       const p = now.review.proposals.find((x) => x.id === id);
       if (!p) throw new Refusal(404, "not_found", "No such proposal");
-      if (p.status !== "proposed") {
-        throw new Refusal(400, "invalid_request", `It's ${p.status} already`);
+      // Only from proposed, under the lock: never over one created meanwhile.
+      const after = await saveProposal(d, team, m, now, me, {
+        proposalMove: { id, from: ["proposed"], to: "skipped" },
+      });
+      if (proposalIn(after, id)?.status !== "skipped") {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `It's ${proposalIn(after, id)?.status ?? "gone"} now`,
+        );
       }
-      await saveProposal(d, team, m, now, me, { ...p, status: "skipped" });
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
@@ -782,47 +800,86 @@ export function registerSessionRoutes(
       const now = await load(d, session, team, me, m, false, timeZone);
       const p = now.review.proposals.find((x) => x.id === id);
       if (!p) throw new Refusal(404, "not_found", "No such proposal");
-      if (p.status !== "proposed") {
-        throw new Refusal(400, "invalid_request", `It's ${p.status} already`);
+      // Claimed first, under the lock: two requests never both make its issue (#425 review).
+      const claim = crypto.randomUUID();
+      const claimed = await saveProposal(d, team, m, now, me, {
+        proposalMove: { id, from: ["proposed"], to: "creating", claim },
+      });
+      if (proposalIn(claimed, id)?.claim !== claim) {
+        const st = proposalIn(claimed, id)?.status ?? "gone";
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `It's ${st === "creating" ? "being created" : st} already`,
+        );
       }
+      const release = () =>
+        saveProposal(d, team, m, now, me, {
+          proposalMove: { id, from: ["creating"], to: "proposed", claim: null },
+        }).catch(() => undefined);
       const who = now.people.find((x) => x.username === p.by)?.name ?? p.by;
       const footer = `\n\n_Proposed by ${who} for the sprint review of ${m.title}, via OpenRituals._`;
-      const res = await deps.gitlab.fetch(
-        session,
-        `/api/v4/projects/${encodeURIComponent(p.project)}/issues`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ title: p.title, description: `${p.text}${footer}` }),
-        },
-      );
+      let res: Response;
+      try {
+        res = await deps.gitlab.fetch(
+          session,
+          `/api/v4/projects/${encodeURIComponent(p.project)}/issues`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: p.title, description: `${p.text}${footer}` }),
+          },
+        );
+      } catch (err) {
+        await release();
+        throw err;
+      }
       if (!res.ok) {
+        await release();
         throw new Refusal(
           400,
           "invalid_request",
           `GitLab didn't create the ticket (${res.status})`,
         );
       }
-      // GitLab has it now: a failure from here on is said, never retried into a second one.
+      // GitLab has it now: it stays claimed whatever happens next, so it's never made twice.
       c.set("auditGroup", team.group.path);
+      const made = (await res.json().catch(() => null)) as {
+        iid?: number;
+        web_url?: string;
+      } | null;
+      const ref = made?.iid ? `${p.project}#${made.iid}` : null;
+      c.set("auditDetail", `review proposal: new ticket ${ref ?? `in ${p.project}`}`);
       try {
-        const made = (await res.json()) as { iid: number; web_url?: string };
-        const ref = `${p.project}#${made.iid}`;
-        c.set("auditDetail", `review proposal: new ticket ${ref}`);
         await saveProposal(d, team, m, now, me, {
-          ...p,
-          status: "created",
-          ref,
-          url: made.web_url ?? null,
+          proposalMove: {
+            id,
+            from: ["creating"],
+            to: "created",
+            claim: null,
+            ref,
+            url: made?.web_url ?? null,
+          },
         });
         return c.json(
           { ...(await load(d, session, team, me, m, false, timeZone)), notice: null },
           200,
         );
       } catch {
-        c.set("auditDetail", `review proposal ${p.title}: created, not recorded`);
+        // Shown created in the answer; saved, it stays "being created", never offered again.
         return c.json(
-          { ...now, notice: "GitLab has it, but it couldn't be marked created here" },
+          {
+            ...now,
+            review: {
+              ...now.review,
+              proposals: now.review.proposals.map((x) =>
+                x.id === id
+                  ? { ...x, status: "created" as const, ref, url: made?.web_url ?? null }
+                  : x,
+              ),
+            },
+            notice: "GitLab has it, but it couldn't be marked created here",
+          },
           200,
         );
       }

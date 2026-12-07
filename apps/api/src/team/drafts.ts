@@ -1106,10 +1106,13 @@ export async function describeWrite(
     const state = await stored(store.getSession(team.group.id, milestone));
     const p = state?.review?.proposals?.find((x) => x.id === proposal[1]);
     if (!p || p.status !== "proposed") return null;
+    // Its id in the title, so two proposals alike never replace each other's draft.
     return {
       kind,
-      title: `Create an issue proposed for the review in ${p.project}: ${excerpt(p.title)}`,
-      preview: p.text,
+      title: `Create an issue proposed for the review in ${p.project}: ${excerpt(p.title)} (${p.id.slice(0, 8)})`,
+      preview: [`In ${p.project}`, `Title: ${p.title}`, "", p.text || "(no description)"].join(
+        "\n",
+      ),
     };
   }
   if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {

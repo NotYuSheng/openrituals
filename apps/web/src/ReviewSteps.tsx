@@ -492,6 +492,8 @@ export function Proposals({
                 </span>
               ) : p.status === "skipped" ? (
                 <span className="text-muted-foreground">Skipped</span>
+              ) : p.status === "creating" ? (
+                <span className="text-muted-foreground">Being created in GitLab…</span>
               ) : s.lead && !present ? (
                 <span className="flex flex-wrap gap-2">
                   <Button
