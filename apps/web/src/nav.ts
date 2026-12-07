@@ -1,3 +1,10 @@
+import {
+  phaseName,
+  phaseWhen,
+  type RetroOrder,
+  type RetroVoting,
+  retroPhases,
+} from "@openrituals/shared";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -90,7 +97,15 @@ const PART_PAGE = new Map<string, Page>([
  */
 export function ritualGroups(
   agenda: readonly string[] | null,
-): { id: string; name: string; pages: Page[] }[] {
+  /**
+   * How the team's retros go (#374, #345): written first, the retro is in both groups. The
+   * team's setting, which new retros follow; one already open keeps its own order.
+   */
+  retro: { order: RetroOrder; voting: RetroVoting } = {
+    order: "last_actions_first",
+    voting: "dots",
+  },
+): { id: string; name: string; pages: Page[]; hints: Partial<Record<Page, string>> }[] {
   // Not loaded: the default agenda's (#357).
   const ids = agenda ?? ["review", "retro", "plan"];
   const inSession: Page[] = [];
@@ -99,16 +114,46 @@ export function ritualGroups(
     const p = PART_PAGE.get(id);
     if (p && !inSession.includes(p)) inSession.push(p);
   }
+  const retroInSession = inSession.includes("retro");
+  const writeFirst = retro.order === "write_first";
+  // The retro's steps in the session, by the names its page gives them (#378).
+  const retroSteps = retroPhases(retro.order)
+    .filter((p) => p !== "done" && phaseWhen(p, retro.order) === "session")
+    .map((p) => phaseName(p, retro.voting))
+    .join(", ");
   const before: Page[] = [
     "prep",
-    ...(["refine", "retro"] as Page[]).filter((p) => !inSession.includes(p)),
+    ...(["refine", "retro"] as Page[]).filter(
+      (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
+    ),
   ];
   // Review and planning always belong with the session, in it or not.
   const after = (["review", "planning"] as Page[]).filter((p) => !inSession.includes(p));
+  // What you do on each, where it's listed (#378).
   return [
-    { id: "daily", name: "Every day", pages: ["standup"] },
-    { id: "before", name: "Before the session", pages: before },
-    { id: "session", name: "In the session", pages: ["session", ...inSession, ...after] },
+    { id: "daily", name: "Every day", pages: ["standup"], hints: { standup: "Post your update" } },
+    {
+      id: "before",
+      name: "Before the session",
+      pages: before,
+      hints: {
+        prep: "Your checklist",
+        refine: "Comment on and estimate tickets",
+        retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
+      },
+    },
+    {
+      id: "session",
+      name: "In the session",
+      pages: ["session", ...inSession, ...after],
+      hints: {
+        session: "Runs the agenda",
+        review: "Demo and decide on tickets",
+        retro: retroSteps,
+        refine: "Next sprint's tickets, together",
+        planning: "Next sprint's goal and tickets",
+      },
+    },
   ];
 }
 
