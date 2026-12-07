@@ -28,7 +28,7 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import {
+  marksCurrent,
   openPage,
   PAGE_NAME,
   type Page,
@@ -63,9 +64,8 @@ import {
   SECTION_HOME,
   SECTIONS,
   SETTINGS_CHANGED,
-  STEP_WHEN,
-  type StepWhen,
   sectionOf,
+  stepWhenStore,
 } from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
 import { THEME_CHOICES, THEME_NAMES, type ThemeChoice, useThemeChoice } from "./theme.js";
@@ -218,15 +218,8 @@ function NavList({
   const uid = useId();
   // A page listed twice (the retro, #378) says "current page" only once: the link in the group
   // of the step it has open (#426), else the first.
-  const [stepWhen, setStepWhen] = useState<Partial<Record<Page, "before" | "session">>>({});
-  useEffect(() => {
-    const said = (e: Event) => {
-      const { page: p, when } = (e as CustomEvent<StepWhen>).detail;
-      setStepWhen((x) => (x[p] === when ? x : { ...x, [p]: when }));
-    };
-    window.addEventListener(STEP_WHEN, said);
-    return () => window.removeEventListener(STEP_WHEN, said);
-  }, []);
+  const stepWhen = useSyncExternalStore(stepWhenStore.subscribe, stepWhenStore.get);
+  const groups = ritualGroups(agenda, retroWay);
   const marked = new Set<Page>();
   const item = (
     p: Page,
@@ -237,8 +230,12 @@ function NavList({
   ) => {
     const Icon = PAGE_ICON[p];
     const on = page === p;
-    const said = stepWhen[p];
-    const first = said && groupId ? groupId === said : !marked.has(p);
+    const first = marksCurrent({
+      said: stepWhen[p],
+      listedIn: groups.filter((g) => g.pages.includes(p)).map((g) => g.id),
+      group: groupId,
+      first: !marked.has(p),
+    });
     marked.add(p);
     return (
       <li key={p}>
@@ -288,7 +285,7 @@ function NavList({
           </h2>
           {s.id === "rituals" ? (
             // Every day, before the session, and the session in the team's order (#293).
-            ritualGroups(agenda, retroWay).map((g) => (
+            groups.map((g) => (
               <div key={g.id} className="flex flex-col gap-0.5">
                 <h3
                   id={`${uid}-${g.id}`}

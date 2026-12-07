@@ -301,9 +301,46 @@ export const SETTINGS_CHANGED = "openrituals:settings";
  * A page listed both before and in the session (the retro, the Review) says which its open
  * step belongs to (#426), so the sidebar marks that group's link.
  */
-export const STEP_WHEN = "openrituals:step-when";
-export type StepWhen = { page: Page; when: "before" | "session" };
-export function sayStepWhen(page: Page, when: "before" | "session") {
-  window.dispatchEvent(new CustomEvent<StepWhen>(STEP_WHEN, { detail: { page, when } }));
+type When = "before" | "session";
+let stepWhenNow: Partial<Record<Page, When>> = {};
+const stepWhenListeners = new Set<() => void>();
+
+/**
+ * Says the open step's group, or (undefined) that the page has closed. Kept, so a sidebar drawn
+ * later (the phone's drawer, a remount) starts from it.
+ */
+export function sayStepWhen(page: Page, when: When | undefined) {
+  if (stepWhenNow[page] === when) return;
+  const next = { ...stepWhenNow };
+  if (when) next[page] = when;
+  else delete next[page];
+  stepWhenNow = next;
+  for (const l of stepWhenListeners) l();
+}
+
+/** For useSyncExternalStore: what each page has said. */
+export const stepWhenStore = {
+  subscribe(l: () => void) {
+    stepWhenListeners.add(l);
+    return () => stepWhenListeners.delete(l);
+  },
+  get: () => stepWhenNow,
+};
+
+/**
+ * Whether a link to a page is the one marked current (#426): when the page has said its open
+ * step's group and is listed in it, that group's link; otherwise the first link to it.
+ */
+export function marksCurrent(m: {
+  said: When | undefined;
+  /** The groups the page is listed in. */
+  listedIn: readonly string[];
+  /** This link's group. */
+  group: string | undefined;
+  /** No link to the page has been drawn before this one. */
+  first: boolean;
+}): boolean {
+  if (m.said && m.group && m.listedIn.includes(m.said)) return m.group === m.said;
+  return m.first;
 }
 export const settingsChanged = () => window.dispatchEvent(new Event(SETTINGS_CHANGED));
