@@ -54,7 +54,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -65,7 +65,7 @@ import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
-import { GuideLink } from "./GuideLink.js";
+import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
@@ -82,6 +82,7 @@ import {
 import { UpdateLink } from "./StandupUpdate.js";
 import {
   asksFor,
+  atRiskLinks,
   currentSprint,
   dayLabel,
   lateReminder,
@@ -1727,6 +1728,7 @@ function StandupForm({
   const helpRequired = rag === "red" && context.standup.requireHelpOnRed;
   // Only when the team's settings are known; otherwise the server says (#157).
   const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
+  const gitlabUrl = useContext(GitLabUrlContext);
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
   const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
@@ -2149,22 +2151,38 @@ function StandupForm({
                 {atRisk.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span>At risk:</span>
-                    {atRisk.map((ref) => (
-                      <Button
-                        key={ref}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-11 font-mono text-xs"
-                        aria-describedby={`${id}-ask`}
-                        onClick={() =>
-                          setBlockers(
-                            (b) => `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
-                          )
-                        }
-                      >
-                        Add {shortRef(ref, group)}
-                      </Button>
+                    {atRiskLinks(atRisk, context.items, gitlabUrl).map(({ ref, url }) => (
+                      // Each with its ticket, to check before saying what would help (#400).
+                      <span key={ref} className="inline-flex items-stretch gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 font-mono text-xs"
+                          aria-describedby={`${id}-ask`}
+                          onClick={() =>
+                            setBlockers(
+                              (b) =>
+                                `${b.trimEnd()}${b.trim() ? "\n" : ""}${shortRef(ref, group)}: `,
+                            )
+                          }
+                        >
+                          Add {shortRef(ref, group)}
+                        </Button>
+                        {url && (
+                          <Button asChild variant="outline" size="icon" className="size-11">
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              aria-label={`Open ${shortRef(ref, group)} in GitLab`}
+                              title="Open in GitLab"
+                            >
+                              <ExternalLink className="size-4" aria-hidden="true" />
+                            </a>
+                          </Button>
+                        )}
+                      </span>
                     ))}
                   </div>
                 )}

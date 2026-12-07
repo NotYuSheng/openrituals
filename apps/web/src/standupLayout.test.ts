@@ -794,3 +794,26 @@ describe("Today's cards (#265)", () => {
     ]);
   });
 });
+
+describe("tickets at risk link to their ticket (#400)", () => {
+  it("from the sprint, else from the reference, else not at all", async () => {
+    const { atRiskLinks } = await import("./standupLayout.js");
+    const items = [{ ref: "my-team/core#5", webUrl: "https://gitlab.example.com/x/5" }];
+    expect(
+      atRiskLinks(
+        ["my-team/core#5", "my-team/core#9", "my-team/app!3", "odd"],
+        items,
+        "https://gitlab.example.com/",
+      ),
+    ).toEqual([
+      { ref: "my-team/core#5", url: "https://gitlab.example.com/x/5" },
+      { ref: "my-team/core#9", url: "https://gitlab.example.com/my-team/core/-/issues/9" },
+      { ref: "my-team/app!3", url: "https://gitlab.example.com/my-team/app/-/merge_requests/3" },
+      { ref: "odd", url: null },
+    ]);
+    // No GitLab address known: only the sprint's own.
+    expect(atRiskLinks(["my-team/core#9"], items, null)).toEqual([
+      { ref: "my-team/core#9", url: null },
+    ]);
+  });
+});
