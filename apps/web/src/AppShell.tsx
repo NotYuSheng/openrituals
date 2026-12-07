@@ -279,13 +279,16 @@ function NavList({
                 </h3>
                 <ul aria-labelledby={`${uid}-${g.id}`} className="flex flex-col gap-0.5">
                   {g.pages.map((p) =>
-                    // The retro in both groups (#402, #413): each link opens its own step.
+                    // The retro and the Review in both groups (#413, #417): each link opens
+                    // its own step.
                     item(
                       p,
                       g.hints[p],
                       p === "retro" && retroWay.order === "write_first"
                         ? { step: g.id === "session" ? "session" : "write" }
-                        : undefined,
+                        : p === "review"
+                          ? { step: g.id === "session" ? "session" : "before" }
+                          : undefined,
                     ),
                   )}
                 </ul>

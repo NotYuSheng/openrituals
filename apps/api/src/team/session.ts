@@ -475,6 +475,7 @@ export function registerSessionRoutes(
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
       review: { ...EMPTY_REVIEW, ...saved?.review },
+      me: me.username,
       people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
       scheduledAt: saved?.scheduledAt ?? null,

@@ -113,7 +113,7 @@ describe("ritual groups (#293)", () => {
   it("says what each page is for, and lists the retro before the session too (#378)", async () => {
     const { ritualGroups } = await import("./nav.js");
     const [, before, session] = ritualGroups(null, { order: "write_first", voting: "decide" });
-    expect(before?.pages).toEqual(["prep", "availability", "refine", "retro"]);
+    expect(before?.pages).toEqual(["prep", "availability", "review", "refine", "retro"]);
     expect(before?.hints.retro).toBe("Write your retro cards");
     expect(before?.hints.refine).toBe("Comment on and estimate tickets");
     expect(session?.pages).toEqual(["session", "review", "retro", "planning"]);
@@ -140,7 +140,7 @@ describe("ritual groups (#293)", () => {
     // The default agenda (#357): refinement before the session.
     expect(pages(null)).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "refine"]],
+      ["Before the session", ["prep", "availability", "review", "refine"]],
       ["In the session", ["session", "review", "retro", "planning"]],
     ]);
     // A team that refines in the session.
@@ -151,7 +151,7 @@ describe("ritual groups (#293)", () => {
     // The retro the day before, refinement ahead: review and planning in the session.
     expect(pages(["review", "plan"])).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "refine", "retro"]],
+      ["Before the session", ["prep", "availability", "review", "refine", "retro"]],
       ["In the session", ["session", "review", "planning"]],
     ]);
     // Names like built-in object keys are parts like any other.
@@ -162,7 +162,7 @@ describe("ritual groups (#293)", () => {
     // A team's own parts have no page; review and planning are always listed.
     expect(pages(["demo", "retro"])).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "refine"]],
+      ["Before the session", ["prep", "availability", "review", "refine"]],
       ["In the session", ["session", "retro", "review", "planning"]],
     ]);
   });

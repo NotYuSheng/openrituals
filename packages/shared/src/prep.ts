@@ -81,7 +81,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "incomplete",
     "review",
     "everyone",
-    "For your unfinished tickets: comment where each stands, what's blocking it, and what's left",
+    "For your unfinished tickets: recommend on the Review what happens to each (move it on, back to the backlog, or close it), and why",
     "tickets",
   ),
   item(
@@ -283,6 +283,9 @@ export const PrepTickSchema = z
  * team wrote itself is never touched.
  */
 export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
+  incomplete: [
+    "For your unfinished tickets: comment where each stands, what's blocking it, and what's left",
+  ],
   "next-estimates": [
     "Comment on and roughly estimate your likely tickets for the next sprint; flag the unclear ones",
   ],

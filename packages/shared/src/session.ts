@@ -357,6 +357,10 @@ export const SessionStateSchema = z
     current: z.number().int().meta({ description: "Index of the agenda item running; -1 before" }),
     itemStartedAt: z.iso.datetime({ offset: true }).nullable(),
     notes: z.string(),
+    me: z
+      .string()
+      .default("")
+      .meta({ description: "The viewer's username: whose tickets are theirs (#417)" }),
     nextMilestone: z.string().nullable().meta({ description: "Where 'move' sends tickets" }),
     upcoming: z.object({ id: z.string(), title: z.string() }).nullable().default(null).meta({
       description:
@@ -369,7 +373,7 @@ export const SessionStateSchema = z
       .meta({ description: "The agenda steps ticked so far (#235), by step ID" }),
     review: z
       .lazy(() => ReviewSchema)
-      .default({ deviations: {}, flags: [], feedback: [], followups: [] }),
+      .default({ deviations: {}, flags: [], feedback: [], followups: [], recommendations: {} }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
       .default([])

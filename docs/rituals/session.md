@@ -83,21 +83,30 @@ Each part of the agenda says who it's for (#307): **Team and stakeholders** for 
 only** for the rest by default, so the lead knows when to bring stakeholders in and when to ask
 them to leave. A lead changes it when editing the agenda.
 
-1. Restate the sprint goal, and what was committed to (the delivery numbers and the goal are
-   on the page).
-2. Demo the Done tickets against their acceptance criteria; note any deviation from the
-   requirements. The Sprint Review panel shows them one at a time, with the criteria from
-   each ticket's task list and a box for the deviation.
-3. Present incomplete work and its blockers (the panel shows what each owner last said would
-   help in standup), and decide each: close it, move it to the next
-   sprint, or send it back to the backlog. Closed means dropped, never "done".
-4. Take feedback as comments or new tickets, straight from the panel.
-5. Review the impact on the roadmap and priorities (the panel links to the sprint's overdue
-   tickets on the roadmap and lists what's moving on).
-6. Flag items for refinement or the next planning (the flag on each ticket).
-7. Confirm owners and timelines for follow-ups (add them in the panel). No stakeholders this
-   time? Send them the written summary: copy it from the panel, or export it into the
-   milestone's description.
+The Review page runs in steps (#417), shaped like the retro's: each is a tab anyone opens.
+In the sidebar, **Before the session → Review** opens step 1 and **In the session → Review**
+opens step 2.
+
+1. **Your tickets** (before the session, on your own). Your done tickets in the sprint, the
+   ones you'll show: tick their acceptance criteria and have them running where you'll show
+   them. For each unfinished one, recommend what happens to it (move it to the next sprint,
+   back to the backlog, or close it) and say why. Get ready lists the ones you haven't
+   recommended for yet.
+2. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
+   criteria from its task list; note any deviation from the requirements, and flag what needs
+   refining.
+3. **Open tickets.** The delivery numbers, and each unfinished ticket with its blocker from
+   standups and its developer's recommendation. A lead takes a recommendation with **Use it**,
+   or all of them at once, or picks something else; closed means dropped, never "done". Choose
+   the next sprint for moved tickets.
+4. **New tickets.** Ones the demo brought up, created now in one of the sprint's projects, so
+   Planning has them.
+5. **Was the goal met?** Met, partly met or not met, and what happened in a line.
+6. **Close the sprint.** Carry out the decisions in GitLab, see what slipped on the roadmap,
+   and copy the written summary for stakeholders who weren't there (or export it into the
+   milestone's description). What's next follows.
+
+Follow-ups with owners and dates are the retro's (#417): who does what next is agreed there.
 
 **2. Retro (~30 min).** The team only. See [How to run a retro](retro.md): check last retro's
 actions, read the notes written beforehand, group and vote, discuss the top few, agree actions

@@ -137,15 +137,19 @@ export async function prepChecks(
       : `You have no tickets in ${sprint.milestone.title}`,
   );
 
-  // Unfinished tickets: what's left to comment on (only you can say it's said).
+  // Your unfinished tickets (#417): what you recommend for each at the Review, said before it.
   const open = mine.filter((i) => i.state === "open");
-  out.incomplete = open.length
-    ? {
-        state: "info",
-        summary: `${plural(open.length, "unfinished ticket")} to comment on`,
-        items: open.map((i) => line(i, "say where it stands, what's blocking it, what's left")),
-      }
-    : { state: "done", summary: "None of your tickets are unfinished", items: [] };
+  {
+    const saved = await stored(availability.store.getSession(team.group.id, milestoneId));
+    const said = saved?.review?.recommendations ?? {};
+    out.incomplete = left(
+      open.filter((i) => !said[i.ref]).map((i) => line(i, "recommend what happens to it")),
+      (n) => `${plural(n, "unfinished ticket")} of yours to recommend for, at the Review`,
+      open.length
+        ? "You've recommended what happens to each of your unfinished tickets"
+        : "No unfinished tickets of yours",
+    );
+  }
 
   // Demo ready: done tickets whose acceptance criteria aren't all ticked.
   if (deps.gitlab) {
