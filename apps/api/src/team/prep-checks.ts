@@ -213,11 +213,13 @@ export async function prepChecks(
       const approved = (await stored(deps.retros.actions(previous.id))).filter(
         (a) => a.status === "approved",
       );
-      const ownedActions = approved.filter((a) => a.owner?.toLowerCase() === myName && a.issue);
+      // Yours, and the team's (no owner): each person checks those too (#366).
+      const mine = (a: (typeof approved)[number]) => !a.owner || a.owner.toLowerCase() === myName;
+      const ownedActions = approved.filter((a) => a.issue && mine(a));
       // Yours, or the team's (no owner), with no issue to read (#366): brought in from before,
       // say. Nothing says whether they're done, so they're listed for you to look at.
       const toLookAt: PrepCheck["items"] = approved
-        .filter((a) => !a.issue && (!a.owner || a.owner.toLowerCase() === myName))
+        .filter((a) => !a.issue && mine(a))
         .map((a) => ({
           ref: "Retro",
           title: a.text,
@@ -247,13 +249,13 @@ export async function prepChecks(
         states.filter((x) => x === null).length + (ownedActions.length - checked.length),
         "action",
       );
+      // Never shown as done while some are left to look at; what the issues said is kept.
       out["retro-actions"] = toLookAt.length
         ? {
             state: byIssue.state === "todo" ? "todo" : "info",
-            summary:
-              byIssue.state === "todo"
-                ? `${byIssue.summary}; ${toLookAt.length} more to look at yourself`
-                : `${plural(toLookAt.length, "action")} from the last retro to look at yourself`,
+            summary: ownedActions.length
+              ? `${byIssue.summary}; ${toLookAt.length} more to look at yourself`
+              : `${plural(toLookAt.length, "action")} from the last retro to look at yourself`,
             items: [...byIssue.items, ...toLookAt],
           }
         : byIssue;

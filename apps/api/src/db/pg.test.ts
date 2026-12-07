@@ -1363,6 +1363,14 @@ describe.skipIf(!url)("Postgres", () => {
       issue: { iid: 41 },
     });
     expect(await store.deleteAction(r.id, act.id)).toBe(false); // approved ones stay
+    // Approved with no issue (#366), as an action brought in from notes is.
+    const kept = await store.addAction(r.id, { text: "From notes", owner: null, cardId: null }, 4);
+    await store.claimAction(r.id, kept.id);
+    expect(await store.approveAction(r.id, kept.id, null)).toBe(true);
+    expect((await store.actions(r.id)).find((x) => x.id === kept.id)).toMatchObject({
+      status: "approved",
+      issue: null,
+    });
     expect(await store.updateAction(r.id, act.id, { dueDate: null })).toBe(false); // and stay put
     expect(await store.deleteCard(r.id, a.id)).toBe(true);
     expect((await store.cards(r.id))[0]?.groupedUnder).toBeNull();
