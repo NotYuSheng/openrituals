@@ -148,6 +148,11 @@ session, this part is a short check of what's still not ready.
    confirms they can meet it before it's set (#392). Through the API an assignee may also
    replace an estimate already there, by saying which one they saw (`replaces`), so one set
    meanwhile is never overwritten; a lead sets only tickets without one.
+6. An estimate someone else set (in GitLab or here) is flagged on the ticket for its assignee
+   to confirm (#408): "Estimate 2 days set by Jordan: yours to confirm, if you can meet it".
+   OpenRituals reads who set it from the ticket's history in GitLab. The assignee presses
+   **Confirm 2 days**, or sets their own; Get ready lists the ones waiting on you. A confirmed
+   estimate changed again by someone else is flagged again. Nothing is written to GitLab.
 
 **4. Sprint Planning (~30 min).** See [How to run sprint planning](planning.md): recap the product
 goal, close the last sprint (rollovers and accomplishments), set the sprint goal, check

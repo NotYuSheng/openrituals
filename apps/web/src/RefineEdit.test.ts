@@ -12,6 +12,8 @@ const t: RefineTicket = {
   description: "## Why\nPeople ask.",
   descriptionCut: false,
   estimate: 12 * 3600,
+  estimateBy: null,
+  estimateToConfirm: false,
   priority: "Priority::1",
   startDate: "2026-12-01",
   dueDate: null,
