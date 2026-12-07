@@ -225,7 +225,7 @@ const reviewActionRoute = createRoute({
   summary:
     "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
   description:
-    "Only at the retro's first step. Bringing an action forward adds it, with its text and owner, " +
+    "Only at the Last actions step. Bringing an action forward adds it, with its text and owner, " +
     "to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
   request: {
     params: actionParam,
@@ -457,7 +457,7 @@ export function registerRetroRoutes(
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
-      // Also at the first step, for whose last retro's actions were (#368).
+      // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
         counted || r.phase === "last_actions"
           ? team.members.map((m) => ({

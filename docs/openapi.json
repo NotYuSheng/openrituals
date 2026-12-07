@@ -7417,7 +7417,7 @@
                 "name"
               ]
             },
-            "description": "The team, with pictures: at the first step (whose last retro's actions are, #368) and once actions are agreed (owners)"
+            "description": "The team, with pictures: at the Last actions step (whose last retro's actions are, #368) and once actions are agreed (owners)"
           }
         },
         "required": [
@@ -19410,7 +19410,7 @@
           "rituals"
         ],
         "summary": "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
-        "description": "Only at the retro's first step. Bringing an action forward adds it, with its text and owner, to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
+        "description": "Only at the Last actions step. Bringing an action forward adds it, with its text and owner, to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
         "parameters": [
           {
             "schema": {

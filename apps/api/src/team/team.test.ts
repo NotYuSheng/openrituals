@@ -6262,7 +6262,7 @@ describe("retro API", () => {
     const [pair, timebox, runbook] = first.lastActions as [Last, Last, Last];
     const review = (who: Who, id: string, value: string | null, on = next.retro.id) =>
       as(who).send("PUT", `/api/v1/retros/${on}/last-actions/${id}?${G}`, { review: value });
-    // Leads only; only last retro's actions; only at the first step.
+    // Leads only; only last retro's actions; only at the Last actions step.
     expect((await review("sam", pair.id, "done")).status).toBe(403);
     expect((await review("jordan", "00000000-0000-0000-0000-000000000000", "done")).status).toBe(
       404,

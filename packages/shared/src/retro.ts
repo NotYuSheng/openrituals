@@ -199,7 +199,7 @@ export const RetroStateSchema = z
       )
       .meta({
         description:
-          "The team, with pictures: at the first step (whose last retro's actions are, #368) and once actions are agreed (owners)",
+          "The team, with pictures: at the Last actions step (whose last retro's actions are, #368) and once actions are agreed (owners)",
       }),
   })
   .meta({ id: "RetroState" });
