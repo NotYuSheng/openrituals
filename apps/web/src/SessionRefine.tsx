@@ -7,13 +7,13 @@ import {
   RefineTicketSchema,
 } from "@openrituals/shared";
 import { Check, Lightbulb, MessageSquarePlus, Pencil, Plus, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
-import { EstimateSuggest } from "./EstimateSuggest.js";
+import { SuggestAll, TicketEstimate, useEstimates } from "./EstimateSuggest.js";
 import { NewIssueForm, RefineEditForm } from "./RefineEdit.js";
 
 const CARD = "rounded-xl border border-border bg-card";
@@ -83,6 +83,8 @@ export function RefinePanel({
   useEffect(() => {
     if (wanted) load();
   }, [wanted, load, reloadKey]);
+  // Suggested estimates, per ticket (#380): set ones reload the tickets.
+  const est = useEstimates(q, load);
 
   const mark = async (t: RefineTicket, ready: boolean) => {
     setBusy(true);
@@ -123,6 +125,9 @@ export function RefinePanel({
   };
 
   const readyCount = r?.tickets.filter((t) => t.ready).length ?? 0;
+  // For a lead when the team has planning assistance (#341): the open tickets without one.
+  const estimating = Boolean(assist?.available && assist.planning && r?.lead);
+  const unestimated = r?.tickets.filter((t) => t.estimate === 0 && t.state === "open") ?? [];
   const backlogCount = r?.tickets.filter((t) => t.inBacklog).length ?? 0;
   return (
     <section
@@ -168,6 +173,8 @@ export function RefinePanel({
               ? `Proposed for ${r.next.title}${r.order === "plan" ? ", in its plan's order" : ""}, then those flagged in the review${backlogCount ? ", then the backlog's" : ""}. ${readyCount} of ${r.tickets.length} ready.`
               : `No next sprint yet: create its milestone to see what's proposed. Flagged tickets${backlogCount ? " and the backlog's" : ""} show here meanwhile.`}
           </p>
+          {/* Estimates suggested per ticket (#380); all at once from here. */}
+          {estimating && <SuggestAll e={est} tickets={unestimated} />}
           {r.tickets.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Nothing proposed, flagged or in the backlog yet. Planning sorts issues into the
@@ -210,6 +217,16 @@ export function RefinePanel({
                 busy={busy}
                 onMark={(ready) => void mark(t, ready)}
                 onNote={(text) => note(t, text)}
+                estimate={
+                  estimating && unestimated.includes(t) ? (
+                    <TicketEstimate
+                      t={t}
+                      e={est}
+                      canSet={r.canWrite}
+                      model={assist?.model ?? null}
+                    />
+                  ) : null
+                }
               />
             ))}
           </ul>
@@ -224,17 +241,6 @@ export function RefinePanel({
             </p>
           )}
           {r.backlogNote && <p className="text-sm text-muted-foreground">{r.backlogNote}</p>}
-          {assist?.available && assist.planning && r.lead && (
-            <EstimateSuggest
-              // A new sprint starts afresh: no suggestions carried over (#341).
-              key={q}
-              q={q}
-              tickets={r.tickets.filter((t) => t.estimate === 0 && t.state === "open")}
-              canApply={r.canWrite}
-              model={assist.model}
-              onApplied={load}
-            />
-          )}
           {!present && !r.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}
@@ -258,6 +264,7 @@ function RefineRow({
   busy,
   onMark,
   onNote,
+  estimate,
 }: {
   t: RefineTicket;
   r: Refinement;
@@ -270,6 +277,8 @@ function RefineRow({
   busy: boolean;
   onMark: (ready: boolean) => void;
   onNote: (text: string) => Promise<boolean>;
+  /** Its suggested estimate (#380), for a lead, when it has none. */
+  estimate: ReactNode;
 }) {
   const id = useId();
   const [writing, setWriting] = useState(false);
@@ -410,6 +419,7 @@ function RefineRow({
           </Button>
         </div>
       )}
+      {estimate}
       {lead && editing && (
         <RefineEditForm
           t={t}
