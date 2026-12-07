@@ -14,7 +14,8 @@ time off and holidays is a wish.
 
 ## Before you start
 
-- Everyone has entered **time off** for the coming sprint (Calendar → Add).
+- Everyone has entered their **availability** for the coming sprint before the session (Availability, under Before the session in the sidebar): time off and working pattern (#415).
+- The last sprint is closed at the **Review** (its unfinished tickets moved, sent back or dropped); Planning is for the next one only.
 - The backlog is **refined**: the next sprint's tickets have acceptance criteria, an estimate
   and a priority. (Both are on the [prep checklist](../architecture.md#getting-ready-for-the-next-ritual)
   on Today.)
@@ -25,11 +26,7 @@ time off and holidays is a wish.
    working days after public holidays. No milestone for it yet? **New sprint** creates it in
    GitLab, suggested from the last one (the weekday after it ends, the same length, the next
    number); change anything before creating it.
-2. **Close the last sprint**: the **Closing** card above the goal shows what the sprint before
-   delivered, its goal and how it went, and where its unfinished tickets went by its sprint
-   session's decisions: moved here, back to the backlog, or dropped. Tickets still open there
-   with no decision are flagged, with a link to decide them.
-3. **Write the sprint goal**: what this sprint is for, in a sentence. A good one is **one
+2. **Write the sprint goal**: what this sprint is for, in a sentence. A good one is **one
    objective**, an **outcome** (not a list of tickets), **attainable** with the days there are,
    leaves **scope flexible** (tickets can be traded and it still holds), and says how you'll
    know it's met: "Our focus is reliable imports; we'll know when a 10k-row import survives a
@@ -42,17 +39,17 @@ time off and holidays is a wish.
    **Backlog**, into **Blocked** (it can't move until something outside changes), or straight
    onto someone; the ⋯ menu does the same. Sorting is saved with the plan and written to GitLab
    with it, as labels (for example `status::In Refinement`, `status::Blocked`).
-4. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
+3. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
    first; estimated tickets not marked ready are listed under **Not ready**, and ones with no
    estimate are folded away. Assign them: drag a ticket onto a person, then on to someone else
    or back to the list to take it out (#319); each planned ticket's **⋯** menu does the same
    without dragging (on a phone, or by keyboard) and marks it **Drop first**. Assigning here
-   only changes the plan, not GitLab (see step 7). Each person's load (planned days against
+   only changes the plan, not GitLab (see step 6). Each person's load (planned days against
    available days) shows as you go; the team's **load limit** keeps a margin for the unexpected.
-5. **Set a drop order**: if the sprint runs short, what goes first.
-6. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
+4. **Set a drop order**: if the sprint runs short, what goes first.
+5. **Check "Before closing planning"**: availability entered for everyone, every planned ticket
    has dates, nobody over their load, spikes within their timebox.
-7. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
+6. **Save the plan**, then **write it to GitLab**: tickets added to or taken out of the
    sprint's milestone, assignees and dates. Nothing changes in GitLab until you do. While a planned ticket has no dates or
    someone is over their load, it asks for a reason to go ahead, so that's a decision, not an
    accident.

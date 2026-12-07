@@ -1,7 +1,6 @@
 import {
   CommitResultSchema,
   isSpike,
-  type LastSprint,
   type Milestone,
   MilestonesResponseSchema,
   PLACES,
@@ -431,7 +430,6 @@ export function PlanView({ group }: { group: string }) {
   const steps = checks
     ? [
         { label: "Goal", done: goal.trim() !== "" },
-        { label: "Capacity", done: checks.noAvailability.length === 0 },
         { label: "Pick tickets", done: items.length > 0 },
         {
           label: "Assign & dates",
@@ -536,7 +534,6 @@ export function PlanView({ group }: { group: string }) {
               Only Maintainers and Owners can change the plan.
             </p>
           )}
-          {data.lastSprint && <LastSprintCard last={data.lastSprint} group={group} />}
           <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold">
             <label htmlFor="plan-goal">Sprint goal</label>
             {/* Wraps and grows with its sentence (#396); Enter saves, Shift+Enter a new line. */}
@@ -1525,97 +1522,5 @@ function PlanRow({
         )}
       </div>
     </li>
-  );
-}
-
-/**
- * The sprint before, closed out (#239): what it delivered and where its unfinished tickets went
- * by its session's decisions. Planning starts here.
- */
-function LastSprintCard({ last, group }: { last: LastSprint; group: string }) {
-  const list = (label: string, items: LastSprint["delivered"]) =>
-    items.length > 0 && (
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">
-          {label} ({items.length})
-        </span>
-        <ul className="flex flex-col text-ink-2">
-          {items.map((t) => (
-            <li key={t.ref}>
-              {t.webUrl ? (
-                <a
-                  href={t.webUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex min-h-11 items-center underline"
-                >
-                  {t.ref}
-                </a>
-              ) : (
-                t.ref
-              )}{" "}
-              {t.title}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  const outcome =
-    last.goalOutcome && { met: "met", partly: "partly met", not_met: "not met" }[last.goalOutcome];
-  const session = new URLSearchParams({ group, milestone: last.milestone.id });
-  return (
-    <section
-      aria-labelledby="plan-last-h"
-      className="flex max-w-[720px] flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm"
-    >
-      <h4 id="plan-last-h" className="font-bold">
-        Closing {last.milestone.title}
-      </h4>
-      {last.goal && (
-        <p>
-          <span className="font-semibold">Its goal:</span> {last.goal}
-        </p>
-      )}
-      {outcome && (
-        <p>
-          <span className="font-semibold">Goal {outcome}</span>
-          {last.goalNote ? `: ${last.goalNote}` : ""}
-        </p>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {list("Delivered", last.delivered)}
-        {list("Moved to this sprint", last.moved)}
-        {list("Back to the backlog", last.backlog)}
-        {list("Dropped (closed unfinished)", last.dropped)}
-      </div>
-      {(last.undecided.length > 0 || last.pending.length > 0) && (
-        <div className="flex flex-col gap-1 rounded-md bg-warn-soft px-2.5 py-2 text-warn-ink">
-          {last.undecided.length > 0 && (
-            <p>
-              {last.undecided.length} still open in {last.milestone.title} with no decision:{" "}
-              {last.undecided.map((t) => t.ref).join(", ")}.
-            </p>
-          )}
-          {last.pending.length > 0 && (
-            <p>
-              {last.pending.length} decided but not carried out in GitLab yet:{" "}
-              {last.pending.map((t) => t.ref).join(", ")}.
-            </p>
-          )}
-          <a
-            href={`/rituals?${session}`}
-            className="inline-flex min-h-11 items-center font-semibold underline"
-          >
-            Finish them in its sprint session
-          </a>
-        </div>
-      )}
-      {!last.sessionHeld &&
-        last.undecided.length === 0 &&
-        last.pending.length === 0 &&
-        last.delivered.length === 0 && (
-          <p className="text-muted-foreground">Nothing recorded for it.</p>
-        )}
-    </section>
   );
 }

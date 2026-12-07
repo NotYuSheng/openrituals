@@ -77,9 +77,10 @@ export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
   {
     id: "rituals",
     name: "Rituals",
-    pages: ["standup", "prep", "refine", "retro", "session", "review", "planning"],
+    pages: ["standup", "prep", "availability", "refine", "retro", "session", "review", "planning"],
   },
-  { id: "team", name: "Team", pages: ["availability", "settings", "audit"] },
+  // Availability is entered before the sprint session (#415), so it's listed with the rituals.
+  { id: "team", name: "Team", pages: ["settings", "audit"] },
 ];
 
 /** A session agenda part's own page (#293); a team's own parts have none. */
@@ -123,6 +124,8 @@ export function ritualGroups(
     .join(", ");
   const before: Page[] = [
     "prep",
+    // Entered before the session, so planning can count on it (#415).
+    "availability",
     ...(["refine", "retro"] as Page[]).filter(
       (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
     ),
@@ -138,6 +141,7 @@ export function ritualGroups(
       pages: before,
       hints: {
         prep: "Your checklist",
+        availability: "Your days off and working pattern",
         refine: "Comment on and estimate tickets",
         retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
       },
@@ -166,7 +170,7 @@ export const sectionOf = (page: Page): Section | null =>
 export const SECTION_HOME: Record<Section, Page> = {
   sprint: "roadmap",
   rituals: "standup",
-  team: "availability",
+  team: "settings",
 };
 
 /** The page for a path and query, including links from before the sections existed. */
