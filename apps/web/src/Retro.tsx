@@ -627,7 +627,7 @@ function NewCard({
   return (
     <div className="flex flex-col gap-2">
       <form
-        className="flex flex-wrap items-end justify-end gap-1 [&_textarea]:min-h-11 [&_textarea]:basis-40 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
+        className="flex flex-wrap items-end justify-end gap-1 [&_textarea]:min-h-11 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
@@ -731,7 +731,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
     <li className="rounded-lg border border-primary/40 bg-card p-2.5 text-sm">
       {editing ? (
         <form
-          className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:min-w-0 [&_textarea]:flex-1 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm"
+          className="flex flex-wrap items-end gap-1.5 [&_textarea]:min-h-11 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-input [&_textarea]:bg-card [&_textarea]:px-2 [&_textarea]:py-1.5 [&_textarea]:text-sm [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input]:flex-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm"
           onSubmit={async (e) => {
             e.preventDefault();
             if (await act("PATCH", `/cards/${card.id}`, { text })) setEditing(false);
@@ -740,7 +740,7 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
           <label className="sr-only" htmlFor={`edit-${card.id}`}>
             Edit card
           </label>
-          <CardWriter value={text} label="Edit card">
+          <CardWriter value={text} label="Edit card" className="basis-40">
             <textarea
               id={`edit-${card.id}`}
               rows={text.includes("\n") ? 4 : 2}
