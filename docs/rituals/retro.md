@@ -70,7 +70,9 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    their owners and due dates, and the retro says it's complete, with a link to the sprint
    session. They come back at the start of the next retro, to say how each went. A team can
    also have them filed as GitLab issues, labelled `retro` (Settings → Retros & sessions; off by
-   default, and it needs the `api` scope).
+   default, and it needs the `api` scope). A team that votes with dots and files issues approves each action at the Actions
+   step (**Approve: create the issue**, or **Drop**), then moves to **Done**, which waits until
+   every action is approved or dropped.
 
 ```{image} ../screenshots/retro.png
 :alt: The retro board with Keep, Change and Try columns, votes, and actions with owners

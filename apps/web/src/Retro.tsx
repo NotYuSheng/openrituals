@@ -51,7 +51,7 @@ import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
-import { useUrlRequest } from "./nav.js";
+import { pageHref, SETTINGS_CHANGED, useUrlRequest } from "./nav.js";
 import { RetroHelp } from "./RetroHelp.js";
 import { dayText, earlyMoveQuestion, RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
@@ -87,7 +87,8 @@ export function RetroSection({ group }: { group: string }) {
   // The sprint the next retro closes, as the team's cadence says (#351); undefined until known.
   const [retroSprint, setRetroSprint] = useState<string | null | undefined>(undefined);
   const [lead, setLead] = useState(false);
-  const [actionIssues, setActionIssues] = useState(false);
+  // Unknown (null) until the team's settings are read: never taken as off (#398).
+  const [actionIssues, setActionIssues] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const g = encodeURIComponent(group);
   // A link can ask for a retro (?retro=, e.g. from a draft in the Inbox): open it.
@@ -127,21 +128,26 @@ export function RetroSection({ group }: { group: string }) {
     fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
       .then((v) => setMilestones(v.milestones))
       .catch(() => setMilestones([]));
-    fetchParsed(
-      `/api/v1/team-settings?group=${g}`,
-      (v) => v as { editable?: boolean; settings?: unknown },
-    )
-      .then((v) => {
-        setLead(Boolean(v.editable));
-        // Whether committed actions also become GitLab issues (#398).
-        const parsed = TeamSettingsSchema.safeParse(v.settings);
-        setActionIssues(parsed.success ? parsed.data.cadence.retroActionIssues : false);
-      })
-      .catch(() => undefined);
+    const readSettings = () =>
+      fetchParsed(
+        `/api/v1/team-settings?group=${g}`,
+        (v) => v as { editable?: boolean; settings?: unknown },
+      )
+        .then((v) => {
+          setLead(Boolean(v.editable));
+          // Whether committed actions also become GitLab issues (#398).
+          const parsed = TeamSettingsSchema.safeParse(v.settings);
+          setActionIssues(parsed.success ? parsed.data.cadence.retroActionIssues : null);
+        })
+        .catch(() => undefined);
+    void readSettings();
+    // Changed in Settings while this page stays open: read again.
+    window.addEventListener(SETTINGS_CHANGED, readSettings);
     const q = new URLSearchParams({ group, today: localToday() });
     fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
       .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
       .catch(() => setRetroSprint(null));
+    return () => window.removeEventListener(SETTINGS_CHANGED, readSettings);
   }, [g, group, load]);
 
   // The sprint being closed (#351): as the cadence says, else as other pages choose it.
@@ -279,8 +285,8 @@ function Board({
   id: string;
   /** The team's sprints, for this retro's day (#376). */
   milestones: Milestone[] | null;
-  /** Committed actions also become GitLab issues (#398). */
-  actionIssues: boolean;
+  /** Committed actions also become GitLab issues (#398); null until known. */
+  actionIssues: boolean | null;
 }) {
   const [s, setS] = useState<RetroState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1047,7 +1053,12 @@ function Columns({
                     <ul className="mt-2 flex flex-col gap-2 border-l-2 border-border pl-3 text-[13px]">
                       {children.map((c) => (
                         <li key={c.id}>
-                          <CardFace card={c} small />
+                          <RefinableCard
+                            card={c}
+                            act={act}
+                            small
+                            canEdit={decideNow && s.retro.phase === "vote" && (s.lead || c.mine)}
+                          />
                           {s.lead && grouping && (
                             <button
                               type="button"
@@ -1324,8 +1335,8 @@ function Actions({
   group: string;
   act: Act;
   busy: boolean;
-  /** Committed actions also become GitLab issues (#398). */
-  issues: boolean;
+  /** Committed actions also become GitLab issues (#398); null until the settings are read. */
+  issues: boolean | null;
 }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -1352,7 +1363,7 @@ function Actions({
               ? "1 action"
               : `${s.actions.filter((a) => a.status === "approved").length} actions`}{" "}
             committed. The next retro checks how each went.{" "}
-            <a href="/rituals" className="text-ok-ink underline">
+            <a href={pageHref("session", group)} className="text-ok-ink underline">
               On to the sprint session
             </a>
           </span>
@@ -1461,7 +1472,7 @@ function Actions({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             className="min-h-11"
-            disabled={busy || (issues && proposed.length > 0 && !s.canWrite)}
+            disabled={busy || issues === null || (issues && proposed.length > 0 && !s.canWrite)}
             onClick={() => {
               const n = proposed.length;
               if (
@@ -1777,7 +1788,11 @@ export function cardTitle(text: string): { title: string | null; rest: string } 
 
 /** What a card's action says (#398): its Now what, else its title, else its words. */
 export function actionFrom(text: string): string {
-  const now = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?Now what(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/im.exec(text);
+  // After a list mark or a quote mark too, as cardMarkdown reads the labels.
+  const now =
+    /^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?(?:\*\*|__)?Now what(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/im.exec(
+      text,
+    );
   const said =
     cardPlain(now?.[1] ?? "") || cardPlain(cardTitle(text).title ?? "") || cardPlain(text);
   // By UTF-16 units, as the API counts, never splitting a character in two.
@@ -1786,14 +1801,28 @@ export function actionFrom(text: string): string {
 }
 
 /** A card's face, and (#398) its words refined in place at Decide by a lead or its author. */
-function RefinableCard({ card, act, canEdit }: { card: RetroCard; act: Act; canEdit: boolean }) {
+function RefinableCard({
+  card,
+  act,
+  canEdit,
+  small = false,
+}: {
+  card: RetroCard;
+  act: Act;
+  canEdit: boolean;
+  small?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(card.text);
   const id = useId();
-  if (!editing) {
+  // No longer editable (the retro moved on): the editor closes.
+  useEffect(() => {
+    if (!canEdit) setEditing(false);
+  }, [canEdit]);
+  if (!editing || !canEdit) {
     return (
       <div className="flex flex-col gap-1">
-        <CardFace card={card} />
+        <CardFace card={card} small={small} />
         {canEdit && (
           <button
             type="button"

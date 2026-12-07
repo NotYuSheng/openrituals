@@ -988,13 +988,14 @@ export function registerRetroRoutes(
         for (const p of proposed) {
           // Claimed first, so a double press or a second lead never keeps one twice.
           if (!(await stored(d.retros.claimAction(r.id, p.id)))) continue;
-          const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === p.id) ?? p;
+          // Everything after the claim in the try, so a failure always hands it back.
           try {
+            const a = (await stored(d.retros.actions(r.id))).find((x) => x.id === p.id) ?? p;
             const issue = where ? await fileIssue(session, team, r, a, where) : null;
             await stored(d.retros.approveAction(r.id, a.id, issue));
           } catch (err) {
-            await d.retros.releaseAction(r.id, a.id).catch(() => undefined);
-            failed.push(`"${a.text}" (${(err as Error).message})`);
+            await d.retros.releaseAction(r.id, p.id).catch(() => undefined);
+            failed.push(`"${p.text}" (${(err as Error).message})`);
           }
         }
         // Done only when every action is kept: one another lead is still approving (or that
@@ -1004,14 +1005,17 @@ export function registerRetroRoutes(
           if (!failed.length) failed = ["one being approved meanwhile"];
           return;
         }
-        await stored(
-          d.retros.update(r.id, {
+        // Only if nothing else changed meanwhile (an action proposed, the step moved): those
+        // would otherwise end up in a done retro, or a step be overwritten.
+        const finished = await stored(
+          d.retros.updateIf(r.id, r.version, {
             phase: "done",
             timerEndsAt: null,
             timerPausedLeft: null,
             timerTotal: null,
           }),
         );
+        if (!finished) failed = ["the retro, which changed meanwhile"];
       });
       if (!s) return c.json(unauthenticated, 401);
       if (failed.length) {
