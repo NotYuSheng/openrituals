@@ -1,4 +1,10 @@
-import { GroupsResponseSchema, type Me, TeamSettingsSchema } from "@openrituals/shared";
+import {
+  GroupsResponseSchema,
+  type Me,
+  type RetroOrder,
+  type RetroVoting,
+  TeamSettingsSchema,
+} from "@openrituals/shared";
 import {
   Bell,
   CalendarDays,
@@ -183,7 +189,7 @@ function NavList({
   pending,
   unread,
   agenda,
-  writeFirst,
+  retroWay,
 }: {
   page: Page;
   group: string;
@@ -194,8 +200,8 @@ function NavList({
   unread: number;
   /** The team's session agenda (part ids), for how Rituals is grouped (#293); null until known. */
   agenda: readonly string[] | null;
-  /** The team writes retro cards before the session (#374). */
-  writeFirst: boolean;
+  /** How the team's retros go (#374, #345), for the retro's place and steps in Rituals. */
+  retroWay: { order: RetroOrder; voting: RetroVoting };
 }) {
   // Drawn twice (sidebar and phone drawer), so the heading ids are unique per copy.
   const uid = useId();
@@ -218,6 +224,7 @@ function NavList({
             "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
             // The current page: accent fill, bold text and a bar, not colour alone.
             on &&
+              first &&
               "bg-accent font-semibold text-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary hover:bg-accent",
           )}
         >
@@ -252,7 +259,7 @@ function NavList({
           </h2>
           {s.id === "rituals" ? (
             // Every day, before the session, and the session in the team's order (#293).
-            ritualGroups(agenda, writeFirst).map((g) => (
+            ritualGroups(agenda, retroWay).map((g) => (
               <div key={g.id} className="flex flex-col gap-0.5">
                 <h3
                   id={`${uid}-${g.id}`}
@@ -307,12 +314,20 @@ const rememberedAgenda = (group: string): string[] | null => {
 };
 
 /** Whether the team writes retro cards first (#374), as last seen, so the sidebar holds still. */
-const writeFirstKey = (group: string) => `openrituals:writefirst:${group}`;
-const rememberedWriteFirst = (group: string): boolean => {
+const retroWayKey = (group: string) => `openrituals:retroway:${group}`;
+const USUAL_RETRO = { order: "last_actions_first", voting: "dots" } as const;
+const rememberedRetroWay = (group: string): { order: RetroOrder; voting: RetroVoting } => {
   try {
-    return localStorage.getItem(writeFirstKey(group)) === "true";
+    const v = JSON.parse(localStorage.getItem(retroWayKey(group)) ?? "null") as {
+      order?: unknown;
+      voting?: unknown;
+    } | null;
+    return {
+      order: v?.order === "write_first" ? "write_first" : "last_actions_first",
+      voting: v?.voting === "decide" ? "decide" : "dots",
+    };
   } catch {
-    return false;
+    return USUAL_RETRO;
   }
 };
 
@@ -320,14 +335,17 @@ const rememberedWriteFirst = (group: string): boolean => {
  * The team's session agenda part ids (#293), for how Rituals is grouped (null until known), and
  * whether it writes retro cards first (#378).
  */
-function useAgenda(group: string): { agenda: string[] | null; writeFirst: boolean } {
+function useAgenda(group: string): {
+  agenda: string[] | null;
+  retroWay: { order: RetroOrder; voting: RetroVoting };
+} {
   const [agenda, setAgenda] = useState<string[] | null>(() => rememberedAgenda(group));
-  const [writeFirst, setWriteFirst] = useState(() => rememberedWriteFirst(group));
+  const [retroWay, setRetroWay] = useState(() => rememberedRetroWay(group));
   useEffect(() => {
     // Another team: the last agenda seen for it, else the default order, until its own loads
     // (#357: a team that keeps refinement in the session doesn't see it move on every load).
     setAgenda(rememberedAgenda(group));
-    setWriteFirst(rememberedWriteFirst(group));
+    setRetroWay(rememberedRetroWay(group));
     if (!group) return;
     let live = true;
     const load = () =>
@@ -339,12 +357,15 @@ function useAgenda(group: string): { agenda: string[] | null; writeFirst: boolea
           );
           if (!live || !parsed.success) return;
           const ids = parsed.data.session.agenda.map((a) => a.id);
-          const first = parsed.data.cadence.retroOrder === "write_first";
+          const way = {
+            order: parsed.data.cadence.retroOrder,
+            voting: parsed.data.cadence.retroVoting,
+          };
           setAgenda(ids);
-          setWriteFirst(first);
+          setRetroWay(way);
           try {
             localStorage.setItem(agendaKey(group), JSON.stringify(ids));
-            localStorage.setItem(writeFirstKey(group), String(first));
+            localStorage.setItem(retroWayKey(group), JSON.stringify(way));
           } catch {
             // Only a convenience: the sidebar regroups once loaded anyway.
           }
@@ -358,7 +379,7 @@ function useAgenda(group: string): { agenda: string[] | null; writeFirst: boolea
       window.removeEventListener(SETTINGS_CHANGED, load);
     };
   }, [group]);
-  return { agenda, writeFirst };
+  return { agenda, retroWay };
 }
 
 /**
@@ -384,7 +405,7 @@ export function Sidebar({
   pending: number;
   unread: number;
 }) {
-  const { agenda, writeFirst } = useAgenda(group);
+  const { agenda, retroWay } = useAgenda(group);
   const [open, setOpen] = useState(false);
   // Widening past the phone layout leaves no drawer open over the sidebar.
   useEffect(() => {
@@ -410,7 +431,7 @@ export function Sidebar({
             pending={pending}
             unread={unread}
             agenda={agenda}
-            writeFirst={writeFirst}
+            retroWay={retroWay}
           />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
@@ -449,7 +470,7 @@ export function Sidebar({
                   pending={pending}
                   unread={unread}
                   agenda={agenda}
-                  writeFirst={writeFirst}
+                  retroWay={retroWay}
                 />
               </nav>
               <div className="border-t border-border p-3">

@@ -1,3 +1,10 @@
+import {
+  phaseName,
+  phaseWhen,
+  type RetroOrder,
+  type RetroVoting,
+  retroPhases,
+} from "@openrituals/shared";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -90,8 +97,14 @@ const PART_PAGE = new Map<string, Page>([
  */
 export function ritualGroups(
   agenda: readonly string[] | null,
-  /** The team writes retro cards before the session (#374): the retro is in both groups. */
-  writeFirst = false,
+  /**
+   * How the team's retros go (#374, #345): written first, the retro is in both groups. The
+   * team's setting, which new retros follow; one already open keeps its own order.
+   */
+  retro: { order: RetroOrder; voting: RetroVoting } = {
+    order: "last_actions_first",
+    voting: "dots",
+  },
 ): { id: string; name: string; pages: Page[]; hints: Partial<Record<Page, string>> }[] {
   // Not loaded: the default agenda's (#357).
   const ids = agenda ?? ["review", "retro", "plan"];
@@ -102,6 +115,12 @@ export function ritualGroups(
     if (p && !inSession.includes(p)) inSession.push(p);
   }
   const retroInSession = inSession.includes("retro");
+  const writeFirst = retro.order === "write_first";
+  // The retro's steps in the session, by the names its page gives them (#378).
+  const retroSteps = retroPhases(retro.order)
+    .filter((p) => p !== "done" && phaseWhen(p, retro.order) === "session")
+    .map((p) => phaseName(p, retro.voting))
+    .join(", ");
   const before: Page[] = [
     "prep",
     ...(["refine", "retro"] as Page[]).filter(
@@ -130,7 +149,7 @@ export function ritualGroups(
       hints: {
         session: "Runs the agenda",
         review: "Demo and decide on tickets",
-        retro: writeFirst ? "Last actions, decide, actions" : "Write, decide, actions",
+        retro: retroSteps,
         refine: "Next sprint's tickets, together",
         planning: "Next sprint's goal and tickets",
       },
