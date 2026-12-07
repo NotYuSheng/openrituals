@@ -459,7 +459,11 @@ export function registerSessionRoutes(
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
       // A first look shows the team's agenda (#235) without saving anything.
-      agenda: saved?.agenda ?? settings.session.agenda,
+      // The Review has no follow-ups step any more (#417), whichever agenda it's in.
+      agenda: (saved?.agenda ?? settings.session.agenda).map((a) => ({
+        ...a,
+        steps: a.steps.filter((x) => x.id !== "review-followups"),
+      })),
       current: saved?.current ?? -1,
       itemStartedAt: saved?.itemStartedAt ?? null,
       notes: saved?.notes ?? "",

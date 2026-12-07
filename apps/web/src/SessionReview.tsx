@@ -87,7 +87,8 @@ export function ReviewPanel({
   // The shown ticket's criteria, read once.
   const asked = useRef(new Set<string>());
   useEffect(() => {
-    if (!shown || asked.current.has(shown)) return;
+    // Only where the demo shows (#417): another step reads nothing for it.
+    if (!shown || asked.current.has(shown) || (only && only !== "done")) return;
     asked.current.add(shown);
     fetchParsed(`/api/v1/sessions/criteria?${q}&ref=${encodeURIComponent(shown)}`, (v) =>
       CriteriaSchema.parse(v),
@@ -98,7 +99,7 @@ export function ReviewPanel({
         asked.current.delete(shown);
         setCriteria((x) => ({ ...x, [shown]: "failed" }));
       });
-  }, [shown, q]);
+  }, [shown, q, only]);
 
   const give = async (kind: "comment" | "ticket", ref: string) => {
     setStatus("");
@@ -258,6 +259,16 @@ export function ReviewPanel({
       </div>
 
       {/* 2. Unfinished work and what's blocking it (decided in the table above). */}
+      {only === "open" && open.length === 0 && (
+        <p className="text-sm text-muted-foreground">No unfinished tickets.</p>
+      )}
+      {only === "new" && !(s.lead && !present) && (
+        <p className="text-sm text-muted-foreground">
+          {present
+            ? "Leave present mode to create new tickets."
+            : "A lead creates the new tickets the team agrees on."}
+        </p>
+      )}
       {open.length > 0 && (!only || only === "open") && (
         <div className="flex flex-col gap-1">
           {!only && <h5 className="font-semibold">Unfinished, and what's blocking it</h5>}
@@ -305,9 +316,10 @@ export function ReviewPanel({
       {(!only || only === "close") && <SlippedLinks s={s} q={q} />}
 
       {/* 3. Feedback: as a comment on the shown ticket, or a new ticket. */}
-      {s.lead && !present && (!only || only === "new") && (
+      {/* At the demo, feedback on the ticket shown; at New tickets, a new one (#417). */}
+      {s.lead && !present && (!only || only === "new" || only === "done") && (
         <div className="flex flex-col gap-1.5">
-          {!only && <h5 className="font-semibold">Feedback</h5>}
+          {only !== "new" && <h5 className="font-semibold">Feedback</h5>}
           <Label htmlFor={`${id}-fb`} className="sr-only">
             Feedback
           </Label>
@@ -315,35 +327,41 @@ export function ReviewPanel({
             id={`${id}-fb`}
             rows={2}
             maxLength={5000}
-            placeholder="What stakeholders or the team said"
+            placeholder={
+              only === "new" ? "What the new ticket is for" : "What stakeholders or the team said"
+            }
             className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
           />
-          <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
-            Title, for a new ticket
-          </Label>
-          <Input
-            id={`${id}-title`}
-            maxLength={255}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
-            New ticket in
-          </Label>
-          <select
-            id={`${id}-proj`}
-            className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-            value={target}
-            onChange={(e) => setProject(e.target.value)}
-          >
-            {[...projects.keys()].map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+          {only !== "done" && (
+            <>
+              <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
+                Title, for a new ticket
+              </Label>
+              <Input
+                id={`${id}-title`}
+                maxLength={255}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
+                New ticket in
+              </Label>
+              <select
+                id={`${id}-proj`}
+                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                value={target}
+                onChange={(e) => setProject(e.target.value)}
+              >
+                {[...projects.keys()].map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             {/* At New tickets (#417) there's no ticket on show to comment on. */}
             {only !== "new" && (
@@ -358,20 +376,22 @@ export function ReviewPanel({
                 Comment on {t ? t.ref : "the ticket"}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              disabled={
-                busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
-              }
-              onClick={() => {
-                const ref = projects.get(target);
-                if (ref) void give("ticket", ref);
-              }}
-            >
-              New ticket
-            </Button>
+            {only !== "done" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                disabled={
+                  busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
+                }
+                onClick={() => {
+                  const ref = projects.get(target);
+                  if (ref) void give("ticket", ref);
+                }}
+              >
+                New ticket
+              </Button>
+            )}
           </div>
           {!s.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>

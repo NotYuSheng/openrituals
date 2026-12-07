@@ -2851,11 +2851,6 @@
                     "id": "review-flag",
                     "text": "Flag items for refinement or the next planning",
                     "link": null
-                  },
-                  {
-                    "id": "review-followups",
-                    "text": "Confirm owners and timelines for follow-ups",
-                    "link": null
                   }
                 ]
               },
@@ -3058,11 +3053,6 @@
                 {
                   "id": "review-flag",
                   "text": "Flag items for refinement or the next planning",
-                  "link": null
-                },
-                {
-                  "id": "review-followups",
-                  "text": "Confirm owners and timelines for follow-ups",
                   "link": null
                 }
               ]

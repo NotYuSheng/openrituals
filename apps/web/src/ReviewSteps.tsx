@@ -6,7 +6,7 @@ import {
   type SessionTicket,
 } from "@openrituals/shared";
 import { Check, ChevronRight, User, Users } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -298,8 +298,12 @@ function Recommend({
   const id = useId();
   const said = s.review.recommendations[t.ref];
   const [reason, setReason] = useState(said?.reason ?? "");
-  // Follow what's saved (another tab, a lead), not while typing.
-  useEffect(() => setReason(said?.reason ?? ""), [said?.reason]);
+  // Follow what's saved (another tab, a lead), not while typing; taking a recommendation back
+  // keeps the words typed, for the next one.
+  useEffect(() => {
+    if (said?.reason !== undefined) setReason(said.reason);
+  }, [said?.reason]);
+  const choices = useRef<HTMLFieldSetElement>(null);
   const [status, setStatus] = useState("");
   const save = async (decision: Decision | null, why = reason) => {
     setStatus("");
@@ -318,7 +322,7 @@ function Recommend({
     <li className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
       <TicketLink t={t} />
       {t.blocker && <p className="text-xs text-ink-2">Blocker from standups: {t.blocker}</p>}
-      <fieldset className="flex flex-wrap items-center gap-2">
+      <fieldset ref={choices} className="flex flex-wrap items-center gap-2">
         <legend className="sr-only">Your recommendation for {t.ref}</legend>
         {DECISIONS.map((d) => {
           const on = said?.decision === d;
@@ -352,7 +356,9 @@ function Recommend({
         placeholder="Where it stands, and what's left"
         className="min-h-11 rounded-md border border-input bg-card px-2"
         onChange={(e) => setReason(e.target.value)}
-        onBlur={() => {
+        onBlur={(e) => {
+          // On to one of the choices: that press saves the words with it.
+          if (choices.current?.contains(e.relatedTarget as Node | null)) return;
           if (said && reason.trim() !== said.reason) void save(said.decision);
         }}
       />

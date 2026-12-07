@@ -93,8 +93,8 @@ opens step 2.
    back to the backlog, or close it) and say why. Get ready lists the ones you haven't
    recommended for yet.
 2. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
-   criteria from its task list; note any deviation from the requirements, and flag what needs
-   refining.
+   criteria from its task list; note any deviation from the requirements, flag what needs
+   refining, and take feedback on it as a comment on the ticket.
 3. **Open tickets.** The delivery numbers, and each unfinished ticket with its blocker from
    standups and its developer's recommendation. A lead takes a recommendation with **Use it**,
    or all of them at once, or picks something else; closed means dropped, never "done". Choose
@@ -107,6 +107,7 @@ opens step 2.
    milestone's description). What's next follows.
 
 Follow-ups with owners and dates are the retro's (#417): who does what next is agreed there.
+The agenda's follow-ups step and the summary's follow-ups section are gone with them.
 
 **2. Retro (~30 min).** The team only. See [How to run a retro](retro.md): check last retro's
 actions, read the notes written beforehand, group and vote, discuss the top few, agree actions

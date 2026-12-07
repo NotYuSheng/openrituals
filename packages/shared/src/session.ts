@@ -83,7 +83,6 @@ export const BUILT_IN_PARTS: readonly AgendaItem[] = [
       step("review-feedback", "Take feedback as comments or new tickets", "tickets"),
       step("review-roadmap", "Review the impact on the roadmap and priorities", "roadmap"),
       step("review-flag", "Flag items for refinement or the next planning"),
-      step("review-followups", "Confirm owners and timelines for follow-ups"),
     ],
   },
   {
@@ -572,16 +571,7 @@ export function sessionSummary(s: {
     lines.push("", "### For refinement or the next planning", "");
     for (const ref of r.flags) lines.push(`- ${ref}${title(ref) ? ` ${title(ref)}` : ""}`);
   }
-  if (r?.followups.length) {
-    lines.push("", "### Follow-ups", "");
-    const name = (u: string | null) =>
-      u ? (s.people?.find((p) => p.username === u)?.name ?? u) : "no owner yet";
-    for (const f of r.followups) {
-      lines.push(
-        `- [${f.done ? "x" : " "}] ${safe(f.text)}: ${name(f.owner)}${f.due ? `, by ${f.due}` : ""}`,
-      );
-    }
-  }
+  // Follow-ups are the retro's now (#417): ones saved before aren't summed up here.
   // Notes can't carry comment markers, so they can never end the block early.
   if (s.notes.trim()) lines.push("", "### Notes", "", s.notes.trim().replace(/<!--|-->/g, "–"));
   lines.push("", "_Written by OpenRituals_");

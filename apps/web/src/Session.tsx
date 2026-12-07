@@ -385,16 +385,24 @@ export function SessionSection({
         part === "review" &&
         (() => {
           const step = reviewStep ?? (s.current >= 0 ? "show" : "yours");
-          const panel = (only: "done" | "open" | "new" | "close") => (
-            <ReviewPanel
-              s={s}
-              q={q}
-              busy={busy}
-              present={present}
-              onChange={change}
-              onPost={post}
-              only={only}
-            />
+          // One panel for every step (#417), so the demo's place and what's typed survive a
+          // look at another step; hidden on the steps without it.
+          const part = ({ show: "done", open: "open", new: "new", close: "close" } as const)[
+            step as "show" | "open" | "new" | "close"
+          ];
+          const panel = (
+            <div className={part ? "contents" : "hidden"}>
+              <ReviewPanel
+                s={s}
+                q={q}
+                busy={busy}
+                present={present}
+                onChange={change}
+                onPost={post}
+                // Hidden: a part that reads nothing from GitLab.
+                only={part ?? "close"}
+              />
+            </div>
           );
           return (
             <div className="flex min-w-0 flex-col gap-4">
@@ -404,45 +412,40 @@ export function SessionSection({
               {step === "yours" && (
                 <YourTickets s={s} q={q} busy={busy} milestones={milestones} onPost={post} />
               )}
-              {step === "show" && panel("done")}
               {step === "open" && (
-                <>
-                  <Delivery
-                    s={s}
-                    milestones={milestones}
-                    busy={busy}
-                    present={present}
-                    onChange={change}
-                    onApply={apply}
-                    only="decide"
-                  />
-                  {panel("open")}
-                </>
+                <Delivery
+                  s={s}
+                  milestones={milestones}
+                  busy={busy}
+                  present={present}
+                  onChange={change}
+                  onApply={apply}
+                  only="decide"
+                />
               )}
-              {step === "new" && panel("new")}
+              {step === "close" && (
+                <Delivery
+                  s={s}
+                  milestones={milestones}
+                  busy={busy}
+                  present={present}
+                  onChange={change}
+                  onApply={apply}
+                  only="apply"
+                />
+              )}
+              {panel}
               {step === "goal" && (
                 <Goal s={s} busy={busy} editable={s.lead && !present} onChange={change} />
               )}
               {step === "close" && (
-                <>
-                  <Delivery
-                    s={s}
-                    milestones={milestones}
-                    busy={busy}
-                    present={present}
-                    onChange={change}
-                    onApply={apply}
-                    only="apply"
-                  />
-                  {panel("close")}
-                  <WhatsNext
-                    group={group}
-                    next={s.upcoming}
-                    lead={s.lead}
-                    present={present}
-                    reloadKey={whatsNextKey(s)}
-                  />
-                </>
+                <WhatsNext
+                  group={group}
+                  next={s.upcoming}
+                  lead={s.lead}
+                  present={present}
+                  reloadKey={whatsNextKey(s)}
+                />
               )}
             </div>
           );
@@ -1182,8 +1185,7 @@ function Delivery({
           {pending
             ? `${pending} decision${pending === 1 ? "" : "s"} to carry out in GitLab: moved tickets go to the next sprint, others back to the backlog or closed.`
             : "Nothing left to carry out in GitLab."}
-          {pendingDecisions({ ...s, decisions: {} }) === 0 &&
-            s.tickets.some((t) => t.inMilestone && t.state === "open" && !s.decisions[t.ref]) &&
+          {s.tickets.some((t) => t.inMilestone && t.state === "open" && !s.decisions[t.ref]) &&
             " Some unfinished tickets have no decision yet: see Open tickets."}
         </p>
       )}
