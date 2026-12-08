@@ -37,7 +37,9 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 
 Off tomorrow morning, or want the next update ready now? **Write it now** under your form
 writes the update for your next standup day (or any of them in the next two weeks), even before
-today's is posted (#474). Only you see it until that day starts; then it posts.
+today's is posted (#474). Only you see it until that day starts; then it posts. Once today's is
+posted, the Standup page shows your next standup day's form by itself; Today lists every update
+you've written ahead, to edit or delete, and offers the other days.
 
 Forgot a day, or need to correct an update? Go back with the arrows, or pick the day in the
 date box next to them (#452). Within the team's days back (14 unless a lead changes it in

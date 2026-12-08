@@ -563,8 +563,11 @@ export function TodayPage({
   // The day chosen to write for; none: your next standup day.
   const [aheadPick, setAheadPick] = useState<string | null>(null);
   const [aheadSignal, setAheadSignal] = useState(0);
+  // Closed again (#474 review): focus goes back to the offer that opened it.
+  const [aheadClosed, setAheadClosed] = useState(false);
   const setEditingAhead = (v: boolean) => {
     setEditingAheadState(v);
+    setAheadClosed(!v);
     if (v) setAheadSignal((n) => n + 1);
     // Done or cancelled: back to your next standup day, here and on the Standup page.
     else setAheadPick(null);
@@ -861,7 +864,10 @@ export function TodayPage({
               !editingStandup &&
               !editingAhead && (
                 <AheadLine
-                  aheads={aheads}
+                  // While today's is due, one written ahead for today is today's form's now
+                  // (#474 review): not offered as a second form for the same day.
+                  aheads={standupState === "due" ? aheads.filter((a) => a.date > today) : aheads}
+                  focusWrite={aheadClosed}
                   days={aheadDays}
                   today={today}
                   todayIsStandupDay={standupState !== "not_due"}
@@ -1524,7 +1530,10 @@ function AheadLine({
   group,
   onWrite,
   onDeleted,
+  focusWrite = false,
 }: {
+  /** Shown again after its form closed: focus goes to Write it now. */
+  focusWrite?: boolean;
   /** What you've written ahead, by day. */
   aheads: readonly StandupAhead[];
   /** Your standup days in the next two weeks: the days you can write for (#253). */
@@ -1540,6 +1549,11 @@ function AheadLine({
   const free = days.filter((d) => !aheads.some((a) => a.date === d));
   const [pick, setPick] = useState(free[0] ?? "");
   const chosen = free.includes(pick) ? pick : (free[0] ?? "");
+  const write = useRef<HTMLButtonElement>(null);
+  // On showing only: the offer is mounted again each time its form closes.
+  useEffect(() => {
+    if (focusWrite) write.current?.focus();
+  }, []);
   return (
     <div className="flex flex-col gap-2">
       {aheads.map((a) => (
@@ -1571,7 +1585,12 @@ function AheadLine({
               </option>
             ))}
           </select>
-          <Button variant="outline" className="min-h-11" onClick={() => onWrite(chosen)}>
+          <Button
+            ref={write}
+            variant="outline"
+            className="min-h-11"
+            onClick={() => onWrite(chosen)}
+          >
             Write it now
           </Button>
         </div>
@@ -1803,9 +1822,13 @@ function StandupForm({
     if (!v) onFold?.();
   };
   // Asked to edit (Today's "Edit", "Post one anyway"): each ask opens it once.
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (openSignal) setChosen(true);
-  }, [openSignal]);
+    if (!openSignal) return;
+    setChosen(true);
+    // Written ahead (#474 review): the button that opened it is gone, so focus goes here.
+    if (ahead) requestAnimationFrame(() => heading.current?.focus());
+  }, [openSignal, ahead]);
   const folded = ahead
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
@@ -2102,7 +2125,12 @@ function StandupForm({
     >
       <div className="flex flex-wrap items-center gap-2.5">
         {name && <Avatar name={name} url={avatarUrl} />}
-        <h3 id={`${id}-h`} className="text-[17px] font-bold">
+        <h3
+          ref={heading}
+          tabIndex={-1}
+          id={`${id}-h`}
+          className="text-[17px] font-bold outline-none"
+        >
           {ahead || past
             ? `Your update for ${longDay(today)}`
             : name
@@ -2121,7 +2149,10 @@ function StandupForm({
           onClick={() => setOpen(!open)}
         >
           {open ? "Hide" : existing ? "Show" : "Write"}
-          <span className="sr-only"> your update</span>
+          {/* Two forms can be open at once (#474 review): each says which day it's for. */}
+          <span className="sr-only">
+            {ahead || past ? ` your update for ${longDay(today)}` : " your update"}
+          </span>
         </Button>
       </div>
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
