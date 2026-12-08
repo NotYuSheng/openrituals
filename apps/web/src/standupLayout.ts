@@ -90,6 +90,19 @@ export function openingSprint<
   return ended[0] ?? running ?? milestones[0] ?? null;
 }
 
+/**
+ * The sprint Health opens on (#446): the oldest one past its due date and still open in GitLab
+ * (not closed yet, so its health still matters); with none, the one a page opens on.
+ */
+export function oldestOpenSprint<
+  M extends { state: string; startDate: string | null; dueDate: string | null },
+>(milestones: readonly M[], today: string): M | null {
+  const overdue = milestones
+    .filter((m) => m.state === "active" && m.dueDate && m.dueDate < today)
+    .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
+  return overdue[0] ?? openingSprint(milestones, today);
+}
+
 /** "Mon", for the record's squares (#182). */
 export const weekdayShort = (iso: string) =>
   iso

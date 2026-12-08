@@ -831,3 +831,22 @@ describe("tickets at risk link to their ticket (#400)", () => {
     ]);
   });
 });
+
+describe("the sprint Health opens on (#446)", () => {
+  it("is the oldest one past due and still open; else today's", async () => {
+    const { oldestOpenSprint } = await import("./standupLayout.js");
+    const m = (id: string, state: string, startDate: string, dueDate: string) => ({
+      id,
+      state,
+      startDate,
+      dueDate,
+    });
+    const s1 = m("s1", "closed", "2026-10-26", "2026-11-06");
+    const s2 = m("s2", "active", "2026-11-11", "2026-12-07");
+    const s3 = m("s3", "active", "2026-12-08", "2026-12-31");
+    // Sprint 2 ended but isn't closed: it, not Sprint 3 running today.
+    expect(oldestOpenSprint([s3, s2, s1], "2026-12-09")?.id).toBe("s2");
+    // Closed: today's.
+    expect(oldestOpenSprint([s3, { ...s2, state: "closed" }, s1], "2026-12-09")?.id).toBe("s3");
+  });
+});
