@@ -378,6 +378,7 @@ export function NewIssueForm({
       <TicketHelper
         group={new URLSearchParams(q).get("group") ?? ""}
         project={project}
+        title={title}
         // OpenRituals' own starting text isn't the person's: replaced without asking.
         description={description === NEW_ISSUE_TEMPLATE ? "" : description}
         onFill={(f) => {

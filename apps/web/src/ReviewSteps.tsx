@@ -341,6 +341,7 @@ function Propose({
   const [text, setText] = useState("");
   const [project, setProject] = useState("");
   const [status, setStatus] = useState("");
+  const [made, setMade] = useState(0);
   const target = projects.includes(project) ? project : (projects[0] ?? "");
   const mine = s.review.proposals.filter(
     (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
@@ -409,6 +410,7 @@ function Propose({
             if (ok) {
               setTitle("");
               setText("");
+              setMade((n) => n + 1);
               setStatus("Proposed.");
             }
           }}
@@ -451,9 +453,13 @@ function Propose({
           </select>
           {/* From the project's templates, or drafted from a note (#438). */}
           <TicketHelper
+            // Afresh after each proposal (#438 review): no template or note left over.
+            key={made}
             group={s.group}
             project={target}
+            title={title}
             description={text}
+            maxLength={5000}
             onFill={(f) => {
               if (f.title) setTitle(f.title);
               setText(f.description);

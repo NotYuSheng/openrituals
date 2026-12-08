@@ -1372,7 +1372,7 @@ export function registerAssistRoutes(
         const read = IssueTemplatesSchema.safeParse(
           await required(
             c,
-            `/api/v1/issue-templates?${new URLSearchParams({ group, project: body.project })}`,
+            `/api/v1/issue-templates?${new URLSearchParams({ group, project: body.project, name: body.template })}`,
           ),
         );
         const t = read.success ? read.data.templates.find((x) => x.name === body.template) : null;
@@ -1392,7 +1392,7 @@ export function registerAssistRoutes(
         `Project: ${body.project}`,
         `Note: ${names.hide(body.note)}`,
         template
-          ? `Template "${body.template}":\n${template.slice(0, 6000)}`
+          ? `Template "${body.template}":\n${names.hide(template.slice(0, 6000))}`
           : "No template: write a plain description with what the note says.",
       ].join("\n\n");
       const answer = (await ask(
@@ -1403,10 +1403,14 @@ export function registerAssistRoutes(
       )) as { title?: unknown; description?: unknown };
       const title = typeof answer.title === "string" ? answer.title.trim() : "";
       const description = typeof answer.description === "string" ? answer.description.trim() : "";
-      // A ticket named that wasn't in the note or the template is made up: not used.
-      const REF = /(?:[\w.-]+\/)*[\w.-]*[#!]\d+/g;
-      const sentRefs = new Set(sent.match(REF) ?? []);
-      const known = (t: string) => (t.match(REF) ?? []).every((r) => sentRefs.has(r));
+      // A ticket named that wasn't in the note or the template is made up: not used. Only
+      // references with a project count (core#12, my-team/core!3), not "step #1" or a colour;
+      // a longer or shorter form of one sent is the same ticket (#438 review).
+      const REF = /(?<![\w#/])(?:[\w.-]+\/)*[\w.-]+[#!]\d+\b/g;
+      const sentRefs = [...new Set(sent.match(REF) ?? [])];
+      const same = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+      const known = (t: string) =>
+        (t.match(REF) ?? []).every((r) => sentRefs.some((x) => same(r, x)));
       if (!title || !description || !known(title) || !known(description)) {
         throw new AssistFailure(502, "model_failed", "The model gave no usable draft; try again");
       }

@@ -18,6 +18,9 @@ const templatesRoute = createRoute({
     query: z.object({
       group: groupParam,
       project: z.string().min(1).max(300).meta({ description: "Project path, e.g. my-team/core" }),
+      name: z.string().min(1).max(200).optional().meta({
+        description: "Only this template: one read, not the whole list (#438 review)",
+      }),
     }),
   },
   responses: { 200: json(IssueTemplatesSchema, "Its templates, by name"), ...errors },
@@ -31,31 +34,61 @@ export function registerTemplateRoutes(
     const session = c.get("session");
     const { availability, gitlab } = deps;
     if (!session || !availability || !gitlab) return c.json(unauthenticated, 401);
-    const { group, project } = c.req.valid("query");
+    const { group, project, name } = c.req.valid("query");
     try {
       const { team } = await availability.directory.team(session, group);
-      // Only the team's own projects: under its group's path.
-      if (!project.startsWith(`${team.group.path}/`)) {
+      // Only the team's own projects: under its group's path (GitLab paths ignore case).
+      if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
         return c.json(
           { error: "invalid_request", message: `${project} isn't in ${team.group.path}` },
           400,
         );
       }
       const base = `/api/v4/projects/${encodeURIComponent(project)}/templates/issues`;
-      const list = await gitlab.fetch(session, base);
-      // No templates, or none this person may read: none, not an error.
-      if (!list.ok) return c.json({ project, templates: [] }, 200);
-      const names = ((await list.json()) as { name?: string }[])
-        .map((t) => t.name)
-        .filter((n): n is string => typeof n === "string" && n !== "")
-        .slice(0, MAX_TEMPLATES);
-      const templates = await Promise.all(
-        names.map(async (name) => {
-          const res = await gitlab.fetch(session, `${base}/${encodeURIComponent(name)}`);
-          const body = res.ok ? ((await res.json()) as { content?: string }) : null;
-          return { name, content: typeof body?.content === "string" ? body.content : "" };
-        }),
-      );
+      // None, or none this person may read: none. Anything else is GitLab's trouble, said.
+      const trouble = (status: number) =>
+        status === 429
+          ? c.json(
+              {
+                error: "rate_limited",
+                message: "GitLab's rate limit was reached; try again shortly",
+              },
+              429,
+            )
+          : c.json(
+              { error: "unavailable", message: `GitLab couldn't list the templates (${status})` },
+              502,
+            );
+      const one = async (n: string) => {
+        const res = await gitlab.fetch(session, `${base}/${encodeURIComponent(n)}`);
+        if (!res.ok) return { name: n, content: null, status: res.status };
+        const body = (await res.json()) as { content?: string };
+        return {
+          name: n,
+          content: typeof body.content === "string" ? body.content : null,
+          status: 200,
+        };
+      };
+      let names: string[];
+      if (name) {
+        names = [name];
+      } else {
+        const list = await gitlab.fetch(session, base);
+        if (list.status === 403 || list.status === 404)
+          return c.json({ project, templates: [] }, 200);
+        if (!list.ok) return trouble(list.status);
+        names = ((await list.json()) as { name?: string }[])
+          .map((t) => t.name)
+          .filter((n): n is string => typeof n === "string" && n !== "")
+          .slice(0, MAX_TEMPLATES);
+      }
+      const read = await Promise.all(names.map(one));
+      const failed = read.find((t) => t.status !== 200 && t.status !== 403 && t.status !== 404);
+      if (failed && name) return trouble(failed.status);
+      // One that couldn't be read is left out, never offered empty.
+      const templates = read
+        .filter((t): t is { name: string; content: string; status: number } => t.content !== null)
+        .map(({ name: n, content }) => ({ name: n, content }));
       return c.json({ project, templates }, 200);
     } catch (err) {
       const f = plainFail(err);

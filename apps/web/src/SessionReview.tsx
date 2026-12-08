@@ -363,9 +363,13 @@ export function ReviewPanel({
               </select>
               {/* From the project's templates, or drafted from a note (#438). */}
               <TicketHelper
+                // Afresh after each ticket (#438 review).
+                key={s.review.feedback.length}
                 group={s.group}
                 project={target}
+                title={title}
                 description={feedback}
+                maxLength={5000}
                 onFill={(f) => {
                   if (f.title) setTitle(f.title);
                   setFeedback(f.description);

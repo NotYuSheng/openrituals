@@ -18363,6 +18363,18 @@
             "description": "Project path, e.g. my-team/core",
             "name": "project",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Only this template: one read, not the whole list (#438 review)"
+            },
+            "required": false,
+            "description": "Only this template: one read, not the whole list (#438 review)",
+            "name": "name",
+            "in": "query"
           }
         ],
         "responses": {

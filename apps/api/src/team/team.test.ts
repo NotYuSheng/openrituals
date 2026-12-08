@@ -5353,6 +5353,19 @@ describe("ritual assistance (#145)", () => {
     // A made-up ticket: not used.
     reply = JSON.stringify({ title: "x", description: "Like my-team/core#77." });
     expect((await draft(note)).status).toBe(502);
+    // The note's ticket, written out in full, and "step #1": fine (#438 review).
+    reply = JSON.stringify({
+      title: "Follow-up to my-team/core#12",
+      description: "## What happened\n\nAfter my-team/core#12, step #1 drops rows.",
+    });
+    expect((await draft({ ...note, note: "follow-up to core#12, imports drop rows" })).status).toBe(
+      200,
+    );
+    // One template, read alone.
+    const one = (await (await as("sam").get(`${T}&project=my-team%2Fcore&name=Task`)).json()) as {
+      templates: { name: string }[];
+    };
+    expect(one.templates.map((t) => t.name)).toEqual(["Task"]);
   });
 
   it("suggests whether the sprint goal was met, for a lead, from what was done (#419)", async () => {

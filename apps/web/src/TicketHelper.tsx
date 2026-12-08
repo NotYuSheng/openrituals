@@ -13,14 +13,20 @@ import { fetchParsed, send } from "./api.js";
 export function TicketHelper({
   group,
   project,
+  title = "",
   description,
+  maxLength = 20000,
   onFill,
 }: {
   group: string;
   /** The project the ticket goes in, e.g. my-team/core. */
   project: string;
+  /** What the title holds now: a draft fills it too, so it's asked about first. */
+  title?: string;
   /** What the description holds now, so it's never replaced without asking. */
   description: string;
+  /** The longest description the form takes: filled text is cut to it, and said so. */
+  maxLength?: number;
   onFill: (fill: { title?: string; description: string }) => void;
 }) {
   const id = useId();
@@ -47,16 +53,35 @@ export function TicketHelper({
       live = false;
     };
   }, [group, project]);
-  const replaceOk = () =>
-    !description.trim() || window.confirm("Replace what's written in the description?");
+  // What was last filled in: still as filled, it's not the person's writing to ask about.
+  const [filled, setFilled] = useState<{ title: string; description: string } | null>(null);
+  const written = (withTitle: boolean) =>
+    (description.trim() !== "" && description !== filled?.description) ||
+    (withTitle && title.trim() !== "" && title !== filled?.title);
+  const replaceOk = (withTitle: boolean) =>
+    !written(withTitle) ||
+    window.confirm(
+      withTitle && title.trim() && title !== filled?.title
+        ? "Replace the title and description you've written?"
+        : "Replace what's written in the description?",
+    );
+  const fill = (f: { title?: string; description: string }) => {
+    const cut = f.description.length > maxLength;
+    const d = cut ? f.description.slice(0, maxLength) : f.description;
+    setFilled({ title: f.title ?? title, description: d });
+    onFill({ ...(f.title !== undefined && { title: f.title }), description: d });
+    return cut;
+  };
   const pick = (name: string) => {
     const t = templates.find((x) => x.name === name);
-    if (t && !replaceOk()) return;
+    if (t && !replaceOk(false)) return;
     setTemplate(name);
-    if (t) onFill({ description: t.content });
+    if (t && fill({ description: t.content })) {
+      setStatus(`The template was cut to ${maxLength} characters, as long as this form takes.`);
+    }
   };
   const draft = async () => {
-    if (!note.trim() || !replaceOk()) return;
+    if (!note.trim() || !replaceOk(true)) return;
     setBusy(true);
     setStatus("");
     try {
@@ -67,9 +92,13 @@ export function TicketHelper({
           note: note.trim(),
         }),
       );
-      onFill({ title: d.title, description: d.description });
+      const cut = fill({ title: d.title, description: d.description });
       setSent(d.sent);
-      setStatus("Drafted: check it, then save.");
+      setStatus(
+        cut
+          ? `Drafted, and cut to ${maxLength} characters: check it, then save.`
+          : "Drafted: check it, then save.",
+      );
     } catch (err) {
       setStatus((err as Error).message);
     } finally {
