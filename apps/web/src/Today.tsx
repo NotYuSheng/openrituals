@@ -328,6 +328,8 @@ export function TodayPage({
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const feedSeq = useRef(0);
+  // The far day's loader (#452), for the return handlers declared before it.
+  const reloadDay = useRef<() => void>(() => undefined);
 
   // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
@@ -352,7 +354,11 @@ export function TodayPage({
   useEffect(() => {
     const onPop = () => {
       const page = pageOf(window.location.pathname, window.location.search);
-      if (group && (page === "today" || page === "standup")) loadFeed();
+      if (group && (page === "today" || page === "standup")) {
+        loadFeed();
+        // And a far day being looked at (#452), changed there meanwhile.
+        reloadDay.current();
+      }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -388,6 +394,7 @@ export function TodayPage({
     setDayFeed(null);
     loadDayFeed();
   }, [loadDayFeed]);
+  reloadDay.current = loadDayFeed;
   const reloadFeeds = () => {
     loadFeed();
     loadDayFeed();
@@ -536,9 +543,12 @@ export function TodayPage({
   // Coming back (by a link too, not only Back): what you opened or answered meanwhile is done.
   const wasShown = useRef(shown);
   useEffect(() => {
-    if (shown && !wasShown.current && group) loadFeed();
+    if (shown && !wasShown.current && group) {
+      loadFeed();
+      loadDayFeed();
+    }
     wasShown.current = shown;
-  }, [shown, group, loadFeed]);
+  }, [shown, group, loadFeed, loadDayFeed]);
   const [editingStandup, setEditingStandupState] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
