@@ -1,7 +1,8 @@
 import { IssueDraftSchema, IssueTemplatesSchema } from "@openrituals/shared";
 import { Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 
@@ -17,6 +18,8 @@ export function TicketHelper({
   description,
   maxLength = 20000,
   onFill,
+  reset,
+  children,
 }: {
   group: string;
   /** The project the ticket goes in, e.g. my-team/core. */
@@ -28,6 +31,13 @@ export function TicketHelper({
   /** The longest description the form takes: filled text is cut to it, and said so. */
   maxLength?: number;
   onFill: (fill: { title?: string; description: string }) => void;
+  /** Changed after a ticket is made: the helper starts afresh (no template or note left). */
+  reset?: unknown;
+  /**
+   * The ticket's own form (#455): shown beside the helper where there's room, so the note and
+   * the ticket it drafts are seen together; under it on a narrow screen. Alone without a helper.
+   */
+  children?: ReactNode;
 }) {
   const id = useId();
   const assist = useAssist(group);
@@ -55,6 +65,17 @@ export function TicketHelper({
   }, [group, project]);
   // What was last filled in: still as filled, it's not the person's writing to ask about.
   const [filled, setFilled] = useState<{ title: string; description: string } | null>(null);
+  // Afresh after each ticket (#438 review), without remounting the form beside it (#461 review).
+  const lastReset = useRef(reset);
+  useEffect(() => {
+    if (Object.is(lastReset.current, reset)) return;
+    lastReset.current = reset;
+    setTemplate("");
+    setNote("");
+    setStatus("");
+    setSent(null);
+    setFilled(null);
+  }, [reset]);
   const written = (withTitle: boolean) =>
     (description.trim() !== "" && description !== filled?.description) ||
     (withTitle && title.trim() !== "" && title !== filled?.title);
@@ -106,9 +127,9 @@ export function TicketHelper({
     }
   };
   const drafting = Boolean(assist?.available && assist.planning);
-  if (!templates.length && !drafting) return null;
-  return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-dashed border-border p-2.5">
+  const shown = templates.length > 0 || drafting;
+  const helper = !shown ? null : (
+    <div className="flex flex-col gap-1.5 self-start rounded-lg border border-dashed border-border p-2.5">
       {templates.length > 0 && (
         <>
           <label htmlFor={`${id}-tpl`} className="text-xs font-semibold">
@@ -132,11 +153,13 @@ export function TicketHelper({
       {drafting && (
         <>
           <label htmlFor={`${id}-note`} className="text-xs font-semibold">
-            Or tell the assistant what it's about
+            {templates.length > 0
+              ? "Or tell the assistant what it's about"
+              : "Tell the assistant what it's about"}
           </label>
           <textarea
             id={`${id}-note`}
-            rows={2}
+            rows={children ? 4 : 2}
             maxLength={2000}
             value={note}
             placeholder="A sentence or two: what happened, or what's needed"
@@ -161,6 +184,19 @@ export function TicketHelper({
           {sent && <SentToModel sent={sent} model={assist?.model ?? null} />}
         </>
       )}
+    </div>
+  );
+  if (!children) return helper;
+  return (
+    // Side by side from a width that leaves the form room (#455), wherever it's used. The form
+    // keeps its place in the tree whether the helper shows or not, so nothing in it remounts
+    // (and loses focus) when templates or the assistant arrive (#461 review).
+    <div className="@container">
+      <div className={cn("grid gap-3", shown && "@3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
+        {helper}
+        {/* Its own container, so the form's fields can split by the column's width. */}
+        <div className="@container flex min-w-0 flex-col gap-1.5">{children}</div>
+      </div>
     </div>
   );
 }

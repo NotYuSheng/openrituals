@@ -342,6 +342,8 @@ function Propose({
   const [project, setProject] = useState("");
   const [status, setStatus] = useState("");
   const [made, setMade] = useState(0);
+  // After proposing, on to the next one: the button disables with the title cleared (#461 review).
+  const titleBox = useRef<HTMLInputElement>(null);
   const target = projects.includes(project) ? project : (projects[0] ?? "");
   const mine = s.review.proposals.filter(
     (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
@@ -412,49 +414,14 @@ function Propose({
               setText("");
               setMade((n) => n + 1);
               setStatus("Proposed.");
+              titleBox.current?.focus();
             }
           }}
         >
-          <label htmlFor={`${id}-title`} className="text-xs font-semibold">
-            Title
-          </label>
-          <input
-            id={`${id}-title`}
-            maxLength={255}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="min-h-11 rounded-md border border-input bg-card px-2"
-          />
-          <label htmlFor={`${id}-text`} className="text-xs font-semibold">
-            What it's for
-          </label>
-          <textarea
-            id={`${id}-text`}
-            rows={text.includes("\n") ? 8 : 2}
-            maxLength={5000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="rounded-md border border-input bg-card px-2 py-1.5"
-          />
-          <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
-            Project
-          </label>
-          <select
-            id={`${id}-proj`}
-            value={target}
-            onChange={(e) => setProject(e.target.value)}
-            className="min-h-11 rounded-md border border-input bg-card px-2"
-          >
-            {projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
           {/* From the project's templates, or drafted from a note (#438). */}
           <TicketHelper
             // Afresh after each proposal (#438 review): no template or note left over.
-            key={made}
+            reset={made}
             group={s.group}
             project={target}
             title={title}
@@ -464,12 +431,50 @@ function Propose({
               if (f.title) setTitle(f.title);
               setText(f.description);
             }}
-          />
-          <div>
-            <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
-              Propose it
-            </Button>
-          </div>
+          >
+            <label htmlFor={`${id}-title`} className="text-xs font-semibold">
+              Title
+            </label>
+            <input
+              ref={titleBox}
+              id={`${id}-title`}
+              maxLength={255}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="min-h-11 rounded-md border border-input bg-card px-2"
+            />
+            <label htmlFor={`${id}-text`} className="text-xs font-semibold">
+              What it's for
+            </label>
+            <textarea
+              id={`${id}-text`}
+              rows={text.includes("\n") ? 8 : 2}
+              maxLength={5000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              className="rounded-md border border-input bg-card px-2 py-1.5"
+            />
+            <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
+              Project
+            </label>
+            <select
+              id={`${id}-proj`}
+              value={target}
+              onChange={(e) => setProject(e.target.value)}
+              className="min-h-11 rounded-md border border-input bg-card px-2"
+            >
+              {projects.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <div>
+              <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
+                Propose it
+              </Button>
+            </div>
+          </TicketHelper>
         </form>
       )}
       <p aria-live="polite" className="text-xs text-ink-2">

@@ -77,6 +77,10 @@ export function ReviewPanel({
       ? shownProject
       : ([...projects.keys()][0] ?? "");
   const [status, setStatus] = useState("");
+  // After a comment or a ticket its button disables with the box cleared: focus goes on to the
+  // box for the next one (#461 review).
+  const feedbackBox = useRef<HTMLTextAreaElement>(null);
+  const titleBox = useRef<HTMLInputElement>(null);
 
   // The deviation box starts from the saved note when another ticket is shown, and only then:
   // a refresh mid-sentence mustn't wipe what's being typed.
@@ -114,6 +118,10 @@ export function ReviewPanel({
       setFeedback("");
       setTitle("");
       setStatus(r.notice ?? (kind === "comment" ? `Commented on ${ref}.` : "Ticket created."));
+      (kind === "ticket"
+        ? (titleBox.current ?? feedbackBox.current)
+        : feedbackBox.current
+      )?.focus();
     } catch (err) {
       setStatus((err as Error).message);
     }
@@ -321,65 +329,27 @@ export function ReviewPanel({
       {s.lead && !present && (!only || only === "new" || only === "done") && (
         <div className="flex flex-col gap-1.5">
           {only !== "new" && <h5 className="font-semibold">Feedback</h5>}
-          <Label htmlFor={`${id}-fb`} className="sr-only">
-            Feedback
-          </Label>
-          <textarea
-            id={`${id}-fb`}
-            rows={2}
-            maxLength={5000}
-            placeholder={
-              only === "new" ? "What the new ticket is for" : "What stakeholders or the team said"
-            }
-            className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-          />
-          {only !== "done" && (
-            <>
-              <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
-                Title, for a new ticket
-              </Label>
-              <Input
-                id={`${id}-title`}
-                maxLength={255}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
-                New ticket in
-              </Label>
-              <select
-                id={`${id}-proj`}
-                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                value={target}
-                onChange={(e) => setProject(e.target.value)}
-              >
-                {[...projects.keys()].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-              {/* From the project's templates, or drafted from a note (#438). */}
-              <TicketHelper
-                // Afresh after each ticket (#438 review).
-                key={s.review.feedback.length}
-                group={s.group}
-                project={target}
-                title={title}
-                description={feedback}
-                maxLength={5000}
-                onFill={(f) => {
-                  if (f.title) setTitle(f.title);
-                  setFeedback(f.description);
-                }}
-              />
-            </>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {/* At New tickets (#417) there's no ticket on show to comment on. */}
-            {only !== "new" && (
+          {(() => {
+            const box = (
+              <>
+                <Label htmlFor={`${id}-fb`} className={only === "new" ? "text-xs" : "sr-only"}>
+                  {only === "new" ? "What the new ticket is for" : "Feedback"}
+                </Label>
+                <textarea
+                  ref={feedbackBox}
+                  id={`${id}-fb`}
+                  rows={only === "new" && feedback.includes("\n") ? 8 : 2}
+                  maxLength={5000}
+                  // At New tickets the label says it; at the demo it's hidden, so say it here.
+                  placeholder={only === "new" ? undefined : "What stakeholders or the team said"}
+                  className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+                  value={feedback}
+                  onChange={(e) => setFeedback(e.target.value)}
+                />
+              </>
+            );
+            // At New tickets (#417) there's no ticket on show to comment on.
+            const comment = only !== "new" && (
               <Button
                 size="sm"
                 variant="outline"
@@ -390,8 +360,8 @@ export function ReviewPanel({
                 <MessageSquarePlus aria-hidden="true" />
                 Comment on {t ? t.ref : "the ticket"}
               </Button>
-            )}
-            {only !== "done" && (
+            );
+            const newTicket = (
               <Button
                 size="sm"
                 variant="outline"
@@ -406,8 +376,71 @@ export function ReviewPanel({
               >
                 New ticket
               </Button>
-            )}
-          </div>
+            );
+            // At the demo, feedback on the ticket shown: no ticket form to help with.
+            if (only === "done") {
+              return (
+                <>
+                  {box}
+                  <div className="flex flex-wrap gap-2">{comment}</div>
+                </>
+              );
+            }
+            return (
+              <>
+                {/* With every part shown, the comment stays outside the new ticket's form
+                    (#461 review): the same words, but no template or draft replaces them. */}
+                {!only && (
+                  <>
+                    {box}
+                    <div className="flex flex-wrap gap-2">{comment}</div>
+                  </>
+                )}
+                // From the project's templates, or drafted from a note (#438), beside the new //
+                ticket's form (#455).
+                <TicketHelper
+                  // Afresh after each ticket (#438 review), the form kept (#461 review).
+                  reset={s.review.feedback.length}
+                  group={s.group}
+                  project={target}
+                  title={title}
+                  description={feedback}
+                  maxLength={5000}
+                  onFill={(f) => {
+                    if (f.title) setTitle(f.title);
+                    setFeedback(f.description);
+                  }}
+                >
+                  <Label htmlFor={`${id}-title`} className="text-xs">
+                    Title, for a new ticket
+                  </Label>
+                  <Input
+                    id={`${id}-title`}
+                    maxLength={255}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                  {only === "new" && box}
+                  <Label htmlFor={`${id}-proj`} className="text-xs">
+                    New ticket in
+                  </Label>
+                  <select
+                    id={`${id}-proj`}
+                    className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                    value={target}
+                    onChange={(e) => setProject(e.target.value)}
+                  >
+                    {[...projects.keys()].map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex flex-wrap gap-2">{newTicket}</div>
+                </TicketHelper>
+              </>
+            );
+          })()}
           {!s.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}
