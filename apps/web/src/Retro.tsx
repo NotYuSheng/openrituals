@@ -912,7 +912,15 @@ function Write({
                 .filter((c) => c.column === col)
                 .map((c) =>
                   c.mine ? (
-                    <MyCard key={c.id} card={c} act={act} />
+                    <MyCard
+                      key={c.id}
+                      card={c}
+                      act={act}
+                      kept={
+                        Boolean(c.decision || c.groupedUnder) ||
+                        s.cards.some((x) => x.groupedUnder === c.id)
+                      }
+                    />
                   ) : !c.hidden ? (
                     // Shown while writing (#394), or revealed already (#413).
                     <li
@@ -1160,7 +1168,23 @@ function NewCard({
   );
 }
 
-function MyCard({ card, act }: { card: RetroCard; act: Act }) {
+/** Long text for a dialog, cut at `n` without splitting a character in two. */
+function shortText(text: string, n = 80): string {
+  if (text.length <= n) return text;
+  const cut = text.slice(0, n - 1);
+  return `${/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
+}
+
+function MyCard({
+  card,
+  act,
+  kept = false,
+}: {
+  card: RetroCard;
+  act: Act;
+  /** The team has decided on it, or grouped it or others with it: it stays (#431 review). */
+  kept?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(card.text);
   return (
@@ -1194,9 +1218,23 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
             <button type="button" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" onClick={() => act("DELETE", `/cards/${card.id}`)}>
-              Remove
-            </button>
+            {!kept && (
+              <button
+                type="button"
+                onClick={() => {
+                  // Asked first (#430): there's no way back.
+                  if (
+                    !window.confirm(
+                      `Remove this card? "${shortText(cardPlain(card.text))}" can't be brought back.`,
+                    )
+                  )
+                    return;
+                  void act("DELETE", `/cards/${card.id}`);
+                }}
+              >
+                Remove
+              </button>
+            )}
           </span>
         </>
       )}
@@ -1576,6 +1614,14 @@ function Actions({
   const proposing = s.retro.phase === "actions" || (deciding && s.retro.phase === "vote");
   const proposed = s.actions.filter((a) => a.status === "proposed");
   const done = s.retro.phase === "done";
+  // Asked first (#430): a dropped action doesn't come back.
+  const dropAction = (a: { id: string; text: string; carriedFrom?: string | null }) => {
+    const ask = a.carriedFrom
+      ? `Drop the action "${shortText(a.text)}"? It goes back to last retro's actions, undecided.`
+      : `Drop the action "${shortText(a.text)}"? It won't come back at the next retro.`;
+    if (!window.confirm(ask)) return;
+    void act("DELETE", `/actions/${a.id}`);
+  };
   // At Decide (#411) this is where the team commits: every action is listed, nothing to fill
   // in. An agreed card's is its writer's; others are the team's.
   const decideNow = deciding && s.retro.phase === "vote";
@@ -1674,7 +1720,7 @@ function Actions({
                 <button
                   type="button"
                   className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
-                  onClick={() => act("DELETE", `/actions/${a.id}`)}
+                  onClick={() => dropAction(a)}
                 >
                   Drop<span className="sr-only">: {a.text}</span>
                 </button>
@@ -1694,7 +1740,7 @@ function Actions({
                   <button
                     type="button"
                     className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
-                    onClick={() => act("DELETE", `/actions/${a.id}`)}
+                    onClick={() => dropAction(a)}
                   >
                     Drop
                   </button>
