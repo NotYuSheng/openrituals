@@ -1835,11 +1835,26 @@ describe("standup API", () => {
       ).json()
     ).people.find((p: { username: string }) => p.username === "alex").reported;
     expect(alex.level).toBe("amber");
-    // Older than 14 days (the default) is refused, saying the limit.
-    const old = await post(as, "sam", { rag: "green" }, "2026-11-08");
+    // Moved off the sprint, it's no longer what Health shows (#453 review).
+    await post(as, "alex", { milestone: null, rag: "amber" }, "2026-11-20");
+    const moved = (
+      await (
+        await as("alex").get(
+          `/api/v1/health?group=my-team&milestone=${encodeURIComponent(m)}&today=2026-11-23`,
+        )
+      ).json()
+    ).people.find((p: { username: string }) => p.username === "alex").reported;
+    expect(moved ?? null).toBeNull();
+    // Never shared: a day gone by isn't news.
+    const shared = await post(as, "sam", { rag: "green", share: { chat: true } }, "2026-11-18");
+    expect(shared.status).toBe(400);
+    expect((await shared.json()).message).toMatch(/isn't posted to chat/);
+    // Older than 14 days (the default) is refused, saying the limit. Without a time zone the
+    // window counts from the earliest date on Earth (the 22nd at 09:00 UTC), never shorter.
+    const old = await post(as, "sam", { rag: "green" }, "2026-11-07");
     expect(old.status).toBe(400);
     expect((await old.json()).message).toMatch(/up to 14 days back/);
-    expect((await post(as, "sam", { rag: "green" }, "2026-11-09")).status).toBe(200);
+    expect((await post(as, "sam", { rag: "green" }, "2026-11-08")).status).toBe(200);
     // Drafts for those days too, not further.
     const draft = (date: string) =>
       as("sam").send("PUT", `/api/v1/standups/mine/draft?group=my-team&date=${date}`, {
@@ -1852,6 +1867,15 @@ describe("standup API", () => {
       });
     expect((await draft("2026-11-12")).status).toBe(200);
     expect((await draft("2026-10-01")).status).toBe(400);
+    // As posting judges it: with a time zone, from that today.
+    const tzDraft = (date: string) =>
+      as("sam").send(
+        "PUT",
+        `/api/v1/standups/mine/draft?group=my-team&date=${date}&tz=Europe%2FLondon`,
+        { tickets: [], done: "Half", next: "", blockers: "", notes: "", rag: null },
+      );
+    expect((await tzDraft("2026-11-09")).status).toBe(200);
+    expect((await tzDraft("2026-11-08")).status).toBe(400);
     // A team that posts for today only.
     expect(
       (
@@ -1864,6 +1888,8 @@ describe("standup API", () => {
     expect(none.status).toBe(400);
     expect((await none.json()).message).toMatch(/today only/);
     expect((await draft("2026-11-12")).status).toBe(400);
+    expect((await tzDraft("2026-11-22")).status).toBe(400);
+    expect((await tzDraft("2026-11-23")).status).toBe(200);
     expect((await post(as, "sam", { rag: "green" })).status).toBe(200);
   });
 

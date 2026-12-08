@@ -97,6 +97,7 @@ import {
   pastFeed,
   prepGroups,
   quietText,
+  sprintOn,
   standupTodo,
   TICKET_CHOICES_SHOWN,
   ticketChoices,
@@ -366,11 +367,13 @@ export function TodayPage({
 
   // A day further back than today's feed holds (#452): its own feed, ending that day.
   const [dayFeed, setDayFeed] = useState<StandupFeed | null>(null);
+  const [dayFeedError, setDayFeedError] = useState<string | null>(null);
   const dayFeedSeq = useRef(0);
   const farDay =
     viewing && viewing < today && feed && !feed.days.includes(viewing) ? viewing : null;
   const loadDayFeed = useCallback(() => {
     const n = ++dayFeedSeq.current;
+    setDayFeedError(null);
     if (!group || !farDay) {
       setDayFeed(null);
       return;
@@ -379,7 +382,7 @@ export function TodayPage({
       StandupFeedSchema.parse(v),
     )
       .then((v) => n === dayFeedSeq.current && setDayFeed(v))
-      .catch((err: Error) => n === dayFeedSeq.current && setError(err.message));
+      .catch((err: Error) => n === dayFeedSeq.current && setDayFeedError(err.message));
   }, [group, farDay]);
   useEffect(() => {
     setDayFeed(null);
@@ -509,7 +512,7 @@ export function TodayPage({
     day < today
       ? (dayShown?.entries.find((e) => e.gitlabUserId === myId && e.date === day) ?? null)
       : null;
-  const pastSprint = context ? currentSprint(context.milestones, day) : null;
+  const pastSprint = context ? sprintOn(context.milestones, day) : null;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
@@ -1013,6 +1016,13 @@ export function TodayPage({
               availability={context.availability ?? null}
               refTeam={refTeam}
             />
+          ) : dayFeedError ? (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-warn-ink">
+              Couldn't load {longDay(day)}: {dayFeedError}
+              <Button variant="outline" className="min-h-11" onClick={loadDayFeed}>
+                Try again
+              </Button>
+            </p>
           ) : (
             <p>Loading {longDay(day)}…</p>
           )}
@@ -1834,7 +1844,8 @@ function StandupForm({
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? suggested);
+  // Today's suggestion is about today: never picked for an earlier day (#452).
+  const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? (past ? null : suggested));
   const [showAll, setShowAll] = useState(false);
   const [toChat, setToChat] = useState(ahead?.share?.chat ?? false);
   const [toTickets, setToTickets] = useState(ahead?.share?.comment ?? false);
@@ -1895,13 +1906,19 @@ function StandupForm({
   const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
   const gitlabUrl = useContext(GitLabUrlContext);
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
-  const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
+  const atRisk = [
+    ...new Set(past ? [] : (context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])),
+  ]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 
   // A draft (#440): kept for the day, unposted; brought back when nothing's posted yet.
   const [draftAt, setDraftAt] = useState<string | null>(null);
-  const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({ group, date: today })}`;
+  const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({
+    group,
+    date: today,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  })}`;
   const draftOk = !ahead && !existing;
   // What's in the form now, for a draft arriving later: read when it arrives (#441 review).
   const typed = useRef({ done, next, blockers, notes, tickets });
@@ -2032,8 +2049,9 @@ function StandupForm({
             // Being away comes from Availability now; posting means you worked.
             notWorking: false,
             share: {
-              chat: toChat && chatReady,
-              comment: toTickets && commentsReady,
+              // An earlier day's update is never shared (#452).
+              chat: !past && toChat && chatReady,
+              comment: !past && toTickets && commentsReady,
             },
           },
         ),
@@ -2502,16 +2520,23 @@ function StandupForm({
             )}
             {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
             <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-line-soft md:bg-transparent md:px-0 md:pt-4 md:pb-0">
-              <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
-                Also post to team chat
-                {!chatReady && (
-                  <span className="hidden text-muted-foreground sm:inline">
-                    {" "}
-                    (a lead can add the chat's webhook)
-                  </span>
-                )}
-              </CheckRow>
-              {context.standup.ticketComments && (
+              {past && (
+                <p className="text-sm text-ink-2">
+                  An earlier day's update isn't posted to chat or the tickets.
+                </p>
+              )}
+              {!past && (
+                <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
+                  Also post to team chat
+                  {!chatReady && (
+                    <span className="hidden text-muted-foreground sm:inline">
+                      {" "}
+                      (a lead can add the chat's webhook)
+                    </span>
+                  )}
+                </CheckRow>
+              )}
+              {!past && context.standup.ticketComments && (
                 <CheckRow
                   checked={toTickets && commentsReady}
                   disabled={!commentsReady}

@@ -24223,6 +24223,19 @@
             "required": true,
             "name": "date",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
+            "in": "query"
           }
         ],
         "responses": {
@@ -24333,6 +24346,19 @@
             },
             "required": true,
             "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
             "in": "query"
           }
         ],
@@ -24454,6 +24480,19 @@
             },
             "required": true,
             "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
             "in": "query"
           }
         ],

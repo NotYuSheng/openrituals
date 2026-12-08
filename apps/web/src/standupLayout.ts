@@ -72,6 +72,29 @@ export function currentSprint<
 }
 
 /**
+ * The sprint a past day was in (#452): the sprint-length milestone (six weeks at most, as for
+ * Health) whose dates cover it, open or closed (a sprint closed at its review still owns its
+ * days); of several, the latest to start. None covers it (between sprints): null, so no
+ * quarter or release milestone gets a report.
+ */
+export function sprintOn<
+  M extends { state: string; startDate: string | null; dueDate: string | null },
+>(milestones: readonly M[], day: string): M | null {
+  return (
+    milestones
+      .filter(
+        (m) =>
+          m.startDate &&
+          m.dueDate &&
+          m.startDate <= day &&
+          day <= m.dueDate &&
+          m.dueDate <= addDays(m.startDate, 42),
+      )
+      .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""))[0] ?? null
+  );
+}
+
+/**
  * The sprint a page opens on (#311): the one running today; between sprints, the open one that
  * ended in the last week; else the soonest upcoming active one; else the first milestone.
  */

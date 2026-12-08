@@ -9,6 +9,7 @@ import {
   oldestOpenSprint,
   openingSprint,
   pastFeed,
+  sprintOn,
   ticketChoices,
 } from "./standupLayout.js";
 import { writesRef } from "./Today.js";
@@ -871,5 +872,25 @@ describe("pastFeed (#452)", () => {
     expect(p.today).toBe("2026-11-23");
     expect(p.days).toEqual(f.days);
     expect(p.people[0]?.marks).toEqual(["posted", "off", "missed"]);
+  });
+});
+
+describe("sprintOn (#452)", () => {
+  const m = (id: string, state: string, startDate: string, dueDate: string) => ({
+    id,
+    state,
+    startDate,
+    dueDate,
+  });
+  it("finds a closed sprint's day, and no sprint (not the quarter) between sprints", () => {
+    const ms = [
+      m("q4", "active", "2026-10-01", "2026-12-31"),
+      m("s1", "closed", "2026-11-09", "2026-11-20"),
+      m("s2", "active", "2026-11-23", "2026-12-04"),
+    ];
+    expect(sprintOn(ms, "2026-11-19")?.id).toBe("s1");
+    expect(sprintOn(ms, "2026-11-24")?.id).toBe("s2");
+    // Between sprints: no sprint, and never the quarter.
+    expect(sprintOn(ms, "2026-11-21")).toBeNull();
   });
 });

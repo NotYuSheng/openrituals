@@ -1271,6 +1271,10 @@ describe.skipIf(!url)("Postgres", () => {
     expect(r.level).toBe("green");
     expect(await store.reports(5, m)).toEqual(new Map([[3, r]]));
     expect((await store.reports(5, "gid://gitlab/Milestone/2")).size).toBe(0);
+    // Dropped (#452): only that person's, for that sprint.
+    await store.setReport(5, m, 4, { level: "red", note: "" });
+    await store.dropReport(5, m, 3);
+    expect([...(await store.reports(5, m)).keys()]).toEqual([4]);
   });
 
   it("stores calendar feeds by token hash, per person", async () => {
