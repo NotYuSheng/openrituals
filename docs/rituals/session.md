@@ -121,8 +121,10 @@ Refine step there, after Close the sprint.
    in, still editable. What was sent to the model is shown.
 7. **Close the sprint.** Carry out the decisions in GitLab, then **Close <sprint> in GitLab**
    (#448), once nothing's left open in it: the milestone is closed, and every page (Get ready,
-   Retro, Review, the Roadmap, Health) moves on to the next sprint. A milestone closed in GitLab
-   directly does the same. See what slipped on the roadmap,
+   Retro, Review, the Roadmap, Health) moves on to the next sprint, yours at once and
+   teammates' when their sprint list next refreshes (a few minutes). A milestone closed in
+   GitLab directly does the same. A milestone of a parent group is shared with other teams,
+   so it's closed there, not from here. See what slipped on the roadmap,
    and copy the written summary for stakeholders who weren't there (or export it into the
    milestone's description). What's next follows.
 

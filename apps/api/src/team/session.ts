@@ -924,23 +924,39 @@ export function registerSessionRoutes(
           `${open.length === 1 ? "1 ticket is" : `${open.length} tickets are`} still open in ${m.title}: decide ${open.length === 1 ? "it" : "them"} and carry the decisions out first`,
         );
       }
+      // Closed already (here or in GitLab): nothing to do.
+      if (m.state === "closed") return c.json({ closed: true as const }, 200);
+      // Where it lives, from its address (#449 review): this team's group, or one of its
+      // projects. A parent group's is shared with other teams, so it's closed there, not here.
       const id = /(\d+)$/.exec(m.id)?.[1];
-      if (!id) throw new Refusal(400, "invalid_request", `${m.title} has no GitLab ID`);
-      const res = await deps.gitlab.fetch(
-        session,
-        `/api/v4/groups/${team.group.id}/milestones/${id}`,
-        {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ state_event: "close" }),
-        },
-      );
-      if (!res.ok) {
-        throw new Refusal(400, "invalid_request", `GitLab didn't close ${m.title} (${res.status})`);
+      const path = m.webUrl ? new URL(m.webUrl).pathname : "";
+      const inGroup = /^\/groups\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+      const inProject = /^\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+      if (!id || (!inGroup && !inProject)) {
+        throw new Refusal(400, "invalid_request", `Can't tell where ${m.title} lives in GitLab`);
       }
+      const ours = team.group.path.toLowerCase();
+      if (inGroup && inGroup.toLowerCase() !== ours) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${m.title} belongs to ${inGroup}, shared with other teams: close it there`,
+        );
+      }
+      const owner = inGroup
+        ? `groups/${encodeURIComponent(inGroup)}`
+        : `projects/${encodeURIComponent(inProject as string)}`;
+      const res = await deps.gitlab.fetch(session, `/api/v4/${owner}/milestones/${id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state_event: "close" }),
+      });
+      // GitLab's own answer (expired sign-in, no rights, rate limit), as the other writes say it.
+      if (!res.ok)
+        throw new GitLabError(`GitLab didn't close ${m.title} (${res.status})`, res.status);
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `milestone ${m.title} closed`);
-      // Read afresh, so every page sees it closed at once.
+      // Read afresh: your pages move on at once; teammates' when their list next refreshes.
       await d.sprints.milestonesFresh(session, team.group.path).catch(() => undefined);
       return c.json({ closed: true as const }, 200);
     } catch (err) {

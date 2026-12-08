@@ -185,7 +185,7 @@ function fakeGitLab() {
       state.milestonesMade.push(JSON.parse(String(init.body)));
       return Response.json({ id: 90, iid: 3 }, { status: 201 });
     }
-    const closing = /^\/api\/v4\/groups\/5\/milestones\/(\d+)$/.exec(url.pathname);
+    const closing = /^\/api\/v4\/groups\/(?:5|my-team)\/milestones\/(\d+)$/.exec(url.pathname);
     if (closing && init?.method === "PUT") {
       if (JSON.parse(String(init.body)).state_event === "close") {
         state.milestonesClosed.push(closing[1] as string);
@@ -7738,8 +7738,10 @@ describe("sprint session API", () => {
   });
 
   it("closes the sprint's milestone once nothing is left open in it (#448)", async () => {
-    const { as, gl, planning, clock } = await setup();
+    const { as, gl, planning, clock, milestones } = await setup();
     const C = S.replace("/sessions?", "/sessions/close-milestone?");
+    // Where it lives in GitLab: this team's group.
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/my-team/-/milestones/1`;
     // A lead's, with write access.
     expect((await as("sam").send("POST", C)).status).toBe(403);
     // Tickets still open in it: decide and carry them out first.
@@ -7747,9 +7749,15 @@ describe("sprint session API", () => {
     expect(open.status).toBe(400);
     expect(((await open.json()) as { message: string }).message).toContain("still open");
     expect(gl.state.milestonesClosed).toEqual([]);
-    // All done: closed in GitLab.
+    // All done: closed in GitLab. A parent group's milestone, shared, is closed there.
     planning.closed = [1, 2, 3];
-    clock.t += 10 * 60_000; // past the cached sprint
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/parent/-/milestones/1`;
+    clock.t += 10 * 60_000; // past the cached sprint and milestones
+    const shared = await as("jordan").send("POST", C);
+    expect(shared.status).toBe(400);
+    expect(((await shared.json()) as { message: string }).message).toContain("shared");
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/my-team/-/milestones/1`;
+    clock.t += 10 * 60_000;
     const done = await as("jordan").send("POST", C);
     expect(done.status).toBe(200);
     expect(gl.state.milestonesClosed).toEqual(["1"]);

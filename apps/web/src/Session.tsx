@@ -282,7 +282,9 @@ export function SessionSection({
     }
   };
 
-  // Closing the sprint's milestone (#448): every page moves on to the next sprint.
+  // Closing the sprint's milestone (#448): every page moves on to the next sprint. Closed
+  // ones, so the button goes once it's done (#449 review).
+  const [closedIds, setClosedIds] = useState<string[]>([]);
   const closeSprint = async () => {
     if (!s) return;
     if (
@@ -295,6 +297,7 @@ export function SessionSection({
     setStatus("");
     try {
       await send("POST", `/api/v1/sessions/close-milestone?${q}`);
+      setClosedIds((x) => [...x, s.milestone.id]);
       setStatus(`${s.milestone.title} is closed: pages move on to the next sprint.`);
       reload();
     } catch (err) {
@@ -471,7 +474,9 @@ export function SessionSection({
                   present={present}
                   onChange={change}
                   onApply={apply}
-                  onClose={() => void closeSprint()}
+                  {...(!closedIds.includes(s.milestone.id) && {
+                    onClose: () => void closeSprint(),
+                  })}
                   only="apply"
                 />
               )}

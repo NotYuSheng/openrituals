@@ -1107,8 +1107,9 @@ export async function describeWrite(
     if (!milestone) return null;
     return {
       kind,
-      title: "Close the sprint's milestone in GitLab",
-      preview: `Milestone ${milestone}: closed, so pages move on to the next sprint.`,
+      // Which one, so drafts for two sprints never replace each other (#449 review).
+      title: `Close the sprint's milestone in GitLab (${milestoneLabel(milestone)})`,
+      preview: `Close ${milestoneLabel(milestone)} in GitLab, so pages move on to the next sprint.`,
     };
   }
   const proposal = /\/sessions\/review\/proposals\/([^/]+)\/create$/.exec(path);
