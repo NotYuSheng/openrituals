@@ -39,6 +39,8 @@ export function GetReadyPage({ group }: { group: string }) {
       const n = ++seq.current;
       try {
         const v = await save();
+        // The team's card reads it again at once, a tick or "ready" alike (#434 review).
+        setSaid((x) => x + 1);
         if (n === seq.current) {
           setPrep(v);
           setError(null);
@@ -95,7 +97,6 @@ export function GetReadyPage({ group }: { group: string }) {
                     { milestone: prep.ritual?.milestone.id, ready },
                   ),
                 );
-                setSaid((n) => n + 1);
                 return v;
               })
             }

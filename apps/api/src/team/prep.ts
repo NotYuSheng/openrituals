@@ -114,7 +114,7 @@ export function registerPrepRoutes(
     if (!coming) return { ritual: null, from: null, shown: false, readyAt: null, items: [] };
     const [tickedList, ready] = await Promise.all([
       stored(availability.store.prepTicks(team.group.id, coming.milestone.id, me.gitlabUserId)),
-      stored(availability.store.readyAt(team.group.id, coming.milestone.id)),
+      stored(availability.store.readyAt(team.group.id, coming.milestone.id, coming.kind)),
     ]);
     const ticked = new Set(tickedList);
     const from = workingDaysBefore(coming.date, prep.daysBefore);
@@ -199,7 +199,9 @@ export function registerPrepRoutes(
         retro && deps.retros && !retro.hideAuthors
           ? await stored(deps.retros.cards(retro.id))
           : null;
-      const ready = await stored(availability.store.readyAt(team.group.id, ritual.milestone.id));
+      const ready = await stored(
+        availability.store.readyAt(team.group.id, ritual.milestone.id, mine.ritual.kind),
+      );
       const people = await Promise.all(
         team.members.map(async (m) => {
           const items = prep.items.filter((i) => prepItemFor(i.who, m));
@@ -241,7 +243,10 @@ export function registerPrepRoutes(
     const body = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, q.group);
-      const day = q.today ?? clock().toISOString().slice(0, 10);
+      // Your day, within a day of ours (time zones); never another week's ritual (#434 review).
+      const ours = clock().toISOString().slice(0, 10);
+      const day =
+        q.today && Math.abs(Date.parse(q.today) - Date.parse(ours)) <= 86_400_000 ? q.today : ours;
       const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone, false);
       // Only the ritual in hand, as for ticks: a past one is never the next one.
       if (!now.ritual || now.ritual.milestone.id !== body.milestone) {
@@ -254,6 +259,7 @@ export function registerPrepRoutes(
         availability.store.setReady(
           team.group.id,
           body.milestone,
+          now.ritual.kind,
           me.gitlabUserId,
           body.ready ? clock().toISOString() : null,
         ),
