@@ -18,6 +18,8 @@ export function TicketHelper({
   description,
   maxLength = 20000,
   onFill,
+  onSuggest,
+  milestone = null,
   reset,
   children,
 }: {
@@ -31,6 +33,10 @@ export function TicketHelper({
   /** The longest description the form takes: filled text is cut to it, and said so. */
   maxLength?: number;
   onFill: (fill: { title?: string; description: string }) => void;
+  /** A draft's estimate and labels (#470), for the form's own fields. */
+  onSuggest?: (s: { estimateDays: number | null; estimateWhy: string; labels: string[] }) => void;
+  /** The sprint whose finished tickets calibrate the draft's estimate (#470). */
+  milestone?: string | null;
   /** Changed after a ticket is made: the helper starts afresh (no template or note left). */
   reset?: unknown;
   /**
@@ -111,14 +117,18 @@ export function TicketHelper({
           project,
           template: template || null,
           note: note.trim(),
+          milestone,
         }),
       );
       const cut = fill({ title: d.title, description: d.description });
+      onSuggest?.({ estimateDays: d.estimateDays, estimateWhy: d.estimateWhy, labels: d.labels });
       setSent(d.sent);
       setStatus(
         cut
           ? `Drafted, and cut to ${maxLength} characters: check it, then save.`
-          : "Drafted: check it, then save.",
+          : onSuggest
+            ? "Drafted, with an estimate and labels: check them all, then save."
+            : "Drafted: check it, then save.",
       );
     } catch (err) {
       setStatus((err as Error).message);

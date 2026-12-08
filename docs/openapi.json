@@ -5546,6 +5546,27 @@
               "null"
             ],
             "default": null
+          },
+          "estimateDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "default": null,
+            "description": "In days of 8 hours (#470), set on the issue when it's created; null for none"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "Labels for the issue (#470), only ones its project has in GitLab"
           }
         },
         "required": [
@@ -5716,6 +5737,27 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300
+          },
+          "estimateDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "default": null,
+            "description": "In days of 8 hours (#470), set on the issue when it's created; null for none"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "Labels for the issue (#470), only ones its project has in GitLab"
           }
         },
         "required": [
@@ -5781,6 +5823,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 5000
+          },
+          "estimateDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "A new ticket's estimate in days of 8 hours (#470)"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "description": "A new ticket's labels (#470), only ones its project has in GitLab"
           }
         },
         "required": [
@@ -6325,6 +6386,16 @@
             "maximum": 100,
             "description": "In days of 8 hours; 0 for none"
           },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 20,
+            "description": "More labels (#470), only ones the project has in GitLab"
+          },
           "place": {
             "type": "string",
             "enum": [
@@ -6581,6 +6652,39 @@
           "title",
           "startDate",
           "dueDate"
+        ]
+      },
+      "ProjectLabels": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "description"
+              ]
+            }
+          }
+        },
+        "required": [
+          "project",
+          "labels"
         ]
       },
       "IssueTemplates": {
@@ -12033,6 +12137,27 @@
           "description": {
             "type": "string"
           },
+          "estimateDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null,
+            "description": "Suggested estimate in days of 8 hours (#470); null when the model gave none"
+          },
+          "estimateWhy": {
+            "type": "string",
+            "default": "",
+            "description": "What the estimate assumes"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Suggested labels, only ones the project has in GitLab (#470)"
+          },
           "sent": {
             "type": "string",
             "description": "Exactly what was sent to the model, for the record"
@@ -12066,6 +12191,16 @@
             "minLength": 1,
             "maxLength": 2000,
             "description": "What the ticket is about"
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "default": null,
+            "description": "A sprint whose finished tickets, with the time they took, calibrate the estimate (#470)"
           }
         },
         "required": [
@@ -18780,6 +18915,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/project-labels": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "A project's labels (#470), its own and its groups', read from GitLab as you, for a new ticket. One of the team's projects",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "Project path, e.g. my-team/core"
+            },
+            "required": true,
+            "description": "Project path, e.g. my-team/core",
+            "name": "project",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its labels, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLabels"
                 }
               }
             }

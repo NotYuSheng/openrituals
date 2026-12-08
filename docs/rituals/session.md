@@ -100,8 +100,11 @@ Refine step there, after Close the sprint.
    (#424); nothing is created in GitLab until the team agrees. A new ticket can start from one of
    the project's GitLab issue templates (Bug, Story, Task…), and with the team's planning
    assistance on, **Draft it** turns a sentence or two into a title and description that follow
-   the chosen template (#438), to edit before proposing. The same help is on the New tickets
-   step and on refinement's new issue.
+   the chosen template (#438), to edit before proposing. The draft also suggests an estimate in
+   days, with what it assumes (calibrated on the sprint's finished tickets and the time they
+   took), and the labels that fit, picked only from the project's own labels in GitLab (#470);
+   change either before proposing. A proposal's estimate and labels are set in GitLab when a
+   lead creates it. The same help is on the New tickets step and on refinement's new issue.
 2. **Refine next sprint** (before the session, on your own; #428). The next sprint's tickets,
    as described under part 3 below: fix what each is missing, estimate your own, confirm
    estimates others set on yours, and create the ones that don't exist yet. This used to be its

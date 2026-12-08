@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { IssueTemplatesSchema } from "@openrituals/shared";
+import { IssueTemplatesSchema, type ProjectLabels, ProjectLabelsSchema } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { json, unauthenticated } from "../http.js";
@@ -26,10 +26,77 @@ const templatesRoute = createRoute({
   responses: { 200: json(IssueTemplatesSchema, "Its templates, by name"), ...errors },
 });
 
+const labelsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/project-labels",
+  tags: ["team"],
+  summary:
+    "A project's labels (#470), its own and its groups', read from GitLab as you, for a new ticket. One of the team's projects",
+  request: {
+    query: z.object({
+      group: groupParam,
+      project: z.string().min(1).max(300).meta({ description: "Project path, e.g. my-team/core" }),
+    }),
+  },
+  responses: { 200: json(ProjectLabelsSchema, "Its labels, by name"), ...errors },
+});
+
+/**
+ * A project's labels as GitLab has them (#470), its own and its groups', a few pages at most.
+ * Null when GitLab won't say (no access, or trouble), so a caller can tell none from unknown.
+ */
+export async function projectLabels(
+  gitlab: GitLabClient,
+  session: Parameters<GitLabClient["fetch"]>[0],
+  project: string,
+): Promise<ProjectLabels["labels"] | null> {
+  const out = new Map<string, string | null>();
+  for (let page = 1; page <= 5; page++) {
+    const res = await gitlab.fetch(
+      session,
+      `/api/v4/projects/${encodeURIComponent(project)}/labels?include_ancestor_groups=true&per_page=100&page=${page}`,
+    );
+    if (!res.ok) return null;
+    const list = z
+      .array(z.object({ name: z.string(), description: z.string().nullable().optional() }))
+      .parse(await res.json());
+    for (const l of list) if (!out.has(l.name)) out.set(l.name, l.description ?? null);
+    if (list.length < 100) break;
+  }
+  return [...out].map(([name, description]) => ({ name, description }));
+}
+
 export function registerTemplateRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: { availability: AvailabilityDeps | null; gitlab: GitLabClient | null },
 ) {
+  app.openapi(labelsRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, gitlab } = deps;
+    if (!session || !availability || !gitlab) return c.json(unauthenticated, 401);
+    const { group, project } = c.req.valid("query");
+    try {
+      const { team } = await availability.directory.team(session, group);
+      if (!project.toLowerCase().startsWith(`${team.group.path.toLowerCase()}/`)) {
+        return c.json(
+          { error: "invalid_request", message: `${project} isn't in ${team.group.path}` },
+          400,
+        );
+      }
+      const labels = await projectLabels(gitlab, session, project);
+      if (!labels) {
+        return c.json(
+          { error: "unavailable", message: `GitLab couldn't list ${project}'s labels` },
+          502,
+        );
+      }
+      return c.json({ project, labels }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(templatesRoute, async (c) => {
     const session = c.get("session");
     const { availability, gitlab } = deps;

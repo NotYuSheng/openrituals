@@ -9,6 +9,7 @@ import { Check, ChevronRight, User, Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TicketExtras, useTicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 
 /**
@@ -343,6 +344,7 @@ function Propose({
   const [made, setMade] = useState(0);
   // After proposing, on to the next one: the button disables with the title cleared (#461 review).
   const titleBox = useRef<HTMLInputElement>(null);
+  const extras = useTicketExtras();
   const target = projects.includes(project) ? project : (projects[0] ?? "");
   const mine = s.review.proposals.filter(
     (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
@@ -407,10 +409,13 @@ function Propose({
               title: title.trim(),
               text: text.trim(),
               project: target,
+              estimateDays: extras.estimateDays,
+              labels: extras.labels,
             });
             if (ok) {
               setTitle("");
               setText("");
+              extras.clear();
               setMade((n) => n + 1);
               setStatus("Proposed.");
               titleBox.current?.focus();
@@ -426,10 +431,12 @@ function Propose({
             title={title}
             description={text}
             maxLength={5000}
+            milestone={s.milestone.id}
             onFill={(f) => {
               if (f.title) setTitle(f.title);
               setText(f.description);
             }}
+            onSuggest={extras.onSuggest}
           >
             <label htmlFor={`${id}-title`} className="text-xs font-semibold">
               Title
@@ -468,6 +475,14 @@ function Propose({
                 </option>
               ))}
             </select>
+            <TicketExtras
+              group={s.group}
+              project={target}
+              estimateDays={extras.estimateDays}
+              labels={extras.labels}
+              why={extras.why}
+              onChange={extras.onChange}
+            />
             <div>
               <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
                 Propose it
@@ -534,6 +549,18 @@ export function Proposals({
                 </span>
               </span>
               {p.text && <span className="text-ink-2">{p.text}</span>}
+              {/* Its estimate and labels (#470), set in GitLab when it's created. */}
+              {(p.estimateDays !== null || p.labels.length > 0) && (
+                <span className="text-ink-2">
+                  {[
+                    p.estimateDays !== null &&
+                      `Estimate ${p.estimateDays} day${p.estimateDays === 1 ? "" : "s"}`,
+                    p.labels.length > 0 && `Labels: ${p.labels.join(", ")}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
               {p.status === "created" ? (
                 <span className="text-ok-ink">
                   Created:{" "}

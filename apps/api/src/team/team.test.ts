@@ -106,6 +106,20 @@ function fakeGitLab() {
     ) {
       return Response.json({ id: 11, path_with_namespace: "my-team/core" });
     }
+    // A project's labels, its own and its groups' (#470).
+    const projectLabels = /^\/api\/v4\/projects\/([^/]+)\/labels$/.exec(url.pathname);
+    if (projectLabels) {
+      return Response.json(
+        decodeURIComponent(projectLabels[1] ?? "") === "my-team/core"
+          ? [
+              { name: "bug", description: "Something broken" },
+              { name: "type::bug", description: null },
+              { name: "type::feature", description: null },
+              { name: "Priority::1", description: null },
+            ]
+          : [],
+      );
+    }
     // The group's labels (#349): two priorities and a bug label.
     if (url.pathname === "/api/v4/groups/5/labels") {
       return Response.json([
@@ -5515,6 +5529,46 @@ describe("ritual assistance (#145)", () => {
       templates: { name: string }[];
     };
     expect(one.templates.map((t) => t.name)).toEqual(["Task"]);
+    // The project's labels (#470), only for the team's projects.
+    const L = "/api/v1/project-labels?group=my-team";
+    const labels = (await (await as("sam").get(`${L}&project=my-team%2Fcore`)).json()) as {
+      labels: { name: string }[];
+    };
+    expect(labels.labels.map((l) => l.name)).toEqual([
+      "bug",
+      "type::bug",
+      "type::feature",
+      "Priority::1",
+    ]);
+    expect((await as("sam").get(`${L}&project=other%2Fthing`)).status).toBe(400);
+    // The estimate and labels too (#470): only the project's labels, one per scoped set, as
+    // GitLab spells them; the estimate in half days.
+    reply = JSON.stringify({
+      title: "Import retries lose rows",
+      description: "## What happened\n\nRetries drop rows.",
+      estimateDays: 1.3,
+      estimateWhy: "Assumes the retry code is in one place.",
+      labels: ["BUG", "made-up", "type::bug", "type::feature"],
+    });
+    const full = (await (await draft(note)).json()) as {
+      estimateDays: number;
+      estimateWhy: string;
+      labels: string[];
+      sent: string;
+    };
+    expect(full).toMatchObject({
+      estimateDays: 1.5,
+      estimateWhy: "Assumes the retry code is in one place.",
+      labels: ["bug", "type::bug"],
+    });
+    expect(full.sent).toContain("- bug: Something broken");
+    // No estimate given: none, and no reason for one.
+    reply = JSON.stringify({ title: "x", description: "y", estimateWhy: "z", labels: [] });
+    expect((await (await draft(note)).json()) as object).toMatchObject({
+      estimateDays: null,
+      estimateWhy: "",
+      labels: [],
+    });
   });
 
   it("suggests whether the sprint goal was met, for a lead, from what was done (#419)", async () => {
@@ -7979,7 +8033,7 @@ describe("sprint session API", () => {
   });
 
   it("keeps proposed tickets for the review, created or skipped together (#424)", async () => {
-    const { as } = await setup();
+    const { as, gl } = await setup();
     const P = S.replace("/sessions?", "/sessions/review/proposals?");
     const one = (id: string, more = "") =>
       S.replace("/sessions?", `/sessions/review/proposals/${id}${more}?`);
@@ -8044,6 +8098,30 @@ describe("sprint session API", () => {
     const spike = again.review.proposals.find((p) => p.title === "Spike: streaming")?.id as string;
     const gone = (await (await as("sam").send("DELETE", one(spike))).json()) as Review;
     expect(gone.review.proposals.map((p) => p.title)).not.toContain("Spike: streaming");
+    // With an estimate and labels (#470): only labels the project has, kept as GitLab spells
+    // them, and set when it's created.
+    expect(
+      (await propose("sam", { title: "Retry log", project: "my-team/core", labels: ["made-up"] }))
+        .status,
+    ).toBe(400);
+    const tagged = (await (
+      await propose("sam", {
+        title: "Retry log",
+        project: "my-team/core",
+        estimateDays: 1.5,
+        labels: ["BUG", "type::feature"],
+      })
+    ).json()) as Review & {
+      review: {
+        proposals: { id: string; title: string; labels: string[]; estimateDays: number }[];
+      };
+    };
+    const log = tagged.review.proposals.find((p) => p.title === "Retry log");
+    expect(log).toMatchObject({ labels: ["bug", "type::feature"], estimateDays: 1.5 });
+    gl.state.estimates.length = 0;
+    expect((await as("jordan").send("POST", one(log?.id as string, "/create"))).status).toBe(200);
+    expect(gl.state.issues.at(-1)?.body).toMatchObject({ labels: "bug,type::feature" });
+    expect(gl.state.estimates).toEqual([expect.stringContaining("duration=12h")]);
   });
 
   it("closes the sprint's milestone once nothing is left open in it (#448)", async () => {
@@ -8179,14 +8257,20 @@ describe("sprint session API", () => {
     });
     expect(comment.status).toBe(200);
     expect(gl.state.notes.at(-1)?.body).toContain("Stakeholders want the retry count shown");
+    gl.state.estimates.length = 0;
     const made = await (
       await as("jordan").send("POST", FB, {
         kind: "ticket",
         ref: core1,
         title: "Show the retry count",
         text: "From the demo",
+        // With an estimate and labels (#470).
+        estimateDays: 2,
+        labels: ["type::feature"],
       })
     ).json();
+    expect(gl.state.issues.at(-1)?.body).toMatchObject({ labels: "type::feature" });
+    expect(gl.state.estimates).toEqual([expect.stringContaining("duration=16h")]);
     expect(made.review.feedback.map((x: { kind: string }) => x.kind)).toEqual([
       "comment",
       "ticket",
@@ -8658,6 +8742,13 @@ describe("sprint session API", () => {
       as("jordan").send("POST", NEW, { project: "my-team/core", title: "T", ...body });
     expect((await make({ place: "backlog" })).status).toBe(400);
     expect((await make({ place: "next", project: "elsewhere/x" })).status).toBe(400);
+    // More labels (#470), only ones the project has, with the priority.
+    expect((await make({ place: "next", labels: ["made-up"] })).status).toBe(400);
+    expect(
+      (await make({ place: "next", priority: "Priority::1", labels: ["type::bug", "priority::1"] }))
+        .status,
+    ).toBe(200);
+    expect(gl.state.issues.at(-1)?.body).toMatchObject({ labels: "Priority::1,type::bug" });
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       planning: { backlogLabel: "status::In Refinement" },
     });

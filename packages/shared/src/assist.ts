@@ -347,6 +347,15 @@ export const IssueTemplatesSchema = z
   .meta({ id: "IssueTemplates" });
 export type IssueTemplates = z.infer<typeof IssueTemplatesSchema>;
 
+/** A project's labels in GitLab (#470), its own and its groups', for a new ticket. */
+export const ProjectLabelsSchema = z
+  .object({
+    project: z.string(),
+    labels: z.array(z.object({ name: z.string(), description: z.string().nullable() })),
+  })
+  .meta({ id: "ProjectLabels" });
+export type ProjectLabels = z.infer<typeof ProjectLabelsSchema>;
+
 export const IssueDraftInputSchema = z
   .object({
     project: z.string().min(1).max(300),
@@ -354,6 +363,10 @@ export const IssueDraftInputSchema = z
       description: "The template to follow, by name; null for none",
     }),
     note: z.string().trim().min(1).max(2000).meta({ description: "What the ticket is about" }),
+    milestone: z.string().min(1).max(200).nullable().default(null).meta({
+      description:
+        "A sprint whose finished tickets, with the time they took, calibrate the estimate (#470)",
+    }),
   })
   .meta({ id: "IssueDraftInput" });
 
@@ -362,6 +375,13 @@ export const IssueDraftSchema = z
   .object({
     title: z.string(),
     description: z.string(),
+    estimateDays: z.number().nullable().default(null).meta({
+      description: "Suggested estimate in days of 8 hours (#470); null when the model gave none",
+    }),
+    estimateWhy: z.string().default("").meta({ description: "What the estimate assumes" }),
+    labels: z.array(z.string()).default([]).meta({
+      description: "Suggested labels, only ones the project has in GitLab (#470)",
+    }),
     sent: Sent,
   })
   .meta({ id: "IssueDraft" });
