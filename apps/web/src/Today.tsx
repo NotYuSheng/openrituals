@@ -28,6 +28,7 @@ import {
   SprintResponseSchema,
   type Standup,
   type StandupAhead,
+  StandupDraftSchema,
   type StandupFeed,
   StandupFeedSchema,
   type StandupPosted,
@@ -1773,6 +1774,86 @@ function StandupForm({
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 
+  // A draft (#440): kept for the day, unposted; brought back when nothing's posted yet.
+  const [draftAt, setDraftAt] = useState<string | null>(null);
+  const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({ group, date: today })}`;
+  const draftOk = !ahead && !existing;
+  useEffect(() => {
+    if (!draftOk) return;
+    let live = true;
+    fetchParsed(draftUrl, (v) => StandupDraftSchema.parse(v).draft)
+      .then((d) => {
+        if (!live || !d) return;
+        // Only into an empty form: never over what's being typed.
+        if (done.trim() || next.trim() || blockers.trim() || notes.trim() || tickets.length) return;
+        setTickets(d.tickets);
+        setTagSet(
+          d.doneTickets != null || d.nextTickets != null
+            ? Object.fromEntries(
+                d.tickets.map((r) => [
+                  r,
+                  {
+                    done: Boolean(d.doneTickets?.includes(r)),
+                    next: Boolean(d.nextTickets?.includes(r)),
+                  },
+                ]),
+              )
+            : {},
+        );
+        setDone(d.done);
+        setNext(d.next);
+        setBlockers(d.blockers);
+        setNotes(d.notes);
+        if (d.rag) setRag(d.rag);
+        setDraftAt(d.savedAt);
+        setStatus("Your draft is back: post it when it's ready.");
+      })
+      .catch(() => undefined); // a draft is a help, not a must
+    return () => {
+      live = false;
+    };
+    // Once per day and form: later typing is the person's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftUrl, draftOk]);
+  const saveDraft = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const d = StandupDraftSchema.parse(
+        await send("PUT", draftUrl, {
+          tickets,
+          doneTickets: tickets.filter((r) => tagOf(r).done),
+          nextTickets: tickets.filter((r) => tagOf(r).next),
+          done,
+          next,
+          blockers,
+          notes,
+          rag,
+        }),
+      ).draft;
+      setDraftAt(d?.savedAt ?? null);
+      setStatus("Draft saved. Only you can see it; post it when it's ready.");
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const discardDraft = async () => {
+    if (!window.confirm("Discard your draft? What's written in the form stays until you leave."))
+      return;
+    setBusy(true);
+    try {
+      await send("DELETE", draftUrl);
+      setDraftAt(null);
+      setStatus("Draft discarded.");
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const post = async () => {
     // Done and Doing next are the update (#157); blockers only when there are some.
     if (needDoneNext && (!done.trim() || !next.trim())) {
@@ -2294,7 +2375,46 @@ function StandupForm({
                   )}
                 </CheckRow>
               )}
-              <Button type="submit" size="lg" className="sm:ml-auto" disabled={busy || !rag}>
+              {/* Kept unposted, seen only by you (#440): not for an update already out. */}
+              {!ahead && !existing && (
+                <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                  {draftAt && (
+                    <span className="text-sm text-ink-2">
+                      Draft saved{" "}
+                      {new Date(draftAt).toLocaleTimeString("en-GB", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  )}
+                  {draftAt && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-11"
+                      disabled={busy}
+                      onClick={() => void discardDraft()}
+                    >
+                      Discard draft
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    disabled={busy}
+                    onClick={() => void saveDraft()}
+                  >
+                    Save as draft
+                  </Button>
+                </span>
+              )}
+              <Button
+                type="submit"
+                size="lg"
+                className={ahead || existing ? "sm:ml-auto" : undefined}
+                disabled={busy || !rag}
+              >
                 {ahead ? `Save for ${longDay(today)}` : existing ? "Update" : "Post update"}
               </Button>
               <span aria-live="polite" className="text-sm text-muted-foreground sm:basis-full">

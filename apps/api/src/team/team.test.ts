@@ -3174,6 +3174,40 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await notes("sam")).toContain("jot your notes down");
   });
 
+  it("keeps a standup draft for its writer, until it's posted (#440)", async () => {
+    const { as } = await setup();
+    const D = "/api/v1/standups/mine/draft?group=my-team&date=2026-11-23";
+    const get = async (who: Who) =>
+      ((await (await as(who).get(D)).json()) as { draft: Record<string, unknown> | null }).draft;
+    expect(await get("sam")).toBeNull();
+    const body = {
+      tickets: ["my-team/core#2"],
+      doneTickets: ["my-team/core#2"],
+      nextTickets: [],
+      done: "Half the parser",
+      next: "",
+      blockers: "",
+      notes: "",
+      rag: "amber",
+    };
+    const saved = await as("sam").send("PUT", D, body);
+    expect(saved.status).toBe(200);
+    expect(await get("sam")).toMatchObject({ done: "Half the parser", rag: "amber" });
+    expect((await get("sam"))?.savedAt).toMatch(/^\d{4}-/);
+    // Only its writer's.
+    expect(await get("alex")).toBeNull();
+    // Discarded, then saved again and posted: posting removes it.
+    expect((await as("sam").send("DELETE", D)).status).toBe(204);
+    expect(await get("sam")).toBeNull();
+    await as("sam").send("PUT", D, body);
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Half the parser",
+      next: "The other half",
+      rag: "amber",
+    });
+    expect(await get("sam")).toBeNull();
+  });
+
   it("keeps when each person said they're ready, and takes it back (#434)", async () => {
     const { as } = await setup();
     const M = "gid://gitlab/Milestone/1";
