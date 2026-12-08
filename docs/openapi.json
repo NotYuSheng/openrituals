@@ -7816,6 +7816,26 @@
             "default": [],
             "description": "Each fact with the tickets behind it (#284)"
           },
+          "sprintData": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "everyone": {
+                "$ref": "#/components/schemas/RetroSprintData"
+              },
+              "mine": {
+                "$ref": "#/components/schemas/RetroSprintData"
+              }
+            },
+            "default": null,
+            "required": [
+              "everyone",
+              "mine"
+            ],
+            "description": "The sprint's data while cards are written (#459): for the whole team, and for your own tickets and standups"
+          },
           "writers": {
             "type": "integer",
             "description": "People who have added a card"
@@ -8156,6 +8176,173 @@
           "note": {
             "type": "string",
             "description": "What about it, e.g. its status or estimate and time"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "url",
+          "note"
+        ]
+      },
+      "RetroSprintData": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/RetroSummary"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetroTopic"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "topics"
+        ]
+      },
+      "RetroSummary": {
+        "type": "object",
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "description": "Tickets planned (all in the sprint, without a plan to go by)"
+          },
+          "finished": {
+            "type": "integer",
+            "description": "Of those planned, finished"
+          },
+          "added": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Tickets added after the sprint started; null without a plan to compare with"
+          },
+          "carrying": {
+            "type": "integer",
+            "description": "Tickets still open"
+          },
+          "estimatedDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Null when nothing was estimated"
+          },
+          "loggedDays": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "planned",
+          "finished",
+          "added",
+          "carrying",
+          "estimatedDays",
+          "loggedDays"
+        ]
+      },
+      "RetroTopic": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "over_estimate",
+              "added",
+              "unfinished",
+              "rough_days",
+              "blockers",
+              "health"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "fact": {
+            "type": "string",
+            "description": "As a card's What, when a card is started from it"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetroDataItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many are behind it; only so many are listed"
+          }
+        },
+        "required": [
+          "kind",
+          "question",
+          "fact",
+          "items",
+          "total"
+        ]
+      },
+      "RetroDataItem": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ticket; null for a standup"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "What about it: its estimate and time, its status, or what was said"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "A standup's day"
+          },
+          "person": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "default": null,
+            "required": [
+              "username",
+              "name",
+              "avatarUrl"
+            ],
+            "description": "A standup's author"
           }
         },
         "required": [

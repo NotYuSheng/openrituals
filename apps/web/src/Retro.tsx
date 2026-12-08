@@ -29,13 +29,23 @@ import {
   type RetroPhase,
   type RetroState,
   RetroStateSchema,
+  type RetroTopic,
   retroPhases,
   StandupReferencesSchema,
   shortRef,
   TeamSettingsSchema,
   withoutEmptyParts,
 } from "@openrituals/shared";
-import { Check, CornerDownRight, Pencil, Plus, Sparkles, Users, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  CornerDownRight,
+  Pencil,
+  Plus,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -987,36 +997,42 @@ function Write({
           </section>
         ))}
       </div>
-      {facts.length > 0 && (
-        <section
-          className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
-          aria-labelledby="facts-h"
-        >
-          <h4 id="facts-h">From this sprint's data</h4>
-          <p className="text-sm text-muted-foreground">
-            Facts from {s.retro.milestone.title}'s tickets in GitLab, with the tickets behind each.
-            Start a card from one: it opens in the column you pick with <strong>What</strong> filled
-            in, for you to add <strong>So what</strong> (what it meant) and{" "}
-            <strong>Now what</strong> (what to do next).
-          </p>
-          <ul className="flex flex-col divide-y divide-border">
-            {facts.map((f, i) => (
-              <FactRow
-                key={f.text}
-                fact={f}
-                index={i}
-                group={group}
-                onStart={(column) =>
-                  startCard(
-                    column,
-                    factCard(f, (r) => shortRef(r, group)),
-                  )
-                }
-              />
-            ))}
-          </ul>
-        </section>
-      )}
+      {s.sprintData
+        ? // Nothing in the sprint yet (no tickets, nothing said): nothing to show.
+          (s.sprintData.everyone.summary.planned > 0 ||
+            s.sprintData.everyone.summary.carrying > 0 ||
+            s.sprintData.everyone.topics.length > 0) && (
+            <SprintData
+              data={s.sprintData}
+              sprint={s.retro.milestone.title}
+              group={group}
+              onStart={startCard}
+            />
+          )
+        : facts.length > 0 && (
+            <section
+              className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
+              aria-labelledby="facts-h"
+            >
+              <h4 id="facts-h">From this sprint's data</h4>
+              <ul className="flex flex-col divide-y divide-border">
+                {facts.map((f, i) => (
+                  <FactRow
+                    key={f.text}
+                    fact={f}
+                    index={i}
+                    group={group}
+                    onStart={(column) =>
+                      startCard(
+                        column,
+                        factCard(f, (r) => shortRef(r, group)),
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
     </>
   );
 }
@@ -2013,6 +2029,196 @@ function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
       </span>
       <span className="text-xs font-normal text-muted-foreground">{COLUMN_LOOK[col].hint}</span>
     </h4>
+  );
+}
+
+/**
+ * The sprint's data for the retro (#459): a few numbers, then only what stands out, each a
+ * question folded over the tickets or standups behind it, for the team or just your own. Start
+ * a card from one: What is filled in, in the column picked.
+ */
+function SprintData({
+  data,
+  sprint,
+  group,
+  onStart,
+}: {
+  data: NonNullable<RetroState["sprintData"]>;
+  sprint: string;
+  group: string;
+  onStart: (column: RetroColumn, text: string) => void;
+}) {
+  const id = useId();
+  const [mine, setMine] = useState(false);
+  const d = mine ? data.mine : data.everyone;
+  const { summary: n } = d;
+  const tiles: { value: string; label: string }[] = [
+    { value: `${n.finished} of ${n.planned}`, label: "planned tickets finished" },
+    ...(n.added !== null ? [{ value: String(n.added), label: "added after it started" }] : []),
+    {
+      value: String(n.carrying),
+      label: n.carrying === 1 ? "ticket carrying over" : "tickets carrying over",
+    },
+    ...(n.estimatedDays !== null
+      ? [{ value: `${n.loggedDays} of ${n.estimatedDays}`, label: "days logged of estimated" }]
+      : []),
+  ];
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 id={`${id}-h`} className="text-[15px] font-bold">
+          {sprint} in numbers
+        </h4>
+        <div
+          role="group"
+          aria-label="Whose data"
+          className="inline-flex overflow-hidden rounded-md border border-input bg-card text-sm"
+        >
+          {([false, true] as const).map((m) => (
+            <button
+              key={String(m)}
+              type="button"
+              aria-pressed={mine === m}
+              className={cn(
+                "min-h-11 px-3 font-semibold first:border-r first:border-input",
+                mine === m ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+              )}
+              onClick={() => setMine(m)}
+            >
+              {m ? "Mine" : "The team"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {tiles.map((t) => (
+          <div key={t.label} className="flex flex-col rounded-lg bg-muted/60 px-3 py-2">
+            <dt className="order-2 text-xs text-ink-2">{t.label}</dt>
+            <dd className="order-1 text-xl font-bold tabular-nums">{t.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <h5 className="text-sm font-bold">Worth talking about</h5>
+      {d.topics.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {mine
+            ? "Nothing stands out in your tickets and standups."
+            : `Nothing stands out: no ticket far over its estimate${n.added === 0 ? ", nothing added" : ""}, no rough days or blockers in standups.`}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {d.topics.map((t) => (
+            <Topic key={t.kind} topic={t} group={group} onStart={onStart} />
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-muted-foreground">
+        From {sprint}'s tickets in GitLab and the team's standups. Start a card from a question: it
+        opens in the column you pick with <strong>What</strong> filled in.
+      </p>
+    </section>
+  );
+}
+
+/** One thing worth talking about (#459): its question, folded over what's behind it. */
+function Topic({
+  topic,
+  group,
+  onStart,
+}: {
+  topic: RetroTopic;
+  group: string;
+  onStart: (column: RetroColumn, text: string) => void;
+}) {
+  const id = useId();
+  // Each of these is something to change, by default; the person picks otherwise.
+  const [column, setColumn] = useState<RetroColumn>("change");
+  const refs = topic.items.flatMap((i) => (i.ref ? [i.ref] : []));
+  return (
+    <li className="rounded-lg border border-border">
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 transition-transform group-open:rotate-90"
+          />
+          <span className="min-w-0 flex-1 font-semibold">{topic.question}</span>
+          <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
+            {topic.total}
+          </span>
+        </summary>
+        <div className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm">
+          <p className="text-ink-2">{topic.fact}.</p>
+          <ul className="flex flex-col gap-1">
+            {topic.items.map((i) => (
+              <li
+                key={`${i.ref ?? ""}${i.date ?? ""}${i.person?.username ?? ""}${i.note}`}
+                className="flex flex-wrap items-baseline gap-x-2"
+              >
+                {i.ref && i.url ? (
+                  <a
+                    href={i.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex min-h-11 items-center font-mono text-xs text-primary"
+                  >
+                    {shortRef(i.ref, group)}
+                    <span className="sr-only"> (opens GitLab in a new tab)</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex min-h-9 items-center gap-1.5">
+                    {i.person && <Avatar name={i.person.name} url={i.person.avatarUrl} size={20} />}
+                    {i.date && (
+                      <span className="text-xs text-muted-foreground">{dayText(i.date)}</span>
+                    )}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">{i.title}</span>
+                <span className="text-xs text-ink-2">{i.note}</span>
+              </li>
+            ))}
+          </ul>
+          <span className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2">
+            <label htmlFor={id} className="sr-only">
+              Column for a card about: {topic.question}
+            </label>
+            <select
+              id={id}
+              value={column}
+              onChange={(e) => setColumn(e.target.value as RetroColumn)}
+            >
+              {RETRO_COLUMNS.map((c) => (
+                <option key={c} value={c}>
+                  {COLUMN_NAMES[c]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() =>
+                onStart(
+                  column,
+                  factCard(
+                    {
+                      text: topic.fact,
+                      tickets: refs.map((ref) => ({ ref, title: "", url: "", note: "" })),
+                      // Only so many are listed: "and N more" for the rest (#467 review).
+                      more: refs.length ? topic.total - topic.items.length : 0,
+                    },
+                    (r) => shortRef(r, group),
+                  ),
+                )
+              }
+            >
+              Start a card<span className="sr-only">: {topic.question}</span>
+            </button>
+          </span>
+        </div>
+      </details>
+    </li>
   );
 }
 

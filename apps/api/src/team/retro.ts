@@ -23,6 +23,8 @@ import {
   ReviewActionSchema,
   readTeamSettings,
   retroPhases,
+  retroSprintData,
+  type SprintItem,
   STATUS_NAMES,
   sprintFactDetails,
   sprintHealth,
@@ -503,30 +505,92 @@ export function registerRetroRoutes(
           })()
         : [];
     // In a free retro (#413), while cards are still being written: until voting ends.
-    const factDetails: RetroFact[] =
-      r.phase === "write" || (freeOpen(r) && phaseAt(r.phase) <= phaseAt("vote"))
-        ? await remember(`facts:${r.id}`, async () => {
-            try {
-              const today = clock().toISOString().slice(0, 10);
-              const { input } = await loadSprintInput(d.availability, d.sprints, session, {
-                group: team.group.path,
-                milestone: r.milestoneId,
-                today,
-              });
-              const { settings } = readTeamSettings(
-                await stored(d.availability.store.getSettings(team.group.id)),
-              );
-              // Each fact with the tickets behind it (#284).
-              return sprintFactDetails(
-                { ...sprintHealth(input, settings), hoursPerDay: 8 },
-                input.sprint.items,
-                (i) => STATUS_NAMES[ticketStatus(i, settings.statusLabels).status],
-              );
-            } catch {
-              return []; // Facts are a help, not a must.
-            }
-          })
-        : [];
+    const factsShown = r.phase === "write" || (freeOpen(r) && phaseAt(r.phase) <= phaseAt("vote"));
+    // What the facts are read from, the team's, kept the minute; each person's own from it.
+    const read = factsShown
+      ? // Per viewer (#467 review): read as them, so nobody sees tickets they can't in GitLab.
+        await remember(`facts:${r.id}:${me.gitlabUserId}`, async () => {
+          try {
+            const today = clock().toISOString().slice(0, 10);
+            const { input } = await loadSprintInput(d.availability, d.sprints, session, {
+              group: team.group.path,
+              milestone: r.milestoneId,
+              today,
+            });
+            const { settings } = readTeamSettings(
+              await stored(d.availability.store.getSettings(team.group.id)),
+            );
+            const status = (i: Pick<SprintItem, "state" | "labels">) =>
+              STATUS_NAMES[ticketStatus(i, settings.statusLabels).status];
+            // Each fact with the tickets behind it (#284), for clients from before #459.
+            const health = sprintHealth(input, settings);
+            const factDetails = sprintFactDetails(
+              { ...health, hoursPerDay: 8 },
+              input.sprint.items,
+              status,
+            );
+            // Planned: a committed plan's tickets (#459); without one, "added" isn't known.
+            const plan = await stored(d.availability.store.getPlan(team.group.id, r.milestoneId));
+            const planned = plan?.status === "committed" ? plan.items.map((i) => i.ref) : null;
+            const m = input.sprint.milestone;
+            const until = m.dueDate && m.dueDate < today ? m.dueDate : today;
+            const updates = m.startDate
+              ? await stored(d.availability.store.standups(team.group.id, m.startDate, until))
+              : [];
+            const standups = updates.flatMap((u) => {
+              const who = team.everyone.find((x) => x.gitlabUserId === u.gitlabUserId);
+              return who
+                ? [
+                    {
+                      date: u.date,
+                      rag: u.rag,
+                      blockers: u.blockers,
+                      notWorking: u.notWorking,
+                      person: { username: who.username, name: who.name, avatarUrl: who.avatarUrl },
+                    },
+                  ]
+                : [];
+            });
+            const statuses = new Map(input.sprint.items.map((i) => [i.ref, status(i)]));
+            return {
+              factDetails,
+              items: input.sprint.items,
+              planned,
+              standups,
+              statuses,
+              health: health.team.reasons.map((x) => ({ message: x.message, refs: x.refs ?? [] })),
+            };
+          } catch {
+            return null; // Facts are a help, not a must.
+          }
+        })
+      : null;
+    const factDetails: RetroFact[] = read?.factDetails ?? [];
+    const sprintData = read
+      ? (() => {
+          const data = (items: typeof read.items, standups: typeof read.standups, own: boolean) =>
+            retroSprintData({
+              items,
+              planned: read.planned ? new Set(read.planned) : null,
+              standups,
+              hoursPerDay: 8,
+              status: (i) => read.statuses.get(i.ref) ?? "",
+              health: read.health,
+              own,
+              // An anonymous retro names nobody beside a rough day (#467 review); your own are yours.
+              anonymous: r.hideAuthors && !own,
+            });
+          return {
+            everyone: data(read.items, read.standups, false),
+            // Yours (#459): tickets you're assigned, and your own standups.
+            mine: data(
+              read.items.filter((i) => i.assignees.some((a) => a.username === me.username)),
+              read.standups.filter((u) => u.person.username === me.username),
+              true,
+            ),
+          };
+        })()
+      : null;
     return {
       retro: {
         id: r.id,
@@ -552,6 +616,7 @@ export function registerRetroRoutes(
       lastActions,
       facts: factDetails.map((f) => f.text),
       factDetails,
+      sprintData,
       writers: new Set(cards.map((c) => c.authorId)).size,
       waitsFor: await waitingFor(d, session, team, r),
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
