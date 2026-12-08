@@ -396,8 +396,8 @@ export function ReviewPanel({
                     <div className="flex flex-wrap gap-2">{comment}</div>
                   </>
                 )}
-                // From the project's templates, or drafted from a note (#438), beside the new //
-                ticket's form (#455).
+                {/* From the project's templates, or drafted from a note (#438), beside the
+                    new ticket's form (#455). */}
                 <TicketHelper
                   // Afresh after each ticket (#438 review), the form kept (#461 review).
                   reset={s.review.feedback.length}
