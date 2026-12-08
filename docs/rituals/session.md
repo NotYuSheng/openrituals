@@ -119,7 +119,10 @@ Refine step there, after Close the sprint.
    team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
    the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both
    in, still editable. What was sent to the model is shown.
-7. **Close the sprint.** Carry out the decisions in GitLab, see what slipped on the roadmap,
+7. **Close the sprint.** Carry out the decisions in GitLab, then **Close <sprint> in GitLab**
+   (#448), once nothing's left open in it: the milestone is closed, and every page (Get ready,
+   Retro, Review, the Roadmap, Health) moves on to the next sprint. A milestone closed in GitLab
+   directly does the same. See what slipped on the roadmap,
    and copy the written summary for stakeholders who weren't there (or export it into the
    milestone's description). What's next follows.
 
