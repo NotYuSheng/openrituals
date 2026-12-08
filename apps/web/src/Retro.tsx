@@ -35,7 +35,7 @@ import {
   TeamSettingsSchema,
   withoutEmptyParts,
 } from "@openrituals/shared";
-import { Check, Plus, Sparkles, Users } from "lucide-react";
+import { Check, CornerDownRight, Pencil, Plus, Sparkles, Users, X } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -1302,6 +1302,9 @@ function Columns({
   const grouping =
     s.retro.phase === "vote" || (s.retro.steps === "free" && s.retro.phase === "actions");
   const decideNow = deciding && (s.retro.phase === "vote" || s.retro.phase === "actions");
+  // Last retro's actions brought forward (#458), and any dropped here: on the board, by the
+  // column of the card each came from.
+  const carried = s.lastActions.filter((a) => a.review === "forward" || a.review === "dropped");
   // Once decided, agreed cards first (not while deciding, so cards don't jump about).
   const RANK = { agree: 0, undefined: 1, null: 1, disagree: 2 } as Record<string, number>;
   const order = (list: ReturnType<typeof grouped>) =>
@@ -1320,7 +1323,7 @@ function Columns({
       {deciding && s.retro.phase === "vote" && (
         <p className="text-sm text-muted-foreground">
           {s.lead
-            ? "Present each card; press Agree or Disagree for what the team decides (press again to clear)."
+            ? "Present each card, and each action brought forward; press Commit or Drop for what the team decides (press again to clear)."
             : "The facilitator records what the team decides on each card."}{" "}
           {s.cards.filter((c) => !c.groupedUnder && c.decision).length} of{" "}
           {s.cards.filter((c) => !c.groupedUnder).length} decided.
@@ -1376,55 +1379,69 @@ function Columns({
                       ))}
                     </ul>
                   )}
-                  <span className="mt-1.5 flex flex-wrap items-center gap-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
-                    {votes !== null && !deciding && (
-                      <strong>
-                        {votes} vote{votes === 1 ? "" : "s"}
-                      </strong>
-                    )}
-                    {deciding && (
-                      <Decision
-                        card={head}
-                        lead={s.lead && decideNow}
-                        busy={busy}
-                        onDecide={(decision) => act("PATCH", `/cards/${head.id}`, { decision })}
-                      />
-                    )}
-                    {voting && (
-                      <>
-                        <button
-                          type="button"
-                          aria-label={`Remove a vote from: ${cardPlain(head.text)}`}
-                          disabled={busy || head.myVotes === 0}
-                          onClick={() =>
-                            act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes - 1 })
-                          }
-                        >
-                          −
-                        </button>
-                        <span aria-label="Your votes">{head.myVotes}</span>
-                        <button
-                          type="button"
-                          aria-label={`Vote for: ${cardPlain(head.text)}`}
-                          disabled={busy || s.votesLeft === 0}
-                          onClick={() =>
-                            act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes + 1 })
-                          }
-                        >
-                          +
-                        </button>
-                      </>
-                    )}
-                    {s.lead && grouping && (
-                      <GroupWith
-                        card={head}
-                        options={s.cards.filter((c) => !c.groupedUnder && c.id !== head.id)}
-                        act={act}
-                      />
-                    )}
-                  </span>
+                  {/* The card's footer (#458): grouping on the left, the decision (or votes)
+                      on the right, one line where it fits. */}
+                  {(votes !== null || deciding || voting || (s.lead && grouping)) && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm">
+                      <span className="flex min-w-0 flex-[1_1_140px] items-center">
+                        {s.lead && grouping && (
+                          <GroupWith
+                            card={head}
+                            options={s.cards.filter((c) => !c.groupedUnder && c.id !== head.id)}
+                            act={act}
+                          />
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1.5 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm">
+                        {votes !== null && !deciding && (
+                          <strong>
+                            {votes} vote{votes === 1 ? "" : "s"}
+                          </strong>
+                        )}
+                        {deciding && (
+                          <Decision
+                            what={cardPlain(head.text)}
+                            decision={head.decision ?? null}
+                            lead={s.lead && decideNow}
+                            busy={busy}
+                            onDecide={(decision) => act("PATCH", `/cards/${head.id}`, { decision })}
+                          />
+                        )}
+                        {voting && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Remove a vote from: ${cardPlain(head.text)}`}
+                              disabled={busy || head.myVotes === 0}
+                              onClick={() =>
+                                act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes - 1 })
+                              }
+                            >
+                              −
+                            </button>
+                            <span aria-label="Your votes">{head.myVotes}</span>
+                            <button
+                              type="button"
+                              aria-label={`Vote for: ${cardPlain(head.text)}`}
+                              disabled={busy || s.votesLeft === 0}
+                              onClick={() =>
+                                act("PUT", `/cards/${head.id}/votes`, { votes: head.myVotes + 1 })
+                              }
+                            >
+                              +
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  )}
                 </li>
               ))}
+              {/* Brought forward from the last retro (#458): decided here, like a card. */}
+              {decideNow &&
+                carried
+                  .filter((a) => (a.from?.column ?? "change") === col)
+                  .map((a) => <BroughtForward key={a.id} a={a} s={s} act={act} busy={busy} />)}
             </ul>
           </section>
         ))}
@@ -1671,15 +1688,6 @@ function Actions({
     decideNow &&
     a.status === "proposed" &&
     s.cards.some((c) => c.id === a.cardId && c.decision === "agree" && !c.groupedUnder);
-  const [adding, setAdding] = useState(false);
-  // Focus follows the form opening and closing, so nobody loses their place.
-  const addRef = useRef<HTMLButtonElement>(null);
-  const wasAdding = useRef(false);
-  useEffect(() => {
-    if (adding) document.getElementById(`${id}-new`)?.focus();
-    else if (wasAdding.current) addRef.current?.focus();
-    wasAdding.current = adding;
-  }, [adding, id]);
   return (
     <section
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
@@ -1714,83 +1722,92 @@ function Actions({
           {issues ? "; committing also files it as a GitLab issue, labelled retro." : "."}
         </p>
       )}
-      {s.actions.length === 0 && <p className="text-sm text-muted-foreground">No actions yet.</p>}
-      <ul className="grid gap-3">
-        {s.actions.map((a) => (
-          <li key={a.id} className="rounded-xl border border-border bg-card px-4 py-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <strong>{a.text}</strong>
-              {a.carriedFrom && (
-                <span className="rounded bg-muted px-1.5 text-xs text-ink-2">
-                  Brought forward from the last retro
-                </span>
-              )}
-              {s.lead && a.status === "proposed" && !decideNow ? (
-                <ActionFields
-                  people={s.people}
-                  owner={a.owner}
-                  dueDate={a.dueDate}
-                  label={a.text}
-                  saved
-                  onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
-                />
-              ) : (
-                // Whose, as on last retro's action cards (#382).
-                <span className="flex flex-wrap items-center gap-x-2 text-sm">
-                  <Person
-                    name={a.owner ? (nameOf(s.people, a.owner) ?? a.owner) : null}
-                    avatarUrl={s.people.find((p) => p.username === a.owner)?.avatarUrl ?? null}
-                    // As the owner picker says it, not yet agreed as the team's; at Decide no
-                    // owner is picked (#411), so it's the team's.
-                    nobody={a.status === "approved" || decideNow ? "The team" : "No owner"}
+      {/* At Decide (#458) each action is on the board, on its card or brought forward there:
+          this says what committing keeps, and lists only actions with no place on the board. */}
+      {decideNow && <p className="text-sm">{commitSays(s)}</p>}
+      {!decideNow && s.actions.length === 0 && (
+        <p className="text-sm text-muted-foreground">No actions yet.</p>
+      )}
+      <ul className="grid gap-3 empty:hidden">
+        {(decideNow ? s.actions.filter((a) => !onCard(a) && !a.carriedFrom) : s.actions).map(
+          (a) => (
+            <li key={a.id} className="rounded-xl border border-border bg-card px-4 py-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <strong>{a.text}</strong>
+                {a.carriedFrom && (
+                  <span className="rounded bg-muted px-1.5 text-xs text-ink-2">
+                    Brought forward from the last retro
+                  </span>
+                )}
+                {s.lead && a.status === "proposed" && !decideNow ? (
+                  <ActionFields
+                    people={s.people}
+                    owner={a.owner}
+                    dueDate={a.dueDate}
+                    label={a.text}
+                    saved
+                    onChange={(change) => act("PATCH", `/actions/${a.id}`, change)}
                   />
-                  {a.dueDate && <span className="text-muted-foreground">{dueText(a.dueDate)}</span>}
-                </span>
-              )}
-              {a.issue ? (
-                <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
-                  {a.issue.ref}
-                </a>
-              ) : onCard(a) ? (
-                <span className="text-sm text-muted-foreground">on its card</span>
-              ) : (
-                <span className="text-sm text-muted-foreground">
-                  {a.status === "approved" ? "committed" : "proposed"}
-                </span>
-              )}
-              {s.lead && a.status === "proposed" && !onCard(a) && (deciding || !issues) && (
-                <button
-                  type="button"
-                  className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
-                  onClick={() => dropAction(a)}
-                >
-                  Drop<span className="sr-only">: {a.text}</span>
-                </button>
-              )}
-              {s.lead && a.status === "proposed" && !deciding && issues && (
-                <span className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="min-h-11 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground"
-                    disabled={busy || !s.canWrite}
-                    onClick={() =>
-                      act("POST", `/actions/${a.id}/approve`, { project: project.trim() })
-                    }
-                  >
-                    Approve: create the issue
-                  </button>
+                ) : (
+                  // Whose, as on last retro's action cards (#382).
+                  <span className="flex flex-wrap items-center gap-x-2 text-sm">
+                    <Person
+                      name={a.owner ? (nameOf(s.people, a.owner) ?? a.owner) : null}
+                      avatarUrl={s.people.find((p) => p.username === a.owner)?.avatarUrl ?? null}
+                      // As the owner picker says it, not yet agreed as the team's; at Decide no
+                      // owner is picked (#411), so it's the team's.
+                      nobody={a.status === "approved" || decideNow ? "The team" : "No owner"}
+                    />
+                    {a.dueDate && (
+                      <span className="text-muted-foreground">{dueText(a.dueDate)}</span>
+                    )}
+                  </span>
+                )}
+                {a.issue ? (
+                  <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
+                    {a.issue.ref}
+                  </a>
+                ) : onCard(a) ? (
+                  <span className="text-sm text-muted-foreground">on its card</span>
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    {a.status === "approved" ? "committed" : "proposed"}
+                  </span>
+                )}
+                {s.lead && a.status === "proposed" && !onCard(a) && (deciding || !issues) && (
                   <button
                     type="button"
                     className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
                     onClick={() => dropAction(a)}
                   >
-                    Drop
+                    Drop<span className="sr-only">: {a.text}</span>
                   </button>
-                </span>
-              )}
-            </div>
-          </li>
-        ))}
+                )}
+                {s.lead && a.status === "proposed" && !deciding && issues && (
+                  <span className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="min-h-11 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground"
+                      disabled={busy || !s.canWrite}
+                      onClick={() =>
+                        act("POST", `/actions/${a.id}/approve`, { project: project.trim() })
+                      }
+                    >
+                      Approve: create the issue
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
+                      onClick={() => dropAction(a)}
+                    >
+                      Drop
+                    </button>
+                  </span>
+                )}
+              </div>
+            </li>
+          ),
+        )}
       </ul>
       {s.lead && proposed.length > 0 && issues && (
         <div className="flex flex-col gap-1" style={{ maxWidth: 360 }}>
@@ -1839,18 +1856,8 @@ function Actions({
           </span>
         </div>
       )}
-      {proposing && deciding && !adding && (
-        <button
-          ref={addRef}
-          type="button"
-          className="min-h-11 self-start rounded-md border border-input bg-card px-3 text-sm"
-          onClick={() => setAdding(true)}
-        >
-          <Plus aria-hidden="true" className="mr-1 inline size-4" />
-          Add an action not from a card
-        </button>
-      )}
-      {proposing && (!deciding || adding) && (
+      {/* Deciding together, every action comes from a card or the last retro (#458). */}
+      {proposing && !deciding && (
         <form
           className="flex flex-wrap items-end gap-1.5 [&_label]:basis-full [&_label]:font-semibold [&_input]:min-h-11 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_input:not([type=date])]:flex-[1_1_240px] [&_select]:min-h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-2 [&_select]:text-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm"
           onSubmit={async (e) => {
@@ -1860,42 +1867,55 @@ function Actions({
               setText("");
               setOwner(null);
               setDueDate(null);
-              setAdding(false);
             }
           }}
         >
-          <label htmlFor={`${id}-new`}>
-            {deciding ? "An action not from a card" : "Propose an action"}
-          </label>
+          <label htmlFor={`${id}-new`}>Propose an action</label>
           <input
             id={`${id}-new`}
             maxLength={250}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          {!deciding && (
-            <ActionFields
-              people={s.people}
-              owner={owner}
-              dueDate={dueDate}
-              label="the new action"
-              onChange={(change) => {
-                if (change.owner !== undefined) setOwner(change.owner);
-                if (change.dueDate !== undefined) setDueDate(change.dueDate);
-                return Promise.resolve(true);
-              }}
-            />
-          )}
-          <button type="submit">{deciding ? "Add" : "Propose"}</button>
-          {deciding && (
-            <button type="button" onClick={() => setAdding(false)}>
-              Cancel
-            </button>
-          )}
+          <ActionFields
+            people={s.people}
+            owner={owner}
+            dueDate={dueDate}
+            label="the new action"
+            onChange={(change) => {
+              if (change.owner !== undefined) setOwner(change.owner);
+              if (change.dueDate !== undefined) setDueDate(change.dueDate);
+              return Promise.resolve(true);
+            }}
+          />
+          <button type="submit">Propose</button>
         </form>
       )}
     </section>
   );
+}
+
+/**
+ * What committing keeps, at Decide (#458): the committed cards' actions and those brought
+ * forward, each counted, e.g. "Committing keeps 3 actions: 2 from cards, 1 brought forward."
+ */
+export function commitSays(s: Pick<RetroState, "actions" | "cards">): string {
+  const proposed = s.actions.filter((a) => a.status === "proposed");
+  if (!proposed.length) {
+    return "Nothing committed yet: press Commit on the cards and brought-forward actions the team backs.";
+  }
+  const carried = proposed.filter((a) => a.carriedFrom).length;
+  const fromCards = proposed.filter((a) =>
+    s.cards.some((c) => c.id === a.cardId && c.decision === "agree" && !c.groupedUnder),
+  ).length;
+  const other = proposed.length - carried - fromCards;
+  const parts = [
+    fromCards && `${fromCards} from ${fromCards === 1 ? "a card" : "cards"}`,
+    carried && `${carried} brought forward`,
+    other && `${other} other`,
+  ].filter(Boolean);
+  const n = proposed.length === 1 ? "1 action" : `${proposed.length} actions`;
+  return `Committing keeps ${n}: ${parts.join(", ")}.`;
 }
 
 const nameOf = (people: RetroState["people"], username: string | null) =>
@@ -2119,19 +2139,22 @@ function RefinableCard({
   }, [canEdit]);
   if (!editing || !canEdit) {
     return (
-      <div className="flex flex-col gap-1">
-        <CardFace card={card} small={small} />
+      // Editing is an icon at the card's corner (#458), not a row of its own.
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <CardFace card={card} small={small} />
+        </div>
         {canEdit && (
-          <button
-            type="button"
-            className="min-h-11 self-start rounded-md border border-input bg-card px-3 text-sm"
-            onClick={() => {
-              setText(card.text);
-              setEditing(true);
-            }}
-          >
-            Edit<span className="sr-only">: {cardPlain(card.text).slice(0, 60)}</span>
-          </button>
+          <span className="-mt-1.5 -mr-1.5 shrink-0 [&_button]:!border-0 [&_button]:!bg-transparent">
+            <IconAction
+              icon={Pencil}
+              label={`Edit: ${cardPlain(card.text).slice(0, 60)}`}
+              onClick={() => {
+                setText(card.text);
+                setEditing(true);
+              }}
+            />
+          </span>
         )}
       </div>
     );
@@ -2165,6 +2188,67 @@ function RefinableCard({
         </button>
       </span>
     </form>
+  );
+}
+
+/**
+ * An action brought forward from the last retro (#458), on the board at Decide: the card it came
+ * from, the action, whose it is, and Commit (it stays this retro's action) or Drop (marked
+ * dropped in the last retro's actions).
+ */
+function BroughtForward({
+  a,
+  s,
+  act,
+  busy,
+}: {
+  a: RetroAction;
+  s: RetroState;
+  act: Act;
+  busy: boolean;
+}) {
+  const owner = a.owner ? s.people.find((p) => p.username === a.owner) : undefined;
+  const decision = a.review === "forward" ? "agree" : a.review === "dropped" ? "disagree" : null;
+  return (
+    <li className="rounded-lg border border-dashed border-primary/60 bg-background p-2.5 text-sm">
+      <span className="mb-1 inline-flex items-center gap-1 rounded bg-accent px-1.5 text-[11px] font-semibold text-accent-foreground">
+        <CornerDownRight aria-hidden="true" className="size-3" />
+        Brought forward
+      </span>
+      <div className="text-[15px] leading-snug font-bold">{a.from?.title || a.text}</div>
+      {a.from?.title && (
+        <p className="text-ink-2">
+          <span className="font-semibold">Action:</span> {a.text}
+        </p>
+      )}
+      <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+        <Person
+          name={a.owner ? (owner?.name ?? a.owner) : null}
+          avatarUrl={owner?.avatarUrl ?? null}
+          size={20}
+        />
+        {a.dueDate && <span className="text-ink-2">{dueText(a.dueDate)}</span>}
+        {a.issue && (
+          <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
+            {a.issue.ref}
+          </a>
+        )}
+      </span>
+      <div className="mt-2.5 flex items-center justify-end border-t border-border pt-2.5">
+        <Decision
+          what={a.text}
+          decision={decision}
+          lead={s.lead}
+          busy={busy}
+          onDecide={(d) =>
+            act("PUT", `/last-actions/${a.id}`, {
+              // Cleared, it stays brought forward: it was, until the team says otherwise.
+              review: d === "disagree" ? "dropped" : "forward",
+            })
+          }
+        />
+      </div>
+    </li>
   );
 }
 
@@ -2291,61 +2375,82 @@ function CardWriter({
   );
 }
 
+/** What the team decided, in words (#458): whether it acts on the card, not an opinion of it. */
+const DECIDED = {
+  agree: { button: "Commit", said: "Committed", aria: "Commit to" },
+  disagree: { button: "Drop", said: "Dropped", aria: "Drop" },
+} as const;
+
 /**
- * The team's decision on a card (#345): a lead presses Agree or Disagree for what the team said
- * (again to clear); everyone else sees it. Told apart by word and mark, not colour alone.
+ * The team's decision on a card (#345), or on an action brought forward (#458): a lead presses
+ * Commit or Drop, one control of two halves (again to clear); everyone else sees it. Told apart
+ * by word and mark, not colour alone.
  */
 function Decision({
-  card,
+  what,
+  decision,
   lead,
   busy,
   onDecide,
 }: {
-  card: RetroCard;
+  /** What's decided, for screen readers. */
+  what: string;
+  decision: "agree" | "disagree" | null;
   lead: boolean;
   busy: boolean;
   onDecide: (decision: "agree" | "disagree" | null) => void;
 }) {
-  const what = cardPlain(card.text);
   if (!lead) {
-    if (!card.decision) {
+    if (!decision) {
       return <span className="text-xs text-muted-foreground">Not decided yet</span>;
     }
     return (
       <strong
         className={cn(
-          "rounded px-1.5 text-xs",
-          card.decision === "agree" ? "bg-ok-soft text-ok-ink" : "bg-muted text-ink-2",
+          "inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs",
+          decision === "agree" ? "bg-ok-soft text-ok-ink" : "bg-muted text-ink-2",
         )}
       >
-        {card.decision === "agree" ? "✓ Agreed" : "✗ Disagreed"}
+        {decision === "agree" ? <Check aria-hidden="true" className="size-3.5" /> : "✗"}
+        {DECIDED[decision].said}
       </strong>
     );
   }
   return (
-    <>
+    <div
+      role="group"
+      aria-label={`Decide: ${what}`}
+      className="inline-flex overflow-hidden rounded-md border border-input bg-card"
+    >
       {(["agree", "disagree"] as const).map((d) => {
-        const on = card.decision === d;
+        const on = decision === d;
         return (
           <button
             key={d}
             type="button"
             aria-pressed={on}
             disabled={busy}
-            aria-label={`${d === "agree" ? "The team agrees" : "The team disagrees"}: ${what}`}
+            aria-label={`${DECIDED[d].aria}: ${what}`}
             className={cn(
-              on &&
-                (d === "agree"
-                  ? "!border-ok-ink !bg-ok-soft !text-ok-ink"
-                  : "!border-foreground !bg-muted"),
+              "inline-flex min-h-11 min-w-11 items-center gap-1.5 px-3 text-sm font-semibold first:border-r first:border-input",
+              on
+                ? d === "agree"
+                  ? "bg-ok-soft text-ok-ink"
+                  : "bg-foreground text-background"
+                : "text-foreground hover:bg-muted",
             )}
             onClick={() => onDecide(on ? null : d)}
           >
-            {d === "agree" ? "✓ Agree" : "✗ Disagree"}
+            {d === "agree" ? (
+              <Check aria-hidden="true" className="size-4" />
+            ) : (
+              <X aria-hidden="true" className="size-4" />
+            )}
+            {DECIDED[d].button}
           </button>
         );
       })}
-    </>
+    </div>
   );
 }
 

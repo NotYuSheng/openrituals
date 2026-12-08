@@ -290,6 +290,8 @@ const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 /** An earlier sprint that ended longer ago than this doesn't hold a later retro up (#465 review). */
 const STALE_RETRO_DAYS = 14;
 const freeOpen = (r: RetroRow) => r.steps === "free" && r.phase !== "done";
+/** At Decide, deciding each card together (#398): last retro's actions are decided there too. */
+const decidingNow = (r: RetroRow) => r.voting === "decide" && r.phase === "vote";
 
 /** Others' cards still hidden (#394): while writing, until shown (a lead reveals them). */
 const hiding = (r: RetroRow) =>
@@ -472,8 +474,9 @@ export function registerRetroRoutes(
     // Read only in the phase that shows them, and kept a minute: every change makes every
     // viewer read the state again, and these cost GitLab calls.
     // The issues' states are kept a minute; what a lead said of each (#368) is read fresh.
+    // Also at Decide (#458): what was brought forward is committed or dropped on the board.
     const lastActions =
-      previous && (r.phase === "last_actions" || freeOpen(r))
+      previous && (r.phase === "last_actions" || freeOpen(r) || decidingNow(r))
         ? await (async () => {
             // One read of them each time; their issues' states and the (finished) retro's cards
             // are kept the minute.
@@ -1305,7 +1308,8 @@ export function registerRetroRoutes(
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
-        inPhase(r, "last_actions", "Reviewing last retro's actions");
+        // At Decide too (#458): a brought-forward action is committed or dropped on the board.
+        if (!decidingNow(r)) inPhase(r, "last_actions", "Reviewing last retro's actions");
         const previous = await stored(d.retros.previous(team.group.id, r));
         const last = previous
           ? (await stored(d.retros.actions(previous.id))).find(

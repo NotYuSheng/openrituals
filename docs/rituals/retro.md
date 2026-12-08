@@ -74,20 +74,25 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
 
    Or, for a team in one room (Settings → Retros & sessions → **Decide together**, #345), the
    step is **Decide**: someone presents each card, the team talks it through, and the facilitator
-   presses **Agree** or **Disagree** for what the team decided. Everyone sees it at once, and the
-   agreed cards come first when agreeing actions.
+   presses **Commit** or **Drop** for what the team decided (#458): whether the team acts on the
+   card, not whether it agrees with it. Everyone sees it at once, and committed cards come first.
+   The actions brought forward at **Last retro's actions** are on the board too, as cards in the
+   column of the card each came from (Change when it came from none), marked **Brought forward**:
+   the team commits to each again or drops it. Each card's footer holds grouping and the
+   decision; **Edit** is the pencil at its corner.
 
 4. **Actions** (dot votes only). Turn the top cards into actions, each with an owner and a due
    date.
 
    A team that decides together does this at **Decide** instead (#398): a lead (or the card's
-   author) refines a card's words with **Edit**, and pressing **Agree** makes the card's
+   author) refines a card's words with **Edit**, and pressing **Commit** makes the card's
    "Now what" its action (#409). Whoever wrote the card owns it (#411); an anonymous card's
-   action is the team's. There is nothing to fill in. Disagreeing or clearing the decision
+   action is the team's. There is nothing to fill in. Dropping or clearing the decision
    takes the action back, unless its words were changed: then it stays in the **Commit** box
-   for the team to drop. The Commit box lists every action and holds the commit button: actions
-   brought forward from the last retro keep their owner, and **Add an action not from a card**
-   adds one that no card says.
+   for the team to drop. Every action comes from a card or from the last retro, so there's no
+   adding one that no card says. The Commit box under the board says what committing keeps
+   ("Committing keeps 3 actions: 2 from cards, 1 brought forward") and holds the commit button.
+   Brought-forward actions keep their owner.
 5. **Done.** A lead presses **Commit to these actions and finish**: the actions are kept, with
    their owners, and the retro says it's complete, with a link to the sprint
    session. They come back at the start of the next retro, to say how each went. A team can

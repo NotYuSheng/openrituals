@@ -662,8 +662,8 @@ function byVoting(phase: RetroPhase, voting: RetroVoting) {
       what: "Go through the cards together, face to face, and decide each one.",
       why: "So the team agrees, out loud, which changes it backs before anyone commits to them.",
       everyone:
-        "Someone presents each card; say whether you agree with it and why, and help sharpen its words. Disagreeing is useful: say what you'd do instead. Take on the actions you can.",
-      lead: "Present each card, refine its words with the team (Edit), group the ones that say the same thing, and press Agree or Disagree; each agreed card's Now what becomes its action, its writer's; then Commit to these actions.",
+        "Someone presents each card, and the actions brought forward from the last retro; say whether the team should act on it and why, and help sharpen its words. Dropping one is useful too: say what you'd do instead. Take on the actions you can.",
+      lead: "Present each card, refine its words with the team (Edit), group the ones that say the same thing, and press Commit or Drop; each committed card's Now what becomes its action, its writer's; brought-forward actions are committed or dropped the same way; then commit and finish.",
       minutes: PHASE_GUIDE.vote.minutes === null ? null : 15,
     };
   }

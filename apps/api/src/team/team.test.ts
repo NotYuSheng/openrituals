@@ -7216,6 +7216,67 @@ describe("retro API", () => {
     expect((await review("jordan", pair.id, null)).status).toBe(400);
   });
 
+  it("commits or drops last retro's actions on the board at Decide (#458)", async () => {
+    const { as, milestones, clock } = await setup();
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroSteps: "lead" },
+    });
+    // Last sprint's retro, with one action agreed.
+    const { retro } = await open(as);
+    await phase(as, retro.id, "actions");
+    await as("sam").send("POST", `/api/v1/retros/${retro.id}/actions?${G}`, {
+      text: "Pair on reviews",
+    });
+    const first = (await get(as, "jordan", retro.id)).actions[0]?.id;
+    await as("jordan").send("POST", `/api/v1/retros/${retro.id}/actions/${first}/approve?${G}`, {
+      project: "my-team/core",
+    });
+    await phase(as, retro.id, "done");
+    // The team decides together from now on.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroVoting: "decide" },
+    });
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    const view = async () =>
+      (await (await as("sam").get(`/api/v1/retros/${next.retro.id}?${G}`)).json()) as {
+        lastActions: { id: string; review: string | null }[];
+        actions: { carriedFrom: string | null }[];
+      };
+    const last = (await view()).lastActions[0]?.id ?? "";
+    const review = (value: string | null) =>
+      as("jordan").send("PUT", `/api/v1/retros/${next.retro.id}/last-actions/${last}?${G}`, {
+        review: value,
+      });
+    expect((await review("forward")).status).toBe(200);
+    // At Write it can't be changed; at Decide it's on the board again, to commit or drop.
+    await phase(as, next.retro.id, "write");
+    expect((await view()).lastActions).toEqual([]);
+    expect((await review("dropped")).status).toBe(400);
+    await phase(as, next.retro.id, "vote");
+    expect((await view()).lastActions.map((a) => a.review)).toEqual(["forward"]);
+    expect((await review("dropped")).status).toBe(200);
+    expect((await view()).lastActions.map((a) => a.review)).toEqual(["dropped"]);
+    // Committed again: brought forward once more.
+    expect((await review("forward")).status).toBe(200);
+    expect((await view()).actions.map((a) => a.carriedFrom)).toEqual([last]);
+    // Only leads decide.
+    expect(
+      (
+        await as("sam").send("PUT", `/api/v1/retros/${next.retro.id}/last-actions/${last}?${G}`, {
+          review: "dropped",
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("writes first and goes through last retro's actions after, when the team says (#374)", async () => {
     const { as, milestones, clock } = await setup();
     // The lead moves everyone from step to step (#413).
