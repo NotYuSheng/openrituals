@@ -1275,5 +1275,5 @@ export function noTicketParts(s: Parameters<typeof partsWithoutTicket>[0]): Stan
 export function missingTicketsMessage(parts: readonly StandupPart[]): string {
   const name = (p: StandupPart) => (p === "done" ? "what got done" : "what's next");
   const which = parts.map(name).join(" and ");
-  return `Pick the ticket for ${which}, or mark ${parts.length > 1 ? "each" : "it"} "Not on a ticket"`;
+  return `Pick the ticket for ${which}, or post ${parts.length > 1 ? "them" : "it"} as not on a ticket`;
 }
