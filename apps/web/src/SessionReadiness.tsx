@@ -27,13 +27,17 @@ export function TeamReadinessCard({
   group,
   milestone,
   refresh = 0,
+  level = "h3",
 }: {
   group: string;
   milestone: string;
   /** Changes when the viewer said they're ready (#434), to read it again at once. */
   refresh?: number;
+  /** Its heading's level: h4 under Get ready's own heading, beside the I'm ready card (#469). */
+  level?: "h3" | "h4";
 }) {
   const id = useId();
+  const H = level;
   const [r, setR] = useState<TeamReadiness | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Another team: nothing of the last one's; then kept fresh while the page is open.
@@ -75,9 +79,9 @@ export function TeamReadinessCard({
       aria-labelledby={`${id}-h`}
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
     >
-      <h3 id={`${id}-h`} className="text-[15px] font-bold">
+      <H id={`${id}-h`} className="text-[15px] font-bold">
         Who's ready
-      </h3>
+      </H>
       {error && <p className="text-warn-ink">{error}</p>}
       {!r && !error && <p className="text-muted-foreground">Checking…</p>}
       {r && !r.ritual && <p className="text-muted-foreground">No retro or session is planned.</p>}

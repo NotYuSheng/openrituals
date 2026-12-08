@@ -68,11 +68,6 @@ export function GetReadyPage({ group }: { group: string }) {
       {prep && !prep.ritual && (
         <p className="text-muted-foreground">No retro or sprint session is coming up yet.</p>
       )}
-      {prep?.ritual && prep.items.length === 0 && (
-        <p className="text-muted-foreground">
-          Your team has no checklist (Settings → Retros & sessions).
-        </p>
-      )}
       {prep?.ritual && (
         // First (#454): it was under the checklist, and people never got to it.
         <ReadyBar
@@ -92,6 +87,21 @@ export function GetReadyPage({ group }: { group: string }) {
           }
         />
       )}
+      {prep?.ritual && (
+        // Who else is (#434), right under saying you are (#468), before the checklist.
+        <TeamReadinessCard
+          group={group}
+          milestone={prep.ritual.milestone.id}
+          refresh={said}
+          level="h4"
+        />
+      )}
+      {/* Where the checklist would be (#469 review). */}
+      {prep?.ritual && prep.items.length === 0 && (
+        <p className="text-muted-foreground">
+          Your team has no checklist (Settings → Retros & sessions).
+        </p>
+      )}
       {prep?.ritual && prep.items.length > 0 && (
         <>
           {!prep.shown && prep.from && (
@@ -102,10 +112,6 @@ export function GetReadyPage({ group }: { group: string }) {
           )}
           <PrepCard prep={prep} group={group} today={today} tickPrep={tickPrep} />
         </>
-      )}
-      {prep?.ritual && (
-        // Who else is (#434), as the Sprint session page shows it.
-        <TeamReadinessCard group={group} milestone={prep.ritual.milestone.id} refresh={said} />
       )}
     </section>
   );

@@ -18,7 +18,8 @@ together, with the prep done beforehand, keeps the whole thing to about an hour 
 The **Sprint session** page is the run sheet (#406). Before the session it shows who on the team
 is ready: whether each person has said so, and when (#434), their Get ready items ticked, and their
 retro cards. Done with your items? Press **I'm ready** on
-Get ready, which shows the same card; **Not ready after all** takes it back. During the session,
+Get ready (it comes first, before the checklist, with who's ready right under it, #468); **Not ready
+after all** takes it back. During the session,
 the page runs the agenda (timers and steps) and links to each part's own page, where that part's
 work is done: Review (with refinement as its second step), Retro, Planning.
 
