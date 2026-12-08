@@ -265,7 +265,6 @@ export const TeamReadinessSchema = z
           description:
             "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)",
         }),
-        standup: z.boolean().meta({ description: "Posted today's standup" }),
         readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
           description: "When they said they're ready (#434); null when they haven't",
         }),

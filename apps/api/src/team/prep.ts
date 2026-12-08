@@ -42,7 +42,7 @@ const teamRoute = createRoute({
   path: "/api/v1/prep/team",
   tags: ["rituals"],
   summary:
-    "Who's ready for the next retro or sprint session (#406): each person's Get ready items ticked, retro cards written and today's standup, from stored data alone",
+    "Who's ready for the next retro or sprint session (#406): whether each person said they're ready and when (#434), their Get ready items ticked and retro cards written, from stored data alone",
   request: { query: z.object({ group: groupParam, today, timeZone }) },
   responses: { 200: json(TeamReadinessSchema, "The team's readiness"), ...errors },
 });
@@ -189,10 +189,8 @@ export function registerPrepRoutes(
       if (!mine.ritual) return c.json({ ritual: null, people: [] }, 200);
       const ritual = mine.ritual;
       const { prep } = await settingsOf(availability, team);
-      const [standups, retros] = await Promise.all([
-        stored(availability.store.standups(team.group.id, day, day)),
-        deps.retros ? stored(deps.retros.list(team.group.id)) : Promise.resolve([]),
-      ]);
+      // Today's standup isn't getting ready (#444): not read here.
+      const retros = deps.retros ? await stored(deps.retros.list(team.group.id)) : [];
       const retro = retros.find((r) => r.milestoneId === ritual.milestone.id);
       // Not when the retro hides authors: who wrote how many would unmask them.
       const cards =
@@ -217,7 +215,6 @@ export function registerPrepRoutes(
             items: items.length,
             ticked: items.filter((i) => ticks.has(i.id)).length,
             cards: cards ? cards.filter((x) => x.authorId === m.gitlabUserId).length : null,
-            standup: standups.some((s) => s.gitlabUserId === m.gitlabUserId && !s.notWorking),
             readyAt: ready.get(m.gitlabUserId) ?? null,
           };
         }),

@@ -7075,10 +7075,6 @@
                   ],
                   "description": "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)"
                 },
-                "standup": {
-                  "type": "boolean",
-                  "description": "Posted today's standup"
-                },
                 "readyAt": {
                   "type": [
                     "string",
@@ -7095,8 +7091,7 @@
                 "avatarUrl",
                 "items",
                 "ticked",
-                "cards",
-                "standup"
+                "cards"
               ]
             }
           }
@@ -18892,7 +18887,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Who's ready for the next retro or sprint session (#406): each person's Get ready items ticked, retro cards written and today's standup, from stored data alone",
+        "summary": "Who's ready for the next retro or sprint session (#406): whether each person said they're ready and when (#434), their Get ready items ticked and retro cards written, from stored data alone",
         "parameters": [
           {
             "schema": {
