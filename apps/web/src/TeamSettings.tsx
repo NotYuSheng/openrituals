@@ -348,6 +348,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     reactions: s.reactions.join(" "),
     readReceipts: s.readReceipts,
     ticketComments: s.ticketComments,
+    backfillDays: String(s.backfillDays),
   });
   return (
     <SectionForm
@@ -366,6 +367,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               amberPrompt: draft.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
               redPrompt: draft.redPrompt.trim() || DEFAULT_RED_PROMPT,
               reactions: parseReactionSet(draft.reactions),
+              backfillDays: wholeIn(draft.backfillDays, 0, 90, s.backfillDays),
             },
           }),
         );
@@ -423,6 +425,24 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
             )}
           </Field>
         </div>
+        <Field
+          label="Days back people can post or change their update"
+          hint="For a day someone forgot, or to fix an earlier update. 0: today only."
+        >
+          {(id, hint) => (
+            <Input
+              id={id}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={90}
+              className="max-w-28"
+              aria-describedby={hint}
+              value={draft.backfillDays}
+              onChange={(e) => set({ backfillDays: e.target.value })}
+            />
+          )}
+        </Field>
         {draft.postBy && (
           <>
             <Check

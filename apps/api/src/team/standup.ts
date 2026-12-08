@@ -144,7 +144,10 @@ const postRoute = createRoute({
   request: {
     query: z.object({
       group: groupParam,
-      date: z.iso.date().meta({ description: "The day it's for: today in your time zone" }),
+      date: z.iso.date().meta({
+        description:
+          "The day it's for: today in your time zone; a past day within the team's `backfillDays` (#452); or one of your standup days in the next two weeks, written ahead",
+      }),
       tz: z.string().min(1).max(64).optional().meta({
         description: "Your IANA time zone, e.g. Europe/London, so `date` is checked as your today",
         example: "Europe/London",
@@ -157,7 +160,15 @@ const postRoute = createRoute({
 
 const groupQuery = z.object({ group: groupParam });
 
-const draftQuery = z.object({ group: groupParam, date: z.iso.date() });
+const draftQuery = z.object({
+  group: groupParam,
+  date: z.iso.date(),
+  tz: z.string().min(1).max(64).optional().meta({
+    description:
+      "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+    example: "Europe/London",
+  }),
+});
 
 const getDraftRoute = createRoute({
   method: "get",
@@ -734,6 +745,14 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     milestone: string | null,
   ) {
     const { standup } = await settingsOf(availability, team);
+    // Yours around the day: whether a newer update sets the sprint's report, and what the
+    // day's update said before this replaces it (#452).
+    const mine = (
+      await stored(
+        availability.store.standups(team.group.id, addDays(date, -400), addDays(date, 400)),
+      )
+    ).filter((e) => e.gitlabUserId === me.gitlabUserId);
+    const before = mine.find((e) => e.date === date);
     const saved = await stored(
       availability.store.saveStandup(team.group.id, {
         gitlabUserId: me.gitlabUserId,
@@ -753,8 +772,42 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     );
     await notifyMentions(availability, team, me, saved);
     // The standup's answer is what Health shows as reported for the sprint.
-    // Blockers become its note; with none, a note written in Health stays.
-    if (saved.milestone && saved.rag) {
+    // Blockers become its note; with none, a note written in Health stays. A day posted late
+    // or changed (#452) doesn't replace what a newer update in the sprint said.
+    const newer = mine.some(
+      (e) => e.date > date && e.milestone === saved.milestone && !e.notWorking && e.rag !== null,
+    );
+    // Moved off a sprint (another sprint, no answer, not working): that sprint's report goes
+    // back to what it was before this update, as deleting it would (#452).
+    if (
+      before?.milestone &&
+      before.rag &&
+      !before.notWorking &&
+      (before.milestone !== saved.milestone || !saved.rag || saved.notWorking)
+    ) {
+      const change = await reportAfter(
+        availability,
+        team.group.id,
+        me.gitlabUserId,
+        before,
+        mine.filter((e) => e.date !== date),
+      );
+      if (change?.to) {
+        await stored(
+          availability.store.setReport(
+            team.group.id,
+            change.milestoneId,
+            me.gitlabUserId,
+            change.to,
+          ),
+        );
+      } else if (change) {
+        await stored(
+          availability.store.dropReport(team.group.id, change.milestoneId, me.gitlabUserId),
+        );
+      }
+    }
+    if (saved.milestone && saved.rag && !newer) {
       const previous = (
         await stored(availability.store.reports(team.group.id, saved.milestone))
       ).get(me.gitlabUserId);
@@ -2025,23 +2078,27 @@ export function registerStandupRoutes(
     const session = c.get("session");
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
-    const { group, date } = c.req.valid("query");
+    const { group, date, tz } = c.req.valid("query");
     const body = c.req.valid("json");
-    // A day near now: yesterday (time zones) to two weeks ahead, as standups are written.
+    // A day near now: the team's days back (#452), as posting judges it, to two weeks ahead,
+    // as standups are written.
     const now = clock();
-    const from = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
     const to = new Date(now.getTime() + 15 * 86_400_000).toISOString().slice(0, 10);
-    if (date < from || date > to) {
+    if (date > to) {
       return c.json(
-        {
-          error: "invalid_request",
-          message: "A draft is for today or a day in the next two weeks",
-        },
+        { error: "invalid_request", message: "A draft is for a day in the next two weeks at most" },
         400,
       );
     }
     try {
       const { team, me } = await availability.directory.team(session, group);
+      const { standup } = await settingsOf(availability, team);
+      if (date < backfillFrom(tz ? todayIn(tz, now) : null, now, standup.backfillDays)) {
+        return c.json(
+          { error: "invalid_request", message: backfillRule(standup.backfillDays) },
+          400,
+        );
+      }
       const at = now.toISOString();
       await stored(
         availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, body, at),
@@ -2077,7 +2134,8 @@ export function registerStandupRoutes(
     const { group, date, tz } = c.req.valid("query");
     const input = c.req.valid("json");
     // Today: yours, when you say where you are; otherwise a date it is somewhere now. Or
-    // ahead, for any of your standup days in the next two weeks (#214, #253); never earlier.
+    // ahead, for any of your standup days in the next two weeks (#214, #253); or a day
+    // within the team's days back (#452), posted late or changed.
     const now = clock();
     const yours = tz ? todayIn(tz, now) : null;
     if (tz && !yours) {
@@ -2085,19 +2143,19 @@ export function registerStandupRoutes(
     }
     const isToday = yours ? date === yours : datesOnEarth(now).includes(date);
     const latest = yours ?? datesOnEarth(now).at(-1) ?? date;
-    if (!isToday && date <= latest) {
-      return c.json(
-        {
-          error: "invalid_request",
-          message:
-            "Standups can be posted for today, or written ahead for any of your standup days in the next two weeks",
-        },
-        400,
-      );
-    }
+    const past = !isToday && date <= latest;
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       const { standup, ...settings } = await settingsOf(availability, team);
+      if (past && date < backfillFrom(yours, now, standup.backfillDays)) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: backfillRule(standup.backfillDays),
+          },
+          400,
+        );
+      }
       // Done and Doing next are the update; blockers only when there are some (#157).
       if (
         standup.requireDoneNext &&
@@ -2124,7 +2182,18 @@ export function registerStandupRoutes(
           );
         }
       }
-      if (!isToday) {
+      // A day gone by isn't news (#452): like an import, it's never shared.
+      if (past && (input.share.chat || input.share.comment)) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message:
+              "An update for an earlier day isn't posted to chat or the tickets; post it without sharing",
+          },
+          400,
+        );
+      }
+      if (!isToday && !past) {
         if (input.notWorking) {
           return c.json(
             {
@@ -2234,6 +2303,22 @@ export function registerStandupRoutes(
       return c.json(f.body, f.status);
     }
   });
+}
+
+/**
+ * The earliest day a standup can be posted for (#452): the team's days back from your today,
+ * or, not knowing your time zone, from the earliest date on Earth now, so the window is never
+ * shorter than the setting.
+ */
+function backfillFrom(yours: string | null, now: Date, days: number): string {
+  return addDays(yours ?? datesOnEarth(now)[0] ?? utcToday(now), -days);
+}
+
+/** What a team's days back (#452) allow, said when a day is further back than that. */
+function backfillRule(days: number): string {
+  return days === 0
+    ? "This team posts standups for today only, or written ahead for your next standup days"
+    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for your next standup days`;
 }
 
 /** How far ahead someone can write their standup (#214, #253): their standup days in this many days. */

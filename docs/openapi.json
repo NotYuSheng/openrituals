@@ -2258,6 +2258,13 @@
             "default": "auto",
             "description": "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing"
           },
+          "backfillDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "default": 14,
+            "description": "How many days back people can post or change their own standup (#452); 0: today only"
+          },
           "reactions": {
             "type": "array",
             "items": {
@@ -2306,6 +2313,7 @@
           "mode": "async",
           "ticketComments": true,
           "readReceipts": "auto",
+          "backfillDays": 14,
           "reactions": [
             "👍",
             "🎉",
@@ -3900,6 +3908,12 @@
                   "❤️",
                   "😄"
                 ]
+              },
+              "backfillDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 90,
+                "description": "How many days back people can post or change their own standup (#452); 0: today only"
               },
               "readReceipts": {
                 "type": "string",
@@ -23823,10 +23837,10 @@
             "schema": {
               "type": "string",
               "format": "date",
-              "description": "The day it's for: today in your time zone"
+              "description": "The day it's for: today in your time zone; a past day within the team's `backfillDays` (#452); or one of your standup days in the next two weeks, written ahead"
             },
             "required": true,
-            "description": "The day it's for: today in your time zone",
+            "description": "The day it's for: today in your time zone; a past day within the team's `backfillDays` (#452); or one of your standup days in the next two weeks, written ahead",
             "name": "date",
             "in": "query"
           },
@@ -24209,6 +24223,19 @@
             "required": true,
             "name": "date",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
+            "in": "query"
           }
         ],
         "responses": {
@@ -24319,6 +24346,19 @@
             },
             "required": true,
             "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
             "in": "query"
           }
         ],
@@ -24440,6 +24480,19 @@
             },
             "required": true,
             "name": "date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+              "example": "Europe/London"
+            },
+            "required": false,
+            "description": "Your IANA time zone, so how far back a draft may be (the team's days back, #452) is judged from your today",
+            "name": "tz",
             "in": "query"
           }
         ],

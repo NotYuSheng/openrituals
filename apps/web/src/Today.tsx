@@ -94,8 +94,10 @@ import {
   overdueFor,
   overdueRows,
   overdueText,
+  pastFeed,
   prepGroups,
   quietText,
+  sprintOn,
   standupTodo,
   TICKET_CHOICES_SHOWN,
   ticketChoices,
@@ -112,6 +114,8 @@ import { ticketRefChoices } from "./useTicketChoices.js";
 
 interface Context {
   milestone: Milestone | null;
+  /** The team's milestones, for the sprint of a past day being posted for (#452). */
+  milestones: Milestone[];
   items: SprintItem[];
   /** The person's own merge requests to pick and mention (#112). */
   mergeRequests: MergeRequestChoice[];
@@ -314,7 +318,8 @@ export function TodayPage({
     return () => clearInterval(t);
   }, []);
   const today = localToday();
-  // A day being looked back at, or null to follow today. You post for today only.
+  // A day being looked back at, or null to follow today. Within the team's days back, you
+  // can post or change your update for it (#452).
   const [viewing, setViewing] = useState<string | null>(null);
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [context, setContext] = useState<Context | null>(null);
@@ -323,6 +328,8 @@ export function TodayPage({
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const feedSeq = useRef(0);
+  // The far day's loader (#452), for the return handlers declared before it.
+  const reloadDay = useRef<() => void>(() => undefined);
 
   // Always today's feed: it holds the last few days, which is what looking back shows.
   const loadFeed = useCallback(() => {
@@ -347,7 +354,11 @@ export function TodayPage({
   useEffect(() => {
     const onPop = () => {
       const page = pageOf(window.location.pathname, window.location.search);
-      if (group && (page === "today" || page === "standup")) loadFeed();
+      if (group && (page === "today" || page === "standup")) {
+        loadFeed();
+        // And a far day being looked at (#452), changed there meanwhile.
+        reloadDay.current();
+      }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -359,6 +370,35 @@ export function TodayPage({
     setViewing(null);
     if (group) loadFeed();
   }, [group, loadFeed]);
+
+  // A day further back than today's feed holds (#452): its own feed, ending that day.
+  const [dayFeed, setDayFeed] = useState<StandupFeed | null>(null);
+  const [dayFeedError, setDayFeedError] = useState<string | null>(null);
+  const dayFeedSeq = useRef(0);
+  const farDay =
+    viewing && viewing < today && feed && !feed.days.includes(viewing) ? viewing : null;
+  const loadDayFeed = useCallback(() => {
+    const n = ++dayFeedSeq.current;
+    setDayFeedError(null);
+    if (!group || !farDay) {
+      setDayFeed(null);
+      return;
+    }
+    fetchParsed(`/api/v1/standups?${new URLSearchParams({ group, today: farDay })}`, (v) =>
+      StandupFeedSchema.parse(v),
+    )
+      .then((v) => n === dayFeedSeq.current && setDayFeed(v))
+      .catch((err: Error) => n === dayFeedSeq.current && setDayFeedError(err.message));
+  }, [group, farDay]);
+  useEffect(() => {
+    setDayFeed(null);
+    loadDayFeed();
+  }, [loadDayFeed]);
+  reloadDay.current = loadDayFeed;
+  const reloadFeeds = () => {
+    loadFeed();
+    loadDayFeed();
+  };
 
   // Bumped when settings are saved (#258): the context (the team's standup days, deadline…)
   // and the feed (your days) are loaded again, keeping what's shown meanwhile.
@@ -429,6 +469,7 @@ export function TodayPage({
         const settings = teamSettings?.settings ?? null;
         setContext({
           milestone,
+          milestones: milestones?.milestones ?? [],
           items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
           mergeRequests: mrs?.mergeRequests ?? [],
           projects: mrs?.projects ?? [],
@@ -444,6 +485,7 @@ export function TodayPage({
           setError((err as Error).message);
           setContext({
             milestone: null,
+            milestones: [],
             items: [],
             mergeRequests: [],
             projects: [],
@@ -460,7 +502,24 @@ export function TodayPage({
   }, [group, today, myId, settingsStamp]);
 
   const day = viewing && viewing < today ? viewing : today;
-  const oldest = feed?.days[0] ?? today;
+  // How far back the day picker goes (#452): a year of the team's standups.
+  const earliest = addDays(today, -366);
+  // What the team posted on the day shown: today's feed, or the far day's (#452), read as
+  // past: nobody is still due then.
+  const dayShown: StandupFeed | null =
+    feed && feed.days.includes(day)
+      ? feed
+      : dayFeed && dayFeed.today === day
+        ? pastFeed(dayFeed, today)
+        : null;
+  // Your update on a past day (#452): posted or changed within the team's days back.
+  const backfill = context?.standup.backfillDays ?? 0;
+  const pastOk = day < today && day >= addDays(today, -backfill);
+  const pastMine =
+    day < today
+      ? (dayShown?.entries.find((e) => e.gitlabUserId === myId && e.date === day) ?? null)
+      : null;
+  const pastSprint = context ? sprintOn(context.milestones, day) : null;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
@@ -484,9 +543,12 @@ export function TodayPage({
   // Coming back (by a link too, not only Back): what you opened or answered meanwhile is done.
   const wasShown = useRef(shown);
   useEffect(() => {
-    if (shown && !wasShown.current && group) loadFeed();
+    if (shown && !wasShown.current && group) {
+      loadFeed();
+      loadDayFeed();
+    }
     wasShown.current = shown;
-  }, [shown, group, loadFeed]);
+  }, [shown, group, loadFeed, loadDayFeed]);
   const [editingStandup, setEditingStandupState] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -591,7 +653,7 @@ export function TodayPage({
           variant="outline"
           size="icon"
           aria-label="Previous day"
-          disabled={day <= oldest}
+          disabled={day <= earliest}
           onClick={() => setViewing(addDays(day, -1))}
         >
           <ChevronLeft />
@@ -611,9 +673,32 @@ export function TodayPage({
         >
           <ChevronRight />
         </Button>
-        {context?.milestone && sd && (
+        {/* Straight to any day (#452), not only a day at a time. */}
+        <Input
+          type="date"
+          aria-label="Go to a day"
+          className="w-auto min-h-11"
+          min={earliest}
+          max={today}
+          value={day}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return;
+            setViewing(v < today ? (v < earliest ? earliest : v) : null);
+          }}
+        />
+        {context?.milestone && sd && day === today && (
           <span className="text-muted-foreground">
             {context.milestone.title} · day {sd.n} of {sd.total}
+          </span>
+        )}
+        {pastSprint && day !== today && (
+          <span className="text-muted-foreground">
+            {pastSprint.title}
+            {(() => {
+              const d = sprintDay(pastSprint, day);
+              return d ? ` · day ${d.n} of ${d.total}` : "";
+            })()}
           </span>
         )}
         {day !== today && (
@@ -814,9 +899,30 @@ export function TodayPage({
                 onFold={() => setEditingAhead(false)}
               />
             )}
-            {!todo && day !== today && (
+            {!todo && day !== today && pastOk && dayShown && (
+              // Your update for a past day (#452): a day forgotten, or one to correct.
+              <StandupForm
+                key={`${group}:past:${day}`}
+                hidden={false}
+                group={group}
+                today={day}
+                name={me?.name ?? null}
+                avatarUrl={me?.avatarUrl ?? null}
+                myId={myId}
+                context={context}
+                existing={pastMine}
+                past={{ milestone: pastSprint?.id ?? null }}
+                onPosted={reloadFeeds}
+                myDays={feed.me.standupDays}
+                refTeam={refTeam}
+              />
+            )}
+            {!todo && day !== today && !pastOk && (
               <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-                Updates are posted for today. This shows what the team posted on {longDay(day)}.
+                {backfill === 0
+                  ? "This team posts updates for today only."
+                  : `Updates can be posted or changed up to ${backfill} ${backfill === 1 ? "day" : "days"} back.`}{" "}
+                This shows what the team posted on {longDay(day)}.
               </p>
             )}
             {todo && asksLeft.length > 0 && (
@@ -909,16 +1015,27 @@ export function TodayPage({
               </div>
             )}
           </section>
-          <TeamToday
-            active={shown}
-            feed={feed}
-            day={day}
-            group={group}
-            lead={context.integrations?.editable ?? false}
-            onChanged={loadFeed}
-            availability={context.availability ?? null}
-            refTeam={refTeam}
-          />
+          {dayShown ? (
+            <TeamToday
+              active={shown}
+              feed={dayShown}
+              day={day}
+              group={group}
+              lead={context.integrations?.editable ?? false}
+              onChanged={reloadFeeds}
+              availability={context.availability ?? null}
+              refTeam={refTeam}
+            />
+          ) : dayFeedError ? (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-warn-ink">
+              Couldn't load {longDay(day)}: {dayFeedError}
+              <Button variant="outline" className="min-h-11" onClick={loadDayFeed}>
+                Try again
+              </Button>
+            </p>
+          ) : (
+            <p>Loading {longDay(day)}…</p>
+          )}
           {/* On Rituals → Standup: messages to the whole team (#323). */}
           {!dashboard && (
             <TeamConversationPanel
@@ -1620,7 +1737,13 @@ function StandupForm({
   openSignal = 0,
   onFold,
   ahead = null,
+  past = null,
 }: {
+  /**
+   * For a past day (#452), posted late or changed: `today` is that day; `milestone` is the
+   * sprint it was in.
+   */
+  past?: { milestone: string | null } | null;
   /**
    * Written ahead for one of your standup days (#214, #253): `today` is that day; what it
    * shares is kept until it posts. `next`: it's your next standup day.
@@ -1649,13 +1772,29 @@ function StandupForm({
   onPosted: () => void;
 }) {
   const id = useId();
-  const off = context.availability ? offReason(context.availability, myId, today) : null;
+  // Away: known for today only; a past day (#452) can be posted for anyway.
+  const off = context.availability && !past ? offReason(context.availability, myId, today) : null;
   // Open when you're due to post; folded when you're away, it isn't your standup day, or
   // it's posted (#201). Folded, the header says why.
   const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
   // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? (!ahead && !off && !notToday && !existing);
+  const postedAt = existing
+    ? new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  // Posted on another day than its own (#452): said with that day.
+  const postedOn =
+    existing && past
+      ? (() => {
+          const at = new Date(existing.postedAt ?? existing.updatedAt);
+          const local = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+          return local === today ? postedAt : `${longDay(local)}, ${postedAt}`;
+        })()
+      : postedAt;
   const setOpen = (v: boolean) => {
     setChosen(v);
     if (!v) onFold?.();
@@ -1672,13 +1811,19 @@ function StandupForm({
         : `For ${longDay(today)}`
     : existing
       ? existing.notWorking
-        ? "Marked not working today"
-        : `Posted at ${new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-      : off
-        ? "You're away today: no need to post"
-        : notToday
-          ? "Not one of your standup days"
-          : "Not posted yet";
+        ? past
+          ? "Marked not working that day"
+          : "Marked not working today"
+        : `Posted ${past && postedOn !== postedAt ? "" : "at "}${postedOn}`
+      : past
+        ? notToday
+          ? "Not one of your standup days; you can still post"
+          : "Not posted"
+        : off
+          ? "You're away today: no need to post"
+          : notToday
+            ? "Not one of your standup days"
+            : "Not posted yet";
   const suggested = context.suggestion?.level ?? null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   // Each picked ticket's tags as you set them (#404); otherwise where your text names it.
@@ -1709,7 +1854,8 @@ function StandupForm({
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? suggested);
+  // Today's suggestion is about today: never picked for an earlier day (#452).
+  const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? (past ? null : suggested));
   const [showAll, setShowAll] = useState(false);
   const [toChat, setToChat] = useState(ahead?.share?.chat ?? false);
   const [toTickets, setToTickets] = useState(ahead?.share?.comment ?? false);
@@ -1770,13 +1916,19 @@ function StandupForm({
   const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
   const gitlabUrl = useContext(GitLabUrlContext);
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
-  const atRisk = [...new Set(context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])]
+  const atRisk = [
+    ...new Set(past ? [] : (context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])),
+  ]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 
   // A draft (#440): kept for the day, unposted; brought back when nothing's posted yet.
   const [draftAt, setDraftAt] = useState<string | null>(null);
-  const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({ group, date: today })}`;
+  const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({
+    group,
+    date: today,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  })}`;
   const draftOk = !ahead && !existing;
   // What's in the form now, for a draft arriving later: read when it arrives (#441 review).
   const typed = useRef({ done, next, blockers, notes, tickets });
@@ -1895,7 +2047,7 @@ function StandupForm({
             tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
           })}`,
           {
-            milestone: context.milestone?.id ?? null,
+            milestone: past ? past.milestone : (context.milestone?.id ?? null),
             tickets,
             doneTickets: tickets.filter((r) => tagOf(r).done),
             nextTickets: tickets.filter((r) => tagOf(r).next),
@@ -1907,8 +2059,9 @@ function StandupForm({
             // Being away comes from Availability now; posting means you worked.
             notWorking: false,
             share: {
-              chat: toChat && chatReady,
-              comment: toTickets && commentsReady,
+              // An earlier day's update is never shared (#452).
+              chat: !past && toChat && chatReady,
+              comment: !past && toTickets && commentsReady,
             },
           },
         ),
@@ -1947,7 +2100,7 @@ function StandupForm({
       <div className="flex flex-wrap items-center gap-2.5">
         {name && <Avatar name={name} url={avatarUrl} />}
         <h3 id={`${id}-h`} className="text-[17px] font-bold">
-          {ahead
+          {ahead || past
             ? `Your update for ${longDay(today)}`
             : name
               ? `Your update, ${name}`
@@ -1976,16 +2129,21 @@ function StandupForm({
             change or delete it.
           </p>
         )}
-        {existing && !ahead && (
+        {existing && !ahead && !past && (
           <p className="text-sm text-muted-foreground">
-            Posted at{" "}
-            {new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-            ; you can change it until the end of the day.
+            Posted at {postedAt}; you can change it until the end of the day.
             {existing.notWorking &&
               " You marked today as not working; posting an update replaces that."}
+          </p>
+        )}
+        {past && (
+          <p className="text-sm text-muted-foreground">
+            {existing
+              ? `Posted ${postedOn !== postedAt ? "" : "at "}${postedOn}. Saving changes it for ${longDay(today)}; the team sees the change.`
+              : `Posting now adds it to ${longDay(today)}, with the time you posted it.`}
+            {existing?.notWorking &&
+              ` You marked ${longDay(today)} as not working; posting an update replaces that.`}{" "}
+            Your newest update stays what Health shows for the sprint.
           </p>
         )}
         {off && (
@@ -2372,16 +2530,23 @@ function StandupForm({
             )}
             {/* On phones the post bar sticks to the bottom, above the tab bar, as drafted. */}
             <div className="fixed inset-x-0 bottom-[68px] z-20 flex flex-col gap-1 border-t border-border bg-card px-4 py-3 md:static md:flex-row md:flex-wrap md:items-center md:gap-3 md:border-0 md:border-t md:border-line-soft md:bg-transparent md:px-0 md:pt-4 md:pb-0">
-              <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
-                Also post to team chat
-                {!chatReady && (
-                  <span className="hidden text-muted-foreground sm:inline">
-                    {" "}
-                    (a lead can add the chat's webhook)
-                  </span>
-                )}
-              </CheckRow>
-              {context.standup.ticketComments && (
+              {past && (
+                <p className="text-sm text-ink-2">
+                  An earlier day's update isn't posted to chat or the tickets.
+                </p>
+              )}
+              {!past && (
+                <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
+                  Also post to team chat
+                  {!chatReady && (
+                    <span className="hidden text-muted-foreground sm:inline">
+                      {" "}
+                      (a lead can add the chat's webhook)
+                    </span>
+                  )}
+                </CheckRow>
+              )}
+              {!past && context.standup.ticketComments && (
                 <CheckRow
                   checked={toTickets && commentsReady}
                   disabled={!commentsReady}

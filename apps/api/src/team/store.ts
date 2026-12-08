@@ -557,6 +557,8 @@ export interface AvailabilityStore {
     userId: number,
     r: { level: RagLevel; note: string },
   ): Promise<RagReported>;
+  /** Removes someone's reported RAG for a sprint (#452: their update moved off it). */
+  dropReport(groupId: number, milestoneId: string, userId: number): Promise<void>;
   /** A group's saved settings as stored (JSON), or null when it has none. */
   getSettings(groupId: number): Promise<unknown | null>;
   setSettings(groupId: number, settings: unknown, by: number): Promise<void>;
@@ -1990,6 +1992,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return { ...r, updatedAt: (row as { updated_at: Date }).updated_at.toISOString() };
   }
 
+  async dropReport(groupId: number, milestoneId: string, userId: number) {
+    await this.sql`
+      delete from rag_reports
+      where group_id = ${groupId} and milestone_id = ${milestoneId} and gitlab_user_id = ${userId}`;
+  }
+
   async getSettings(groupId: number) {
     const [row] = await this.sql<{ settings: unknown }[]>`
       select settings from team_settings where group_id = ${groupId}`;
@@ -3169,6 +3177,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const saved = { ...r, updatedAt: new Date().toISOString() };
     this.#reports.set(`${groupId}\n${milestoneId}\n${userId}`, saved);
     return { ...saved };
+  }
+  async dropReport(groupId: number, milestoneId: string, userId: number) {
+    this.#reports.delete(`${groupId}\n${milestoneId}\n${userId}`);
   }
 
   readonly #settings = new Map<number, unknown>();

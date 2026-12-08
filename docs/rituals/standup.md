@@ -35,6 +35,12 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
    @jordan by Monday".
 6. **Post.** Optionally to the team's chat, and as a comment on the tickets you picked.
 
+Forgot a day, or need to correct an update? Go back with the arrows, or pick the day in the
+date box next to them (#452). Within the team's days back (14 unless a lead changes it in
+Settings → Standups) you can post for that day or change what you posted. It shows when it was
+posted and isn't sent to chat or the tickets, and your newest update stays what Health shows
+for the sprint.
+
 Then read the team's: **Team today** lists who's asking for help first, then who posted and who
 hasn't. Open an update to reply, react, or offer help.
 

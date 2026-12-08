@@ -8,6 +8,8 @@ import {
   offReason,
   oldestOpenSprint,
   openingSprint,
+  pastFeed,
+  sprintOn,
   ticketChoices,
 } from "./standupLayout.js";
 import { writesRef } from "./Today.js";
@@ -856,5 +858,39 @@ describe("the sprint Health opens on (#446)", () => {
     const q3 = m("q3", "active", "2026-07-01", "2026-09-30");
     expect(oldestOpenSprint([s3, old, { ...s2, state: "closed" }], "2026-12-09")?.id).toBe("s3");
     expect(oldestOpenSprint([s3, q3, s2], "2026-12-09")?.id).toBe("s2");
+  });
+});
+
+describe("pastFeed (#452)", () => {
+  it("reads a far day's feed as past: nobody still due, today still today", () => {
+    const f = {
+      today: "2026-11-02",
+      days: ["2026-10-29", "2026-10-30", "2026-11-02"],
+      people: [{ username: "sam", marks: ["posted", "off", "due"] }],
+    } as unknown as Parameters<typeof pastFeed>[0];
+    const p = pastFeed(f, "2026-11-23");
+    expect(p.today).toBe("2026-11-23");
+    expect(p.days).toEqual(f.days);
+    expect(p.people[0]?.marks).toEqual(["posted", "off", "missed"]);
+  });
+});
+
+describe("sprintOn (#452)", () => {
+  const m = (id: string, state: string, startDate: string, dueDate: string) => ({
+    id,
+    state,
+    startDate,
+    dueDate,
+  });
+  it("finds a closed sprint's day, and no sprint (not the quarter) between sprints", () => {
+    const ms = [
+      m("q4", "active", "2026-10-01", "2026-12-31"),
+      m("s1", "closed", "2026-11-09", "2026-11-20"),
+      m("s2", "active", "2026-11-23", "2026-12-04"),
+    ];
+    expect(sprintOn(ms, "2026-11-19")?.id).toBe("s1");
+    expect(sprintOn(ms, "2026-11-24")?.id).toBe("s2");
+    // Between sprints: no sprint, and never the quarter.
+    expect(sprintOn(ms, "2026-11-21")).toBeNull();
   });
 });
