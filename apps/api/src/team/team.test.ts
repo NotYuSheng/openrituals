@@ -7569,10 +7569,52 @@ describe("retro API", () => {
       cadence: { retroSteps: "lead" },
     });
     const { retro } = await open(as);
+    // Standups in the sprint (#459): a day at risk, and a blocker on a good day.
+    for (const [who, body] of [
+      ["sam", { rag: "amber", blockers: "Staging access" }],
+      ["jordan", { rag: "green", blockers: "Waiting on review" }],
+    ] as const) {
+      await as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=2026-11-23`, {
+        done: "Work",
+        next: "More work",
+        ...body,
+      });
+    }
     // Facts are offered while writing.
     await phase(as, retro.id, "write");
     const view = await get(as, "sam", retro.id);
     expect(view.facts[0]).toBe("0 of 3 tickets finished");
+    // The sprint in numbers, and only what stands out, as questions (#459).
+    type Data = {
+      summary: Record<string, unknown>;
+      topics: {
+        kind: string;
+        items: { ref: string | null; note: string; date: string | null }[];
+      }[];
+    };
+    const data = (view as unknown as { sprintData: { everyone: Data; mine: Data } }).sprintData;
+    // No committed plan: all count as planned, and "added" isn't known.
+    expect(data.everyone.summary).toEqual({
+      planned: 3,
+      finished: 0,
+      added: null,
+      carrying: 3,
+      estimatedDays: 4,
+      loggedDays: 0.5,
+    });
+    expect(data.everyone.topics.map((t) => t.kind)).toEqual([
+      "unfinished",
+      "rough_days",
+      "blockers",
+    ]);
+    expect(data.everyone.topics[1]?.items).toEqual([
+      expect.objectContaining({ date: "2026-11-23", note: "What would help: Staging access" }),
+    ]);
+    // Sam's own: Sam's tickets and Sam's standup only.
+    expect(data.mine.summary).toMatchObject({ planned: 2, carrying: 2 });
+    expect(data.mine.topics.map((t) => t.kind)).toEqual(["unfinished", "rough_days"]);
+    // Nobody's missing standups are named.
+    expect(JSON.stringify(data)).not.toMatch(/no standup|didn't post|missed/i);
     // With the tickets behind it (#284).
     expect(
       (
