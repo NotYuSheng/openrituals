@@ -296,7 +296,7 @@ export interface AvailabilityStore {
   savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
+    plan: { goal: string; goalParts?: string[]; items: PlanItemInput[]; sorting?: PlanSort[] },
     by: number,
   ): Promise<StoredPlan>;
   /** Marks the plan written, only if it is still the version that was written. */
@@ -894,6 +894,8 @@ export interface StoredPlan {
   /** Changes on every save, so a write can tell it's still marking the plan it wrote. */
   version: string;
   goal: string;
+  /** The goal's parts (#480). */
+  goalParts: string[];
   items: PlanItemInput[];
   /** Tickets moved between Unsorted, Backlog and Blocked (#335), written with the plan. */
   sorting: PlanSort[];
@@ -905,6 +907,7 @@ export interface StoredPlan {
 interface PlanRow {
   version: string;
   goal: string;
+  goal_parts: string[] | null;
   items: PlanItemInput[];
   sorting: PlanSort[] | null;
   status: "draft" | "committed";
@@ -915,6 +918,7 @@ interface PlanRow {
 const fromPlanRow = (r: PlanRow): StoredPlan => ({
   version: r.version,
   goal: r.goal,
+  goalParts: r.goal_parts ?? [],
   items: r.items,
   sorting: r.sorting ?? [],
   status: r.status,
@@ -1220,7 +1224,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async getPlan(groupId: number, milestoneId: string) {
     const [row] = await this.sql<PlanRow[]>`
-      select updated_at::text as version, goal, items, sorting, status, override_reason, committed_at
+      select updated_at::text as version, goal, goal_parts, items, sorting, status, override_reason, committed_at
       from plans
       where group_id = ${groupId} and milestone_id = ${milestoneId}`;
     return row ? fromPlanRow(row) : null;
@@ -1229,17 +1233,17 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
+    plan: { goal: string; goalParts?: string[]; items: PlanItemInput[]; sorting?: PlanSort[] },
     by: number,
   ) {
     const [row] = await this.sql<PlanRow[]>`
-      insert into plans (group_id, milestone_id, goal, items, sorting, updated_by)
-      values (${groupId}, ${milestoneId}, ${plan.goal}, ${this.sql.json(plan.items as never)},
-        ${this.sql.json((plan.sorting ?? []) as never)}, ${by})
-      on conflict (group_id, milestone_id) do update set goal = excluded.goal,
+      insert into plans (group_id, milestone_id, goal, goal_parts, items, sorting, updated_by)
+      values (${groupId}, ${milestoneId}, ${plan.goal}, ${this.sql.json((plan.goalParts ?? []) as never)},
+        ${this.sql.json(plan.items as never)}, ${this.sql.json((plan.sorting ?? []) as never)}, ${by})
+      on conflict (group_id, milestone_id) do update set goal = excluded.goal, goal_parts = excluded.goal_parts,
         items = excluded.items, sorting = excluded.sorting, status = 'draft', override_reason = null, committed_by = null,
         committed_at = null, updated_by = excluded.updated_by, updated_at = now()
-      returning updated_at::text as version, goal, items, sorting, status, override_reason, committed_at`;
+      returning updated_at::text as version, goal, goal_parts, items, sorting, status, override_reason, committed_at`;
     return fromPlanRow(row as PlanRow);
   }
 
@@ -1257,7 +1261,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
         sorting = '[]'
       where group_id = ${groupId} and milestone_id = ${milestoneId}
         and updated_at::text = ${version}
-      returning updated_at::text as version, goal, items, sorting, status, override_reason, committed_at`;
+      returning updated_at::text as version, goal, goal_parts, items, sorting, status, override_reason, committed_at`;
     return row ? fromPlanRow(row) : null;
   }
 
@@ -2492,11 +2496,12 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async savePlan(
     groupId: number,
     milestoneId: string,
-    plan: { goal: string; items: PlanItemInput[]; sorting?: PlanSort[] },
+    plan: { goal: string; goalParts?: string[]; items: PlanItemInput[]; sorting?: PlanSort[] },
   ) {
     const saved: StoredPlan = {
       version: String(++this.#planVersion),
       goal: plan.goal,
+      goalParts: [...(plan.goalParts ?? [])],
       items: structuredClone(plan.items),
       sorting: structuredClone(plan.sorting ?? []),
       status: "draft",

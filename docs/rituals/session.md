@@ -120,7 +120,12 @@ Refine step there, after Close the sprint.
 4. **New tickets.** First the ones proposed before the session, each with who proposed it: a
    lead presses **Create** (the issue is made in GitLab, as the lead) or **Skip** (#424). Then
    any the demo brought up, created now in one of the sprint's projects, so Planning has them.
-5. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
+5. **Was the goal met?** Met, partly met or not met, and what happened in a line. A goal with
+   parts (set in Planning, #480) has each part judged on its own, with **What's left**: the
+   work still to do ("a retest on the deployment"), never who fell short; the why is for the
+   retro, without blame. Once every part is judged, they suggest the goal's outcome (all met:
+   met; none met: not met; otherwise partly), and **Use it** takes it. The next sprint's
+   Planning shows each part with what's left, to carry into its goal. With the
    team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
    the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both
    in, still editable. What was sent to the model is shown.

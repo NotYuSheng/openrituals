@@ -62,7 +62,7 @@ import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
 import { estimateSetter, estimateToConfirm } from "./estimates.js";
 import { settingsOf } from "./health.js";
-import { ownMilestone, sortLabelsOf } from "./planning.js";
+import { goalPartsOf, ownMilestone, sortLabelsOf } from "./planning.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 import { groupProjects } from "./standup.js";
@@ -591,6 +591,8 @@ export function registerSessionRoutes(
       goal: sprintGoal(plan?.goal, sprint.milestone.goal !== undefined ? sprint.milestone : m),
       goalOutcome: saved?.goalOutcome ?? null,
       goalNote: saved?.goalNote ?? "",
+      // The plan's parts, each with what the Review recorded (#480).
+      goalParts: goalPartsOf(plan?.goalParts, saved?.review?.goalParts),
       lead: me.lead,
       canWrite: canWrite(session),
     };
@@ -2258,7 +2260,17 @@ export function registerSessionRoutes(
       ) {
         throw new Refusal(400, "invalid_request", `${f.owner} isn't one of the team's people`);
       }
+      // A goal part's outcome (#480): one of the plan's parts, a lead's to record, as the
+      // goal's outcome is.
+      if (body.goalPart && !now.goalParts.some((p) => p.text === body.goalPart?.text)) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `"${body.goalPart.text}" isn't a part of the sprint goal`,
+        );
+      }
       const reviewChange = {
+        ...(body.goalPart && { goalPart: body.goalPart }),
         ...(body.deviation && { deviation: body.deviation }),
         ...(body.flag && { flag: body.flag }),
         ...(f && { followup: f }),

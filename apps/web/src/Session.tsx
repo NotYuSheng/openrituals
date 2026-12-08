@@ -9,12 +9,14 @@ import {
   GOAL_OUTCOME_NAMES,
   GOAL_OUTCOMES,
   type GoalOutcome,
+  type GoalPartOutcome,
   HOURS_PER_DAY,
   type Milestone,
   MilestonesResponseSchema,
   missingParts,
   moveTargets,
   NextRitualsSchema,
+  outcomeFromParts,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
@@ -1470,7 +1472,144 @@ function Goal({
           </div>
         </div>
       )}
+      {s.goalParts.length > 0 && (
+        <GoalPartsReview s={s} busy={busy} editable={editable} onChange={onChange} />
+      )}
     </div>
+  );
+}
+
+/**
+ * The goal's parts at the Review (#480): each met or not, with what's left of it, about the work.
+ * The parts suggest the goal's outcome; the lead takes it with Use it, or keeps their own.
+ */
+function GoalPartsReview({
+  s,
+  busy,
+  editable,
+  onChange,
+}: {
+  s: SessionState;
+  busy: boolean;
+  editable: boolean;
+  onChange: (body: unknown) => Promise<boolean>;
+}) {
+  const id = useId();
+  const suggested = outcomeFromParts(s.goalParts);
+  return (
+    <div className="flex flex-col gap-2 text-foreground">
+      <p id={`${id}-help`} className="text-sm text-ink-2">
+        {editable
+          ? "Each part of the goal: met or not, and what's left of the work. Why it happened is for the retro."
+          : "The goal's parts:"}
+      </p>
+      <ul className="flex flex-col gap-2">
+        {s.goalParts.map((p, i) => (
+          <GoalPartRow
+            key={p.text}
+            part={p}
+            n={i + 1}
+            editable={editable}
+            describedBy={`${id}-help`}
+            onChange={onChange}
+          />
+        ))}
+      </ul>
+      {editable && suggested && suggested !== s.goalOutcome && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          The parts say the goal was {GOAL_OUTCOME_NAMES[suggested]}.
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            disabled={busy}
+            onClick={() => void onChange({ goalOutcome: suggested })}
+          >
+            Use it
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GoalPartRow({
+  part,
+  n,
+  editable,
+  describedBy,
+  onChange,
+}: {
+  part: GoalPartOutcome;
+  n: number;
+  editable: boolean;
+  describedBy: string;
+  onChange: (body: unknown) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [left, setLeft] = useState(part.left);
+  useEffect(() => setLeft(part.left), [part.left]);
+  if (!editable) {
+    return (
+      <li className="rounded-lg bg-card px-3 py-2">
+        <span className="font-semibold">{part.text}</span>
+        {": "}
+        {part.outcome ? GOAL_OUTCOME_NAMES[part.outcome] : "not judged yet"}
+        {part.left && <span className="block text-ink-2">What's left: {part.left}</span>}
+      </li>
+    );
+  }
+  return (
+    <li className="flex flex-wrap items-end gap-3 rounded-lg bg-card px-3 py-2">
+      <span className="basis-full font-semibold">{part.text}</span>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${id}-o`}>
+          Part {n}
+          <span className="sr-only">: {part.text}</span>
+        </Label>
+        <select
+          id={`${id}-o`}
+          className={SELECT}
+          // Not disabled while What's left saves (#480 review): a pick is sent either way.
+          value={part.outcome ?? ""}
+          onChange={(e) =>
+            void onChange({
+              goalPart: {
+                text: part.text,
+                outcome: (e.target.value || null) as GoalOutcome | null,
+              },
+            })
+          }
+        >
+          <option value="">Not judged yet</option>
+          {GOAL_OUTCOMES.map((o) => (
+            <option key={o} value={o}>
+              {GOAL_OUTCOME_NAMES[o][0]?.toUpperCase()}
+              {GOAL_OUTCOME_NAMES[o].slice(1)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1">
+        <Label htmlFor={`${id}-l`}>
+          What's left<span className="sr-only"> of {part.text}</span>
+        </Label>
+        <Input
+          id={`${id}-l`}
+          className="bg-card"
+          maxLength={300}
+          value={left}
+          aria-describedby={describedBy}
+          placeholder={part.outcome === "met" ? "Nothing" : "E.g. a retest on the deployment"}
+          onChange={(e) => setLeft(e.target.value)}
+          onBlur={() => {
+            const next = left.trim();
+            setLeft(next);
+            if (next !== part.left) void onChange({ goalPart: { text: part.text, left: next } });
+          }}
+        />
+      </div>
+    </li>
   );
 }
 

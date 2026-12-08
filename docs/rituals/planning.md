@@ -34,6 +34,14 @@ time off and holidays is a wish.
    turned on assistance, the **goal coach** asks what it needs to know (the product goal, what
    matters most, anything fixed in time) and then suggests goals with the tickets that serve
    them; the **goal check** rates the one you wrote.
+   Above the goal, Planning shows how the last sprint's goal went, as its Review recorded it
+   (#480): met, partly or not, the note, and each of its parts with what's left. A part not
+   fully met has **Carry into this sprint**, which adds what's left of it to this goal's parts.
+   **Parts of the goal** are optional: use them only when the goal has separate outcomes, each
+   met or not on its own ("Path A works end to end", "Path B is retested on the deployment").
+   Say each as an outcome, not as whose it is: a goal split by person turns its review into a
+   judgement of people. Two unrelated parts are often two goals, or one too broad; one goal
+   with parts that serve it is better.
    If your team sorts issues (a backlog label in Settings → Sprints, #335), Planning first lays
    out the open issues nobody has sorted under **Unsorted**. Drag each one you accept into the
    **Backlog**, into **Blocked** (it can't move until something outside changes), or straight
