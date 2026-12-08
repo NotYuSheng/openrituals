@@ -59,10 +59,11 @@ async function importStandupOn(sql: Sql, groupId: number, s: ImportedStandup, re
   const values = sql`
       (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
         ${s.doneTickets ?? null}::text[], ${s.nextTickets ?? null}::text[],
+        ${s.noTicket ?? []}::text[],
         ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking},
         ${s.postedAt}::timestamptz, ${s.postedAt}::timestamptz)`;
   const cols = sql`(group_id, gitlab_user_id, date, milestone_id, tickets, done_tickets,
-      next_tickets, done, next, blockers, notes, rag, not_working, posted_at, updated_at)`;
+      next_tickets, no_ticket, done, next, blockers, notes, rag, not_working, posted_at, updated_at)`;
   if (!replace) {
     const rows = await sql`
         insert into standups ${cols} values ${values}
@@ -74,6 +75,7 @@ async function importStandupOn(sql: Sql, groupId: number, s: ImportedStandup, re
       on conflict (group_id, gitlab_user_id, date) do update set
         milestone_id = excluded.milestone_id, tickets = excluded.tickets,
         done_tickets = excluded.done_tickets, next_tickets = excluded.next_tickets,
+        no_ticket = excluded.no_ticket,
         done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
         rag = excluded.rag, not_working = excluded.not_working, posted_at = excluded.posted_at,

@@ -2111,6 +2111,7 @@ function StandupForm({
         );
         setDone(d.done);
         setNext(d.next);
+        setNoTicket(d.noTicket ?? []);
         setBlockers(d.blockers);
         setNotes(d.notes);
         if (d.rag) setRag(d.rag);
@@ -2134,6 +2135,7 @@ function StandupForm({
           tickets,
           doneTickets: tickets.filter((r) => tagOf(r).done),
           nextTickets: tickets.filter((r) => tagOf(r).next),
+          noTicket,
           done,
           next,
           blockers,
@@ -2207,7 +2209,8 @@ function StandupForm({
             tickets,
             doneTickets: tickets.filter((r) => tagOf(r).done),
             nextTickets: tickets.filter((r) => tagOf(r).next),
-            noTicket,
+            // Only while the team asks (#491 review): its boxes show only then.
+            noTicket: needTickets ? noTicket : [],
             done,
             next,
             blockers,

@@ -10531,6 +10531,18 @@
                 "maxItems": 50,
                 "default": null
               },
+              "noTicket": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "done",
+                    "next"
+                  ]
+                },
+                "maxItems": 2,
+                "default": []
+              },
               "done": {
                 "type": "string",
                 "maxLength": 2000,
@@ -10620,6 +10632,18 @@
             },
             "maxItems": 50,
             "default": null
+          },
+          "noTicket": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "done",
+                "next"
+              ]
+            },
+            "maxItems": 2,
+            "default": []
           },
           "done": {
             "type": "string",

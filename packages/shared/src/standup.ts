@@ -1213,6 +1213,11 @@ export const StandupDraftInputSchema = z
     tickets: z.array(z.string().min(1).max(300)).max(50).default([]),
     doneTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
     nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
+    // Kept with the draft (#491 review), so a part marked not on a ticket stays marked.
+    noTicket: z
+      .array(z.enum(["done", "next"]))
+      .max(2)
+      .default([]),
     done: text("What got done, so far"),
     next: text("What's next, so far"),
     blockers: text("What's in the way, so far"),
@@ -1252,6 +1257,18 @@ export function partsWithoutTicket(s: {
   if (!has(s.doneTickets) && !s.noTicket?.includes("done")) out.push("done");
   if (!has(s.nextTickets) && !s.noTicket?.includes("next")) out.push("next");
   return out;
+}
+
+/**
+ * The parts kept as not on a ticket (#491 review): only those that name none, so an update
+ * never shows "Not on a ticket" beside a ticket tagged for that part.
+ */
+export function noTicketParts(s: Parameters<typeof partsWithoutTicket>[0]): StandupPart[] {
+  const has = (tags: readonly string[] | null | undefined) =>
+    (tags == null ? s.tickets : tags).length > 0;
+  return (["done", "next"] as const).filter(
+    (p) => s.noTicket?.includes(p) && !has(p === "done" ? s.doneTickets : s.nextTickets),
+  );
 }
 
 /** What a team that asks for tickets says when a part names none (#491). */

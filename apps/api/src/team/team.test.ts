@@ -4780,6 +4780,26 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(feed.entries.find((e: { date: string }) => e.date === "2026-11-23")?.noTicket).toEqual([
       "next",
     ]);
+    // Tags on a ticket it doesn't list don't count (#491 review): they aren't kept.
+    const unlisted = await put({ tickets: [], doneTickets: ["x#1"], nextTickets: ["y#2"] });
+    expect(unlisted.status).toBe(400);
+    // A part with a ticket tagged isn't kept as not on one (#491 review).
+    await put({
+      tickets: ["my-team/core#1"],
+      doneTickets: ["my-team/core#1"],
+      nextTickets: ["my-team/core#1"],
+      noTicket: ["done", "next"],
+    });
+    const after = await (
+      await as("jordan").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    expect(after.entries.find((e: { date: string }) => e.date === "2026-11-23")?.noTicket).toEqual(
+      [],
+    );
+    // A draft keeps its marks (#491 review).
+    const draftUrl = "/api/v1/standups/mine/draft?group=my-team&date=2026-11-24";
+    await as("sam").send("PUT", draftUrl, { done: "Meetings", noTicket: ["done"] });
+    expect((await (await as("sam").get(draftUrl)).json()).draft.noTicket).toEqual(["done"]);
     // Tags not said (an older client): any ticket picked counts for both.
     expect((await put({ tickets: ["my-team/core#1"] })).status).toBe(200);
     // Not working: exempt. Written ahead: the same rule.

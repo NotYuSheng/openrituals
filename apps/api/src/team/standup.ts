@@ -14,6 +14,7 @@ import {
   type MergeRequestChoice,
   mentionsIn,
   missingTicketsMessage,
+  noTicketParts,
   notificationRecipients,
   type Patterns,
   partsWithoutTicket,
@@ -34,6 +35,7 @@ import {
   StandupImportResultSchema,
   StandupImportSchema,
   StandupInputSchema,
+  type StandupPart,
   StandupPostedSchema,
   StandupReferencesSchema,
   StandupReplyEditSchema,
@@ -764,7 +766,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         // Only tickets it lists, each tag at most once (#404); null when not said.
         doneTickets: input.notWorking ? null : tagsOn(input.doneTickets, input.tickets),
         nextTickets: input.notWorking ? null : tagsOn(input.nextTickets, input.tickets),
-        noTicket: input.notWorking ? [] : [...new Set(input.noTicket)],
+        noTicket: input.notWorking ? [] : keptNoTicket(input),
         done: input.notWorking ? "" : input.done,
         next: input.notWorking ? "" : input.next,
         blockers: input.notWorking ? "" : input.blockers,
@@ -2185,7 +2187,12 @@ export function registerStandupRoutes(
       }
       // A team can ask that each part names its ticket, or says it's not on one (#491).
       if (standup.requireTickets && !input.notWorking) {
-        const missing = partsWithoutTicket(input);
+        // As it's kept: only tags on tickets it lists (#491 review).
+        const missing = partsWithoutTicket({
+          ...input,
+          doneTickets: tagsOn(input.doneTickets, input.tickets),
+          nextTickets: tagsOn(input.nextTickets, input.tickets),
+        });
         if (missing.length) {
           return c.json({ error: "invalid_request", message: missingTicketsMessage(missing) }, 400);
         }
@@ -2276,7 +2283,7 @@ export function registerStandupRoutes(
             tickets: input.tickets,
             doneTickets: tagsOn(input.doneTickets, input.tickets),
             nextTickets: tagsOn(input.nextTickets, input.tickets),
-            noTicket: [...new Set(input.noTicket)],
+            noTicket: keptNoTicket(input),
             done: input.done,
             next: input.next,
             blockers: input.blockers,
@@ -2458,6 +2465,19 @@ function teamFromRoster(roster: Roster, members: MemberSettings): Team {
 /** A standup's tags (#404) kept to the tickets it lists, each once; null stays not said. */
 const tagsOn = (tags: readonly string[] | null | undefined, tickets: readonly string[]) =>
   tags == null ? null : [...new Set(tags.filter((r) => tickets.includes(r)))];
+
+/** The parts kept as not on a ticket (#491): those with no ticket tagged, as kept. */
+const keptNoTicket = (input: {
+  tickets: readonly string[];
+  doneTickets?: readonly string[] | null | undefined;
+  nextTickets?: readonly string[] | null | undefined;
+  noTicket?: readonly StandupPart[] | undefined;
+}) =>
+  noTicketParts({
+    ...input,
+    doneTickets: tagsOn(input.doneTickets, input.tickets),
+    nextTickets: tagsOn(input.nextTickets, input.tickets),
+  });
 
 const aheadAsStandup = (a: StoredAhead): Standup => ({
   gitlabUserId: a.gitlabUserId,
