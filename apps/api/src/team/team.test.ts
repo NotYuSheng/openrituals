@@ -7310,10 +7310,34 @@ describe("retro API", () => {
     milestones.unshift(before as never);
     clock.t += 6 * 60_000;
     expect((await card(next.retro.id)).status).toBe(409);
+    // A later retro already past writing goes on (#465 review).
+    await phase(as, next.retro.id, "vote");
+    expect((await get(as, "sam", next.retro.id)).waitsFor).toBeNull();
+    await phase(as, next.retro.id, "write");
+    // A sprint that ended over two weeks ago doesn't hold it up for good (#465 review).
+    const due = milestones[0]?.dueDate;
+    Object.assign(milestones[0] as object, { dueDate: "2026-11-05" });
+    clock.t += 6 * 60_000;
+    expect((await get(as, "sam", next.retro.id)).waitsFor).toBeNull();
+    Object.assign(milestones[0] as object, { dueDate: due });
+    clock.t += 6 * 60_000;
     // Committed: it opens too.
     await phase(as, retro.id, "done");
     expect((await get(as, "sam", next.retro.id)).waitsFor).toBeNull();
     expect((await card(next.retro.id)).status).toBe(200);
+    // Not only the one just before: the oldest still to be run, as the page opens it.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/3",
+      title: "Sprint 4",
+      startDate: "2026-12-14",
+      dueDate: "2026-12-25",
+    } as never);
+    clock.t += 6 * 60_000;
+    const third = await open(as, "gid://gitlab/Milestone/3");
+    await phase(as, next.retro.id, "vote");
+    await phase(as, third.retro.id, "write");
+    expect((await get(as, "sam", third.retro.id)).waitsFor?.milestone.title).toBe("Sprint 3");
   });
 
   it("gives actions a due date, editable until the issue exists, set on the issue", async () => {

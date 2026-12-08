@@ -287,6 +287,8 @@ class Refusal extends Error {
 const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 
 /** A free retro not yet committed (#413): each step's actions work whichever step is open. */
+/** An earlier sprint that ended longer ago than this doesn't hold a later retro up (#465 review). */
+const STALE_RETRO_DAYS = 14;
 const freeOpen = (r: RetroRow) => r.steps === "free" && r.phase !== "done";
 
 /** Others' cards still hidden (#394): while writing, until shown (a lead reveals them). */
@@ -375,29 +377,57 @@ export function registerRetroRoutes(
 
   /**
    * The earlier sprint's retro, while it's still to be run (#457): not committed, and its
-   * milestone still open in GitLab. A later retro takes no cards until then, so nobody writes
-   * in the wrong one on the day the next sprint starts. Null when nothing is in the way, or
-   * when the milestones can't be read (that's no reason to stop anyone writing).
+   * milestone still open in GitLab; the oldest such, as the Retro page opens it. A later retro
+   * takes no cards until then, so nobody writes in the wrong one on the day the next sprint
+   * starts. Null when nothing is in the way, and also:
+   * - once this retro is past writing: one under way goes on (#465 review);
+   * - for a sprint that ended over two weeks ago: a skipped retro doesn't hold the team up for
+   *   good (#465 review);
+   * - when the milestones can't be read: that's no reason to stop anyone writing.
    */
   async function waitingFor(
     d: Ready,
     session: Session,
     team: Team,
     r: RetroRow,
-    previous?: RetroRow | null,
   ): Promise<RetroState["waitsFor"]> {
-    const before =
-      previous === undefined ? await stored(d.retros.previous(team.group.id, r)) : previous;
-    if (!before || before.phase === "done") return null;
+    if (phaseAt(r.phase) > phaseAt("write")) return null;
+    const today = clock().toISOString().slice(0, 10);
+    const stale = new Date(Date.parse(`${today}T00:00:00Z`) - STALE_RETRO_DAYS * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    // Earlier as previous() has it: by sprint where both have due dates, else by creation.
+    const before = (x: RetroRow) =>
+      x.milestoneDue && r.milestoneDue
+        ? x.milestoneDue < r.milestoneDue
+        : x.createdAt < r.createdAt;
+    const earlier = (await stored(d.retros.list(team.group.id))).filter(
+      (x) => x.id !== r.id && x.phase !== "done" && before(x),
+    );
+    // Read GitLab only when there's an earlier retro to ask about.
+    if (!earlier.length) return null;
+    let open: Set<string>;
     try {
-      // The open milestones: one no longer among them is closed (or gone).
-      const open = (await d.sprints.milestones(session, team.group.path)).data;
-      const m = open.find((x) => x.id === before.milestoneId);
-      if (!m || m.state === "closed") return null;
+      const all = (await d.sprints.milestones(session, team.group.path)).data;
+      // Open, and not ended over two weeks ago, by GitLab's due date as the page has it.
+      open = new Set(
+        all
+          .filter((m) => m.state === "active" && !(m.dueDate && m.dueDate < stale))
+          .map((m) => m.id),
+      );
     } catch {
       return null;
     }
-    return { id: before.id, milestone: { id: before.milestoneId, title: before.milestoneTitle } };
+    const first = earlier
+      .filter((x) => open.has(x.milestoneId))
+      .sort(
+        (x, y) =>
+          (x.milestoneDue ?? "9999").localeCompare(y.milestoneDue ?? "9999") ||
+          x.createdAt.localeCompare(y.createdAt),
+      )[0];
+    return first
+      ? { id: first.id, milestone: { id: first.milestoneId, title: first.milestoneTitle } }
+      : null;
   }
 
   /** The retro as this person sees it. */
@@ -516,7 +546,7 @@ export function registerRetroRoutes(
       facts: factDetails.map((f) => f.text),
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
-      waitsFor: r.phase === "done" ? null : await waitingFor(d, session, team, r, previous),
+      waitsFor: await waitingFor(d, session, team, r),
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
