@@ -44,6 +44,14 @@ export const StandupInputSchema = z
     nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null).meta({
       description: "Of `tickets`, those up next (#404); null: not said",
     }),
+    noTicket: z
+      .array(z.enum(["done", "next"]))
+      .max(2)
+      .default([])
+      .meta({
+        description:
+          "Parts not on a ticket (#491): meetings, support, training. A team that asks for tickets accepts a part with none when it's here",
+      }),
     done: text("What got done; required on a working day unless the team turned that off (#157)"),
     next: text("What's next; required on a working day unless the team turned that off (#157)"),
     blockers: text("What's in the way"),
@@ -87,6 +95,10 @@ export const StandupSchema = z
       .nullable()
       .optional()
       .meta({ description: "Of `tickets`, those up next (#404); null: not said" }),
+    noTicket: z
+      .array(z.enum(["done", "next"]))
+      .optional()
+      .meta({ description: "Parts said to be not on a ticket (#491)" }),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -278,6 +290,7 @@ export const StandupAheadSchema = z
     // Its tags (#404), kept until it posts; null when not said.
     doneTickets: z.array(z.string()).nullable().optional(),
     nextTickets: z.array(z.string()).nullable().optional(),
+    noTicket: z.array(z.enum(["done", "next"])).optional(),
     done: z.string(),
     next: z.string(),
     blockers: z.string(),
@@ -1200,6 +1213,11 @@ export const StandupDraftInputSchema = z
     tickets: z.array(z.string().min(1).max(300)).max(50).default([]),
     doneTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
     nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
+    // Kept with the draft (#491 review), so a part marked not on a ticket stays marked.
+    noTicket: z
+      .array(z.enum(["done", "next"]))
+      .max(2)
+      .default([]),
     done: text("What got done, so far"),
     next: text("What's next, so far"),
     blockers: text("What's in the way, so far"),
@@ -1218,3 +1236,44 @@ export const StandupDraftSchema = z
   })
   .meta({ id: "StandupDraft" });
 export type StandupDraft = z.infer<typeof StandupDraftSchema>;
+
+/** A standup's parts that name tickets (#491): what got done, and what's next. */
+export type StandupPart = "done" | "next";
+
+/**
+ * The parts that name no ticket and aren't marked as not on one (#491), for a team that asks
+ * for tickets. A part names one when a ticket is tagged for it; with no tags said (older
+ * clients), any ticket picked counts.
+ */
+export function partsWithoutTicket(s: {
+  tickets: readonly string[];
+  doneTickets?: readonly string[] | null | undefined;
+  nextTickets?: readonly string[] | null | undefined;
+  noTicket?: readonly StandupPart[] | undefined;
+}): StandupPart[] {
+  const has = (tags: readonly string[] | null | undefined) =>
+    (tags == null ? s.tickets : tags).length > 0;
+  const out: StandupPart[] = [];
+  if (!has(s.doneTickets) && !s.noTicket?.includes("done")) out.push("done");
+  if (!has(s.nextTickets) && !s.noTicket?.includes("next")) out.push("next");
+  return out;
+}
+
+/**
+ * The parts kept as not on a ticket (#491 review): only those that name none, so an update
+ * never shows "Not on a ticket" beside a ticket tagged for that part.
+ */
+export function noTicketParts(s: Parameters<typeof partsWithoutTicket>[0]): StandupPart[] {
+  const has = (tags: readonly string[] | null | undefined) =>
+    (tags == null ? s.tickets : tags).length > 0;
+  return (["done", "next"] as const).filter(
+    (p) => s.noTicket?.includes(p) && !has(p === "done" ? s.doneTickets : s.nextTickets),
+  );
+}
+
+/** What a team that asks for tickets says when a part names none (#491). */
+export function missingTicketsMessage(parts: readonly StandupPart[]): string {
+  const name = (p: StandupPart) => (p === "done" ? "what got done" : "what's next");
+  const which = parts.map(name).join(" and ");
+  return `Pick the ticket for ${which}, or mark ${parts.length > 1 ? "each" : "it"} "Not on a ticket"`;
+}

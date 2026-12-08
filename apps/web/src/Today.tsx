@@ -13,6 +13,7 @@ import {
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
+  missingTicketsMessage,
   type NextRituals,
   NextRitualsSchema,
   type Notifications,
@@ -23,6 +24,7 @@ import {
   type Prep,
   type PrepLink,
   PrepSchema,
+  partsWithoutTicket,
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
@@ -31,6 +33,7 @@ import {
   StandupDraftSchema,
   type StandupFeed,
   StandupFeedSchema,
+  type StandupPart,
   type StandupPosted,
   StandupPostedSchema,
   StandupReferencesSchema,
@@ -1987,6 +1990,9 @@ function StandupForm({
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  // Parts said to be not on a ticket (#491), for a team that asks each update to name them.
+  const [noTicket, setNoTicket] = useState<StandupPart[]>(existing?.noTicket ?? []);
+  const needTickets = context.settingsLoaded && context.standup.requireTickets;
   // Today's suggestion is about today: never picked for an earlier day (#452).
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? (past ? null : suggested));
   const [showAll, setShowAll] = useState(false);
@@ -2105,6 +2111,7 @@ function StandupForm({
         );
         setDone(d.done);
         setNext(d.next);
+        setNoTicket(d.noTicket ?? []);
         setBlockers(d.blockers);
         setNotes(d.notes);
         if (d.rag) setRag(d.rag);
@@ -2128,6 +2135,7 @@ function StandupForm({
           tickets,
           doneTickets: tickets.filter((r) => tagOf(r).done),
           nextTickets: tickets.filter((r) => tagOf(r).next),
+          noTicket,
           done,
           next,
           blockers,
@@ -2168,6 +2176,18 @@ function StandupForm({
       setStatus(`Red needs "What would help": ${context.standup.redPrompt}`);
       return;
     }
+    if (needTickets) {
+      const missing = partsWithoutTicket({
+        tickets,
+        doneTickets: tickets.filter((r) => tagOf(r).done),
+        nextTickets: tickets.filter((r) => tagOf(r).next),
+        noTicket,
+      });
+      if (missing.length) {
+        setStatus(`${missingTicketsMessage(missing)}.`);
+        return;
+      }
+    }
     setBusy(true);
     setStatus("");
     try {
@@ -2189,6 +2209,8 @@ function StandupForm({
             tickets,
             doneTickets: tickets.filter((r) => tagOf(r).done),
             nextTickets: tickets.filter((r) => tagOf(r).next),
+            // Only while the team asks (#491 review): its boxes show only then.
+            noTicket: needTickets ? noTicket : [],
             done,
             next,
             blockers,
@@ -2431,6 +2453,37 @@ function StandupForm({
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-line-soft xl:pl-6">
+            {needTickets && (
+              // The team asks each update to name its tickets (#491); a part can say it isn't on one.
+              <fieldset className="flex flex-col gap-1 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
+                <legend className="sr-only">Not on a ticket</legend>
+                <p>
+                  Your team asks each update to name its tickets: mark one ticket Last update and
+                  one Doing next below. Work that isn't on a ticket (a meeting, support, training)?
+                  Say so here.
+                </p>
+                {(
+                  [
+                    ["done", "Done since last update isn't on a ticket"],
+                    ["next", "Doing next isn't on a ticket"],
+                  ] as const
+                ).map(([part, label]) => (
+                  <label key={part} className="flex min-h-11 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="size-4"
+                      checked={noTicket.includes(part)}
+                      onChange={(e) =>
+                        setNoTicket((n) =>
+                          e.target.checked ? [...n, part] : n.filter((x) => x !== part),
+                        )
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 font-semibold">
                 Your tickets{" "}

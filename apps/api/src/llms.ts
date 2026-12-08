@@ -60,7 +60,10 @@ const WORKFLOWS = `## Example workflows
    to mention as #12 or !34.
 2. PUT /api/v1/standups/mine?group=G&date=D&tz=ZONE with done and next (both required on a
    working day, unless the team turned that off), blockers (optional), rag (green|amber|red)
-   and tickets. With share.chat or share.comment, those become drafts for
+   and tickets. Unless the team turned it off (standup.requireTickets), each part names a
+   ticket: tag one in doneTickets and one in nextTickets (both from tickets), or put the part
+   in noTicket ("done", "next") for work not on a ticket, such as meetings or support. With
+   share.chat or share.comment, those become drafts for
    their approval unless the team lets this token post at once.
 `;
 

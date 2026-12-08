@@ -511,7 +511,13 @@ export function UpdateThread({
       [helpLabel(entry.rag), entry.blockers],
       ["Notes", entry.notes],
     ] as const
-  ).filter(([, t]) => t);
+  ).filter(
+    // A part marked not on a ticket (#491) shows, its mark with it, even with no text.
+    ([label, t]) =>
+      t ||
+      (label === "Done" && entry.noTicket?.includes("done")) ||
+      (label === "Next" && entry.noTicket?.includes("next")),
+  );
 
   return (
     <div ref={root} className="flex flex-col gap-4">
@@ -593,10 +599,21 @@ export function UpdateThread({
                 <dl className="flex flex-col gap-2">
                   {fields.map(([label, t]) => (
                     <div key={label}>
-                      <dt className="font-semibold">{label}</dt>
-                      <dd className="text-ink-2">
-                        <Markdown text={t} ctx={ctx} />
-                      </dd>
+                      <dt className="font-semibold">
+                        {label}
+                        {/* Said to be not on a ticket (#491). */}
+                        {((label === "Done" && entry.noTicket?.includes("done")) ||
+                          (label === "Next" && entry.noTicket?.includes("next"))) && (
+                          <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-ink-2">
+                            Not on a ticket
+                          </span>
+                        )}
+                      </dt>
+                      {t && (
+                        <dd className="text-ink-2">
+                          <Markdown text={t} ctx={ctx} />
+                        </dd>
+                      )}
                     </div>
                   ))}
                 </dl>
