@@ -7518,6 +7518,31 @@ describe("sprint session API", () => {
     expect(s.agenda.map((a: { id: string }) => a.id)).toEqual(["review", "retro", "plan"]);
     expect(s.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([30, 30, 30]);
     expect(s.agenda[0].steps[0]).toMatchObject({ id: "review-goal", link: "session" });
+    // The retro page runs its own steps (#450): none to tick here.
+    expect(s.agenda[1]).toMatchObject({ id: "retro", steps: [] });
+    // A saved agenda loses them too: the retro's steps, and a re-added copy of a retired one;
+    // a team's own steps elsewhere stay (#451 review).
+    const agenda = s.agenda.map((a: { id: string; steps: object[] }) =>
+      a.id === "review"
+        ? {
+            ...a,
+            steps: [
+              ...a.steps,
+              { id: "review-followups-2", text: "Follow-ups", link: null },
+              { id: "review-ours", text: "Thank the stakeholders", link: null },
+            ],
+          }
+        : a.id === "retro"
+          ? { ...a, steps: [{ id: "retro-read-2", text: "Read the notes", link: "retro" }] }
+          : a,
+    );
+    expect((await patch(as, "jordan", { agenda })).status).toBe(200);
+    const after = await (await as("sam").get(S)).json();
+    const part = (id: string) =>
+      after.agenda.find((a: { id: string }) => a.id === id) as { steps: { id: string }[] };
+    expect(part("retro").steps).toEqual([]);
+    expect(part("review").steps.map((x) => x.id)).toContain("review-ours");
+    expect(part("review").steps.map((x) => x.id)).not.toContain("review-followups-2");
     expect(s.stepsDone).toEqual([]);
     expect(s.delivery).toMatchObject({ basis: "milestone", planned: 3, delivered: 0, added: 0 });
     expect(s.unfinished).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);

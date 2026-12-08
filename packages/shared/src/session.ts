@@ -89,13 +89,8 @@ export const BUILT_IN_PARTS: readonly AgendaItem[] = [
     id: "retro",
     title: "Retro",
     minutes: 30,
-    steps: [
-      step("retro-actions", "Check the last retro's actions were done", "retro"),
-      step("retro-read", "Read the notes written beforehand", "retro"),
-      step("retro-vote", "Group the notes and agree what to change", "retro"),
-      step("retro-discuss", "Discuss the top few, a few minutes each"),
-      step("retro-act", "Agree actions, each with an owner and a due date", "retro"),
-    ],
+    // The retro page runs its own steps (#450): none to tick here.
+    steps: [],
   },
   {
     id: "refine",
@@ -643,6 +638,26 @@ export interface ReviewChange {
     ref?: string | null;
     url?: string | null;
   };
+}
+
+/** Built-in agenda steps no longer offered (#417): dropped from saved agendas too. */
+export const RETIRED_STEPS: ReadonlySet<string> = new Set(["review-followups"]);
+
+/**
+ * An agenda without what's no longer ticked on the session page: the retro part's steps, any
+ * at all, since the retro page runs its own (#450); and retired built-in steps, a re-added
+ * copy's too (review-followups-2). Used when an agenda is read and when it's saved.
+ */
+export function withoutRetiredSteps<A extends { id: string; steps: { id: string }[] }>(
+  agenda: readonly A[],
+): A[] {
+  return agenda.map((a) => ({
+    ...a,
+    steps:
+      a.id === "retro" || /^retro-\d+$/.test(a.id)
+        ? []
+        : a.steps.filter((x) => !RETIRED_STEPS.has(x.id.replace(/-\d+$/, ""))),
+  }));
 }
 
 export const EMPTY_REVIEW: Review = {
