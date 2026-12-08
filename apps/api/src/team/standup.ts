@@ -2384,8 +2384,7 @@ async function standupDaysIn(
   const works = team.everyone.find((m) => m.gitlabUserId === userId)?.works ?? true;
   const theirs = standupDaysFor(teamDays, ownDays.get(userId), works);
   // Not for someone who doesn't do the work (#313, #479 review): they have their own alone.
-  const days =
-    withTeamDays && works ? theirs.map((d, i) => d || Boolean(teamDays[i])) : theirs;
+  const days = withTeamDays && works ? theirs.map((d, i) => d || Boolean(teamDays[i])) : theirs;
   const holidaySet = new Set(holidays.map((h) => h.date));
   for (let d = first; d <= last; d = addDays(d, 1)) {
     if (!days[weekdayIndex(d)]) continue;
