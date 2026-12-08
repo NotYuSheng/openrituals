@@ -101,12 +101,25 @@ export function registerPrepRoutes(
     ]);
     // The first of the two still to come; on the same day, the sprint session (#235), which the
     // retro is part of.
+    // A session already started (#488): getting ready for it is over, and for the retro held
+    // in it that day too. Until its day has passed the cadence still calls it next.
+    const started = next.session
+      ? Boolean(
+          (await stored(availability.store.getSession(team.group.id, next.session.milestone.id)))
+            ?.firstStartedAt,
+        )
+      : false;
+    const begun = (r: { milestone: { id: string }; date: string }) =>
+      started &&
+      next.session !== null &&
+      r.milestone.id === next.session.milestone.id &&
+      r.date === next.session.date;
     const coming = [
       next.session && { kind: "session" as const, name: "Sprint session", ...next.session },
       next.retro && { kind: "retro" as const, name: "Retro", ...next.retro },
     ]
       .filter((r): r is NonNullable<typeof r> => Boolean(r))
-      .filter((r) => r.date >= day)
+      .filter((r) => r.date >= day && !begun(r))
       .sort((a, b) => a.date.localeCompare(b.date))[0];
     const { prep } = settings;
     // Each item for whoever it's for (#298): everyone, the leads, or a role.
