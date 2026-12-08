@@ -346,35 +346,7 @@ export function NewIssueForm({
           .finally(() => setBusy(false));
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Project">
-          {(id) => (
-            <select
-              id={id}
-              className={SELECT}
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-            >
-              {r.projects.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Field label="Title">
-          {(id) => (
-            <Input
-              id={id}
-              value={title}
-              maxLength={255}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          )}
-        </Field>
-      </div>
-      {/* From the project's templates, or drafted from a note (#438). */}
+      {/* From the project's templates, or drafted from a note (#438), beside the ticket (#455). */}
       <TicketHelper
         group={new URLSearchParams(q).get("group") ?? ""}
         project={project}
@@ -385,18 +357,47 @@ export function NewIssueForm({
           if (f.title) setTitle(f.title);
           setDescription(f.description);
         }}
-      />
-      <Field label="Description: why, and the acceptance criteria as a task list">
-        {(id) => (
-          <Textarea
-            id={id}
-            rows={8}
-            className="font-mono text-sm"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        )}
-      </Field>
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Project">
+            {(id) => (
+              <select
+                id={id}
+                className={SELECT}
+                value={project}
+                onChange={(e) => setProject(e.target.value)}
+              >
+                {r.projects.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Title">
+            {(id) => (
+              <Input
+                id={id}
+                value={title}
+                maxLength={255}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+        <Field label="Description: why, and the acceptance criteria as a task list">
+          {(id) => (
+            <Textarea
+              id={id}
+              rows={8}
+              className="font-mono text-sm"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          )}
+        </Field>
+      </TicketHelper>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Priority">
           {(id) => (

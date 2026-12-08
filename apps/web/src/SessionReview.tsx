@@ -321,47 +321,76 @@ export function ReviewPanel({
       {s.lead && !present && (!only || only === "new" || only === "done") && (
         <div className="flex flex-col gap-1.5">
           {only !== "new" && <h5 className="font-semibold">Feedback</h5>}
-          <Label htmlFor={`${id}-fb`} className="sr-only">
-            Feedback
-          </Label>
-          <textarea
-            id={`${id}-fb`}
-            rows={2}
-            maxLength={5000}
-            placeholder={
-              only === "new" ? "What the new ticket is for" : "What stakeholders or the team said"
+          {(() => {
+            const box = (
+              <>
+                <Label htmlFor={`${id}-fb`} className={only === "new" ? "text-xs" : "sr-only"}>
+                  {only === "new" ? "What the new ticket is for" : "Feedback"}
+                </Label>
+                <textarea
+                  id={`${id}-fb`}
+                  rows={only === "new" && feedback.includes("\n") ? 8 : 2}
+                  maxLength={5000}
+                  placeholder={
+                    only === "new"
+                      ? "What the new ticket is for"
+                      : "What stakeholders or the team said"
+                  }
+                  className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+                  value={feedback}
+                  onChange={(e) => setFeedback(e.target.value)}
+                />
+              </>
+            );
+            const buttons = (
+              <div className="flex flex-wrap gap-2">
+                {/* At New tickets (#417) there's no ticket on show to comment on. */}
+                {only !== "new" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={busy || !feedback.trim() || !t || !s.canWrite}
+                    onClick={() => t && void give("comment", t.ref)}
+                  >
+                    <MessageSquarePlus aria-hidden="true" />
+                    Comment on {t ? t.ref : "the ticket"}
+                  </Button>
+                )}
+                {only !== "done" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={
+                      busy ||
+                      !feedback.trim() ||
+                      !title.trim() ||
+                      !s.canWrite ||
+                      !projects.get(target)
+                    }
+                    onClick={() => {
+                      const ref = projects.get(target);
+                      if (ref) void give("ticket", ref);
+                    }}
+                  >
+                    New ticket
+                  </Button>
+                )}
+              </div>
+            );
+            // At the demo, feedback on the ticket shown: no ticket form to help with.
+            if (only === "done") {
+              return (
+                <>
+                  {box}
+                  {buttons}
+                </>
+              );
             }
-            className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-          />
-          {only !== "done" && (
-            <>
-              <Label htmlFor={`${id}-title`} className="text-xs text-muted-foreground">
-                Title, for a new ticket
-              </Label>
-              <Input
-                id={`${id}-title`}
-                maxLength={255}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <Label htmlFor={`${id}-proj`} className="text-xs text-muted-foreground">
-                New ticket in
-              </Label>
-              <select
-                id={`${id}-proj`}
-                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-                value={target}
-                onChange={(e) => setProject(e.target.value)}
-              >
-                {[...projects.keys()].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-              {/* From the project's templates, or drafted from a note (#438). */}
+            return (
+              // From the project's templates, or drafted from a note (#438), beside the new
+              // ticket's form (#455).
               <TicketHelper
                 // Afresh after each ticket (#438 review).
                 key={s.review.feedback.length}
@@ -374,40 +403,36 @@ export function ReviewPanel({
                   if (f.title) setTitle(f.title);
                   setFeedback(f.description);
                 }}
-              />
-            </>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {/* At New tickets (#417) there's no ticket on show to comment on. */}
-            {only !== "new" && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="min-h-11"
-                disabled={busy || !feedback.trim() || !t || !s.canWrite}
-                onClick={() => t && void give("comment", t.ref)}
               >
-                <MessageSquarePlus aria-hidden="true" />
-                Comment on {t ? t.ref : "the ticket"}
-              </Button>
-            )}
-            {only !== "done" && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="min-h-11"
-                disabled={
-                  busy || !feedback.trim() || !title.trim() || !s.canWrite || !projects.get(target)
-                }
-                onClick={() => {
-                  const ref = projects.get(target);
-                  if (ref) void give("ticket", ref);
-                }}
-              >
-                New ticket
-              </Button>
-            )}
-          </div>
+                <Label htmlFor={`${id}-title`} className="text-xs">
+                  Title, for a new ticket
+                </Label>
+                <Input
+                  id={`${id}-title`}
+                  maxLength={255}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                {box}
+                <Label htmlFor={`${id}-proj`} className="text-xs">
+                  New ticket in
+                </Label>
+                <select
+                  id={`${id}-proj`}
+                  className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                  value={target}
+                  onChange={(e) => setProject(e.target.value)}
+                >
+                  {[...projects.keys()].map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                {buttons}
+              </TicketHelper>
+            );
+          })()}
           {!s.canWrite && (
             <p className="text-xs text-muted-foreground">Writing to GitLab needs the api scope.</p>
           )}

@@ -415,42 +415,6 @@ function Propose({
             }
           }}
         >
-          <label htmlFor={`${id}-title`} className="text-xs font-semibold">
-            Title
-          </label>
-          <input
-            id={`${id}-title`}
-            maxLength={255}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="min-h-11 rounded-md border border-input bg-card px-2"
-          />
-          <label htmlFor={`${id}-text`} className="text-xs font-semibold">
-            What it's for
-          </label>
-          <textarea
-            id={`${id}-text`}
-            rows={text.includes("\n") ? 8 : 2}
-            maxLength={5000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="rounded-md border border-input bg-card px-2 py-1.5"
-          />
-          <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
-            Project
-          </label>
-          <select
-            id={`${id}-proj`}
-            value={target}
-            onChange={(e) => setProject(e.target.value)}
-            className="min-h-11 rounded-md border border-input bg-card px-2"
-          >
-            {projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
           {/* From the project's templates, or drafted from a note (#438). */}
           <TicketHelper
             // Afresh after each proposal (#438 review): no template or note left over.
@@ -464,12 +428,49 @@ function Propose({
               if (f.title) setTitle(f.title);
               setText(f.description);
             }}
-          />
-          <div>
-            <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
-              Propose it
-            </Button>
-          </div>
+          >
+            <label htmlFor={`${id}-title`} className="text-xs font-semibold">
+              Title
+            </label>
+            <input
+              id={`${id}-title`}
+              maxLength={255}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="min-h-11 rounded-md border border-input bg-card px-2"
+            />
+            <label htmlFor={`${id}-text`} className="text-xs font-semibold">
+              What it's for
+            </label>
+            <textarea
+              id={`${id}-text`}
+              rows={text.includes("\n") ? 8 : 2}
+              maxLength={5000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              className="rounded-md border border-input bg-card px-2 py-1.5"
+            />
+            <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
+              Project
+            </label>
+            <select
+              id={`${id}-proj`}
+              value={target}
+              onChange={(e) => setProject(e.target.value)}
+              className="min-h-11 rounded-md border border-input bg-card px-2"
+            >
+              {projects.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <div>
+              <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
+                Propose it
+              </Button>
+            </div>
+          </TicketHelper>
         </form>
       )}
       <p aria-live="polite" className="text-xs text-ink-2">
