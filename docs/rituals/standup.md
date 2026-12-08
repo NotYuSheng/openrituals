@@ -38,7 +38,8 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 Off tomorrow morning, or want the next update ready now? **Write it now** under your form
 writes the update for the next day you work (or any of them in the next two weeks), even before
 today's is posted (#474), and even when your own standup days are none (#478). Only you see it until that day starts; then it posts. Once today's is
-posted, the Standup page shows your next standup day's form by itself; Today lists every update
+posted, the Standup page shows the form for your next standup day (or, with none of your own,
+the next day you work) by itself; Today lists every update
 you've written ahead, to edit or delete, and offers the other days.
 
 Forgot a day, or need to correct an update? Go back with the arrows, or pick the day in the
