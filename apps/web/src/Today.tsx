@@ -563,8 +563,11 @@ export function TodayPage({
   // The day chosen to write for; none: your next standup day.
   const [aheadPick, setAheadPick] = useState<string | null>(null);
   const [aheadSignal, setAheadSignal] = useState(0);
+  // Closed again (#474 review): focus goes back to the offer that opened it.
+  const [aheadClosed, setAheadClosed] = useState(false);
   const setEditingAhead = (v: boolean) => {
     setEditingAheadState(v);
+    setAheadClosed(!v);
     if (v) setAheadSignal((n) => n + 1);
     // Done or cancelled: back to your next standup day, here and on the Standup page.
     else setAheadPick(null);
@@ -802,25 +805,8 @@ export function TodayPage({
                 </Button>
               </p>
             )}
-            {todo &&
-              (aheadDays.length > 0 || aheads.length > 0) &&
-              standupState !== "due" &&
-              !editingStandup &&
-              !editingAhead && (
-                <AheadLine
-                  aheads={aheads}
-                  days={aheadDays}
-                  today={today}
-                  todayIsStandupDay={standupState !== "not_due"}
-                  group={group}
-                  onWrite={(date) => {
-                    setAheadPick(date);
-                    setEditingAhead(true);
-                  }}
-                  onDeleted={loadFeed}
-                />
-              )}
-            {todo && editingAhead && (
+            {/* With today's form shown too (#474), the ahead form's own Hide does this. */}
+            {todo && standupState !== "due" && editingAhead && (
               <Button
                 variant="outline"
                 className="self-start"
@@ -870,16 +856,39 @@ export function TodayPage({
               openSignal={openSignal}
               onFold={() => setEditingStandup(false)}
             />
+            {/* Writing ahead (#214, #253), offered even while today's is due (#474): on Today
+                always, on the Standup page under today's form (once today's is done, the next
+                day's form shows there by itself). */}
+            {(todo || (day === today && standupState === "due")) &&
+              (aheadDays.length > 0 || aheads.length > 0) &&
+              !editingStandup &&
+              !editingAhead && (
+                <AheadLine
+                  // While today's is due, one written ahead for today is today's form's now
+                  // (#474 review): not offered as a second form for the same day.
+                  aheads={standupState === "due" ? aheads.filter((a) => a.date > today) : aheads}
+                  focusWrite={aheadClosed}
+                  days={aheadDays}
+                  today={today}
+                  todayIsStandupDay={standupState !== "not_due"}
+                  group={group}
+                  onWrite={(date) => {
+                    setAheadPick(date);
+                    setEditingAhead(true);
+                  }}
+                  onDeleted={loadFeed}
+                />
+              )}
             {aheadDay && (
               // Your next standup day's update, written ahead (#214): on the Standup page once
-              // today's is done or not due; on Today when you ask to write or edit it.
+              // today's is done or not due; on Today, or while today's is due (#474), when you
+              // ask to write or edit it.
               <StandupForm
                 key={`${group}:ahead:${aheadDay}:${aheadFor?.updatedAt ?? ""}`}
                 hidden={
                   day !== today ||
-                  standupState === "due" ||
                   editingStandup ||
-                  (todo && !editingAhead)
+                  ((todo || standupState === "due") && !editingAhead)
                 }
                 group={group}
                 today={aheadDay}
@@ -1521,7 +1530,10 @@ function AheadLine({
   group,
   onWrite,
   onDeleted,
+  focusWrite = false,
 }: {
+  /** Shown again after its form closed: focus goes to Write it now. */
+  focusWrite?: boolean;
   /** What you've written ahead, by day. */
   aheads: readonly StandupAhead[];
   /** Your standup days in the next two weeks: the days you can write for (#253). */
@@ -1537,6 +1549,11 @@ function AheadLine({
   const free = days.filter((d) => !aheads.some((a) => a.date === d));
   const [pick, setPick] = useState(free[0] ?? "");
   const chosen = free.includes(pick) ? pick : (free[0] ?? "");
+  const write = useRef<HTMLButtonElement>(null);
+  // On showing only: the offer is mounted again each time its form closes.
+  useEffect(() => {
+    if (focusWrite) write.current?.focus();
+  }, []);
   return (
     <div className="flex flex-col gap-2">
       {aheads.map((a) => (
@@ -1568,7 +1585,12 @@ function AheadLine({
               </option>
             ))}
           </select>
-          <Button variant="outline" className="min-h-11" onClick={() => onWrite(chosen)}>
+          <Button
+            ref={write}
+            variant="outline"
+            className="min-h-11"
+            onClick={() => onWrite(chosen)}
+          >
             Write it now
           </Button>
         </div>
@@ -1800,9 +1822,13 @@ function StandupForm({
     if (!v) onFold?.();
   };
   // Asked to edit (Today's "Edit", "Post one anyway"): each ask opens it once.
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (openSignal) setChosen(true);
-  }, [openSignal]);
+    if (!openSignal) return;
+    setChosen(true);
+    // Written ahead (#474 review): the button that opened it is gone, so focus goes here.
+    if (ahead) requestAnimationFrame(() => heading.current?.focus());
+  }, [openSignal, ahead]);
   const folded = ahead
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
@@ -2099,7 +2125,12 @@ function StandupForm({
     >
       <div className="flex flex-wrap items-center gap-2.5">
         {name && <Avatar name={name} url={avatarUrl} />}
-        <h3 id={`${id}-h`} className="text-[17px] font-bold">
+        <h3
+          ref={heading}
+          tabIndex={-1}
+          id={`${id}-h`}
+          className="text-[17px] font-bold outline-none"
+        >
           {ahead || past
             ? `Your update for ${longDay(today)}`
             : name
@@ -2118,7 +2149,10 @@ function StandupForm({
           onClick={() => setOpen(!open)}
         >
           {open ? "Hide" : existing ? "Show" : "Write"}
-          <span className="sr-only"> your update</span>
+          {/* Two forms can be open at once (#474 review): each says which day it's for. */}
+          <span className="sr-only">
+            {ahead || past ? ` your update for ${longDay(today)}` : " your update"}
+          </span>
         </Button>
       </div>
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
