@@ -3077,17 +3077,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(403);
-    // Once the session has started on its day (#488), getting ready for it is over: no
-    // checklist, for the retro held in it either, and nobody listed as getting ready.
+    // A session started early, to try it (today, 23 Nov), doesn't end getting ready for it
+    // (#488): only one started on its day does (see the cadence's own tests).
     const run = `/api/v1/sessions?group=my-team&milestone=${encodeURIComponent(milestone)}`;
-    expect((await prep("sam", "2026-11-27")).ritual).toMatchObject({ kind: "session" });
     await as("jordan").send("PATCH", run, { current: 0 });
     await as("jordan").send("PATCH", run, { current: -1 });
-    expect((await prep("sam", "2026-11-27")).ritual).toBeNull();
-    expect(
-      (await (await as("sam").get("/api/v1/prep/team?group=my-team&today=2026-11-27")).json())
-        .ritual,
-    ).toBeNull();
+    expect((await prep("sam", "2026-11-27")).ritual).toMatchObject({
+      kind: "session",
+      milestone: { id: milestone },
+    });
   });
 
   it("saves a checklist item's former shipped wording as today's (#275)", async () => {

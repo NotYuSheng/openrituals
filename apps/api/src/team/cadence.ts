@@ -91,12 +91,32 @@ export async function nextRituals(
   today: string,
   /** The asker's time zone, for a team that hasn't set one (#242). */
   askerZone?: string,
+  /**
+   * For getting ready (#488): a session started on its day is over, and so is the retro held
+   * in it the same day; what's next is the one after. Otherwise it's next until its day passes.
+   */
+  begunIsHeld = false,
 ): Promise<NextRituals> {
   const p = await ritualPlan(deps, session, team, today, { askerZone });
   const { cadence } = p;
+  const begunOn = begunIsHeld ? p.session.heldOn : undefined;
+  // The retro is in the session when they share their day (#235), and moves with it.
+  const retroBegun = begunIsHeld && cadence.retroDay === cadence.sessionDay ? begunOn : undefined;
   return {
-    retro: nextRitual({ ...p.retro, sprints: p.sprints, today, workday: p.workday }),
-    session: nextRitual({ ...p.session, sprints: p.sprints, today, workday: p.workday }),
+    retro: nextRitual({
+      ...p.retro,
+      sprints: p.sprints,
+      today,
+      workday: p.workday,
+      ...(retroBegun && { begunOn: retroBegun }),
+    }),
+    session: nextRitual({
+      ...p.session,
+      sprints: p.sprints,
+      today,
+      workday: p.workday,
+      ...(begunOn && { begunOn }),
+    }),
     refinement: nextRefinement({
       sprints: p.sprints,
       day: cadence.refinementDay,

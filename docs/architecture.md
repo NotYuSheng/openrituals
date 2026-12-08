@@ -821,8 +821,10 @@ In the working days before the next retro or sprint session (2 by default), Toda
 checklist for getting ready (#204), which each person ticks off on their own: prep done
 beforehand keeps the session short. On the day a retro and the session share, it's the sprint session's (#235), and items are
 grouped by the part they prepare (Sprint Review, Retro, Backlog refinement, Sprint Planning).
-Once the session has started (its first agenda item started), the checklist and Who's ready
-stop showing it, and the retro held in it the same day (#488).
+Once the session has started on its day (its first agenda item started), getting ready for it
+is over (#488): the checklist, Get ready and Who's ready move on to the next ritual, and so
+does a retro held in that session the same day. A session started earlier, to try it, doesn't
+count. The Session page and the Next line keep to the session until its day has passed.
 The suggested items, so anything that can be done alone is done beforehand:
 
 - everyone: tickets' status up to date (done means merged; dropped work is closed with a

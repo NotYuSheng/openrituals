@@ -75,12 +75,18 @@ export function nextRitual(input: {
   dates?: ReadonlyMap<string, string>;
   /** Whether a day is worked, for "first" without a next sprint (holidays skipped). */
   workday?: (date: string) => boolean;
+  /**
+   * The day each sprint's session was first started (#488): one started on its day (or later)
+   * counts as held at once, not only once its day has passed. For getting ready, which is
+   * over then; the Session page keeps to the day.
+   */
+  begunOn?: ReadonlyMap<string, string>;
 }): NextRitual | null {
   const byCadence = cadenceRitual(input);
   // A session a lead scheduled is held then, even in a sprint the cadence would skip: the
   // earliest one still to come wins.
   const scheduled = [...(input.dates ?? [])]
-    .filter(([, date]) => date >= input.today)
+    .filter(([id, date]) => date >= input.today && !((input.begunOn?.get(id) ?? "") >= date))
     .flatMap(([id, date]) => {
       const s = input.sprints.find((x) => x.id === id);
       return s ? [{ milestone: { id: s.id, title: s.title }, date, every: input.every }] : [];
@@ -98,7 +104,10 @@ function cadenceRituals(input: Parameters<typeof nextRitual>[0]): NextRitual[] {
   // doesn't move this sprint's on to the next.
   let last = -1;
   sprints.forEach((s, i) => {
-    if (input.held.has(s.id) && dateOf(i) < input.today) last = i;
+    const date = dateOf(i);
+    // Begun on its day (#488): held now, though its day hasn't passed.
+    const begun = (input.begunOn?.get(s.id) ?? "") >= date && date <= input.today;
+    if ((input.held.has(s.id) && date < input.today) || begun) last = i;
   });
   // From the sprint after the last one held, every N; with none held yet, from the current one.
   let i = last >= 0 ? last + input.every : 0;

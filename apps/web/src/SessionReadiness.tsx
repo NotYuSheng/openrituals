@@ -72,8 +72,9 @@ export function TeamReadinessCard({
       live = false;
     };
   }, [group, tick, refresh]);
-  // Only for the sprint shown: the next ritual's, not one looked back at.
-  if (r?.ritual && r.ritual.milestone.id !== milestone) return null;
+  // Only for the sprint shown: the next ritual's, not one looked back at. None next (the
+  // session shown has started, #488): nothing to get ready for, so no card.
+  if (r && (!r.ritual || r.ritual.milestone.id !== milestone)) return null;
   return (
     <section
       aria-labelledby={`${id}-h`}
@@ -84,7 +85,6 @@ export function TeamReadinessCard({
       </H>
       {error && <p className="text-warn-ink">{error}</p>}
       {!r && !error && <p className="text-muted-foreground">Checking…</p>}
-      {r && !r.ritual && <p className="text-muted-foreground">No retro or session is planned.</p>}
       {r?.ritual && (
         <>
           <p className="text-muted-foreground">
