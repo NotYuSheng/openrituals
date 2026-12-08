@@ -802,25 +802,8 @@ export function TodayPage({
                 </Button>
               </p>
             )}
-            {todo &&
-              (aheadDays.length > 0 || aheads.length > 0) &&
-              standupState !== "due" &&
-              !editingStandup &&
-              !editingAhead && (
-                <AheadLine
-                  aheads={aheads}
-                  days={aheadDays}
-                  today={today}
-                  todayIsStandupDay={standupState !== "not_due"}
-                  group={group}
-                  onWrite={(date) => {
-                    setAheadPick(date);
-                    setEditingAhead(true);
-                  }}
-                  onDeleted={loadFeed}
-                />
-              )}
-            {todo && editingAhead && (
+            {/* With today's form shown too (#474), the ahead form's own Hide does this. */}
+            {todo && standupState !== "due" && editingAhead && (
               <Button
                 variant="outline"
                 className="self-start"
@@ -870,16 +853,36 @@ export function TodayPage({
               openSignal={openSignal}
               onFold={() => setEditingStandup(false)}
             />
+            {/* Writing ahead (#214, #253), offered even while today's is due (#474): on Today
+                always, on the Standup page under today's form (once today's is done, the next
+                day's form shows there by itself). */}
+            {(todo || (day === today && standupState === "due")) &&
+              (aheadDays.length > 0 || aheads.length > 0) &&
+              !editingStandup &&
+              !editingAhead && (
+                <AheadLine
+                  aheads={aheads}
+                  days={aheadDays}
+                  today={today}
+                  todayIsStandupDay={standupState !== "not_due"}
+                  group={group}
+                  onWrite={(date) => {
+                    setAheadPick(date);
+                    setEditingAhead(true);
+                  }}
+                  onDeleted={loadFeed}
+                />
+              )}
             {aheadDay && (
               // Your next standup day's update, written ahead (#214): on the Standup page once
-              // today's is done or not due; on Today when you ask to write or edit it.
+              // today's is done or not due; on Today, or while today's is due (#474), when you
+              // ask to write or edit it.
               <StandupForm
                 key={`${group}:ahead:${aheadDay}:${aheadFor?.updatedAt ?? ""}`}
                 hidden={
                   day !== today ||
-                  standupState === "due" ||
                   editingStandup ||
-                  (todo && !editingAhead)
+                  ((todo || standupState === "due") && !editingAhead)
                 }
                 group={group}
                 today={aheadDay}

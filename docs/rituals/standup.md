@@ -35,6 +35,10 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
    @jordan by Monday".
 6. **Post.** Optionally to the team's chat, and as a comment on the tickets you picked.
 
+Off tomorrow morning, or want the next update ready now? **Write it now** under your form
+writes the update for your next standup day (or any of them in the next two weeks), even before
+today's is posted (#474). Only you see it until that day starts; then it posts.
+
 Forgot a day, or need to correct an update? Go back with the arrows, or pick the day in the
 date box next to them (#452). Within the team's days back (14 unless a lead changes it in
 Settings → Standups) you can post for that day or change what you posted. It shows when it was

@@ -451,7 +451,9 @@ The audit log records it ("standup <day> deleted").
 
 People can also write their update ahead (#214), for any of their standup days in the next two
 weeks (#253): a day after today that's one of their standup days and that they work (not off
-for time off, a holiday or their pattern). Today offers them in a list, the next one first.
+for time off, a holiday or their pattern). Today offers them in a list, the next one first; so
+does the Standup page, under today's form while today's is still due (#474), and once it's done
+the next day's form shows there by itself. Writing ahead never waits for today's update.
 `PUT /api/v1/standups/mine` takes those dates too; any other day, or one earlier than today, is
 refused, and so is "not working" (that's time off). Updates written ahead are kept apart
 (`standups_ahead`, one per person per team per day), so nobody else sees them or is told about
