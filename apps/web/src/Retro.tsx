@@ -1392,7 +1392,7 @@ function Columns({
                           />
                         )}
                       </span>
-                      <span className="flex items-center gap-1.5 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm">
+                      <span className="ml-auto flex items-center gap-1.5 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:rounded-md [&>button]:border [&>button]:border-input [&>button]:bg-card [&>button]:px-3 [&>button]:text-sm">
                         {votes !== null && !deciding && (
                           <strong>
                             {votes} vote{votes === 1 ? "" : "s"}
@@ -1630,7 +1630,7 @@ function GroupWith({ card, options, act }: { card: RetroCard; options: RetroCard
         id={id}
         value=""
         // As wide as the card at most: its options are card texts (#372, a phone overflowed).
-        className="w-full max-w-full min-w-0 sm:w-auto"
+        className="w-full max-w-full min-w-0 sm:w-64"
         onChange={(e) =>
           e.target.value && act("PATCH", `/cards/${card.id}`, { groupedUnder: e.target.value })
         }
@@ -2209,14 +2209,16 @@ function BroughtForward({
 }) {
   const owner = a.owner ? s.people.find((p) => p.username === a.owner) : undefined;
   const decision = a.review === "forward" ? "agree" : a.review === "dropped" ? "disagree" : null;
+  // The card it came from, without the What / So what / Now what label on its first line.
+  const title = a.from?.title.replace(/^\W*what\W*:\W*/i, "").trim() || null;
   return (
     <li className="rounded-lg border border-dashed border-primary/60 bg-background p-2.5 text-sm">
       <span className="mb-1 inline-flex items-center gap-1 rounded bg-accent px-1.5 text-[11px] font-semibold text-accent-foreground">
         <CornerDownRight aria-hidden="true" className="size-3" />
         Brought forward
       </span>
-      <div className="text-[15px] leading-snug font-bold">{a.from?.title || a.text}</div>
-      {a.from?.title && (
+      <div className="text-[15px] leading-snug font-bold">{title || a.text}</div>
+      {title && (
         <p className="text-ink-2">
           <span className="font-semibold">Action:</span> {a.text}
         </p>
