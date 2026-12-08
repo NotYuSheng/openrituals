@@ -606,7 +606,15 @@ function People({
 
             {working.length > 0 && availability && p.gitlabUserId !== null && (
               <div className="flex flex-col gap-2">
-                <span className="font-semibold">Remaining days</span>
+                {/* Every day left, holidays and time off included but not counted (#432). */}
+                <span className="font-semibold">Rest of the sprint</span>
+                <span className="-mt-1 text-xs text-ink-2">
+                  {(() => {
+                    const left = working.reduce((t, d) => t + d.available, 0);
+                    const n = Math.round(left * 10) / 10;
+                    return `${n} ${n === 1 ? "day" : "days"} left to work; hatched days (holidays, time off, days off) aren't counted.`;
+                  })()}
+                </span>
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
                   {working.map((d) => {
                     const last = d.date === health.range?.to;
