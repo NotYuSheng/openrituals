@@ -37,12 +37,19 @@ const when = (iso: string) =>
 export function TeamConversationPanel({
   group,
   milestone,
+  current = milestone,
+  title = null,
   me,
   lead,
   refTeam,
 }: {
   group: string;
+  /** The sprint whose conversation is shown: the day's (#484). */
   milestone: string | null;
+  /** The current sprint: new messages go there only (#484). */
+  current?: string | null;
+  /** The shown sprint's name, when it isn't the current one. */
+  title?: string | null;
   me: number;
   lead: boolean;
   refTeam: RefTeam;
@@ -138,6 +145,12 @@ export function TeamConversationPanel({
           Team conversation: {error}
         </p>
       )}
+      {shown === milestone && milestone !== current && (
+        <p className="text-sm text-muted-foreground">
+          {title ?? "An earlier sprint"}'s conversation, from the day shown. You can answer and
+          react here; a new message goes to this sprint's conversation, on today's page.
+        </p>
+      )}
       {shown !== milestone && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           Showing the sprint the linked message was written in.
@@ -155,7 +168,9 @@ export function TeamConversationPanel({
         </p>
       )}
       {data && top.length === 0 && (
-        <p className="text-muted-foreground">Nothing yet this sprint.</p>
+        <p className="text-muted-foreground">
+          {shown === current ? "Nothing yet this sprint." : "Nothing was written in this sprint."}
+        </p>
       )}
       {top.length > 0 && (
         <ol className="flex flex-col gap-3">
@@ -204,35 +219,38 @@ export function TeamConversationPanel({
           ))}
         </ol>
       )}
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (draft.trim() && (await post(draft.trim(), null))) setDraft("");
-        }}
-      >
-        <label htmlFor={`${id}-new`} className="text-sm font-semibold">
-          Write to the team
-        </label>
-        <RefTextarea
-          id={`${id}-new`}
-          value={draft}
-          onChange={setDraft}
-          choices={refTeam.myChoices}
-          people={refTeam.peopleChoices}
-          groupPath={group}
-          maxLength={TEAM_MESSAGE_MAX}
-          placeholder="A note for everyone: Markdown works, @name tells them"
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
-            {busy ? "Posting…" : "Post to the team"}
-          </Button>
-          <span aria-live="polite" className="text-sm text-warn-ink">
-            {status}
-          </span>
-        </div>
-      </form>
+      {/* New messages are the current sprint's (#484); an earlier one is answered, not added to. */}
+      {shown === current && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (draft.trim() && (await post(draft.trim(), null))) setDraft("");
+          }}
+        >
+          <label htmlFor={`${id}-new`} className="text-sm font-semibold">
+            Write to the team
+          </label>
+          <RefTextarea
+            id={`${id}-new`}
+            value={draft}
+            onChange={setDraft}
+            choices={refTeam.myChoices}
+            people={refTeam.peopleChoices}
+            groupPath={group}
+            maxLength={TEAM_MESSAGE_MAX}
+            placeholder="A note for everyone: Markdown works, @name tells them"
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
+              {busy ? "Posting…" : "Post to the team"}
+            </Button>
+            <span aria-live="polite" className="text-sm text-warn-ink">
+              {status}
+            </span>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

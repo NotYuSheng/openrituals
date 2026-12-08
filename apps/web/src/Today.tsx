@@ -537,6 +537,11 @@ export function TodayPage({
       ? (dayShown?.entries.find((e) => e.gitlabUserId === myId && e.date === day) ?? null)
       : null;
   const pastSprint = context ? sprintOn(context.milestones, day) : null;
+  // The team conversation's sprint (#484): the day's; today's, or a day in no sprint, the current.
+  const convoSprint =
+    (day !== today && pastSprint && pastSprint.id !== context?.milestone?.id
+      ? pastSprint
+      : context?.milestone) ?? null;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
@@ -1042,10 +1047,13 @@ export function TodayPage({
           )}
           {/* On Rituals → Standup: messages to the whole team (#323). */}
           {!dashboard && (
+            // The sprint of the day shown (#484): an earlier one's conversation, read back.
             <TeamConversationPanel
-              key={context.milestone?.id ?? "none"}
+              key={convoSprint?.id ?? "none"}
               group={group}
-              milestone={context.milestone?.id ?? null}
+              milestone={convoSprint?.id ?? null}
+              current={context.milestone?.id ?? null}
+              title={convoSprint?.title ?? null}
               me={feed.me.gitlabUserId}
               lead={context.integrations?.editable ?? false}
               refTeam={refTeam}
