@@ -57,7 +57,16 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -321,6 +330,10 @@ export function TodayPage({
   // A day being looked back at, or null to follow today. Within the team's days back, you
   // can post or change your update for it (#452).
   const [viewing, setViewing] = useState<string | null>(null);
+  // Later days gone to (#482 review): each one's form stays mounted, so what's typed is kept.
+  const [visited, setVisited] = useState<string[]>([]);
+  // Asked to write or edit a later day's update (Write it now, Edit): that day's form opens.
+  const [laterAsk, setLaterAsk] = useState<{ day: string; n: number }>({ day: "", n: 0 });
   const [feed, setFeed] = useState<StandupFeed | null>(null);
   const [context, setContext] = useState<Context | null>(null);
   // A team still on the defaults (#299): a lead is offered setup; others told a lead can.
@@ -368,6 +381,7 @@ export function TodayPage({
     // Another team or day: nothing of the last one's feed may reach the form.
     setFeed(null);
     setViewing(null);
+    setVisited([]);
     if (group) loadFeed();
   }, [group, loadFeed]);
 
@@ -502,6 +516,9 @@ export function TodayPage({
   }, [group, today, myId, settingsStamp]);
 
   const day = viewing && viewing < today ? viewing : today;
+  // A later day (#482), gone to with the arrows or the date: its update, written ahead.
+  const later = viewing && viewing > today ? viewing : null;
+  const onDay = later ?? day;
   // How far back the day picker goes (#452): a year of the team's standups.
   const earliest = addDays(today, -366);
   // What the team posted on the day shown: today's feed, or the far day's (#452), read as
@@ -558,20 +575,6 @@ export function TodayPage({
     setEditingStandupState(v);
     if (v) setOpenSignal((n) => n + 1);
   };
-  // Writing ahead for a day you work (#214, #253), as editing today's opens its form.
-  const [editingAhead, setEditingAheadState] = useState(false);
-  // The day chosen to write for; none: your next standup day, else the next day you work.
-  const [aheadPick, setAheadPick] = useState<string | null>(null);
-  const [aheadSignal, setAheadSignal] = useState(0);
-  // Closed again (#474 review): focus goes back to the offer that opened it.
-  const [aheadClosed, setAheadClosed] = useState(false);
-  const setEditingAhead = (v: boolean) => {
-    setEditingAheadState(v);
-    setAheadClosed(!v);
-    if (v) setAheadSignal((n) => n + 1);
-    // Done or cancelled: back to that day, here and on the Standup page.
-    else setAheadPick(null);
-  };
   const offToday = context?.availability
     ? offReason(context.availability, myId, today) !== null
     : false;
@@ -594,18 +597,6 @@ export function TodayPage({
   });
   const aheadDays = feed?.me.aheadDays ?? [];
   const aheads = feed?.me.aheads ?? [];
-  // Kept while you write, even if it stops being one of your days (time off added, say):
-  // saving then says why, instead of the form switching days and dropping your draft.
-  const aheadDay =
-    aheadPick && (editingAhead || aheadDays.includes(aheadPick))
-      ? aheadPick
-      : (feed?.me.nextDay ?? null);
-  // Prefilled for the day it was written for, while that's still one of your standup days;
-  // if it isn't any more (time off since), its line says so and it can be deleted (#214).
-  const aheadFor = aheads.find((a) => a.date === aheadDay) ?? null;
-  const aheadExisting: Standup | null = aheadFor
-    ? { ...aheadFor, gitlabUserId: myId, notWorking: false, editedAt: null }
-    : null;
   const asksLeft = feed ? openAsks(feed, asks) : [];
   const waitingItems = extras.waiting?.items ?? [];
   // Waiting from the sprint tickets' own labels, so it never shows as overdue, even while the
@@ -637,7 +628,29 @@ export function TodayPage({
     extras.drafts +
     overdue.length +
     followUps;
+  // Still Today on a later day (#482 review): its heading, and no guide link (#197).
   const todo = dashboard && day === today;
+  // As far as the arrows go: the last day you can write ahead for (#482), else today.
+  const latest = [
+    today,
+    ...(feed?.me.aheadDays ?? []),
+    ...(feed?.me.aheads ?? []).map((a) => a.date),
+  ]
+    .sort()
+    .at(-1) as string;
+  const go = (d: string) => {
+    const to = d === today ? null : d < earliest ? earliest : d > latest ? latest : d;
+    setViewing(to);
+    if (to && to > today) setVisited((v) => (v.includes(to) ? v : [...v, to]));
+  };
+  // Write it now, or Edit (#214, #253): to that day, its form open (#482 review: one form a day).
+  const writeFor = (d: string) => {
+    go(d);
+    setLaterAsk((a) => ({ day: d, n: a.n + 1 }));
+  };
+  // The sprint the day shown is in: today's as the team has it, else the one covering it.
+  const daySprint =
+    day === today && !later ? null : context ? sprintOn(context.milestones, onDay) : null;
 
   if (!group) {
     return (
@@ -656,23 +669,20 @@ export function TodayPage({
           variant="outline"
           size="icon"
           aria-label="Previous day"
-          disabled={day <= earliest}
-          onClick={() => setViewing(addDays(day, -1))}
+          disabled={onDay <= earliest}
+          onClick={() => go(addDays(onDay, -1))}
         >
           <ChevronLeft />
         </Button>
         <h2 id="today-h" className="text-2xl font-bold">
-          {todo ? "Today" : "Standup"} · {longDay(day)}
+          {todo ? "Today" : "Standup"} · {longDay(onDay)}
         </h2>
         <Button
           variant="outline"
           size="icon"
           aria-label="Next day"
-          disabled={day >= today}
-          onClick={() => {
-            const next = addDays(day, 1);
-            setViewing(next >= today ? null : next);
-          }}
+          disabled={onDay >= latest}
+          onClick={() => go(addDays(onDay, 1))}
         >
           <ChevronRight />
         </Button>
@@ -682,29 +692,28 @@ export function TodayPage({
           aria-label="Go to a day"
           className="w-auto min-h-11"
           min={earliest}
-          max={today}
-          value={day}
+          max={latest}
+          value={onDay}
           onChange={(e) => {
             const v = e.target.value;
-            if (!v) return;
-            setViewing(v < today ? (v < earliest ? earliest : v) : null);
+            if (v) go(v);
           }}
         />
-        {context?.milestone && sd && day === today && (
+        {context?.milestone && sd && onDay === today && (
           <span className="text-muted-foreground">
             {context.milestone.title} · day {sd.n} of {sd.total}
           </span>
         )}
-        {pastSprint && day !== today && (
+        {daySprint && (
           <span className="text-muted-foreground">
-            {pastSprint.title}
+            {daySprint.title}
             {(() => {
-              const d = sprintDay(pastSprint, day);
+              const d = sprintDay(daySprint, onDay);
               return d ? ` · day ${d.n} of ${d.total}` : "";
             })()}
           </span>
         )}
-        {day !== today && (
+        {onDay !== today && (
           <Button variant="link" onClick={() => setViewing(null)}>
             Back to today
           </Button>
@@ -718,11 +727,39 @@ export function TodayPage({
         </p>
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
+      {/* Today's late reminder, heard on a later day too (#482 review). */}
+      {later && (
+        <p role="status" className="sr-only">
+          {late
+            ? `Your standup for today is late: it was due by ${late.postBy} (${late.timeZone}).`
+            : ""}
+        </p>
+      )}
+      {context &&
+        feed &&
+        visited.map((d) => (
+          <LaterDay
+            key={`${group}:${d}`}
+            hidden={d !== later}
+            day={d}
+            feed={feed}
+            group={group}
+            name={me?.name ?? null}
+            avatarUrl={me?.avatarUrl ?? null}
+            myId={myId}
+            context={context}
+            refTeam={refTeam}
+            openSignal={laterAsk.day === d ? laterAsk.n : 0}
+            onPosted={loadFeed}
+            onDeleted={loadFeed}
+          />
+        ))}
       {context && feed && (
         // One layout for Today's list and the Standup page, so the form and Team today keep
         // their place (and a draft or a half-written reply survives switching, #189). The
         // team's day is below, full width.
-        <div className="flex flex-col gap-6">
+        // Kept mounted on a later day (#482), only hidden: a draft of today's isn't lost.
+        <div hidden={Boolean(later)} className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
             // Full width, like the form and Team today (#213); text inside each card keeps a
@@ -792,8 +829,9 @@ export function TodayPage({
                 )}
               </div>
             )}
-            {todo && standupState === "not_due" && !editingStandup && (
-              // Not counted as something to do; still possible (#189).
+            {day === today && standupState === "not_due" && !editingStandup && (
+              // Not counted as something to do; still possible (#189). On the Standup page too:
+              // a line, not a second form beside the next day's (#482).
               <p className="text-sm text-muted-foreground">
                 No standup due from you today.{" "}
                 <Button
@@ -804,16 +842,6 @@ export function TodayPage({
                   Post one anyway
                 </Button>
               </p>
-            )}
-            {/* With today's form shown too (#474), the ahead form's own Hide does this. */}
-            {todo && standupState !== "due" && editingAhead && (
-              <Button
-                variant="outline"
-                className="self-start"
-                onClick={() => setEditingAhead(false)}
-              >
-                Cancel{aheadFor ? " editing" : ""}
-              </Button>
             )}
             {todo && editingStandup && (
               <Button
@@ -839,7 +867,11 @@ export function TodayPage({
                 or being edited; hidden otherwise, so a draft is kept. */}
             <StandupForm
               key={`${group}:${today}`}
-              hidden={day !== today || (todo && standupState !== "due" && !editingStandup)}
+              hidden={
+                day !== today ||
+                (!editingStandup &&
+                  (standupState === "not_due" || (todo && standupState !== "due")))
+              }
               group={group}
               today={today}
               name={me?.name ?? null}
@@ -856,56 +888,19 @@ export function TodayPage({
               openSignal={openSignal}
               onFold={() => setEditingStandup(false)}
             />
-            {/* Writing ahead (#214, #253), offered even while today's is due (#474): on Today
-                always, on the Standup page under today's form (once today's is done, the next
-                day's form shows there by itself). */}
-            {(todo || (day === today && standupState === "due")) &&
-              (aheadDays.length > 0 || aheads.length > 0) &&
-              !editingStandup &&
-              !editingAhead && (
-                <AheadLine
-                  // While today's is due, one written ahead for today is today's form's now
-                  // (#474 review): not offered as a second form for the same day.
-                  aheads={standupState === "due" ? aheads.filter((a) => a.date > today) : aheads}
-                  focusWrite={aheadClosed}
-                  days={aheadDays}
-                  today={today}
-                  todayIsStandupDay={standupState !== "not_due"}
-                  group={group}
-                  onWrite={(date) => {
-                    setAheadPick(date);
-                    setEditingAhead(true);
-                  }}
-                  onDeleted={loadFeed}
-                />
-              )}
-            {aheadDay && (
-              // Your next standup day's update, written ahead (#214): on the Standup page once
-              // today's is done or not due; on Today, or while today's is due (#474), when you
-              // ask to write or edit it.
-              <StandupForm
-                key={`${group}:ahead:${aheadDay}:${aheadFor?.updatedAt ?? ""}`}
-                hidden={
-                  day !== today ||
-                  editingStandup ||
-                  ((todo || standupState === "due") && !editingAhead)
-                }
+            {/* Writing ahead (#214, #253), on Today and the Standup page alike: what's written,
+                and a day to write for. Writing goes to that day (#482 review), its one form. */}
+            {day === today && (aheadDays.length > 0 || aheads.length > 0) && !editingStandup && (
+              <AheadLine
+                // While today's is due, one written ahead for today is today's form's now
+                // (#474 review): not offered as a second form for the same day.
+                aheads={standupState === "due" ? aheads.filter((a) => a.date > today) : aheads}
+                days={aheadDays}
+                today={today}
+                todayIsStandupDay={standupState !== "not_due"}
                 group={group}
-                today={aheadDay}
-                name={me?.name ?? null}
-                avatarUrl={me?.avatarUrl ?? null}
-                myId={myId}
-                context={context}
-                existing={aheadExisting}
-                ahead={{ share: aheadFor?.share ?? null, next: aheadDay === feed.me.nextDay }}
-                onPosted={() => {
-                  loadFeed();
-                  setEditingAhead(false);
-                }}
-                myDays={feed.me.standupDays}
-                refTeam={refTeam}
-                openSignal={aheadSignal}
-                onFold={() => setEditingAhead(false)}
+                onWrite={writeFor}
+                onDeleted={loadFeed}
               />
             )}
             {!todo && day !== today && pastOk && dayShown && (
@@ -1519,6 +1514,98 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
 }
 
 /**
+ * A later day gone to with the arrows or the date (#482): your update for it, written ahead
+ * (new, or yours to change), or why there's none to write.
+ */
+function LaterDay({
+  hidden,
+  day,
+  feed,
+  group,
+  name,
+  avatarUrl,
+  myId,
+  context,
+  refTeam,
+  openSignal,
+  onPosted,
+  onDeleted,
+}: {
+  /** Another day is shown: kept mounted, so what's typed here is kept (#482 review). */
+  hidden: boolean;
+  day: string;
+  feed: StandupFeed;
+  group: string;
+  name: string | null;
+  avatarUrl: string | null;
+  myId: number;
+  context: ComponentProps<typeof StandupForm>["context"];
+  refTeam: ComponentProps<typeof StandupForm>["refTeam"];
+  /** Write it now or Edit asked for this day: the form opens, focus on it. */
+  openSignal: number;
+  onPosted: () => void;
+  onDeleted: () => void;
+}) {
+  const written = feed.me.aheads.find((a) => a.date === day) ?? null;
+  const works = feed.me.aheadDays.includes(day);
+  // Edit on its line: the form below opens.
+  const [editAsk, setEditAsk] = useState(0);
+  // Deleted: once the feed says it's gone, the form starts again, empty.
+  const deleting = useRef(false);
+  const [fresh, setFresh] = useState(0);
+  useEffect(() => {
+    if (written || !deleting.current) return;
+    deleting.current = false;
+    setFresh((n) => n + 1);
+  }, [written]);
+  return (
+    <div hidden={hidden} className="flex flex-col gap-3">
+      {written && (
+        // When it posts (or that it won't), with Delete (#482 review).
+        <AheadRow
+          ahead={written}
+          standupDay={works}
+          group={group}
+          onEdit={() => setEditAsk((n) => n + 1)}
+          onDeleted={() => {
+            deleting.current = true;
+            onDeleted();
+          }}
+        />
+      )}
+      {!works && !written && (
+        <p className="rounded-xl border border-border bg-card px-4 py-3">
+          {longDay(day)} isn't a day you work (time off, a holiday, a day off in your pattern, or
+          not one of the team's days), so there's no update to write for it.
+        </p>
+      )}
+      {works && (
+        // Only for a day you work: a day you no longer do won't post, so it isn't edited.
+        <StandupForm
+          key={fresh}
+          hidden={false}
+          startOpen
+          group={group}
+          today={day}
+          name={name}
+          avatarUrl={avatarUrl}
+          myId={myId}
+          context={context}
+          existing={
+            written ? { ...written, gitlabUserId: myId, notWorking: false, editedAt: null } : null
+          }
+          ahead={{ share: written?.share ?? null, next: day === feed.me.nextDay }}
+          onPosted={onPosted}
+          myDays={feed.me.standupDays}
+          refTeam={refTeam}
+          openSignal={openSignal + editAsk}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
  * Your next standup day's update (#214): written ahead (with Edit and Delete), or an offer to
  * write it now.
  */
@@ -1530,10 +1617,7 @@ function AheadLine({
   group,
   onWrite,
   onDeleted,
-  focusWrite = false,
 }: {
-  /** Shown again after its form closed: focus goes to Write it now. */
-  focusWrite?: boolean;
   /** What you've written ahead, by day. */
   aheads: readonly StandupAhead[];
   /** The days you work in the next two weeks (#478): the days you can write for (#253). */
@@ -1549,11 +1633,6 @@ function AheadLine({
   const free = days.filter((d) => !aheads.some((a) => a.date === d));
   const [pick, setPick] = useState(free[0] ?? "");
   const chosen = free.includes(pick) ? pick : (free[0] ?? "");
-  const write = useRef<HTMLButtonElement>(null);
-  // On showing only: the offer is mounted again each time its form closes.
-  useEffect(() => {
-    if (focusWrite) write.current?.focus();
-  }, []);
   return (
     <div className="flex flex-col gap-2">
       {aheads.map((a) => (
@@ -1585,12 +1664,7 @@ function AheadLine({
               </option>
             ))}
           </select>
-          <Button
-            ref={write}
-            variant="outline"
-            className="min-h-11"
-            onClick={() => onWrite(chosen)}
-          >
+          <Button variant="outline" className="min-h-11" onClick={() => onWrite(chosen)}>
             Write it now
           </Button>
         </div>
@@ -1760,7 +1834,10 @@ function StandupForm({
   onFold,
   ahead = null,
   past = null,
+  startOpen = false,
 }: {
+  /** Open from the start: a later day gone to on purpose, to write for it (#482). */
+  startOpen?: boolean;
   /**
    * For a past day (#452), posted late or changed: `today` is that day; `milestone` is the
    * sprint it was in.
@@ -1801,7 +1878,7 @@ function StandupForm({
   const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
   // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? (!ahead && !off && !notToday && !existing);
+  const open = chosen ?? (startOpen || (!ahead && !off && !notToday && !existing));
   const postedAt = existing
     ? new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
         hour: "2-digit",
@@ -2073,7 +2150,12 @@ function StandupForm({
             tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
           })}`,
           {
-            milestone: past ? past.milestone : (context.milestone?.id ?? null),
+            // Written ahead: the sprint its own day is in, maybe the next (#482 review).
+            milestone: past
+              ? past.milestone
+              : ahead
+                ? (sprintOn(context.milestones, today)?.id ?? null)
+                : (context.milestone?.id ?? null),
             tickets,
             doneTickets: tickets.filter((r) => tagOf(r).done),
             nextTickets: tickets.filter((r) => tagOf(r).next),
