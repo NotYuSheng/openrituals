@@ -2682,18 +2682,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     groupId: number,
     which: { milestone?: string | null; from?: string; to?: string },
   ) {
-    return this.#teamMessages
-      .filter(
-        (m) =>
-          m.groupId === groupId &&
-          (which.milestone !== undefined && which.milestone !== null
-            ? m.milestone === which.milestone || m.milestone === null
-            : which.from && which.to
-              ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
-              : true),
-      )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-      .map((m) => this.#withReactions(m));
+    return (
+      this.#teamMessages
+        .filter(
+          (m) =>
+            m.groupId === groupId &&
+            (which.milestone !== undefined && which.milestone !== null
+              ? m.milestone === which.milestone || m.milestone === null
+              : which.from && which.to
+                ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
+                : true),
+        )
+        // Same millisecond: in the order written (a stable sort), never by the random ID.
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map((m) => this.#withReactions(m))
+    );
   }
   async teamMessage(groupId: number, id: string) {
     const m = this.#teamMessages.find((x) => x.groupId === groupId && x.id === id);

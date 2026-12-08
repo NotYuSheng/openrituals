@@ -213,6 +213,16 @@ export function trayItems(
     .filter((t) => t.missing.length > 0);
 }
 
+/**
+ * Closed tickets with no due date (#436), a start date or not: never on the timeline, and not a planning gap, so
+ * listed apart when closed tickets are shown.
+ */
+export function closedUndated(items: readonly SprintItem[]): TrayItem[] {
+  return items
+    .filter((item) => item.state === "closed" && !item.dueDate)
+    .map((item) => ({ item, missing: [] }));
+}
+
 function matches(filter: Filter, i: SprintItem, today: string, map: StatusLabels): boolean {
   switch (filter) {
     case "overdue":

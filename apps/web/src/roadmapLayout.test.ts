@@ -2,6 +2,7 @@ import type { Sprint, SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import {
   buildRoadmap,
+  closedUndated,
   isNotStarted,
   isRealDay,
   rangeWindow,
@@ -400,5 +401,17 @@ describe("day or week columns (#140)", () => {
       "2026-11-30 2026-12 true",
       "2026-12-07 2026-12 false",
     ]);
+  });
+});
+
+describe("closed tickets with no due date (#436)", () => {
+  it("are listed apart; open or dated ones aren't", () => {
+    expect(
+      closedUndated([
+        item(1, { state: "closed", dueDate: null }),
+        item(2, { state: "closed", dueDate: "2026-11-06" }),
+        item(3, { state: "open", dueDate: null }),
+      ]).map((t) => t.item.iid),
+    ).toEqual([1]);
   });
 });
