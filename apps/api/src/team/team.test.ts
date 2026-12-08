@@ -7518,6 +7518,8 @@ describe("sprint session API", () => {
     expect(s.agenda.map((a: { id: string }) => a.id)).toEqual(["review", "retro", "plan"]);
     expect(s.agenda.map((a: { minutes: number }) => a.minutes)).toEqual([30, 30, 30]);
     expect(s.agenda[0].steps[0]).toMatchObject({ id: "review-goal", link: "session" });
+    // The retro page runs its own steps (#450): none to tick here.
+    expect(s.agenda[1]).toMatchObject({ id: "retro", steps: [] });
     expect(s.stepsDone).toEqual([]);
     expect(s.delivery).toMatchObject({ basis: "milestone", planned: 3, delivered: 0, added: 0 });
     expect(s.unfinished).toEqual(["my-team/core#1", "my-team/core#2", "my-team/core#3"]);

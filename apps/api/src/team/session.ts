@@ -19,6 +19,7 @@ import {
   ProposeInputSchema,
   parseFullRef,
   placeOf,
+  RETIRED_STEPS,
   ReadyInputSchema,
   type ReadySettings,
   RecommendInputSchema,
@@ -558,10 +559,10 @@ export function registerSessionRoutes(
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
       // A first look shows the team's agenda (#235) without saving anything.
-      // The Review has no follow-ups step any more (#417), whichever agenda it's in.
+      // Steps no longer offered (#417, #450), whichever agenda they're in; a team's own stay.
       agenda: (saved?.agenda ?? settings.session.agenda).map((a) => ({
         ...a,
-        steps: a.steps.filter((x) => x.id !== "review-followups"),
+        steps: a.steps.filter((x) => !RETIRED_STEPS.has(x.id)),
       })),
       current: saved?.current ?? -1,
       itemStartedAt: saved?.itemStartedAt ?? null,

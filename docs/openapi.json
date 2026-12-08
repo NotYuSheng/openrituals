@@ -2858,33 +2858,7 @@
                 "id": "retro",
                 "title": "Retro",
                 "minutes": 30,
-                "steps": [
-                  {
-                    "id": "retro-actions",
-                    "text": "Check the last retro's actions were done",
-                    "link": "retro"
-                  },
-                  {
-                    "id": "retro-read",
-                    "text": "Read the notes written beforehand",
-                    "link": "retro"
-                  },
-                  {
-                    "id": "retro-vote",
-                    "text": "Group the notes and agree what to change",
-                    "link": "retro"
-                  },
-                  {
-                    "id": "retro-discuss",
-                    "text": "Discuss the top few, a few minutes each",
-                    "link": null
-                  },
-                  {
-                    "id": "retro-act",
-                    "text": "Agree actions, each with an owner and a due date",
-                    "link": "retro"
-                  }
-                ]
+                "steps": []
               },
               {
                 "id": "plan",
@@ -3061,33 +3035,7 @@
               "id": "retro",
               "title": "Retro",
               "minutes": 30,
-              "steps": [
-                {
-                  "id": "retro-actions",
-                  "text": "Check the last retro's actions were done",
-                  "link": "retro"
-                },
-                {
-                  "id": "retro-read",
-                  "text": "Read the notes written beforehand",
-                  "link": "retro"
-                },
-                {
-                  "id": "retro-vote",
-                  "text": "Group the notes and agree what to change",
-                  "link": "retro"
-                },
-                {
-                  "id": "retro-discuss",
-                  "text": "Discuss the top few, a few minutes each",
-                  "link": null
-                },
-                {
-                  "id": "retro-act",
-                  "text": "Agree actions, each with an owner and a due date",
-                  "link": "retro"
-                }
-              ]
+              "steps": []
             },
             {
               "id": "plan",

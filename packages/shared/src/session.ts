@@ -89,13 +89,8 @@ export const BUILT_IN_PARTS: readonly AgendaItem[] = [
     id: "retro",
     title: "Retro",
     minutes: 30,
-    steps: [
-      step("retro-actions", "Check the last retro's actions were done", "retro"),
-      step("retro-read", "Read the notes written beforehand", "retro"),
-      step("retro-vote", "Group the notes and agree what to change", "retro"),
-      step("retro-discuss", "Discuss the top few, a few minutes each"),
-      step("retro-act", "Agree actions, each with an owner and a due date", "retro"),
-    ],
+    // The retro page runs its own steps (#450): none to tick here.
+    steps: [],
   },
   {
     id: "refine",
@@ -644,6 +639,16 @@ export interface ReviewChange {
     url?: string | null;
   };
 }
+
+/** Built-in agenda steps no longer offered (#417, #450): dropped from saved agendas too. */
+export const RETIRED_STEPS: ReadonlySet<string> = new Set([
+  "review-followups",
+  "retro-actions",
+  "retro-read",
+  "retro-vote",
+  "retro-discuss",
+  "retro-act",
+]);
 
 export const EMPTY_REVIEW: Review = {
   deviations: {},
