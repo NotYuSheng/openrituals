@@ -358,7 +358,7 @@ export function NewIssueForm({
           setDescription(f.description);
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @md:grid-cols-2">
           <Field label="Project">
             {(id) => (
               <select

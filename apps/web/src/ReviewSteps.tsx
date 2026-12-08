@@ -342,6 +342,8 @@ function Propose({
   const [project, setProject] = useState("");
   const [status, setStatus] = useState("");
   const [made, setMade] = useState(0);
+  // After proposing, on to the next one: the button disables with the title cleared (#461 review).
+  const titleBox = useRef<HTMLInputElement>(null);
   const target = projects.includes(project) ? project : (projects[0] ?? "");
   const mine = s.review.proposals.filter(
     (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
@@ -412,13 +414,14 @@ function Propose({
               setText("");
               setMade((n) => n + 1);
               setStatus("Proposed.");
+              titleBox.current?.focus();
             }
           }}
         >
           {/* From the project's templates, or drafted from a note (#438). */}
           <TicketHelper
             // Afresh after each proposal (#438 review): no template or note left over.
-            key={made}
+            reset={made}
             group={s.group}
             project={target}
             title={title}
@@ -433,6 +436,7 @@ function Propose({
               Title
             </label>
             <input
+              ref={titleBox}
               id={`${id}-title`}
               maxLength={255}
               value={title}
