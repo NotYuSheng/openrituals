@@ -39,6 +39,7 @@ import {
   ReviewGuide,
   type ReviewStep,
   ReviewStepTabs,
+  reviewSteps,
   stepFor,
   YourTickets,
 } from "./ReviewSteps.js";
@@ -357,9 +358,12 @@ export function SessionSection({
               Export notes to milestone
             </Button>
           )}
-          <Button aria-pressed={present} onClick={() => setPresent(!present)}>
-            {present ? "Leave present mode" : "Present"}
-          </Button>
+          {/* Refinement is the team's work (#349): nothing to present on its step (#428). */}
+          {!(part === "review" && reviewStep === "refine") && (
+            <Button aria-pressed={present} onClick={() => setPresent(!present)}>
+              {present ? "Leave present mode" : "Present"}
+            </Button>
+          )}
         </div>
       </div>
       {s && !part && (
@@ -381,6 +385,7 @@ export function SessionSection({
         part === "review" &&
         (() => {
           const step = reviewStep ?? (s.current >= 0 ? "show" : "yours");
+          const steps = reviewSteps(s.agenda.some((a) => a.id === "refine"));
           // One panel for every step (#417), so the demo's place and what's typed survive a
           // look at another step; hidden on the steps without it.
           const part = ({ show: "done", open: "open", new: "new", close: "close" } as const)[
@@ -405,22 +410,23 @@ export function SessionSection({
               {/* Steps (#417): your tickets before the session, then each part in it. */}
               <SayStepWhen
                 page="review"
-                when={step === "yours" || step === "refine" ? "before" : "session"}
+                when={steps.find((x) => x.id === step)?.when ?? "session"}
               />
-              <ReviewStepTabs step={step} onGo={setReviewStep} />
-              {!present && <ReviewGuide step={step} lead={s.lead} />}
-              {step === "refine" && (
-                <>
-                  {/* When the team meets to refine (#358), if it does. */}
-                  {!present && <NextRitualLine group={group} kind="refinement" />}
-                  <RefinePanel
-                    q={q}
-                    present={present}
-                    active
-                    reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
-                  />
-                </>
-              )}
+              <ReviewStepTabs step={step} onGo={setReviewStep} steps={steps} />
+              {!present && <ReviewGuide step={step} lead={s.lead} steps={steps} />}
+              {/* Kept mounted (#428 review): what's typed survives a look at another step. */}
+              <div className={step === "refine" ? "contents" : "hidden"}>
+                {/* When the team meets to refine (#358), if it does. */}
+                {!present && step === "refine" && (
+                  <NextRitualLine group={group} kind="refinement" />
+                )}
+                <RefinePanel
+                  q={q}
+                  present={present}
+                  active={step === "refine"}
+                  reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
+                />
+              </div>
               {step === "yours" && (
                 <YourTickets s={s} q={q} busy={busy} milestones={milestones} onPost={post} />
               )}

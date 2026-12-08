@@ -147,7 +147,6 @@ export function ritualGroups(
         prep: "Your checklist",
         availability: "Your days off and working pattern",
         review: "Your tickets, and the next sprint's",
-        refine: "Comment on and estimate tickets",
         retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
       },
     },
@@ -159,7 +158,6 @@ export function ritualGroups(
         session: "Runs the agenda",
         review: "Demo and decide on tickets",
         retro: retroSteps,
-        refine: "Next sprint's tickets, together",
         planning: "Next sprint's goal and tickets",
       },
     },
@@ -267,19 +265,38 @@ export function openPage(page: Page, group: string, params: Record<string, strin
   window.scrollTo(0, 0);
 }
 
+/**
+ * The address landed on, as a page (#428): an old Refinement address becomes the Review's
+ * Refine step, its address replaced, keeping the team and sprint it asked for.
+ */
+export function landedPage(): Page {
+  const to = refineAddress(window.location.pathname, window.location.search);
+  if (!to) return pageOf(window.location.pathname, window.location.search);
+  window.history.replaceState(null, "", to);
+  return "review";
+}
+
+/** Where an old Refinement address goes now (#428), or null for any other address. */
+export function refineAddress(pathname: string, search: string): string | null {
+  if (pageOf(pathname, search) !== "refine") return null;
+  const q = new URLSearchParams(search);
+  return pageHref("review", q.get("group") ?? "", {
+    step: "refine",
+    ...(q.get("milestone") && { milestone: q.get("milestone") as string }),
+  });
+}
+
 /** The current page, following back/forward; `go` navigates without a reload. */
 export function usePage(): [Page, (page: Page, group: string) => void] {
-  const [page, setPage] = useState<Page>(() =>
-    pageOf(window.location.pathname, window.location.search),
-  );
+  const [page, setPage] = useState<Page>(landedPage);
   useEffect(() => {
-    const onPop = () => setPage(pageOf(window.location.pathname, window.location.search));
+    const onPop = () => setPage(landedPage());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const go = useCallback((next: Page, group: string) => {
     window.history.pushState(null, "", pageHref(next, group));
-    setPage(next);
+    setPage(landedPage());
     window.scrollTo(0, 0);
   }, []);
   return [page, go];

@@ -85,7 +85,8 @@ them to leave. A lead changes it when editing the agenda.
 
 The Review page runs in steps (#417), shaped like the retro's: each is a tab anyone opens.
 In the sidebar, **Before the session → Review** opens step 1 and **In the session → Review**
-opens step 2.
+opens Show what's done (step 3). A team whose agenda refines together in the session has the
+Refine step there, after Close the sprint.
 
 1. **Your tickets** (before the session, on your own). Your done tickets in the sprint, the
    ones you'll show: tick their acceptance criteria and have them running where you'll show

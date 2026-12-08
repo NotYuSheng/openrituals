@@ -214,3 +214,19 @@ describe("the sidebar link marked for a page listed twice (#426)", () => {
     stop();
   });
 });
+
+describe("old Refinement addresses (#428)", () => {
+  it("go to the Review's Refine step, keeping the team and sprint", async () => {
+    const { refineAddress } = await import("./nav.js");
+    const to = refineAddress("/rituals/refinement", "?group=my-team&milestone=m%2F2") ?? "";
+    const url = new URL(to, "http://x");
+    expect(url.pathname).toBe("/rituals/review");
+    expect([...url.searchParams.entries()]).toEqual([
+      ["group", "my-team"],
+      ["step", "refine"],
+      ["milestone", "m/2"],
+    ]);
+    // Any other address stays as it is.
+    expect(refineAddress("/rituals/retro", "?group=my-team")).toBeNull();
+  });
+});
