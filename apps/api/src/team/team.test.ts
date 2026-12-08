@@ -3196,6 +3196,10 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await get("sam"))?.savedAt).toMatch(/^\d{4}-/);
     // Only its writer's.
     expect(await get("alex")).toBeNull();
+    // A day near now only: not a month back (#441 review).
+    expect((await as("sam").send("PUT", D.replace("2026-11-23", "2026-10-01"), body)).status).toBe(
+      400,
+    );
     // Discarded, then saved again and posted: posting removes it.
     expect((await as("sam").send("DELETE", D)).status).toBe(204);
     expect(await get("sam")).toBeNull();

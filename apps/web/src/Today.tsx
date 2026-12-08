@@ -1778,14 +1778,32 @@ function StandupForm({
   const [draftAt, setDraftAt] = useState<string | null>(null);
   const draftUrl = `/api/v1/standups/mine/draft?${new URLSearchParams({ group, date: today })}`;
   const draftOk = !ahead && !existing;
+  // What's in the form now, for a draft arriving later: read when it arrives (#441 review).
+  const typed = useRef({ done, next, blockers, notes, tickets });
+  typed.current = { done, next, blockers, notes, tickets };
+  const shownRef = useRef(open && !hidden);
+  shownRef.current = open && !hidden;
   useEffect(() => {
     if (!draftOk) return;
     let live = true;
     fetchParsed(draftUrl, (v) => StandupDraftSchema.parse(v).draft)
       .then((d) => {
-        if (!live || !d) return;
+        if (!live) return;
+        // None (any more): no saved time to show.
+        if (!d) {
+          setDraftAt(null);
+          return;
+        }
         // Only into an empty form: never over what's being typed.
-        if (done.trim() || next.trim() || blockers.trim() || notes.trim() || tickets.length) return;
+        const t = typed.current;
+        if (
+          t.done.trim() ||
+          t.next.trim() ||
+          t.blockers.trim() ||
+          t.notes.trim() ||
+          t.tickets.length
+        )
+          return;
         setTickets(d.tickets);
         setTagSet(
           d.doneTickets != null || d.nextTickets != null
@@ -1806,7 +1824,8 @@ function StandupForm({
         setNotes(d.notes);
         if (d.rag) setRag(d.rag);
         setDraftAt(d.savedAt);
-        setStatus("Your draft is back: post it when it's ready.");
+        // Said only where it's seen: not into a folded or hidden form.
+        if (shownRef.current) setStatus("Your draft is back: post it when it's ready.");
       })
       .catch(() => undefined); // a draft is a help, not a must
     return () => {
@@ -1899,6 +1918,8 @@ function StandupForm({
           ? `Saved. Only you can see it until ${longDay(posted.date)} starts, when it posts.`
           : postedMessage(posted),
       );
+      // Posting removed the day's draft (#440).
+      if (!posted.ahead) setDraftAt(null);
       // Sharing is per post: an update shouldn't post to the chat or the tickets again. One
       // written ahead hasn't shared yet: what you picked stays picked.
       if (!posted.ahead) {

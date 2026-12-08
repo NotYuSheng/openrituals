@@ -965,6 +965,10 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
           throw err;
         }
         posted++;
+        // The day's draft, if any, is done with too (#440).
+        await stored(
+          availability.store.setStandupDraft(a.groupId, a.gitlabUserId, a.date, null, ""),
+        ).catch((err: unknown) => console.warn("Removing a standup draft failed:", String(err)));
         await audit(
           a,
           me.username,
@@ -2023,9 +2027,22 @@ export function registerStandupRoutes(
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group, date } = c.req.valid("query");
     const body = c.req.valid("json");
+    // A day near now: yesterday (time zones) to two weeks ahead, as standups are written.
+    const now = clock();
+    const from = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + 15 * 86_400_000).toISOString().slice(0, 10);
+    if (date < from || date > to) {
+      return c.json(
+        {
+          error: "invalid_request",
+          message: "A draft is for today or a day in the next two weeks",
+        },
+        400,
+      );
+    }
     try {
       const { team, me } = await availability.directory.team(session, group);
-      const at = clock().toISOString();
+      const at = now.toISOString();
       await stored(
         availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, body, at),
       );
@@ -2208,7 +2225,7 @@ export function registerStandupRoutes(
       await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
       await stored(
         availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, null, ""),
-      ).catch(() => undefined);
+      ).catch((err: unknown) => console.warn("Removing a standup draft failed:", String(err)));
       if (drafted) c.set("auditOutcome", "drafted");
       if (said.length) c.set("auditDetail", said.join("; "));
       return c.json({ ...saved, shared, ahead: false }, 200);
