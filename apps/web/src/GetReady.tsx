@@ -1,7 +1,8 @@
 import { type Prep, PrepSchema } from "@openrituals/shared";
 import { Check } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { localToday } from "./Roadmap.js";
@@ -72,6 +73,25 @@ export function GetReadyPage({ group }: { group: string }) {
           Your team has no checklist (Settings → Retros & sessions).
         </p>
       )}
+      {prep?.ritual && (
+        // First (#454): it was under the checklist, and people never got to it.
+        <ReadyBar
+          prep={prep}
+          onSay={(ready) =>
+            tickPrep(async () => {
+              const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+              const v = PrepSchema.parse(
+                await send(
+                  "PUT",
+                  `/api/v1/prep/ready?${new URLSearchParams({ group, today, timeZone: tz })}`,
+                  { milestone: prep.ritual?.milestone.id, ready },
+                ),
+              );
+              return v;
+            })
+          }
+        />
+      )}
       {prep?.ritual && prep.items.length > 0 && (
         <>
           {!prep.shown && prep.from && (
@@ -84,26 +104,8 @@ export function GetReadyPage({ group }: { group: string }) {
         </>
       )}
       {prep?.ritual && (
-        <>
-          <ReadyBar
-            prep={prep}
-            onSay={(ready) =>
-              tickPrep(async () => {
-                const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                const v = PrepSchema.parse(
-                  await send(
-                    "PUT",
-                    `/api/v1/prep/ready?${new URLSearchParams({ group, today, timeZone: tz })}`,
-                    { milestone: prep.ritual?.milestone.id, ready },
-                  ),
-                );
-                return v;
-              })
-            }
-          />
-          {/* Who else is (#434), as the Sprint session page shows it. */}
-          <TeamReadinessCard group={group} milestone={prep.ritual.milestone.id} refresh={said} />
-        </>
+        // Who else is (#434), as the Sprint session page shows it.
+        <TeamReadinessCard group={group} milestone={prep.ritual.milestone.id} refresh={said} />
       )}
     </section>
   );
@@ -114,13 +116,26 @@ export function GetReadyPage({ group }: { group: string }) {
  * take it back if something comes up.
  */
 function ReadyBar({ prep, onSay }: { prep: Prep; onSay: (ready: boolean) => Promise<void> }) {
+  const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  // The pressed button gives way to the other one: focus follows it (#460 review).
+  const button = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    button.current?.focus();
+  });
   const say = async (ready: boolean) => {
     setBusy(true);
     setError(null);
+    setSaid("");
     try {
       await onSay(ready);
+      refocus.current = true;
+      setSaid(ready ? "You're marked ready." : "Taken back: not ready.");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -128,36 +143,67 @@ function ReadyBar({ prep, onSay }: { prep: Prep; onSay: (ready: boolean) => Prom
     }
   };
   const name = prep.ritual?.name.toLowerCase() ?? "session";
+  const ticked = prep.items.filter((i) => i.done).length;
+  const all = prep.items.length;
+  const items = (n: number) => (n === 1 ? "item" : "items");
   return (
     <section
-      aria-label="Ready for the session"
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
-    >
-      {prep.readyAt ? (
-        <>
-          <span className="flex items-center gap-2 font-semibold text-ok-ink">
-            <Check aria-hidden="true" className="size-4" />
-            Ready since {readyText(prep.readyAt)}
-          </span>
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={busy}
-            onClick={() => void say(false)}
-          >
-            Not ready after all
-          </Button>
-        </>
-      ) : (
-        <>
-          <span className="text-ink-2">Done with what you need for the {name}?</span>
-          <Button className="min-h-11" disabled={busy} onClick={() => void say(true)}>
-            I'm ready
-          </Button>
-        </>
+      aria-labelledby={`${id}-h`}
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border-2 px-4 py-3",
+        // Loud until you've said it; quiet after (#454). The words say which, too.
+        prep.readyAt ? "border-ok-ink bg-card" : "border-primary bg-accent",
       )}
-      <span aria-live="polite" className="text-sm text-warn-ink">
-        {error}
+    >
+      <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5">
+        <h4
+          id={`${id}-h`}
+          className={cn(
+            "flex items-center gap-2 text-lg font-bold",
+            prep.readyAt ? "text-ok-ink" : "text-accent-foreground",
+          )}
+        >
+          {prep.readyAt && <Check aria-hidden="true" className="size-5" />}
+          {prep.readyAt ? `Ready since ${readyText(prep.readyAt)}` : `Ready for the ${name}?`}
+        </h4>
+        <p className={prep.readyAt ? "text-ink-2" : "text-accent-foreground"}>
+          {prep.readyAt
+            ? "The team sees you're ready. Something come up? Take it back."
+            : all === 0
+              ? "When you've done what you need for it, say so: the team sees who's ready."
+              : ticked === all
+                ? `${all === 1 ? "Your item is" : `All ${all} items are`} done: say you're ready, so the team sees it.`
+                : `${ticked} of ${all} ${items(all)} done, below. When you're done, say you're ready, so the team sees it.`}
+        </p>
+      </div>
+      {prep.readyAt ? (
+        <Button
+          ref={button}
+          variant="outline"
+          className="min-h-11"
+          disabled={busy}
+          onClick={() => void say(false)}
+        >
+          Not ready after all
+        </Button>
+      ) : (
+        <Button
+          ref={button}
+          size="lg"
+          className="text-base has-[>svg]:px-6"
+          disabled={busy}
+          onClick={() => void say(true)}
+        >
+          <Check aria-hidden="true" />
+          I'm ready
+        </Button>
+      )}
+      <span aria-live="polite" className="text-sm">
+        {error ? (
+          <span className="text-warn-ink">{error}</span>
+        ) : (
+          <span className="sr-only">{said}</span>
+        )}
       </span>
     </section>
   );
