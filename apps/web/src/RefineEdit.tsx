@@ -5,13 +5,14 @@ import {
   type RefineTicket,
   RefineTicketSchema,
 } from "@openrituals/shared";
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { mergeLabels, TicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 import { Field } from "./ui.js";
 
@@ -298,6 +299,11 @@ export function NewIssueForm({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState(NEW_ISSUE_TEMPLATE);
   const [priority, setPriority] = useState("");
+  const [labels, setLabels] = useState<string[]>([]);
+  const [why, setWhy] = useState("");
+  const onLabels = useCallback((c: { labels?: string[] }) => {
+    if (c.labels) setLabels(c.labels);
+  }, []);
   const [estimate, setEstimate] = useState("");
   const [place, setPlace] = useState<"backlog" | "next" | "">(places[0] ?? "");
   const [busy, setBusy] = useState(false);
@@ -335,6 +341,7 @@ export function NewIssueForm({
           description: description === NEW_ISSUE_TEMPLATE ? "" : description,
           ...(priority && { priority }),
           ...(estimate && Number(estimate) > 0 && { estimateDays: Number(estimate) }),
+          ...(labels.length && { labels }),
           place,
         })
           .then((v) => {
@@ -350,12 +357,29 @@ export function NewIssueForm({
       <TicketHelper
         group={new URLSearchParams(q).get("group") ?? ""}
         project={project}
+        // Calibrated on the sprint the refinement is for (#470 review).
+        milestone={new URLSearchParams(q).get("milestone")}
         title={title}
         // OpenRituals' own starting text isn't the person's: replaced without asking.
         description={description === NEW_ISSUE_TEMPLATE ? "" : description}
         onFill={(f) => {
           if (f.title) setTitle(f.title);
           setDescription(f.description);
+        }}
+        // The draft's estimate and labels (#470): a priority label goes in Priority.
+        onSuggest={(x) => {
+          if (x.estimateDays !== null) {
+            setEstimate(String(x.estimateDays));
+            setWhy(x.estimateWhy);
+          }
+          const p = x.labels.find((l) => r.priorities.includes(l));
+          if (p) setPriority(p);
+          setLabels((was) =>
+            mergeLabels(
+              was,
+              x.labels.filter((l) => !r.priorities.includes(l)),
+            ),
+          );
         }}
       >
         <div className="grid gap-3 @md:grid-cols-2">
@@ -426,11 +450,29 @@ export function NewIssueForm({
               step={0.25}
               inputMode="decimal"
               value={estimate}
-              onChange={(e) => setEstimate(e.target.value)}
+              aria-describedby={why ? "new-est-why" : undefined}
+              onChange={(e) => {
+                setEstimate(e.target.value);
+                setWhy("");
+              }}
             />
           )}
         </Field>
       </div>
+      {why && (
+        <p id="new-est-why" className="text-xs text-ink-2">
+          The draft's estimate assumes: {why}
+        </p>
+      )}
+      <TicketExtras
+        group={new URLSearchParams(q).get("group") ?? ""}
+        project={project}
+        estimateDays={null}
+        labels={labels}
+        withEstimate={false}
+        hide={r.priorities}
+        onChange={onLabels}
+      />
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-sm font-semibold">Where it goes</legend>
         <RadioGroup value={place} onValueChange={(v) => setPlace(v as "backlog" | "next")}>

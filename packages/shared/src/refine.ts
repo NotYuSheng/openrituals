@@ -377,6 +377,9 @@ export const RefineNewInputSchema = z
     description: z.string().max(50_000).default(""),
     priority: label.nullable().optional(),
     estimateDays: days.optional(),
+    labels: z.array(label).max(20).optional().meta({
+      description: "More labels (#470), only ones the project has in GitLab",
+    }),
     place: z.enum(["backlog", "next"]).meta({
       description:
         "Where it goes to be refined: the backlog (the team's backlog label) or the next sprint (its milestone)",

@@ -67,6 +67,7 @@ import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 import { groupProjects } from "./standup.js";
 import { SessionStartedError } from "./store.js";
+import { projectLabels, labelScope as scopeOf } from "./templates.js";
 
 const knownZone = (zone: string) => {
   try {
@@ -631,6 +632,41 @@ export function registerSessionRoutes(
     return { d, team, me, m };
   }
 
+  /**
+   * A new ticket's labels as the project has them (#470): each must exist there, as GitLab
+   * would otherwise make it up; matched whatever the case, and said back as GitLab spells it.
+   */
+  async function knownLabels(
+    session: Session,
+    project: string,
+    labels: readonly string[] | undefined,
+  ): Promise<string[]> {
+    if (!labels?.length || !deps.gitlab) return [];
+    const have = await projectLabels(deps.gitlab, session, project);
+    if (!have) {
+      throw new Refusal(502, "unavailable", `GitLab couldn't list ${project}'s labels; try again`);
+    }
+    const byName = new Map(have.map((l) => [l.name.toLowerCase(), l.name]));
+    const out: string[] = [];
+    for (const l of labels) {
+      const name = byName.get(l.trim().toLowerCase());
+      if (!name) throw new Refusal(400, "invalid_request", `${l} isn't a label in ${project}`);
+      if (out.includes(name)) continue;
+      // One from each scoped set (#470 review): GitLab would keep only one of them.
+      const scope = scopeOf(name);
+      const clash = scope && out.find((x) => scopeOf(x) === scope);
+      if (clash) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${clash} and ${name} are both ${scope}:: labels: pick one`,
+        );
+      }
+      out.push(name);
+    }
+    return out;
+  }
+
   /** A ticket's GitLab address in the API: its project and kind (#236). */
   const ticketPath = (ref: string) => {
     const p = parseFullRef(ref);
@@ -728,6 +764,9 @@ export function registerSessionRoutes(
           title: body.title,
           text: body.text,
           project: body.project,
+          // Checked now, so the lead creating it isn't refused later (#470).
+          estimateDays: body.estimateDays || null,
+          labels: await knownLabels(session, body.project, body.labels),
           by: me.username,
           at: clock().toISOString(),
           status: "proposed",
@@ -843,7 +882,12 @@ export function registerSessionRoutes(
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ title: p.title, description: `${p.text}${footer}` }),
+            body: JSON.stringify({
+              title: p.title,
+              description: `${p.text}${footer}`,
+              // Saved before #470, a proposal has neither (#470 review).
+              ...(p.labels?.length && { labels: p.labels.join(",") }),
+            }),
           },
         );
       } catch (err) {
@@ -866,6 +910,17 @@ export function registerSessionRoutes(
       } | null;
       const ref = made?.iid ? `${p.project}#${made.iid}` : null;
       c.set("auditDetail", `review proposal: new ticket ${ref ?? `in ${p.project}`}`);
+      // Its estimate (#470), if GitLab takes it; the ticket is there either way.
+      const days = p.estimateDays ?? null;
+      const estimated =
+        !days ||
+        (typeof made?.iid === "number" &&
+          (await setEstimate(
+            session,
+            deps.gitlab,
+            { project: encodeURIComponent(p.project), kind: "issues", iid: made.iid },
+            days,
+          ).catch(() => false)));
       try {
         await saveProposal(d, team, m, now, me, {
           proposalMove: {
@@ -878,7 +933,10 @@ export function registerSessionRoutes(
           },
         });
         return c.json(
-          { ...(await load(d, session, team, me, m, false, timeZone)), notice: null },
+          {
+            ...(await load(d, session, team, me, m, false, timeZone)),
+            notice: estimated ? null : "Created, but GitLab didn't take the estimate; set it there",
+          },
           200,
         );
       } catch {
@@ -1047,6 +1105,8 @@ export function registerSessionRoutes(
       if (body.kind === "ticket" && !body.title) {
         throw new Refusal(400, "invalid_request", "A new ticket needs a title");
       }
+      const newLabels =
+        body.kind === "ticket" ? await knownLabels(session, t.projectPath, body.labels) : [];
       const res =
         body.kind === "comment"
           ? await deps.gitlab.fetch(
@@ -1061,7 +1121,11 @@ export function registerSessionRoutes(
           : await deps.gitlab.fetch(session, `/api/v4/projects/${t.project}/issues`, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ title: body.title, description: `${body.text}${footer}` }),
+              body: JSON.stringify({
+                title: body.title,
+                description: `${body.text}${footer}`,
+                ...(newLabels.length && { labels: newLabels.join(",") }),
+              }),
             });
       if (!res.ok) {
         throw new Refusal(
@@ -1076,12 +1140,22 @@ export function registerSessionRoutes(
       // it twice. A failure from here on is said in the answer, with the session as it was.
       let ref = from;
       let url = now.tickets.find((x) => x.ref === from)?.webUrl ?? null;
+      let estimateMissed = false;
       c.set("auditGroup", team.group.path);
       try {
         if (body.kind === "ticket") {
           const made = (await res.json()) as { iid: number; web_url?: string };
           ref = `${t.projectPath}#${made.iid}`;
           url = made.web_url ?? null;
+          // Its estimate (#470), if GitLab takes it.
+          if (body.estimateDays) {
+            estimateMissed = !(await setEstimate(
+              session,
+              deps.gitlab,
+              { project: t.project, kind: "issues", iid: made.iid },
+              body.estimateDays,
+            ).catch(() => false));
+          }
         }
         c.set(
           "auditDetail",
@@ -1112,7 +1186,12 @@ export function registerSessionRoutes(
           ),
         );
         return c.json(
-          { ...(await load(d, session, team, me, m, false, timeZone)), notice: null },
+          {
+            ...(await load(d, session, team, me, m, false, timeZone)),
+            notice: estimateMissed
+              ? "Created, but GitLab didn't take the estimate; set it there"
+              : null,
+          },
           200,
         );
       } catch {
@@ -1953,6 +2032,20 @@ export function registerSessionRoutes(
           );
         }
         labels.push(body.priority);
+      }
+      // More labels (#470), each one the project has.
+      for (const l of await knownLabels(session, project, body.labels)) {
+        // Not a second of a scoped set already set here, its priority say (#470 review).
+        const scope = scopeOf(l);
+        const clash = scope && labels.find((x) => x !== l && scopeOf(x) === scope);
+        if (clash) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `${clash} is set already; ${l} would replace it`,
+          );
+        }
+        if (!labels.includes(l)) labels.push(l);
       }
       let milestoneId: number | null = null;
       const sort = sortLabelsOf(settings);

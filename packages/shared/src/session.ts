@@ -273,6 +273,12 @@ export const ReviewProposalSchema = z
     }),
     ref: z.string().nullable().default(null).meta({ description: "The issue, once created" }),
     url: z.string().nullable().default(null),
+    estimateDays: z.number().min(0).max(100).nullable().default(null).meta({
+      description: "In days of 8 hours (#470), set on the issue when it's created; null for none",
+    }),
+    labels: z.array(z.string().trim().min(1).max(100)).max(20).default([]).meta({
+      description: "Labels for the issue (#470), only ones its project has in GitLab",
+    }),
   })
   .meta({ id: "ReviewProposal" });
 export type ReviewProposal = z.infer<typeof ReviewProposalSchema>;
@@ -282,6 +288,12 @@ export const ProposeInputSchema = z
     title: z.string().trim().min(1).max(255),
     text: z.string().trim().max(5000).default(""),
     project: z.string().min(1).max(300),
+    estimateDays: z.number().min(0).max(100).nullable().default(null).meta({
+      description: "In days of 8 hours (#470), set on the issue when it's created; null for none",
+    }),
+    labels: z.array(z.string().trim().min(1).max(100)).max(20).default([]).meta({
+      description: "Labels for the issue (#470), only ones its project has in GitLab",
+    }),
   })
   .meta({ id: "ProposeInput" });
 
@@ -376,6 +388,12 @@ export const FeedbackInputSchema = z
       .optional()
       .meta({ description: "A new ticket's title" }),
     text: z.string().trim().min(1).max(5000),
+    estimateDays: z.number().min(0).max(100).nullable().optional().meta({
+      description: "A new ticket's estimate in days of 8 hours (#470)",
+    }),
+    labels: z.array(z.string().trim().min(1).max(100)).max(20).optional().meta({
+      description: "A new ticket's labels (#470), only ones its project has in GitLab",
+    }),
   })
   .meta({ id: "FeedbackInput" });
 

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { TicketExtras, useTicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 
 const CARD = "rounded-xl border border-border bg-card";
@@ -52,6 +53,7 @@ export function ReviewPanel({
   // After a ticket its button disables with the boxes cleared: focus goes on to the title for
   // the next one (#461 review).
   const titleBox = useRef<HTMLInputElement>(null);
+  const extras = useTicketExtras();
 
   const create = async (ref: string) => {
     setStatus("");
@@ -61,9 +63,12 @@ export function ReviewPanel({
         ref,
         text: feedback.trim(),
         title: title.trim(),
+        estimateDays: extras.estimateDays,
+        labels: extras.labels,
       });
       setFeedback("");
       setTitle("");
+      extras.clear();
       setStatus(r.notice ?? "Ticket created.");
       titleBox.current?.focus();
     } catch (err) {
@@ -103,10 +108,12 @@ export function ReviewPanel({
             title={title}
             description={feedback}
             maxLength={5000}
+            milestone={s.milestone.id}
             onFill={(f) => {
               if (f.title) setTitle(f.title);
               setFeedback(f.description);
             }}
+            onSuggest={extras.onSuggest}
           >
             <Label htmlFor={`${id}-title`} className="text-xs">
               Title, for a new ticket
@@ -144,6 +151,14 @@ export function ReviewPanel({
                 </option>
               ))}
             </select>
+            <TicketExtras
+              group={s.group}
+              project={target}
+              estimateDays={extras.estimateDays}
+              labels={extras.labels}
+              why={extras.why}
+              onChange={extras.onChange}
+            />
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"

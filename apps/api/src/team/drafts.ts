@@ -1081,6 +1081,7 @@ export async function describeWrite(
         n.place === "backlog" ? "In the backlog" : "In the next sprint",
         ...(n.priority ? [`Priority: ${n.priority}`] : []),
         ...(n.estimateDays ? [`Estimate: ${n.estimateDays} d`] : []),
+        ...(n.labels?.length ? [`Labels: ${n.labels.join(", ")}`] : []),
         "",
         n.description,
       ].join("\n"),
@@ -1097,7 +1098,18 @@ export async function describeWrite(
       return {
         kind,
         title: `Create an issue from the review: ${excerpt(title)} (${excerpt(text, 30)})`,
-        preview: `In the project of ${ref}\n\n${text}`,
+        preview: [
+          `In the project of ${ref}`,
+          // What's written with it (#470 review): the approver sees all of it.
+          ...(typeof body.estimateDays === "number" && body.estimateDays > 0
+            ? [`Estimate: ${body.estimateDays} d`]
+            : []),
+          ...(Array.isArray(body.labels) && body.labels.length
+            ? [`Labels: ${body.labels.filter((l) => typeof l === "string").join(", ")}`]
+            : []),
+          "",
+          text,
+        ].join("\n"),
       };
     }
     // The text in the title: drafts with the same title replace each other.
@@ -1122,9 +1134,14 @@ export async function describeWrite(
     return {
       kind,
       title: `Create an issue proposed for the review in ${p.project}: ${excerpt(p.title)} (${p.id.slice(0, 8)})`,
-      preview: [`In ${p.project}`, `Title: ${p.title}`, "", p.text || "(no description)"].join(
-        "\n",
-      ),
+      preview: [
+        `In ${p.project}`,
+        `Title: ${p.title}`,
+        ...(p.estimateDays ? [`Estimate: ${p.estimateDays} d`] : []),
+        ...(p.labels?.length ? [`Labels: ${p.labels.join(", ")}`] : []),
+        "",
+        p.text || "(no description)",
+      ].join("\n"),
     };
   }
   if (path.endsWith("/sessions/apply") || path.endsWith("/sessions/export")) {

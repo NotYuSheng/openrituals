@@ -28,6 +28,7 @@ import {
   PRODUCT_GOAL_CRITERIA,
   ProductGoalCheckInputSchema,
   ProductGoalCheckSchema,
+  ProjectLabelsSchema,
   RefinementSchema,
   RetroCardRefineInputSchema,
   RetroCardRefineSchema,
@@ -44,6 +45,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
 import { settingsOf } from "../team/health.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "../team/routes.js";
+import { labelScope } from "../team/templates.js";
 import { type LlmConnectionDeps, llmFor } from "./connection.js";
 import { EndpointError } from "./guarded-fetch.js";
 import { jsonIn, type Llm } from "./llm.js";
@@ -226,11 +228,16 @@ const issueDraftRoute = createRoute({
   responses: { 200: json(IssueDraftSchema, "A draft, not created"), ...failures },
 });
 
+/** At most this many of a project's labels are sent to pick from. */
+const MAX_DRAFT_LABELS = 150;
+
 /** Turns a note into a ticket that follows the team's template (#438). */
 const ISSUE_DRAFTER = `You help someone on a software team write a new ticket for their project's issue tracker.
 From their note, write a short, specific title (under 80 characters) and a description in Markdown.
 When a template is given, follow it: keep its headings, checklists and order; fill each part from the note; where the note says nothing for a part, keep the template's prompt there rather than making something up. Drop HTML comments from the template.
 Use only what the note says. NEVER invent facts, people, numbers, dates or tickets; name tickets exactly as written in the note.
+Also suggest an estimate in days of work (8 hours a day; halves allowed), with one short sentence on what it assumes, and calibrate it on the finished tickets given, if any.
+And pick the labels that fit from the project's labels listed: only names from that list, exactly as written, none you make up; none when none fit. Pick at most one from a scoped set (labels sharing a prefix before "::").
 Answer with JSON only.`;
 
 const goalOutcomeRoute = createRoute({
@@ -1388,19 +1395,72 @@ export function registerAssistRoutes(
       const names = includeNames
         ? { hide: (t: string) => t, show: (t: string) => t }
         : aliasNames(people);
+      // The project's labels (#470), for the model to pick from; none known, none suggested.
+      const read = ProjectLabelsSchema.safeParse(
+        await internal(
+          c,
+          `/api/v1/project-labels?${new URLSearchParams({ group, project: body.project })}`,
+        ),
+      );
+      const labels = read.success ? read.data.labels.slice(0, MAX_DRAFT_LABELS) : [];
+      // Calibration (#470): the sprint's finished tickets, with the time they took.
+      const sprint = body.milestone
+        ? ((await internal(
+            c,
+            `/api/v1/sprint?${new URLSearchParams({ group, milestone: body.milestone })}`,
+          )) as {
+            sprint?: {
+              items?: {
+                ref: string;
+                title: string;
+                state: string;
+                timeEstimate: number;
+                timeSpent: number;
+              }[];
+            };
+          } | null)
+        : null;
+      const done = (sprint?.sprint?.items ?? [])
+        .filter((i) => i.state === "closed" && i.timeSpent > 0)
+        .slice(0, 15);
+      const days = (sec: number) => Math.round((sec / 3600 / 8) * 10) / 10;
       const sent = [
         `Project: ${body.project}`,
         `Note: ${names.hide(body.note)}`,
         template
           ? `Template "${body.template}":\n${names.hide(template.slice(0, 6000))}`
           : "No template: write a plain description with what the note says.",
+        labels.length
+          ? [
+              "The project's labels:",
+              ...labels.map(
+                (l) =>
+                  `- ${names.hide(l.name)}${l.description ? `: ${names.hide(l.description.slice(0, 120))}` : ""}`,
+              ),
+            ].join("\n")
+          : "The project has no labels to pick from.",
+        done.length
+          ? [
+              "Finished recently, with the time they took (a day is 8 hours):",
+              ...done.map(
+                (i) =>
+                  `- ${names.hide(i.title)}: estimated ${days(i.timeEstimate)} d, took ${days(i.timeSpent)} d`,
+              ),
+            ].join("\n")
+          : "No finished tickets with time logged to compare with.",
       ].join("\n\n");
       const answer = (await ask(
         llm,
         ISSUE_DRAFTER,
-        `${sent}\n\nReply as JSON: {"title":"the title","description":"the description, in Markdown"}`,
+        `${sent}\n\nReply as JSON: {"title":"the title","description":"the description, in Markdown","estimateDays":1.5,"estimateWhy":"what the estimate assumes","labels":["a label from the list"]}`,
         "title",
-      )) as { title?: unknown; description?: unknown };
+      )) as {
+        title?: unknown;
+        description?: unknown;
+        estimateDays?: unknown;
+        estimateWhy?: unknown;
+        labels?: unknown;
+      };
       const title = typeof answer.title === "string" ? answer.title.trim() : "";
       const description = typeof answer.description === "string" ? answer.description.trim() : "";
       // A ticket named that wasn't in the note or the template is made up: not used. Only
@@ -1414,10 +1474,34 @@ export function registerAssistRoutes(
       if (!title || !description || !known(title) || !known(description)) {
         throw new AssistFailure(502, "model_failed", "The model gave no usable draft; try again");
       }
+      // Only labels the project has (#470): one made up is dropped, and so is a second from the
+      // same scoped set (GitLab would keep only one).
+      const have = new Map(labels.map((l) => [l.name.toLowerCase(), l.name]));
+      const picked: string[] = [];
+      for (const raw of Array.isArray(answer.labels) ? answer.labels : []) {
+        if (typeof raw !== "string") continue;
+        const name = have.get(names.show(raw).trim().toLowerCase());
+        if (!name || picked.includes(name)) continue;
+        const scope = labelScope(name);
+        if (scope && picked.some((x) => labelScope(x) === scope)) continue;
+        picked.push(name);
+      }
+      // Half days, from half a day to four weeks; anything else isn't an estimate.
+      const est = typeof answer.estimateDays === "number" ? answer.estimateDays : Number.NaN;
+      const estimateDays =
+        Number.isFinite(est) && est > 0
+          ? Math.min(20, Math.max(0.5, Math.round(est * 2) / 2))
+          : null;
       return c.json(
         {
           title: names.show(title).slice(0, 255),
           description: names.show(description).slice(0, 20000),
+          estimateDays,
+          estimateWhy:
+            estimateDays !== null && typeof answer.estimateWhy === "string"
+              ? names.show(answer.estimateWhy.trim()).slice(0, 300)
+              : "",
+          labels: picked.slice(0, 10),
           sent,
         },
         200,
