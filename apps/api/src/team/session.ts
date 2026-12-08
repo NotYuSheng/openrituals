@@ -2180,7 +2180,13 @@ export function registerSessionRoutes(
             "Pick a different milestone to move tickets to",
           );
         }
-        const target = await findMilestone(d, session, group, body.nextMilestone);
+        // Read fresh (#472 review): one closed or reopened a minute ago is seen as it is.
+        const target = (await d.sprints.milestones(session, group, true)).data.find(
+          (x) => x.id === body.nextMilestone,
+        );
+        if (!target) {
+          throw new Refusal(404, "not_found", `No milestone ${body.nextMilestone} in ${group}`);
+        }
         // Open, and not an earlier sprint (#471).
         if (!moveTargets([target], m).length) {
           throw new Refusal(
@@ -2261,9 +2267,19 @@ export function registerSessionRoutes(
       const { data: sprint } = await d.sprints.sprint(session, team.group.path, m.id);
       const ids = new Map(sprint.items.map((i) => [i.ref, i.workItemId]));
       // Moves go only to an open, later sprint (#471): one closed since it was chosen is refused
-      // before anything is written.
-      if (now.nextMilestone && Object.values(now.decisions).includes("move")) {
-        const all = (await d.sprints.milestones(session, team.group.path)).data;
+      // before anything is written; read fresh, and only when a move is still to be made (one
+      // carried out already doesn't block what's left, #472 review).
+      const unfinishedNow = new Set(now.unfinished);
+      const doneNow = new Set(
+        now.tickets.filter((t) => t.inMilestone && t.state === "closed").map((t) => t.ref),
+      );
+      const movesLeft = Object.entries(now.decisions).some(
+        ([ref, decision]) =>
+          decision === "move" &&
+          (unfinishedNow.has(ref) || (doneNow.has(ref) && now.sendBack.includes(ref))),
+      );
+      if (now.nextMilestone && movesLeft) {
+        const all = (await d.sprints.milestones(session, team.group.path, true)).data;
         if (!moveTargets(all, m).some((x) => x.id === now.nextMilestone)) {
           const was =
             all.find((x) => x.id === now.nextMilestone)?.title ?? "The next sprint chosen";

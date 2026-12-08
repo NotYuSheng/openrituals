@@ -1223,6 +1223,16 @@ function Delivery({
     dueDate: null,
   };
   const targets = moveTargets(milestones, here);
+  // Moves still to carry out, and nowhere open to move them (#472 review): say so, don't fail.
+  const doneHere = new Set(
+    s.tickets.filter((t) => t.inMilestone && t.state === "closed").map((t) => t.ref),
+  );
+  const movesLeft = Object.entries(s.decisions).some(
+    ([ref, d]) =>
+      d === "move" &&
+      (s.unfinished.includes(ref) || (doneHere.has(ref) && s.sendBack.includes(ref))),
+  );
+  const noTarget = movesLeft && !targets.some((m) => m.id === s.nextMilestone);
   const d = s.delivery;
   const moving = Object.values(s.decisions).filter((x) => x === "move").length;
   const pending = pendingDecisions(s);
@@ -1332,9 +1342,15 @@ function Delivery({
             </select>
           </div>
           {only !== "decide" && (
-            <Button disabled={busy || !pending || !s.canWrite} onClick={onApply}>
+            <Button disabled={busy || !pending || !s.canWrite || noTarget} onClick={onApply}>
               Carry out {pending} decision{pending === 1 ? "" : "s"} in GitLab
             </Button>
+          )}
+          {only !== "decide" && noTarget && (
+            <p className="basis-full text-sm text-warn-ink">
+              Pick the next sprint (an open one after {s.milestone.title}) to move tickets to, then
+              carry the decisions out.
+            </p>
           )}
           {/* Then the sprint itself (#448), once nothing's left open in it. */}
           {only === "apply" && onClose && (
@@ -1365,7 +1381,8 @@ export function decisionLabel(
   s: Pick<SessionState, "nextMilestone">,
   milestones: Milestone[],
 ) {
-  const next = milestones.find((m) => m.id === s.nextMilestone)?.title;
+  // Only an open one (#472 review): a next sprint closed since isn't where it goes.
+  const next = milestones.find((m) => m.id === s.nextMilestone && m.state === "active")?.title;
   const name = d === "move" && next ? `Move to ${next}` : DECISION_NAMES[d];
   return t.state === "closed" && d !== "close" ? `Reopen: ${name.toLowerCase()}` : name;
 }

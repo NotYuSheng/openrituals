@@ -100,6 +100,9 @@ describe("where unfinished tickets can move (#471)", () => {
     ];
     const here = { id: "s2", startDate: "2026-11-11", dueDate: "2026-12-07" };
     expect(moveTargets(all, here).map((x) => x.id)).toEqual(["s3", "undated"]);
+    // A next sprint with a start but no end yet, starting before this one ends, is offered.
+    const overlapping = { ...m("next", "active", null), startDate: "2026-12-05" };
+    expect(moveTargets([overlapping], here).map((x) => x.id)).toEqual(["next"]);
     // On Sprint 3, Sprint 2 isn't offered: it's earlier.
     expect(
       moveTargets(all, { id: "s3", startDate: null, dueDate: "2026-12-31" }).map((x) => x.id),

@@ -8809,6 +8809,7 @@ describe("sprint session API", () => {
     expect(closed.status).toBe(400);
     expect(((await closed.json()) as { message: string }).message).toContain("is closed");
     const earlier = await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/6" });
+    expect(earlier.status).toBe(400);
     expect(((await earlier.json()) as { message: string }).message).toContain("ends before");
     expect((await patch(as, "jordan", { current: 9 })).status).toBe(400);
 
