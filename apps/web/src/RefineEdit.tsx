@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { TicketHelper } from "./TicketHelper.js";
 import { Field } from "./ui.js";
 
 /**
@@ -373,6 +374,17 @@ export function NewIssueForm({
           )}
         </Field>
       </div>
+      {/* From the project's templates, or drafted from a note (#438). */}
+      <TicketHelper
+        group={new URLSearchParams(q).get("group") ?? ""}
+        project={project}
+        // OpenRituals' own starting text isn't the person's: replaced without asking.
+        description={description === NEW_ISSUE_TEMPLATE ? "" : description}
+        onFill={(f) => {
+          if (f.title) setTitle(f.title);
+          setDescription(f.description);
+        }}
+      />
       <Field label="Description: why, and the acceptance criteria as a task list">
         {(id) => (
           <Textarea

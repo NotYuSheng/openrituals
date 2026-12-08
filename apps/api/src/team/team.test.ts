@@ -54,6 +54,13 @@ function fakeGitLab() {
     removeJordan: false,
     // Comments posted on tickets, as path → bodies.
     notes: [] as { path: string; body: string }[],
+    // Issue templates (#438), by project path: name → content.
+    templates: {
+      "my-team/core": {
+        Bug: "## What happened\n\n## Steps to reproduce\n\n<!-- what you did -->\n",
+        Task: "## What\n\n## Done when\n\n- [ ] ",
+      },
+    } as Record<string, Record<string, string>>,
     // A ticket's history, newest first, by its notes path (#408).
     history: {} as Record<
       string,
@@ -175,6 +182,17 @@ function fakeGitLab() {
       }
       state.milestonesMade.push(JSON.parse(String(init.body)));
       return Response.json({ id: 90, iid: 3 }, { status: 201 });
+    }
+    const tmpl = /^\/api\/v4\/projects\/([^/]+)\/templates\/issues(?:\/([^/]+))?$/.exec(
+      url.pathname,
+    );
+    if (tmpl && (!init?.method || init.method === "GET")) {
+      const all = state.templates[decodeURIComponent(tmpl[1] ?? "")] ?? {};
+      if (!tmpl[2]) return Response.json(Object.keys(all).map((name) => ({ key: name, name })));
+      const content = all[decodeURIComponent(tmpl[2])];
+      return content === undefined
+        ? new Response("{}", { status: 404 })
+        : Response.json({ name: decodeURIComponent(tmpl[2]), content });
     }
     if (
       (!init?.method || init.method === "GET") &&
@@ -5296,6 +5314,45 @@ describe("ritual assistance (#145)", () => {
     reply = JSON.stringify({ actions: [{ text: "Drop my-team/core#77.", why: "x" }] });
     expect((await ask("jordan", "sam")).status).toBe(502);
     expect((await ask("jordan", "nobody")).status).toBe(404);
+  });
+
+  it("reads a project's issue templates and drafts a ticket from a note (#438)", async () => {
+    let reply = JSON.stringify({
+      title: "Import retries lose rows",
+      description:
+        "## What happened\n\nRetries drop rows.\n\n## Steps to reproduce\n\nRun an import that times out.",
+    });
+    const model = fake(() => reply);
+    const { as } = await setup({ llm: model.llm });
+    const T = "/api/v1/issue-templates?group=my-team";
+    const got = (await (await as("sam").get(`${T}&project=my-team%2Fcore`)).json()) as {
+      templates: { name: string; content: string }[];
+    };
+    expect(got.templates.map((t) => t.name)).toEqual(["Bug", "Task"]);
+    expect(got.templates[0]?.content).toContain("## Steps to reproduce");
+    // Only the team's projects; one with none answers none.
+    expect((await as("sam").get(`${T}&project=other%2Fthing`)).status).toBe(400);
+    expect(
+      ((await (await as("sam").get(`${T}&project=my-team%2Finfra`)).json()) as { templates: [] })
+        .templates,
+    ).toEqual([]);
+    // The draft: off until the team turns on planning assistance.
+    const draft = (body: object) =>
+      as("sam").send("POST", "/api/v1/assist/issue-draft?group=my-team", body);
+    const note = { project: "my-team/core", template: "Bug", note: "retries in imports drop rows" };
+    expect((await draft(note)).status).toBe(403);
+    await on(as, { planning: true });
+    const res = await draft(note);
+    expect(res.status).toBe(200);
+    const d = (await res.json()) as { title: string; description: string; sent: string };
+    expect(d.title).toBe("Import retries lose rows");
+    // The template went with the note; told not to invent.
+    expect(d.sent).toContain("## Steps to reproduce");
+    expect(model.sent.at(-1)).toContain("NEVER invent");
+    expect((await draft({ ...note, template: "Nope" })).status).toBe(404);
+    // A made-up ticket: not used.
+    reply = JSON.stringify({ title: "x", description: "Like my-team/core#77." });
+    expect((await draft(note)).status).toBe(502);
   });
 
   it("suggests whether the sprint goal was met, for a lead, from what was done (#419)", async () => {
