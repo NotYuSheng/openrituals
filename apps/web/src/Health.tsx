@@ -41,6 +41,7 @@ import { GuideLink } from "./GuideLink.js";
 import { HealthAdvice } from "./HealthAdvice.js";
 import {
   dayStrip,
+  days,
   healthSummary,
   LEVEL_LABEL,
   listedPerson,
@@ -606,7 +607,15 @@ function People({
 
             {working.length > 0 && availability && p.gitlabUserId !== null && (
               <div className="flex flex-col gap-2">
-                <span className="font-semibold">Remaining days</span>
+                {/* Every day left, holidays and time off included but not counted (#432). */}
+                <span className="font-semibold">Rest of the sprint</span>
+                {/* Only for someone whose days the team counts (#313), as the bars above. */}
+                {p.daysLeft !== null && (
+                  <span className="-mt-1 text-xs text-ink-2">
+                    {days(working.reduce((t, d) => t + d.available, 0))} left to work; hatched days
+                    (holidays, time off) aren't counted, half days count as half.
+                  </span>
+                )}
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
                   {working.map((d) => {
                     const last = d.date === health.range?.to;
@@ -627,7 +636,10 @@ function People({
                             ? "bg-foreground text-background"
                             : day === "Work"
                               ? "border border-primary-line-soft bg-accent text-accent-foreground"
-                              : "border border-line-strong bg-[repeating-linear-gradient(135deg,var(--hatch-a)_0_5px,var(--hatch-b)_5px_10px)] text-ink-2",
+                              : d.available > 0
+                                ? // Half a day: counted as half, so not hatched (#432).
+                                  "border border-dashed border-primary-line-soft bg-card text-accent-foreground"
+                                : "border border-line-strong bg-[repeating-linear-gradient(135deg,var(--hatch-a)_0_5px,var(--hatch-b)_5px_10px)] text-ink-2",
                         )}
                       >
                         <span className="font-bold">
