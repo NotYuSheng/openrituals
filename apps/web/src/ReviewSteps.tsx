@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
  */
 export const REVIEW_STEPS = [
   { id: "yours", when: "before", name: "Your tickets" },
+  // Refinement, the next sprint's tickets, is the Review's too (#428).
+  { id: "refine", when: "before", name: "Refine next sprint" },
   { id: "show", when: "session", name: "Show what's done" },
   { id: "open", when: "session", name: "Open tickets" },
   { id: "new", when: "session", name: "New tickets" },
@@ -23,23 +25,44 @@ export const REVIEW_STEPS = [
   { id: "close", when: "session", name: "Close the sprint" },
 ] as const;
 export type ReviewStep = (typeof REVIEW_STEPS)[number]["id"];
+type StepDef = { id: ReviewStep; when: "before" | "session"; name: string };
+
+/**
+ * The steps for a team (#428 review): one that refines together in the session has the Refine
+ * step there, after closing the sprint, as its agenda has it; else before the session.
+ */
+export function reviewSteps(refineInSession = false): StepDef[] {
+  if (!refineInSession) return [...REVIEW_STEPS];
+  return [
+    ...REVIEW_STEPS.filter((x) => x.id !== "refine"),
+    { id: "refine", when: "session", name: "Refine next sprint" },
+  ];
+}
 
 const WHEN = {
   before: { label: "Before the session", how: "on your own", Icon: User },
   session: { label: "In the session", how: "together", Icon: Users },
 } as const;
 
-/** The step a sidebar link asks for: "before" opens step 1, "session" step 2. */
+/** The step a sidebar link asks for: "before" opens Your tickets, "session" Show what's done. */
 export const stepFor = (asked: string | null): ReviewStep | null =>
-  asked === "before" ? "yours" : asked === "session" ? "show" : null;
+  asked === "before"
+    ? "yours"
+    : asked === "session"
+      ? "show"
+      : asked === "refine"
+        ? "refine"
+        : null;
 
 /** The steps as tabs, grouped by when each is done. */
 export function ReviewStepTabs({
   step,
   onGo,
+  steps: all = reviewSteps(),
 }: {
   step: ReviewStep;
   onGo: (step: ReviewStep) => void;
+  steps?: StepDef[];
 }) {
   return (
     <div
@@ -49,7 +72,7 @@ export function ReviewStepTabs({
     >
       {(["before", "session"] as const).map((when) => {
         const { label, how, Icon } = WHEN[when];
-        const steps = REVIEW_STEPS.filter((x) => x.when === when);
+        const steps = all.filter((x) => x.when === when);
         return (
           <div key={when} className="flex flex-col gap-1">
             <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-2">
@@ -61,7 +84,7 @@ export function ReviewStepTabs({
               className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm"
             >
               {steps.map((x, k) => {
-                const n = REVIEW_STEPS.findIndex((y) => y.id === x.id) + 1;
+                const n = all.findIndex((y) => y.id === x.id) + 1;
                 const current = x.id === step;
                 return (
                   <li key={x.id} className="flex items-center gap-1">
@@ -111,6 +134,9 @@ const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
   yours: {
     what: "Your tickets in this sprint: the done ones you'll show, and for each unfinished one, what you recommend (move it on, back to the backlog, or close it) and why. The team goes through your recommendations together.",
   },
+  refine: {
+    what: "The next sprint's tickets: fix what each is missing (why, acceptance criteria, an estimate, a priority), estimate your own, confirm estimates others set on yours, and create the ones that don't exist yet. Everything is saved to GitLab as you.",
+  },
   show: {
     what: "Each done ticket, one at a time: its developer shows it, against its acceptance criteria.",
     lead: "Note any deviation from the requirements, and flag what needs refining.",
@@ -130,9 +156,17 @@ const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
   },
 };
 
-export function ReviewGuide({ step, lead }: { step: ReviewStep; lead: boolean }) {
-  const x = REVIEW_STEPS.find((y) => y.id === step) ?? REVIEW_STEPS[0];
-  const n = REVIEW_STEPS.indexOf(x) + 1;
+export function ReviewGuide({
+  step,
+  lead,
+  steps = reviewSteps(),
+}: {
+  step: ReviewStep;
+  lead: boolean;
+  steps?: StepDef[];
+}) {
+  const x = steps.find((y) => y.id === step) ?? (steps[0] as StepDef);
+  const n = steps.indexOf(x) + 1;
   const g = GUIDE[step];
   const { label, how, Icon } = WHEN[x.when];
   return (
@@ -154,7 +188,7 @@ export function ReviewGuide({ step, lead }: { step: ReviewStep; lead: boolean })
         </span>
       </p>
       <h4 id="review-guide-h" className="font-bold">
-        Step {n} of {REVIEW_STEPS.length}: {x.name}
+        Step {n} of {steps.length}: {x.name}
       </h4>
       <p>{g.what}</p>
       {lead && g.lead && (
@@ -642,7 +676,7 @@ function Recommend({
   );
 }
 
-/** Under a ticket's decision at step 3 (#417): what its developer recommends, to take. */
+/** Under a ticket's decision at Open tickets (#417): what its developer recommends, to take. */
 export function RecommendationLine({
   s,
   t,

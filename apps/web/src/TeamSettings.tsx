@@ -1021,7 +1021,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
       {cadence("session", "Sprint session")}
       <Group
         title="Refinement meeting"
-        hint="Refinement is mostly prep work on Rituals → Refinement. Some teams also meet once a sprint to go through the next sprint's issues together: pick a day a few days before your sprint session. Today shows the meeting when it's next; a day off moves it to the working day before (or after, if there's none in the sprint)."
+        hint="Refinement is mostly prep work on Rituals → Review, its Refine next sprint step. Some teams also meet once a sprint to go through the next sprint's issues together: pick a day a few days before your sprint session. Today shows the meeting when it's next; a day off moves it to the working day before (or after, if there's none in the sprint)."
       >
         <Field label="On">
           {(id) => (

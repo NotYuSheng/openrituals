@@ -39,6 +39,7 @@ import {
   ReviewGuide,
   type ReviewStep,
   ReviewStepTabs,
+  reviewSteps,
   stepFor,
   YourTickets,
 } from "./ReviewSteps.js";
@@ -91,7 +92,6 @@ const whatsNextKey = (s: SessionState) =>
 const PART_TITLE = {
   session: "Sprint session",
   review: "Review",
-  refine: "Refinement",
 } as const;
 
 /** Seconds as working days, one decimal: "2.5". */
@@ -143,7 +143,8 @@ export function SessionSection({
   part = null,
 }: {
   group: string;
-  part?: "review" | "refine" | null;
+  /** The Review's page (#417); Refinement is one of its steps now (#428). */
+  part?: "review" | null;
 }) {
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [milestone, setMilestone] = useState("");
@@ -311,23 +312,17 @@ export function SessionSection({
             {s
               ? part === "review"
                 ? `${s.milestone.title} review`
-                : part === "refine"
-                  ? `Refinement for after ${s.milestone.title}`
-                  : `${s.milestone.title} session`
+                : `${s.milestone.title} session`
               : PART_TITLE[part ?? "session"]}
           </h3>
           {s && (
             <span className="text-ink-2">
               {part === "review"
                 ? `What was delivered against the goal, what slipped, what happens to each ticket, and what's next. For ${AUDIENCE_NAMES[audienceOf(s.agenda.find((a) => a.id === "review") ?? { id: "review" })].toLowerCase()}.`
-                : part === "refine"
-                  ? "Before the session: go through these issues, fix what each is missing, and create the ones that don't exist yet. Everything is saved to GitLab as you."
-                  : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
+                : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
             </span>
           )}
           {!present && <GuideLink ritual="session" />}
-          {/* When the team meets to refine (#358), if it does. */}
-          {!present && part === "refine" && <NextRitualLine group={group} kind="refinement" />}
           {!present && !part && (
             <NextRitualLine
               group={group}
@@ -363,8 +358,8 @@ export function SessionSection({
               Export notes to milestone
             </Button>
           )}
-          {/* Refinement is the team's work before the session (#349): nothing to present. */}
-          {part !== "refine" && (
+          {/* Refinement is the team's work (#349): nothing to present on its step (#428). */}
+          {!(part === "review" && reviewStep === "refine") && (
             <Button aria-pressed={present} onClick={() => setPresent(!present)}>
               {present ? "Leave present mode" : "Present"}
             </Button>
@@ -390,6 +385,7 @@ export function SessionSection({
         part === "review" &&
         (() => {
           const step = reviewStep ?? (s.current >= 0 ? "show" : "yours");
+          const steps = reviewSteps(s.agenda.some((a) => a.id === "refine"));
           // One panel for every step (#417), so the demo's place and what's typed survive a
           // look at another step; hidden on the steps without it.
           const part = ({ show: "done", open: "open", new: "new", close: "close" } as const)[
@@ -412,9 +408,25 @@ export function SessionSection({
           return (
             <div className="flex min-w-0 flex-col gap-4">
               {/* Steps (#417): your tickets before the session, then each part in it. */}
-              <SayStepWhen page="review" when={step === "yours" ? "before" : "session"} />
-              <ReviewStepTabs step={step} onGo={setReviewStep} />
-              {!present && <ReviewGuide step={step} lead={s.lead} />}
+              <SayStepWhen
+                page="review"
+                when={steps.find((x) => x.id === step)?.when ?? "session"}
+              />
+              <ReviewStepTabs step={step} onGo={setReviewStep} steps={steps} />
+              {!present && <ReviewGuide step={step} lead={s.lead} steps={steps} />}
+              {/* Kept mounted (#428 review): what's typed survives a look at another step. */}
+              <div className={step === "refine" ? "contents" : "hidden"}>
+                {/* When the team meets to refine (#358), if it does. */}
+                {!present && step === "refine" && (
+                  <NextRitualLine group={group} kind="refinement" />
+                )}
+                <RefinePanel
+                  q={q}
+                  present={present}
+                  active={step === "refine"}
+                  reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
+                />
+              </div>
               {step === "yours" && (
                 <YourTickets s={s} q={q} busy={busy} milestones={milestones} onPost={post} />
               )}
@@ -472,14 +484,6 @@ export function SessionSection({
             </div>
           );
         })()}
-      {s && part === "refine" && (
-        <RefinePanel
-          q={q}
-          present={present}
-          active
-          reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
-        />
-      )}
       {s && !part && (
         <div className="flex flex-wrap items-start gap-4">
           <Agenda s={s} busy={busy} present={present} now={now} group={group} onChange={change} />

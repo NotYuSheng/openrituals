@@ -114,7 +114,9 @@ export function ritualGroups(
   for (const id of ids) {
     // A Map: a team's own part named "constructor" or "toString" is just another part.
     const p = PART_PAGE.get(id);
-    if (p && !inSession.includes(p)) inSession.push(p);
+    // Refinement in the session is the Review's (#428).
+    const page = p === "refine" ? "review" : p;
+    if (page && !inSession.includes(page)) inSession.push(page);
   }
   const retroInSession = inSession.includes("retro");
   const writeFirst = retro.order === "write_first";
@@ -129,9 +131,8 @@ export function ritualGroups(
     "availability",
     // Your tickets' recommendations, before the session (#417); the rest of it is in it.
     "review",
-    ...(["refine", "retro"] as Page[]).filter(
-      (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
-    ),
+    // Refinement is the Review's before-the-session step (#428), not a page of its own.
+    ...(["retro"] as Page[]).filter((p) => !inSession.includes(p) || (p === "retro" && writeFirst)),
   ];
   // Review and planning always belong with the session, in it or not.
   const after = (["review", "planning"] as Page[]).filter((p) => !inSession.includes(p));
@@ -145,8 +146,7 @@ export function ritualGroups(
       hints: {
         prep: "Your checklist",
         availability: "Your days off and working pattern",
-        review: "Recommend for your unfinished tickets",
-        refine: "Comment on and estimate tickets",
+        review: "Your tickets, and the next sprint's",
         retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
       },
     },
@@ -158,7 +158,6 @@ export function ritualGroups(
         session: "Runs the agenda",
         review: "Demo and decide on tickets",
         retro: retroSteps,
-        refine: "Next sprint's tickets, together",
         planning: "Next sprint's goal and tickets",
       },
     },
@@ -266,19 +265,38 @@ export function openPage(page: Page, group: string, params: Record<string, strin
   window.scrollTo(0, 0);
 }
 
+/**
+ * The address landed on, as a page (#428): an old Refinement address becomes the Review's
+ * Refine step, its address replaced, keeping the team and sprint it asked for.
+ */
+export function landedPage(): Page {
+  const to = refineAddress(window.location.pathname, window.location.search);
+  if (!to) return pageOf(window.location.pathname, window.location.search);
+  window.history.replaceState(null, "", to);
+  return "review";
+}
+
+/** Where an old Refinement address goes now (#428), or null for any other address. */
+export function refineAddress(pathname: string, search: string): string | null {
+  if (pageOf(pathname, search) !== "refine") return null;
+  const q = new URLSearchParams(search);
+  return pageHref("review", q.get("group") ?? "", {
+    step: "refine",
+    ...(q.get("milestone") && { milestone: q.get("milestone") as string }),
+  });
+}
+
 /** The current page, following back/forward; `go` navigates without a reload. */
 export function usePage(): [Page, (page: Page, group: string) => void] {
-  const [page, setPage] = useState<Page>(() =>
-    pageOf(window.location.pathname, window.location.search),
-  );
+  const [page, setPage] = useState<Page>(landedPage);
   useEffect(() => {
-    const onPop = () => setPage(pageOf(window.location.pathname, window.location.search));
+    const onPop = () => setPage(landedPage());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const go = useCallback((next: Page, group: string) => {
     window.history.pushState(null, "", pageHref(next, group));
-    setPage(next);
+    setPage(landedPage());
     window.scrollTo(0, 0);
   }, []);
   return [page, go];

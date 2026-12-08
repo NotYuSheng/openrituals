@@ -273,10 +273,8 @@ export function App() {
           <SessionSection key={`${reload}:${group}:review`} group={group} part="review" />,
         );
       case "refine":
-        return titled(
-          "Refinement",
-          <SessionSection key={`${reload}:${group}:refine`} group={group} part="refine" />,
-        );
+        // Never shown: an old Refinement address lands on the Review's step (#428).
+        return null;
       case "session":
         return titled(
           "Sprint session",

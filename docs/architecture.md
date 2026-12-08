@@ -804,7 +804,7 @@ picks a day a few days before its session, which isn't enforced. A day off moves
 working day before, never before the sprint starts; with none, the one after, never after it
 ends. It's every sprint. `rituals/next` returns it as
 `refinement` (null when there's none); Today's "Next: …" names it when it's the soonest, and
-the Refinement page says when it is. The prep checklist stays with the retro and the session.
+the Review's Refine next sprint step says when it is (#428). The prep checklist stays with the retro and the session.
 
 ### Getting ready for the next ritual
 
