@@ -92,13 +92,24 @@ export function openingSprint<
 
 /**
  * The sprint Health opens on (#446): the oldest one past its due date and still open in GitLab
- * (not closed yet, so its health still matters); with none, the one a page opens on.
+ * (not closed yet, so its health still matters); with none, the one a page opens on. Only a
+ * sprint (up to six weeks long, never a quarter or release, #311) that ended in the last four
+ * weeks: an old milestone nobody closed doesn't take over (#447 review).
  */
 export function oldestOpenSprint<
   M extends { state: string; startDate: string | null; dueDate: string | null },
 >(milestones: readonly M[], today: string): M | null {
+  const since = addDays(today, -28);
   const overdue = milestones
-    .filter((m) => m.state === "active" && m.dueDate && m.dueDate < today)
+    .filter(
+      (m) =>
+        m.state === "active" &&
+        m.startDate &&
+        m.dueDate &&
+        m.dueDate < today &&
+        m.dueDate >= since &&
+        m.dueDate <= addDays(m.startDate, 42),
+    )
     .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
   return overdue[0] ?? openingSprint(milestones, today);
 }

@@ -215,7 +215,7 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       .then((v) => {
         if (!live) return;
         setMilestones({ kind: "ok", value: v.milestones });
-        // The oldest sprint not closed yet, else today's (#446).
+        // The oldest recent sprint not closed yet, else the one a page opens on (#446).
         const first = oldestOpenSprint(v.milestones, localToday());
         setMilestone(first?.id ?? "");
       })
