@@ -119,7 +119,8 @@ const DOT: Partial<Record<string, string>> = {
   ticket: "bg-primary",
   start: "bg-primary",
   due: "bg-primary",
-  holiday: "bg-amber-ink",
+  // Light and dark apart, not by hue alone (AGENTS.md): a pale holiday, a dark event.
+  holiday: "bg-amber-line",
   event: "bg-teal-ink",
   ritual: "border border-foreground bg-card",
 };
@@ -309,6 +310,8 @@ export function CalendarView({
   useEffect(() => {
     if (!wantedDay || !/^\d{4}-\d{2}-\d{2}$/.test(wantedDay)) return;
     setMonth(wantedDay.slice(0, 7));
+    // The phone grid picks it too (#443 review).
+    setPicked(wantedDay);
     if (wantedAdd === "time-off") setOffDialog({ entry: null, date: wantedDay });
     else setDayOpen(wantedDay);
     dayDone();
@@ -769,7 +772,8 @@ export function CalendarView({
                 <span key={d}>{d.slice(0, 1)}</span>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-px rounded-lg bg-border p-px">
+            {/* Edge to edge, so a day stays 44px wide on a 320px screen. */}
+            <div className="-mx-4 grid grid-cols-7 gap-px bg-border py-px">
               {weeks.flat().map((d) => {
                 const on = visible.filter(
                   (e) => e.kind !== "sprint" && e.start <= d.date && e.end >= d.date,
@@ -782,7 +786,11 @@ export function CalendarView({
                     type="button"
                     aria-pressed={picked}
                     {...(d.isToday && { "aria-current": "date" as const })}
-                    onClick={() => setPicked(d.date)}
+                    onClick={() => {
+                      setPicked(d.date);
+                      // A day from the month before or after: that month, then (#443 review).
+                      if (!d.inMonth) setMonth(d.date.slice(0, 7));
+                    }}
                     className={cn(
                       "flex min-h-14 flex-col items-center gap-1 bg-card px-0.5 pt-1 pb-1.5",
                       outside && "bg-surface-faint",
@@ -831,31 +839,41 @@ export function CalendarView({
               })}
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3">
-              <h4 className="text-sm font-semibold">
-                {pickedDay ? dateRange(pickedDay, pickedDay) : ""}
+              <h3 className="text-sm font-semibold">
+                {dateRange(pickedDay, pickedDay)}
                 {pickedDay === today && " · Today"}
-              </h4>
+              </h3>
               {(() => {
-                const items = pickedDay
-                  ? visible.filter((e) => e.start <= pickedDay && e.end >= pickedDay)
-                  : [];
+                // As the dots count them: the sprint shows as the lighter days, not an item.
+                const items = visible.filter(
+                  (e) => e.kind !== "sprint" && e.start <= pickedDay && e.end >= pickedDay,
+                );
                 return items.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Nothing on.</p>
                 ) : (
-                  <ul className="flex flex-col gap-1">
-                    {items.map((e) => entry(asEntry(e), pickedDay as string))}
+                  <ul className="flex flex-col gap-1.5">
+                    {items.map((e) => (
+                      <li key={e.id} className="flex flex-col gap-0.5">
+                        {/* A ticket is late by its own due date, not the day picked. */}
+                        <ul>{entry(asEntry(e), e.kind === "ticket" ? e.end : pickedDay)}</ul>
+                        {/* Longer than the day: when it starts and ends (#443 review). */}
+                        {e.start !== e.end && (
+                          <span className="pl-1 text-xs text-ink-2">
+                            {dateRange(e.start, e.end)}
+                          </span>
+                        )}
+                      </li>
+                    ))}
                   </ul>
                 );
               })()}
-              {pickedDay && (
-                <Button
-                  variant="link"
-                  className="min-h-11 self-start px-0"
-                  onClick={() => setDayOpen(pickedDay)}
-                >
-                  Open the day
-                </Button>
-              )}
+              <Button
+                variant="link"
+                className="min-h-11 self-start px-0"
+                onClick={() => setDayOpen(pickedDay)}
+              >
+                Open the day
+              </Button>
             </div>
           </section>
 
