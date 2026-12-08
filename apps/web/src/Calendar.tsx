@@ -114,6 +114,16 @@ const STYLE = {
   ritual: "border border-foreground bg-card font-semibold text-foreground",
 } as const;
 
+/** A day's dot on the phone's month grid (#442), by kind; time off takes its person's colour. */
+const DOT: Partial<Record<string, string>> = {
+  ticket: "bg-primary",
+  start: "bg-primary",
+  due: "bg-primary",
+  holiday: "bg-amber-ink",
+  event: "bg-teal-ink",
+  ritual: "border border-foreground bg-card",
+};
+
 /** "core#46" from "my-team/core#46". */
 const shortRef = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
 
@@ -197,6 +207,8 @@ export function CalendarView({
   const [detail, setDetail] = useState<CalendarEvent | null>(null);
   /** The day whose details are open: "+N more", or its date (#264). */
   const [dayOpen, setDayOpen] = useState<string | null>(null);
+  // The day picked on the phone grid (#442); null until one is.
+  const [picked, setPicked] = useState<string | null>(null);
   /** Choosing what to add (#264): a team event, or time off for people. */
   const [adding, setAdding] = useState<string | null>(null);
   /** Time off being added (entry null) or changed, from the Calendar (#264). */
@@ -326,7 +338,13 @@ export function CalendarView({
   // Phones: each item once, in date order, if it touches the month.
   const monthFrom = `${month}-01`;
   const monthTo = `${month}-31`;
-  const agenda = visible.filter((e) => e.start <= monthTo && e.end >= monthFrom);
+  // The day picked on a phone (#442): today in this month, else the 1st.
+  const pickedDay =
+    picked && picked >= monthFrom && picked <= monthTo
+      ? picked
+      : today >= monthFrom && today <= monthTo
+        ? today
+        : monthFrom;
   // The month's time-off types, for the legend: one item per look (removed types all share
   // the plain fallback), by name so the order holds from month to month.
   const offTypes = [
@@ -737,30 +755,109 @@ export function CalendarView({
             </div>
           </section>
 
-          {/* Phones: an agenda, each item once with its dates. */}
-          <ol
-            aria-label={`${monthTitle(month)}, what's on`}
-            className="flex flex-col gap-2 sm:hidden"
+          {/* Phones: the month as a grid of days, dots for what's on (#442); the day picked
+              lists its items below. */}
+          <section
+            aria-label={`${monthTitle(month)}, by day`}
+            className="flex flex-col gap-3 sm:hidden"
           >
-            {agenda.length === 0 && <li className="text-muted-foreground">Nothing this month.</li>}
-            {agenda.map((e) => (
-              <li
-                key={e.id}
-                className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3"
-              >
-                <span
-                  className={cn(
-                    "text-sm font-semibold",
-                    e.start <= today && today <= e.end ? "text-primary" : "text-ink-2",
-                  )}
+            <div
+              aria-hidden="true"
+              className="grid grid-cols-7 text-center text-[11px] font-semibold text-muted-foreground uppercase"
+            >
+              {WEEKDAYS.map((d) => (
+                <span key={d}>{d.slice(0, 1)}</span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-px rounded-lg bg-border p-px">
+              {weeks.flat().map((d) => {
+                const on = visible.filter(
+                  (e) => e.kind !== "sprint" && e.start <= d.date && e.end >= d.date,
+                );
+                const picked = d.date === pickedDay;
+                const outside = !d.inMonth || !inSprint(d.date);
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    aria-pressed={picked}
+                    {...(d.isToday && { "aria-current": "date" as const })}
+                    onClick={() => setPicked(d.date)}
+                    className={cn(
+                      "flex min-h-14 flex-col items-center gap-1 bg-card px-0.5 pt-1 pb-1.5",
+                      outside && "bg-surface-faint",
+                      picked && "outline-2 -outline-offset-2 outline-primary",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-6 place-items-center rounded-full text-xs font-semibold",
+                        d.isToday
+                          ? "bg-primary text-primary-foreground"
+                          : d.inMonth
+                            ? "text-foreground"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {d.dayOfMonth}
+                    </span>
+                    <span aria-hidden="true" className="flex flex-wrap justify-center gap-0.5">
+                      {on.slice(0, 3).map((e) => (
+                        <span
+                          key={e.id}
+                          className={cn("size-1.5 rounded-full", DOT[e.kind] ?? "bg-ink-2")}
+                          style={
+                            e.kind === "time_off"
+                              ? { background: colour(e.person?.username) }
+                              : undefined
+                          }
+                        />
+                      ))}
+                      {on.length > 3 && (
+                        <span className="text-[9px] leading-none text-ink-2">+{on.length - 3}</span>
+                      )}
+                    </span>
+                    <span className="sr-only">
+                      {dateRange(d.date, d.date)}
+                      {d.isToday ? ", today" : ""}:{" "}
+                      {on.length === 0
+                        ? "nothing on"
+                        : on.length === 1
+                          ? "1 thing on"
+                          : `${on.length} things on`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3">
+              <h4 className="text-sm font-semibold">
+                {pickedDay ? dateRange(pickedDay, pickedDay) : ""}
+                {pickedDay === today && " · Today"}
+              </h4>
+              {(() => {
+                const items = pickedDay
+                  ? visible.filter((e) => e.start <= pickedDay && e.end >= pickedDay)
+                  : [];
+                return items.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nothing on.</p>
+                ) : (
+                  <ul className="flex flex-col gap-1">
+                    {items.map((e) => entry(asEntry(e), pickedDay as string))}
+                  </ul>
+                );
+              })()}
+              {pickedDay && (
+                <Button
+                  variant="link"
+                  className="min-h-11 self-start px-0"
+                  onClick={() => setDayOpen(pickedDay)}
                 >
-                  {dateRange(e.start, e.end)}
-                  {e.start <= today && today <= e.end && " · Today"}
-                </span>
-                <ul>{entry(asEntry(e), e.end)}</ul>
-              </li>
-            ))}
-          </ol>
+                  Open the day
+                </Button>
+              )}
+            </div>
+          </section>
 
           <Dialog open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
             <DialogContent>
