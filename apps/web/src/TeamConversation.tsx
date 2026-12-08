@@ -66,11 +66,24 @@ export function TeamConversationPanel({
   );
   // The sprint shown: this one, or the linked message's.
   const [shown, setShown] = useState<string | null>(milestone);
+  // Another day's sprint (#484): its messages, without remounting, so a draft below is kept.
+  const was = useRef(milestone);
+  useEffect(() => {
+    if (was.current === milestone) return;
+    was.current = milestone;
+    setTarget(null);
+    setData(null);
+    setShown(milestone);
+  }, [milestone]);
   const scrolled = useRef(false);
+  // The sprint shown now: a reply for one shown before is dropped (#484 review).
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   const load = useCallback(() => {
     const q = new URLSearchParams({ group, ...(shown && { milestone: shown }) });
     fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
       .then(async (v) => {
+        if (shownNow.current !== shown) return;
         // A linked message from another sprint: show that sprint's conversation instead.
         if (target && !scrolled.current && !v.messages.some((m) => m.id === target)) {
           const all = await fetchParsed(
@@ -148,7 +161,7 @@ export function TeamConversationPanel({
       {shown === milestone && milestone !== current && (
         <p className="text-sm text-muted-foreground">
           {title ?? "An earlier sprint"}'s conversation, from the day shown. You can answer and
-          react here; a new message goes to this sprint's conversation, on today's page.
+          react here; a new message goes to the current sprint's conversation.
         </p>
       )}
       {shown !== milestone && (
@@ -241,16 +254,15 @@ export function TeamConversationPanel({
             maxLength={TEAM_MESSAGE_MAX}
             placeholder="A note for everyone: Markdown works, @name tells them"
           />
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
-              {busy ? "Posting…" : "Post to the team"}
-            </Button>
-            <span aria-live="polite" className="text-sm text-warn-ink">
-              {status}
-            </span>
-          </div>
+          <Button type="submit" className="min-h-11 self-start" disabled={busy || !draft.trim()}>
+            {busy ? "Posting…" : "Post to the team"}
+          </Button>
         </form>
       )}
+      {/* Outside the form (#484 review): an answer's error on an earlier sprint is said too. */}
+      <p aria-live="polite" className="text-sm text-warn-ink empty:hidden">
+        {status}
+      </p>
     </section>
   );
 }

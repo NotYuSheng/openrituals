@@ -1049,7 +1049,7 @@ export function TodayPage({
           {!dashboard && (
             // The sprint of the day shown (#484): an earlier one's conversation, read back.
             <TeamConversationPanel
-              key={convoSprint?.id ?? "none"}
+              key={context.milestone?.id ?? "none"}
               group={group}
               milestone={convoSprint?.id ?? null}
               current={context.milestone?.id ?? null}
