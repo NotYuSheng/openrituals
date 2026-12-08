@@ -1304,7 +1304,8 @@ function Columns({
   const decideNow = deciding && (s.retro.phase === "vote" || s.retro.phase === "actions");
   // Last retro's actions brought forward (#458), and any dropped here: on the board, by the
   // column of the card each came from.
-  const carried = s.lastActions.filter((a) => a.review === "forward" || a.review === "dropped");
+  // Dropped here only: one dropped at Last actions was decided there (#466 review).
+  const carried = s.lastActions.filter((a) => a.review === "forward" || a.decided);
   // Once decided, agreed cards first (not while deciding, so cards don't jump about).
   const RANK = { agree: 0, undefined: 1, null: 1, disagree: 2 } as Record<string, number>;
   const order = (list: ReturnType<typeof grouped>) =>
@@ -1325,8 +1326,9 @@ function Columns({
           {s.lead
             ? "Present each card, and each action brought forward; press Commit or Drop for what the team decides (press again to clear)."
             : "The facilitator records what the team decides on each card."}{" "}
-          {s.cards.filter((c) => !c.groupedUnder && c.decision).length} of{" "}
-          {s.cards.filter((c) => !c.groupedUnder).length} decided.
+          {s.cards.filter((c) => !c.groupedUnder && c.decision).length +
+            carried.filter((a) => a.decided).length}{" "}
+          of {s.cards.filter((c) => !c.groupedUnder).length + carried.length} decided.
         </p>
       )}
       {s.lead && grouping && <GroupSuggestions s={s} group={group} act={act} busy={busy} />}
@@ -2149,6 +2151,8 @@ function RefinableCard({
             <IconAction
               icon={Pencil}
               label={`Edit: ${cardPlain(card.text).slice(0, 60)}`}
+              // Short on screen: the card's words in it ran off a phone (#466 review).
+              hint="Edit"
               onClick={() => {
                 setText(card.text);
                 setEditing(true);
@@ -2208,9 +2212,10 @@ function BroughtForward({
   busy: boolean;
 }) {
   const owner = a.owner ? s.people.find((p) => p.username === a.owner) : undefined;
-  const decision = a.review === "forward" ? "agree" : a.review === "dropped" ? "disagree" : null;
-  // The card it came from, without the What / So what / Now what label on its first line.
-  const title = a.from?.title.replace(/^\W*what\W*:\W*/i, "").trim() || null;
+  // Undecided until the team says, here (#466 review): being brought forward isn't committing.
+  const decision = a.decided ?? null;
+  // The card it came from, without its What / So what / Now what label.
+  const title = a.from ? cardTitle(a.from.title).title || null : null;
   return (
     <li className="rounded-lg border border-dashed border-primary/60 bg-background p-2.5 text-sm">
       <span className="mb-1 inline-flex items-center gap-1 rounded bg-accent px-1.5 text-[11px] font-semibold text-accent-foreground">
@@ -2246,6 +2251,7 @@ function BroughtForward({
             act("PUT", `/last-actions/${a.id}`, {
               // Cleared, it stays brought forward: it was, until the team says otherwise.
               review: d === "disagree" ? "dropped" : "forward",
+              decision: d,
             })
           }
         />

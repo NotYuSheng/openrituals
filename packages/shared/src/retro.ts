@@ -108,6 +108,10 @@ export const ReviewActionSchema = z
       description:
         "done, forward (added to this retro's proposed actions) or dropped; null clears it",
     }),
+    decision: z.enum(["agree", "disagree"]).nullable().optional().meta({
+      description:
+        "At Decide (#458), for an action brought forward: agree commits to it again (it stays brought forward), disagree drops it, null leaves it undecided (still brought forward). Required there; review is then implied.",
+    }),
   })
   .meta({ id: "ReviewAction" });
 
@@ -132,6 +136,10 @@ export const RetroActionSchema = z
     review: z.enum(ACTION_REVIEWS).nullable().default(null).meta({
       description:
         "At the next retro, what became of it (#368): done, brought forward or dropped; null until a lead says",
+    }),
+    decided: z.enum(["agree", "disagree"]).nullable().default(null).meta({
+      description:
+        "Brought forward, then at the next retro's Decide (#458): committed to (agree) or dropped (disagree); null until decided there",
     }),
     carriedFrom: z.string().nullable().default(null).meta({
       description: "The last retro's action this one was brought forward from (#368)",

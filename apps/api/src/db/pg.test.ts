@@ -1493,6 +1493,14 @@ describe.skipIf(!url)("Postgres", () => {
     // Once only, however many ask.
     expect(await store.carryAction(next.id, { ...carried, issue: null }, 4)).toBeNull();
     expect((await store.actions(r.id)).find((x) => x.id === act.id)?.review).toBe("forward");
+    // Decided at the next retro's Decide (#458), kept apart from the review; reviewing clears it.
+    expect(await store.reviewAction(r.id, act.id, "dropped", "disagree")).toBe(true);
+    expect((await store.actions(r.id)).find((x) => x.id === act.id)).toMatchObject({
+      review: "dropped",
+      decided: "disagree",
+    });
+    expect(await store.reviewAction(r.id, act.id, "forward")).toBe(true);
+    expect((await store.actions(r.id)).find((x) => x.id === act.id)?.decided).toBeNull();
     expect(await store.actions(next.id)).toEqual([
       expect.objectContaining({ id: copy?.id, carriedFrom: act.id, status: "approved", issue }),
     ]);

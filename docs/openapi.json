@@ -8066,6 +8066,19 @@
             "default": null,
             "description": "At the next retro, what became of it (#368): done, brought forward or dropped; null until a lead says"
           },
+          "decided": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agree",
+              "disagree",
+              null
+            ],
+            "default": null,
+            "description": "Brought forward, then at the next retro's Decide (#458): committed to (agree) or dropped (disagree); null until decided there"
+          },
           "carriedFrom": {
             "type": [
               "string",
@@ -8357,6 +8370,18 @@
               null
             ],
             "description": "done, forward (added to this retro's proposed actions) or dropped; null clears it"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agree",
+              "disagree",
+              null
+            ],
+            "description": "At Decide (#458), for an action brought forward: agree commits to it again (it stays brought forward), disagree drops it, null leaves it undecided (still brought forward). Required there; review is then implied."
           }
         },
         "required": [
@@ -22089,7 +22114,7 @@
           "rituals"
         ],
         "summary": "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
-        "description": "Only at the Last actions step. Bringing an action forward adds it, with its text and owner, to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
+        "description": "At the Last actions step. Bringing an action forward adds it, with its text and owner, to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed. At Decide too, when the team decides together (#458): only for an action brought forward, with `decision` (agree keeps it brought forward, disagree drops it, null leaves it undecided).",
         "parameters": [
           {
             "schema": {

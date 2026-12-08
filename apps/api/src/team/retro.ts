@@ -246,8 +246,10 @@ const reviewActionRoute = createRoute({
   summary:
     "Say what became of one of last retro's actions (#368): done, brought forward or dropped (Maintainers and Owners)",
   description:
-    "Only at the Last actions step. Bringing an action forward adds it, with its text and owner, " +
-    "to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed.",
+    "At the Last actions step. Bringing an action forward adds it, with its text and owner, " +
+    "to this retro's proposed actions, once; clearing that takes the copy back while it's still proposed. " +
+    "At Decide too, when the team decides together (#458): only for an action brought forward, with " +
+    "`decision` (agree keeps it brought forward, disagree drops it, null leaves it undecided).",
   request: {
     params: actionParam,
     query: groupQuery,
@@ -373,6 +375,7 @@ export function registerRetroRoutes(
     status: a.status,
     issue: a.issue ? { ref: a.issue.ref, url: a.issue.url, state } : null,
     review: a.review ?? null,
+    decided: a.decided ?? null,
     carriedFrom: a.carriedFrom ?? null,
     from: null,
   });
@@ -493,6 +496,7 @@ export function registerRetroRoutes(
               return {
                 ...a,
                 review: now.find((x) => x.id === a.id)?.review ?? null,
+                decided: now.find((x) => x.id === a.id)?.decided ?? null,
                 from: card ? { column: card.column, title: firstLine(card.text) } : null,
               };
             });
@@ -1304,12 +1308,19 @@ export function registerRetroRoutes(
     if (!session || !ready()) return c.json(unauthenticated, 401);
     const { id, actionId } = c.req.valid("param");
     const { group } = c.req.valid("query");
-    const { review } = c.req.valid("json");
+    const { review: asked, decision } = c.req.valid("json");
     try {
       const s = await change(session, group, id, async ({ d, team, me, r }) => {
         leadOnly(me, team);
         // At Decide too (#458): a brought-forward action is committed or dropped on the board.
-        if (!decidingNow(r)) inPhase(r, "last_actions", "Reviewing last retro's actions");
+        const atDecide = decidingNow(r);
+        if (!atDecide) inPhase(r, "last_actions", "Reviewing last retro's actions");
+        if (atDecide && decision === undefined) {
+          throw new Refusal(400, "wrong_phase", "At Decide, commit or drop it (decision)");
+        }
+        if (!atDecide && decision !== undefined) {
+          throw new Refusal(400, "wrong_phase", "Committing or dropping happens at Decide");
+        }
         const previous = await stored(d.retros.previous(team.group.id, r));
         const last = previous
           ? (await stored(d.retros.actions(previous.id))).find(
@@ -1319,6 +1330,11 @@ export function registerRetroRoutes(
         if (!previous || !last) {
           throw new Refusal(404, "not_found", "No such action from the last retro");
         }
+        // At Decide, only what's on the board: brought forward, or decided there already.
+        if (atDecide && last.review !== "forward" && !last.decided) {
+          throw new Refusal(409, "conflict", "It wasn't brought forward at Last actions");
+        }
+        const review = atDecide ? (decision === "disagree" ? "dropped" : "forward") : asked;
         const copy = (await stored(d.retros.actions(r.id))).find((a) => a.carriedFrom === actionId);
         if (review === "forward" && !copy) {
           // Its issue comes with it (one issue for the work, not a second); an owner who has
@@ -1352,7 +1368,14 @@ export function registerRetroRoutes(
           }
           await stored(d.retros.removeCarried(r.id, actionId));
         }
-        await stored(d.retros.reviewAction(previous.id, actionId, review));
+        await stored(
+          d.retros.reviewAction(
+            previous.id,
+            actionId,
+            review,
+            atDecide ? (decision ?? null) : null,
+          ),
+        );
       });
       return s ? c.json(s, 200) : c.json(unauthenticated, 401);
     } catch (err) {

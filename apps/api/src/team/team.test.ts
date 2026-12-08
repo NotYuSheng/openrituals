@@ -7247,34 +7247,41 @@ describe("retro API", () => {
     const next = await open(as, "gid://gitlab/Milestone/2");
     const view = async () =>
       (await (await as("sam").get(`/api/v1/retros/${next.retro.id}?${G}`)).json()) as {
-        lastActions: { id: string; review: string | null }[];
+        lastActions: { id: string; review: string | null; decided: string | null }[];
         actions: { carriedFrom: string | null }[];
       };
     const last = (await view()).lastActions[0]?.id ?? "";
-    const review = (value: string | null) =>
-      as("jordan").send("PUT", `/api/v1/retros/${next.retro.id}/last-actions/${last}?${G}`, {
-        review: value,
-      });
-    expect((await review("forward")).status).toBe(200);
-    // At Write it can't be changed; at Decide it's on the board again, to commit or drop.
+    const put = (body: Record<string, unknown>, who: Who = "jordan") =>
+      as(who).send("PUT", `/api/v1/retros/${next.retro.id}/last-actions/${last}?${G}`, body);
+    const state = async () => (await view()).lastActions.map((a) => [a.review, a.decided]);
+    // Dropped at Last actions: it isn't on Decide's board, so it can't be decided there.
+    expect((await put({ review: "dropped" })).status).toBe(200);
+    expect((await put({ review: "forward", decision: "agree" })).status).toBe(400);
+    await phase(as, next.retro.id, "vote");
+    expect((await put({ review: "forward", decision: "agree" })).status).toBe(409);
+    await phase(as, next.retro.id, "last_actions");
+    expect((await put({ review: "forward" })).status).toBe(200);
+    // At Write it can't be changed.
     await phase(as, next.retro.id, "write");
     expect((await view()).lastActions).toEqual([]);
-    expect((await review("dropped")).status).toBe(400);
+    expect((await put({ review: "dropped", decision: "disagree" })).status).toBe(400);
+    // At Decide it's on the board, undecided: brought forward isn't committed yet.
     await phase(as, next.retro.id, "vote");
-    expect((await view()).lastActions.map((a) => a.review)).toEqual(["forward"]);
-    expect((await review("dropped")).status).toBe(200);
-    expect((await view()).lastActions.map((a) => a.review)).toEqual(["dropped"]);
-    // Committed again: brought forward once more.
-    expect((await review("forward")).status).toBe(200);
+    expect(await state()).toEqual([["forward", null]]);
+    // Deciding there says so: commit or drop.
+    expect((await put({ review: "dropped" })).status).toBe(400);
+    expect((await put({ review: "forward", decision: "disagree" })).status).toBe(200);
+    expect(await state()).toEqual([["dropped", "disagree"]]);
+    expect((await view()).actions).toEqual([]);
+    // Dropped here, it stays on the board, so it can be committed after all.
+    expect((await put({ review: "forward", decision: "agree" })).status).toBe(200);
+    expect(await state()).toEqual([["forward", "agree"]]);
     expect((await view()).actions.map((a) => a.carriedFrom)).toEqual([last]);
+    // Cleared: undecided again, still brought forward.
+    expect((await put({ review: "forward", decision: null })).status).toBe(200);
+    expect(await state()).toEqual([["forward", null]]);
     // Only leads decide.
-    expect(
-      (
-        await as("sam").send("PUT", `/api/v1/retros/${next.retro.id}/last-actions/${last}?${G}`, {
-          review: "dropped",
-        })
-      ).status,
-    ).toBe(403);
+    expect((await put({ review: "dropped", decision: "disagree" }, "sam")).status).toBe(403);
   });
 
   it("writes first and goes through last retro's actions after, when the team says (#374)", async () => {
