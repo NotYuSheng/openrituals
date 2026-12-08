@@ -1194,7 +1194,20 @@ function MyCard({ card, act }: { card: RetroCard; act: Act }) {
             <button type="button" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" onClick={() => act("DELETE", `/cards/${card.id}`)}>
+            <button
+              type="button"
+              onClick={() => {
+                // Asked first (#430): there's no way back.
+                const what = cardPlain(card.text);
+                if (
+                  !window.confirm(
+                    `Remove this card? "${what.length > 80 ? `${what.slice(0, 79)}…` : what}" can't be brought back.`,
+                  )
+                )
+                  return;
+                void act("DELETE", `/cards/${card.id}`);
+              }}
+            >
               Remove
             </button>
           </span>
@@ -1576,6 +1589,12 @@ function Actions({
   const proposing = s.retro.phase === "actions" || (deciding && s.retro.phase === "vote");
   const proposed = s.actions.filter((a) => a.status === "proposed");
   const done = s.retro.phase === "done";
+  // Asked first (#430): a dropped action doesn't come back.
+  const dropAction = (a: { id: string; text: string }) => {
+    if (!window.confirm(`Drop the action "${a.text}"? It won't come back at the next retro.`))
+      return;
+    void act("DELETE", `/actions/${a.id}`);
+  };
   // At Decide (#411) this is where the team commits: every action is listed, nothing to fill
   // in. An agreed card's is its writer's; others are the team's.
   const decideNow = deciding && s.retro.phase === "vote";
@@ -1674,7 +1693,7 @@ function Actions({
                 <button
                   type="button"
                   className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
-                  onClick={() => act("DELETE", `/actions/${a.id}`)}
+                  onClick={() => dropAction(a)}
                 >
                   Drop<span className="sr-only">: {a.text}</span>
                 </button>
@@ -1694,7 +1713,7 @@ function Actions({
                   <button
                     type="button"
                     className="min-h-11 rounded-md border border-input bg-card px-3 text-sm"
-                    onClick={() => act("DELETE", `/actions/${a.id}`)}
+                    onClick={() => dropAction(a)}
                   >
                     Drop
                   </button>
