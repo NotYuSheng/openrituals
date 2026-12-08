@@ -18,7 +18,7 @@ export const LEVEL_LABEL: Record<RagLevel, string> = {
 const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const fmt = (d: number) => String(Math.round(d * 10) / 10);
-const days = (d: number) => `${fmt(d)} ${fmt(d) === "1" ? "day" : "days"}`;
+export const days = (d: number) => `${fmt(d)} ${fmt(d) === "1" ? "day" : "days"}`;
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
