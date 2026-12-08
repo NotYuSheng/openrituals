@@ -6,6 +6,7 @@ import {
   currentSprint,
   MARK,
   offReason,
+  oldestOpenSprint,
   openingSprint,
   ticketChoices,
 } from "./standupLayout.js";
@@ -829,5 +830,31 @@ describe("tickets at risk link to their ticket (#400)", () => {
     expect(atRiskLinks(["my-team/core#9"], items, null)).toEqual([
       { ref: "my-team/core#9", url: null },
     ]);
+  });
+});
+
+describe("the sprint Health opens on (#446)", () => {
+  const m = (id: string, state: string, startDate: string, dueDate: string) => ({
+    id,
+    state,
+    startDate,
+    dueDate,
+  });
+  const s1 = m("s1", "closed", "2026-10-26", "2026-11-06");
+  const s2 = m("s2", "active", "2026-11-11", "2026-12-07");
+  const s3 = m("s3", "active", "2026-12-08", "2026-12-31");
+  it("is the oldest one past due and still open; else the opening sprint", () => {
+    // Sprint 2 ended but isn't closed: it, not Sprint 3 running today.
+    expect(oldestOpenSprint([s3, s2, s1], "2026-12-09")?.id).toBe("s2");
+    // Two not closed: the older.
+    expect(oldestOpenSprint([s3, s2, { ...s1, state: "active" }], "2026-11-20")?.id).toBe("s1");
+    // Closed: today's.
+    expect(oldestOpenSprint([s3, { ...s2, state: "closed" }, s1], "2026-12-09")?.id).toBe("s3");
+  });
+  it("never a stale one nobody closed, nor a quarter (#447 review)", () => {
+    const old = m("old", "active", "2025-03-03", "2025-03-14");
+    const q3 = m("q3", "active", "2026-07-01", "2026-09-30");
+    expect(oldestOpenSprint([s3, old, { ...s2, state: "closed" }], "2026-12-09")?.id).toBe("s3");
+    expect(oldestOpenSprint([s3, q3, s2], "2026-12-09")?.id).toBe("s2");
   });
 });
