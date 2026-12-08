@@ -13,6 +13,7 @@ import {
   type Milestone,
   MilestonesResponseSchema,
   missingParts,
+  moveTargets,
   NextRitualsSchema,
   type SessionState,
   SessionStateSchema,
@@ -1215,6 +1216,13 @@ function Delivery({
   only: "decide" | "apply";
 }) {
   const id = useId();
+  // Where unfinished tickets can move (#471): open sprints after this one, not this one.
+  const here = milestones.find((m) => m.id === s.milestone.id) ?? {
+    id: s.milestone.id,
+    startDate: null,
+    dueDate: null,
+  };
+  const targets = moveTargets(milestones, here);
   const d = s.delivery;
   const moving = Object.values(s.decisions).filter((x) => x === "move").length;
   const pending = pendingDecisions(s);
@@ -1307,17 +1315,20 @@ function Delivery({
               id={`${id}-next`}
               className={SELECT}
               disabled={busy}
-              value={s.nextMilestone ?? ""}
+              // One no longer offered (closed since) reads as not chosen.
+              value={
+                s.nextMilestone && targets.some((m) => m.id === s.nextMilestone)
+                  ? s.nextMilestone
+                  : ""
+              }
               onChange={(e) => onChange({ nextMilestone: e.target.value || null })}
             >
               <option value="">Choose…</option>
-              {milestones
-                .filter((m) => m.id !== s.milestone.id)
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
+              {targets.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                </option>
+              ))}
             </select>
           </div>
           {only !== "decide" && (
