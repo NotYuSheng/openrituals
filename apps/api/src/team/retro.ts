@@ -17,6 +17,7 @@ import {
   type RetroFact,
   RetroListSchema,
   type RetroPhase,
+  type RetroState,
   RetroStateSchema,
   type RetroTimer,
   ReviewActionSchema,
@@ -286,6 +287,8 @@ class Refusal extends Error {
 const phaseAt = (p: RetroPhase) => RETRO_PHASES.indexOf(p);
 
 /** A free retro not yet committed (#413): each step's actions work whichever step is open. */
+/** An earlier sprint that ended longer ago than this doesn't hold a later retro up (#465 review). */
+const STALE_RETRO_DAYS = 14;
 const freeOpen = (r: RetroRow) => r.steps === "free" && r.phase !== "done";
 
 /** Others' cards still hidden (#394): while writing, until shown (a lead reveals them). */
@@ -371,6 +374,61 @@ export function registerRetroRoutes(
     carriedFrom: a.carriedFrom ?? null,
     from: null,
   });
+
+  /**
+   * The earlier sprint's retro, while it's still to be run (#457): not committed, and its
+   * milestone still open in GitLab; the oldest such, as the Retro page opens it. A later retro
+   * takes no cards until then, so nobody writes in the wrong one on the day the next sprint
+   * starts. Null when nothing is in the way, and also:
+   * - once this retro is past writing: one under way goes on (#465 review);
+   * - for a sprint that ended over two weeks ago: a skipped retro doesn't hold the team up for
+   *   good (#465 review);
+   * - when the milestones can't be read: that's no reason to stop anyone writing.
+   */
+  async function waitingFor(
+    d: Ready,
+    session: Session,
+    team: Team,
+    r: RetroRow,
+  ): Promise<RetroState["waitsFor"]> {
+    if (phaseAt(r.phase) > phaseAt("write")) return null;
+    const today = clock().toISOString().slice(0, 10);
+    const stale = new Date(Date.parse(`${today}T00:00:00Z`) - STALE_RETRO_DAYS * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    // Earlier as previous() has it: by sprint where both have due dates, else by creation.
+    const before = (x: RetroRow) =>
+      x.milestoneDue && r.milestoneDue
+        ? x.milestoneDue < r.milestoneDue
+        : x.createdAt < r.createdAt;
+    const earlier = (await stored(d.retros.list(team.group.id))).filter(
+      (x) => x.id !== r.id && x.phase !== "done" && before(x),
+    );
+    // Read GitLab only when there's an earlier retro to ask about.
+    if (!earlier.length) return null;
+    let open: Set<string>;
+    try {
+      const all = (await d.sprints.milestones(session, team.group.path)).data;
+      // Open, and not ended over two weeks ago, by GitLab's due date as the page has it.
+      open = new Set(
+        all
+          .filter((m) => m.state === "active" && !(m.dueDate && m.dueDate < stale))
+          .map((m) => m.id),
+      );
+    } catch {
+      return null;
+    }
+    const first = earlier
+      .filter((x) => open.has(x.milestoneId))
+      .sort(
+        (x, y) =>
+          (x.milestoneDue ?? "9999").localeCompare(y.milestoneDue ?? "9999") ||
+          x.createdAt.localeCompare(y.createdAt),
+      )[0];
+    return first
+      ? { id: first.id, milestone: { id: first.milestoneId, title: first.milestoneTitle } }
+      : null;
+  }
 
   /** The retro as this person sees it. */
   async function state(d: Ready, session: Session, team: Team, me: Member, r: RetroRow) {
@@ -488,6 +546,7 @@ export function registerRetroRoutes(
       facts: factDetails.map((f) => f.text),
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
+      waitsFor: await waitingFor(d, session, team, r),
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
@@ -743,8 +802,17 @@ export function registerRetroRoutes(
     const { group } = c.req.valid("query");
     const card = c.req.valid("json");
     try {
-      const s = await change(session, group, id, async ({ d, me, r }) => {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
         inPhase(r, "write", "Adding cards");
+        // Not while the earlier sprint's retro is still to be run (#457).
+        const waits = await waitingFor(d, session, team, r);
+        if (waits) {
+          throw new Refusal(
+            409,
+            "earlier_retro",
+            `${waits.milestone.title}'s retro isn't finished yet: write in that one. This one opens once it's committed or ${waits.milestone.title} is closed.`,
+          );
+        }
         // Named only if the writer saw names shown and they still are: a lead turning names on
         // mid-sentence never puts a name on a card written as anonymous. Hiding them later
         // hides it again.

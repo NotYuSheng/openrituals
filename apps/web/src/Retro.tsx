@@ -173,7 +173,7 @@ export function RetroSection({ group }: { group: string }) {
     if (!retros) return;
     if (picked) return;
     setOpen((current) => {
-      const best = retroToOpen(retros, closing);
+      const best = retroToOpen(retros, closing, milestones);
       // Until the closing sprint is known, keep whatever is open.
       if (retroSprint === undefined && milestones === null) return current ?? best;
       return best ?? current;
@@ -241,6 +241,10 @@ export function RetroSection({ group }: { group: string }) {
           key={open}
           group={group}
           id={open}
+          onOpen={(other) => {
+            setOpen(other);
+            setPicked(true);
+          }}
           milestones={milestones}
           actionIssues={actionIssues}
           closing={closing}
@@ -295,9 +299,12 @@ function Board({
   milestones,
   actionIssues,
   closing,
+  onOpen,
 }: {
   group: string;
   id: string;
+  /** Opens another retro on this page (#457): the earlier one this one waits for. */
+  onOpen: (id: string) => void;
   /** The team's sprints, for this retro's day (#376). */
   milestones: Milestone[] | null;
   /** Committed actions also become GitLab issues (#398); null until known. */
@@ -399,6 +406,17 @@ function Board({
     events.addEventListener("changed", () => reload());
     return () => events.close();
   }, [base, g, reload]);
+  // Waiting for an earlier retro (#457): it being committed opens this one, so listen to it
+  // too, and read this one again when it changes (#465 review).
+  const waitsOn = s?.waitsFor?.id ?? null;
+  useEffect(() => {
+    if (!waitsOn) return;
+    const events = new EventSource(
+      `/api/v1/retros/${encodeURIComponent(waitsOn)}/events?group=${g}`,
+    );
+    events.addEventListener("changed", () => reload());
+    return () => events.close();
+  }, [waitsOn, g, reload]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -423,6 +441,30 @@ function Board({
   };
 
   if (!s) return error ? <p role="alert">{error}</p> : <p>Loading the retro…</p>;
+  // The earlier sprint's retro is still to be run (#457): this one waits, and says where to go.
+  if (s.waitsFor) {
+    const before = s.waitsFor;
+    return (
+      <section
+        aria-labelledby="retro-waits-h"
+        className="flex flex-col gap-2 rounded-xl border-2 border-primary bg-accent px-4 py-3 text-accent-foreground"
+      >
+        <h4 id="retro-waits-h" className="text-lg font-bold">
+          {before.milestone.title}'s retro comes first
+        </h4>
+        <p>
+          {s.retro.milestone.title}'s retro opens for cards once {before.milestone.title}'s is
+          committed, or {before.milestone.title} is closed in GitLab. Until then, write in{" "}
+          {before.milestone.title}'s.
+        </p>
+        <div>
+          <Button className="min-h-11" onClick={() => onOpen(before.id)}>
+            Open {before.milestone.title}'s retro
+          </Button>
+        </div>
+      </section>
+    );
+  }
   const today = localToday();
   // Opened from "In the session" (#402): offered only for the session's retro while it's still
   // on Write; otherwise the request is spent, so it never comes back for another retro.
@@ -2307,12 +2349,33 @@ function Decision({
   );
 }
 
-/** The retro a page opens on (#351): the closing sprint's, else the newest. */
+/**
+ * The retro a page opens on (#351): the oldest not finished whose sprint is still open (#457),
+ * as the API's `waitsFor` has it (a sprint that ended over two weeks ago doesn't count), so the
+ * day the next sprint starts nobody lands on the new one while the last one is still to be run;
+ * else the closing sprint's, else the newest.
+ */
 export function retroToOpen(
-  retros: readonly Pick<Retro, "id" | "milestone">[],
+  retros: readonly Pick<Retro, "id" | "milestone" | "phase">[],
   closing: string | null,
+  /** The team's sprints, with their state and due dates, when known. */
+  milestones: readonly Pick<Milestone, "id" | "dueDate" | "state">[] | null = null,
+  today: string = localToday(),
 ): string | null {
-  return retros.find((r) => r.milestone.id === closing)?.id ?? retros[0]?.id ?? null;
+  const stale = new Date(Date.parse(`${today}T00:00:00Z`) - 14 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const open = (milestones ?? []).filter(
+    (m) => m.state === "active" && !(m.dueDate && m.dueDate < stale),
+  );
+  const due = (r: Pick<Retro, "milestone">) =>
+    open.find((m) => m.id === r.milestone.id)?.dueDate ?? "9999";
+  const unfinished = retros
+    .filter((r) => r.phase !== "done" && open.some((m) => m.id === r.milestone.id))
+    .sort((a, b) => due(a).localeCompare(due(b)));
+  return (
+    unfinished[0]?.id ?? retros.find((r) => r.milestone.id === closing)?.id ?? retros[0]?.id ?? null
+  );
 }
 
 /** Milestones without a retro yet, the closing sprint first (#351). */

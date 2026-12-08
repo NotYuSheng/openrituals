@@ -225,6 +225,14 @@ export const RetroStateSchema = z
       description: "Each fact with the tickets behind it (#284)",
     }),
     writers: z.number().int().meta({ description: "People who have added a card" }),
+    waitsFor: z
+      .object({ id: z.string(), milestone: z.object({ id: z.string(), title: z.string() }) })
+      .nullable()
+      .default(null)
+      .meta({
+        description:
+          "The earlier sprint's retro, while it isn't committed and its milestone is still open (#457): this one takes no cards until then. Null when nothing is in the way",
+      }),
     people: z
       .array(
         z.object({
