@@ -17,6 +17,7 @@ import {
   type RetroFact,
   RetroListSchema,
   type RetroPhase,
+  type RetroState,
   RetroStateSchema,
   type RetroTimer,
   ReviewActionSchema,
@@ -372,6 +373,33 @@ export function registerRetroRoutes(
     from: null,
   });
 
+  /**
+   * The earlier sprint's retro, while it's still to be run (#457): not committed, and its
+   * milestone still open in GitLab. A later retro takes no cards until then, so nobody writes
+   * in the wrong one on the day the next sprint starts. Null when nothing is in the way, or
+   * when the milestones can't be read (that's no reason to stop anyone writing).
+   */
+  async function waitingFor(
+    d: Ready,
+    session: Session,
+    team: Team,
+    r: RetroRow,
+    previous?: RetroRow | null,
+  ): Promise<RetroState["waitsFor"]> {
+    const before =
+      previous === undefined ? await stored(d.retros.previous(team.group.id, r)) : previous;
+    if (!before || before.phase === "done") return null;
+    try {
+      // The open milestones: one no longer among them is closed (or gone).
+      const open = (await d.sprints.milestones(session, team.group.path)).data;
+      const m = open.find((x) => x.id === before.milestoneId);
+      if (!m || m.state === "closed") return null;
+    } catch {
+      return null;
+    }
+    return { id: before.id, milestone: { id: before.milestoneId, title: before.milestoneTitle } };
+  }
+
   /** The retro as this person sees it. */
   async function state(d: Ready, session: Session, team: Team, me: Member, r: RetroRow) {
     const [cards, votes, actions, previous] = await stored(
@@ -488,6 +516,7 @@ export function registerRetroRoutes(
       facts: factDetails.map((f) => f.text),
       factDetails,
       writers: new Set(cards.map((c) => c.authorId)).size,
+      waitsFor: r.phase === "done" ? null : await waitingFor(d, session, team, r, previous),
       // Only where owners are picked: anyone's name on screen while writing invites guessing.
       // Also at the Last actions step, for whose last retro's actions were (#368).
       people:
@@ -743,8 +772,17 @@ export function registerRetroRoutes(
     const { group } = c.req.valid("query");
     const card = c.req.valid("json");
     try {
-      const s = await change(session, group, id, async ({ d, me, r }) => {
+      const s = await change(session, group, id, async ({ d, team, me, r }) => {
         inPhase(r, "write", "Adding cards");
+        // Not while the earlier sprint's retro is still to be run (#457).
+        const waits = await waitingFor(d, session, team, r);
+        if (waits) {
+          throw new Refusal(
+            409,
+            "earlier_retro",
+            `${waits.milestone.title}'s retro isn't finished yet: write in that one. This one opens once it's committed or ${waits.milestone.title} is closed.`,
+          );
+        }
         // Named only if the writer saw names shown and they still are: a lead turning names on
         // mid-sentence never puts a name on a card written as anonymous. Hiding them later
         // hides it again.

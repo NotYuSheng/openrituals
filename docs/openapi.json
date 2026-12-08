@@ -7820,6 +7820,38 @@
             "type": "integer",
             "description": "People who have added a card"
           },
+          "waitsFor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "milestone": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              }
+            },
+            "default": null,
+            "required": [
+              "id",
+              "milestone"
+            ],
+            "description": "The earlier sprint's retro, while it isn't committed and its milestone is still open (#457): this one takes no cards until then. Null when nothing is in the way"
+          },
           "people": {
             "type": "array",
             "items": {

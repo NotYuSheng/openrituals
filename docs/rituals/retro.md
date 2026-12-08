@@ -33,6 +33,11 @@ which, with the retro's day ("by the retro on Tue 8 Dec", #376). Before that day
 the retro from Write into the session's steps is asked first, and those steps say they're meant
 to be done together then; they still work, for a team that starts early on purpose.
 
+One retro at a time (#457): while the earlier sprint's retro isn't committed and that sprint's
+milestone is still open, a later sprint's retro takes no cards. It says which retro comes first,
+with a button to open it, and the Retro page opens on the oldest retro still to be run. So on
+the day the next sprint starts, nobody writes in the wrong one.
+
 The steps show in order at the top, numbered; under them, the open step says what it is, what
 it's for and what to do (#289).
 

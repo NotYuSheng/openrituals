@@ -6503,6 +6503,7 @@ describe("retro API", () => {
       lastActions: { text: string; issue: { ref: string; state: string | null } | null }[];
       facts: string[];
       writers: number;
+      waitsFor?: { id: string; milestone: { id: string; title: string } } | null;
       retro: { phase: string; timerEndsAt: string | null; order?: string };
     };
 
@@ -7232,6 +7233,8 @@ describe("retro API", () => {
     await as("jordan").send("POST", `/api/v1/retros/${retro.id}/actions/${first}/approve?${G}`, {
       project: "my-team/core",
     });
+    // Finished, so the next one takes cards (#457).
+    await phase(as, retro.id, "done");
     // The team writes first from now on: a new retro opens on Write.
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
       cadence: { retroOrder: "write_first" },
@@ -7265,6 +7268,52 @@ describe("retro API", () => {
     expect((await get(as, "alex", next.retro.id)).cards[0]).toMatchObject({ hidden: false });
     // The retro that was open already keeps its order.
     expect((await get(as, "alex", retro.id)).retro.order).toBe("last_actions_first");
+  });
+
+  it("keeps a later sprint's retro from taking cards until the earlier one is finished (#457)", async () => {
+    const { as, milestones, clock } = await setup();
+    const { retro } = await open(as);
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/2",
+      title: "Sprint 3",
+      startDate: "2026-11-30",
+      dueDate: "2026-12-11",
+    } as never);
+    clock.t += 30_000;
+    const next = await open(as, "gid://gitlab/Milestone/2");
+    await phase(as, next.retro.id, "write");
+    const card = (on: string) =>
+      as("sam").send("POST", `/api/v1/retros/${on}/cards?${G}`, {
+        column: "keep",
+        text: "Pairing helped",
+      });
+    // Sprint 2's retro isn't run yet: Sprint 3's says so, and refuses cards.
+    const view = await get(as, "sam", next.retro.id);
+    expect(view.waitsFor).toEqual({
+      id: retro.id,
+      milestone: { id: retro.milestone.id, title: retro.milestone.title },
+    });
+    const refused = await card(next.retro.id);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { message: string }).message).toContain(
+      `${retro.milestone.title}'s retro isn't finished yet`,
+    );
+    // The earlier one itself waits for nothing.
+    expect((await get(as, "sam", retro.id)).waitsFor).toBeNull();
+    // Its milestone closed in GitLab: the later one opens, though the earlier wasn't committed.
+    const before = milestones[0];
+    milestones.splice(0, 1);
+    // Past the milestones' five fresh minutes, as a page reading them later would be.
+    clock.t += 6 * 60_000;
+    expect((await get(as, "sam", next.retro.id)).waitsFor).toBeNull();
+    milestones.unshift(before as never);
+    clock.t += 6 * 60_000;
+    expect((await card(next.retro.id)).status).toBe(409);
+    // Committed: it opens too.
+    await phase(as, retro.id, "done");
+    expect((await get(as, "sam", next.retro.id)).waitsFor).toBeNull();
+    expect((await card(next.retro.id)).status).toBe(200);
   });
 
   it("gives actions a due date, editable until the issue exists, set on the issue", async () => {

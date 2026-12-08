@@ -108,9 +108,31 @@ describe("which retro the page opens (#351)", () => {
   const m = (id: string) =>
     ({ id, title: id, state: "active", startDate: null, dueDate: null, webUrl: null }) as never;
   const milestones = [m("s3"), m("s2"), m("s1")];
-  const retro = (id: string, milestone: string) => ({
+  const retro = (id: string, milestone: string, phase: "write" | "done" = "done") => ({
     id,
     milestone: { id: milestone, title: "" },
+    phase,
+  });
+
+  it("opens the oldest retro not finished whose sprint is open (#457)", async () => {
+    const { retroToOpen } = await import("./Retro.js");
+    const open = [
+      { id: "s3", dueDate: "2026-12-31" },
+      { id: "s2", dueDate: "2026-12-07" },
+    ];
+    // Newest first, as listed: Sprint 3's opened the same day Sprint 2's is still to be run.
+    const retros = [
+      retro("r3", "s3", "write"),
+      retro("r2", "s2", "write"),
+      retro("r1", "s1", "write"),
+    ];
+    expect(retroToOpen(retros, "s3", open)).toBe("r2");
+    // Sprint 2's committed: on to the closing sprint's.
+    expect(retroToOpen([retro("r3", "s3", "write"), retro("r2", "s2")], "s3", open)).toBe("r3");
+    // Sprint 1's never finished, but its sprint is closed: it's left alone.
+    expect(retroToOpen([retro("r3", "s3"), retro("r1", "s1", "write")], "s3", open)).toBe("r3");
+    // Sprints not known yet: as before.
+    expect(retroToOpen(retros, "s3")).toBe("r3");
   });
 
   it("opens the closing sprint's retro, not the newest", async () => {
