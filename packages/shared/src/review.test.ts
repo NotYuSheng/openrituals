@@ -141,6 +141,11 @@ describe("a sprint goal's parts (#480)", () => {
     expect(
       applyReview(old as typeof EMPTY_REVIEW, { flag: { ref: "a#1", on: true } }).goalParts,
     ).toEqual({});
+    // A part named like an object's own members is a part too (#480 review).
+    let odd = applyReview(EMPTY_REVIEW, { goalPart: { text: "constructor", left: "x" } });
+    odd = applyReview(odd, { goalPart: { text: "__proto__", outcome: "met" } });
+    expect(odd.goalParts.constructor).toEqual({ outcome: null, left: "x" });
+    expect(Object.keys(odd.goalParts)).toEqual(["constructor", "__proto__"]);
   });
 
   it("lists them in the summary, with what's left", () => {

@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { GoalCoach, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
-import { cleanParts, GoalPartsEditor, LastGoal } from "./GoalParts.js";
+import { cleanParts, GoalPartsEditor, hasPart, LastGoal } from "./GoalParts.js";
 import { GuideLink } from "./GuideLink.js";
 import { NewSprintButton } from "./NewSprint.js";
 import { pageHref, useUrlRequest } from "./nav.js";
@@ -575,7 +575,8 @@ export function PlanView({ group }: { group: string }) {
               parts={cleanParts(goalParts)}
               canEdit={lead}
               onCarry={(part) => {
-                setGoalParts((was) => [...cleanParts(was), part]);
+                // Kept as they are, empty boxes being written in too (#480 review).
+                setGoalParts((was) => (hasPart(was, part) ? was : [...was, part]));
                 setGoalNote(`Added "${part}" to this sprint's parts. Save the plan to keep it.`);
               }}
             />

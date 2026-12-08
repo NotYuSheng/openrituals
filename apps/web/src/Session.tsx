@@ -1509,7 +1509,6 @@ function GoalPartsReview({
             key={p.text}
             part={p}
             n={i + 1}
-            busy={busy}
             editable={editable}
             describedBy={`${id}-help`}
             onChange={onChange}
@@ -1537,14 +1536,12 @@ function GoalPartsReview({
 function GoalPartRow({
   part,
   n,
-  busy,
   editable,
   describedBy,
   onChange,
 }: {
   part: GoalPartOutcome;
   n: number;
-  busy: boolean;
   editable: boolean;
   describedBy: string;
   onChange: (body: unknown) => Promise<boolean>;
@@ -1573,7 +1570,7 @@ function GoalPartRow({
         <select
           id={`${id}-o`}
           className={SELECT}
-          disabled={busy}
+          // Not disabled while What's left saves (#480 review): a pick is sent either way.
           value={part.outcome ?? ""}
           onChange={(e) =>
             void onChange({

@@ -55,7 +55,7 @@ export function GoalPartsEditor({
       {parts.length > 0 && (
         <ol ref={list} className="flex flex-col gap-1.5">
           {parts.map((p, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: parts are edited in place, by place
+            // Keyed by place: parts are edited in place, and their text changes as they are.
             <li key={i} className="flex items-center gap-1.5">
               <label htmlFor={`${id}-${i}`} className="sr-only">
                 Part {i + 1} of the goal
@@ -107,6 +107,10 @@ export function GoalPartsEditor({
   );
 }
 
+/** A part already among these, whatever its case. */
+export const hasPart = (parts: readonly string[], part: string) =>
+  parts.some((p) => p.trim().toLowerCase() === part.trim().toLowerCase());
+
 /** The goal's parts as saved: trimmed, none empty. */
 export const cleanParts = (parts: readonly string[]) => parts.map((p) => p.trim()).filter(Boolean);
 
@@ -130,7 +134,8 @@ export function LastGoal({
   const id = useId();
   if (!last.goal.trim()) return null;
   const outcome = last.goalOutcome;
-  const carried = (p: GoalPartOutcome) => parts.includes(carryText(p));
+  // Whatever the case (#480 review): the plan takes each part once, case aside.
+  const carried = (p: GoalPartOutcome) => hasPart(parts, carryText(p));
   return (
     <section
       aria-labelledby={`${id}-h`}

@@ -171,8 +171,8 @@ export const GoalPartOutcomeSchema = z
 export type GoalPartOutcome = z.infer<typeof GoalPartOutcomeSchema>;
 
 /**
- * The goal's outcome its parts suggest (#480): all met, met; none met or partly, not met;
- * else partly. Null until every part has one.
+ * The goal's outcome its parts suggest (#480): all met, met; all not met, not met; any other
+ * mix, partly. Null until every part has one.
  */
 export function outcomeFromParts(
   parts: readonly { outcome: GoalOutcome | null }[],
@@ -697,12 +697,12 @@ export interface ReviewChange {
   recommend?: { ref: string; value: Recommendation | null };
   /** A proposal added or changed (by id), or taken back (#424). */
   proposal?: ReviewProposal | { id: string; remove: true };
+  /** A goal part's outcome or what's left (#480), by its text. */
+  goalPart?: { text: string; outcome?: GoalOutcome | null | undefined; left?: string | undefined };
   /**
    * A proposal moved on, only from the statuses given, under the store's lock: creating it is
    * claimed, so two requests never both make its issue (#425 review).
    */
-  /** A goal part's outcome or what's left (#480), by its text. */
-  goalPart?: { text: string; outcome?: GoalOutcome | null | undefined; left?: string | undefined };
   proposalMove?: {
     id: string;
     from: ReviewProposal["status"][];
@@ -733,6 +733,14 @@ export function withoutRetiredSteps<A extends { id: string; steps: { id: string 
   }));
 }
 
+/** What the Review recorded of a goal part (#480), by its text; own keys only. */
+export function goalPartRecord(
+  recorded: Readonly<Record<string, { outcome: GoalOutcome | null; left: string }>> | undefined,
+  text: string,
+): { outcome: GoalOutcome | null; left: string } | undefined {
+  return recorded && Object.hasOwn(recorded, text) ? recorded[text] : undefined;
+}
+
 export const EMPTY_REVIEW: Review = {
   deviations: {},
   flags: [],
@@ -758,11 +766,17 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
   };
   if (c.goalPart) {
     const g = c.goalPart;
-    const was = out.goalParts[g.text] ?? { outcome: null, left: "" };
-    out.goalParts[g.text] = {
-      outcome: g.outcome !== undefined ? g.outcome : was.outcome,
-      left: g.left !== undefined ? g.left.trim() : was.left,
-    };
+    // Own keys only (#480 review): a part called "constructor" or "__proto__" is a part too.
+    const was = goalPartRecord(out.goalParts, g.text) ?? { outcome: null, left: "" };
+    Object.defineProperty(out.goalParts, g.text, {
+      value: {
+        outcome: g.outcome !== undefined ? g.outcome : was.outcome,
+        left: g.left !== undefined ? g.left.trim() : was.left,
+      },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   if (c.deviation) {
     if (c.deviation.note.trim()) out.deviations[c.deviation.ref] = c.deviation.note.trim();

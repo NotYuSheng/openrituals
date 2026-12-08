@@ -9,6 +9,7 @@ import {
   eachDay,
   type GoalOutcome,
   type GoalPartOutcome,
+  goalPartRecord,
   HOURS_PER_DAY,
   type LastSprint,
   PlanInputSchema,
@@ -345,8 +346,8 @@ export function goalPartsOf(
 ): GoalPartOutcome[] {
   return (parts ?? []).map((text) => ({
     text,
-    outcome: recorded?.[text]?.outcome ?? null,
-    left: recorded?.[text]?.left ?? "",
+    outcome: goalPartRecord(recorded, text)?.outcome ?? null,
+    left: goalPartRecord(recorded, text)?.left ?? "",
   }));
 }
 
@@ -472,6 +473,13 @@ export function registerPlanningRoutes(
         if (problem) return c.json({ error: "invalid_request", message: problem }, 400);
         sorted.add(s.ref);
       }
+      // Parts of a goal (#480 review): only with the goal they're parts of.
+      if (plan.goalParts.length && !plan.goal.trim()) {
+        return c.json(
+          { error: "invalid_request", message: "Write the sprint goal before its parts" },
+          400,
+        );
+      }
       await stored(
         availability.store.savePlan(
           team.group.id,
@@ -480,6 +488,25 @@ export function registerPlanningRoutes(
           me.gitlabUserId,
         ),
       );
+      // A part reworded in its place (#480 review): what the Review recorded of it goes with it.
+      const was = before.saved?.goalParts ?? [];
+      const sprintSession = await stored(
+        availability.store.getSession(team.group.id, before.sprint.milestone.id),
+      );
+      const recorded = sprintSession?.review?.goalParts;
+      for (const [i, text] of plan.goalParts.entries()) {
+        const old = was[i];
+        const kept = old !== undefined && goalPartRecord(recorded, old);
+        if (!kept || old === text || was.includes(text) || goalPartRecord(recorded, text)) continue;
+        await stored(
+          availability.store.saveSession(
+            team.group.id,
+            before.sprint.milestone.id,
+            { reviewChange: { goalPart: { text, outcome: kept.outcome, left: kept.left } } },
+            me.gitlabUserId,
+          ),
+        );
+      }
       const after = await loadPlanning({ availability, sprints }, session, {
         ...q,
         today: today(q.today),

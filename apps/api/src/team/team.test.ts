@@ -6051,6 +6051,10 @@ describe("planning API", () => {
     expect((await put(["1", "2", "3", "4", "5", "6", "7"])).status).toBe(400);
     const saved = await (await put(["Path A", "Path B"])).json();
     expect(saved.goalParts).toEqual(["Path A", "Path B"]);
+    // Parts without the goal they're parts of: refused (#480 review).
+    expect(
+      (await as("jordan").send("PUT", plan, { goal: " ", goalParts: ["Path A"], items })).status,
+    ).toBe(400);
     // The sprint before, its parts as its Review recorded them.
     milestones.push({
       ...milestones[0],
@@ -6073,6 +6077,20 @@ describe("planning API", () => {
       { text: "In", outcome: null, left: "" },
       { text: "Out", outcome: "partly", left: "Retest it" },
     ]);
+    // Reworded in its place: what the Review recorded goes with it.
+    await store.saveSession(
+      5,
+      "gid://gitlab/Milestone/1",
+      { reviewChange: { goalPart: { text: "Path A", outcome: "met", left: "" } } },
+      4,
+    );
+    await put(["Path A, end to end", "Path B"]);
+    const s1 = await (
+      await as("sam").get(
+        "/api/v1/sessions?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23",
+      )
+    ).json();
+    expect(s1.goalParts[0]).toEqual({ text: "Path A, end to end", outcome: "met", left: "" });
   });
 
   it("gives what the board needs: working days, availability, carry-overs, drop-first, spikes", async () => {
