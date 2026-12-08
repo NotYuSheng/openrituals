@@ -1571,7 +1571,7 @@ function AheadLine({
           <Label htmlFor={`${id}-day`} className="font-normal">
             {aheads.length
               ? "Busy on another standup day? Write ahead for"
-              : "Busy on a standup day? Write your update ahead for"}
+              : "Busy on a day you work? Write your update ahead for"}
           </Label>
           <select
             id={`${id}-day`}
@@ -1833,7 +1833,7 @@ function StandupForm({
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
       : ahead.next
-        ? `For ${longDay(today)}, your next standup day`
+        ? `For ${longDay(today)}, the next day you work`
         : `For ${longDay(today)}`
     : existing
       ? existing.notWorking

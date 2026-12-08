@@ -4116,6 +4116,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     for (const d of [days[0], days.at(-1)]) expect((await put(d as string)).status).toBe(200);
     // Mon 7 Dec is two weeks from the browser's today, not the team's: not offered, refused.
     expect((await put("2026-12-07")).status).toBe(400);
+    // Own standup days none (#478): the days they work are still offered, and saved.
+    const none = [false, false, false, false, false, false, false];
+    expect(
+      (await as("sam").send("PUT", "/api/v1/standups/days?group=my-team", { days: none })).status,
+    ).toBe(200);
+    const still: string[] = (
+      await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json()
+    ).me.aheadDays;
+    expect(still).toEqual(days);
 
     // Each posts when its own day starts in the team's time zone (UTC-11), and not before.
     const run = (at: string) => standups.publishAhead(new Date(at), { sessions });

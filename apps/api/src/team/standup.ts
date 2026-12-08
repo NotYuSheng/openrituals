@@ -2343,7 +2343,12 @@ async function standupDayFrom(
   return (await standupDaysIn(availability, team, userId, first, last, teamDays))[0] ?? null;
 }
 
-/** Someone's standup days from `first` to `last`: their days, less time off and holidays. */
+/**
+ * The days someone can write ahead for (#214, #478), from `first` to `last`: the days they work,
+ * the team's standup days or their own (so one whose own days are none still has the next
+ * working day), less time off, holidays and days their pattern has off. When one is due from
+ * them is still their own days alone (standupDaysFor).
+ */
 async function standupDaysIn(
   availability: AvailabilityDeps,
   team: Team,
@@ -2365,7 +2370,9 @@ async function standupDaysIn(
   );
   // From everyone, as the feed's `me` is: someone the team hides (#132) too.
   const works = team.everyone.find((m) => m.gitlabUserId === userId)?.works ?? true;
-  const days = standupDaysFor(teamDays, ownDays.get(userId), works);
+  const days = standupDaysFor(teamDays, ownDays.get(userId), works).map(
+    (d, i) => d || Boolean(teamDays[i]),
+  );
   const holidaySet = new Set(holidays.map((h) => h.date));
   for (let d = first; d <= last; d = addDays(d, 1)) {
     if (!days[weekdayIndex(d)]) continue;
