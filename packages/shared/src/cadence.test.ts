@@ -24,6 +24,12 @@ describe("ritual cadence (#133)", () => {
     expect(
       nextRitual({ ...base, today: "2026-12-10", dates, begunOn: new Map([["s3", "2026-12-10"]]) }),
     ).toMatchObject({ milestone: { id: "s4" } });
+    // A retro on a Thursday, its sprint's session on the Friday (12-11) started: the retro was
+    // the day before, so this is about the next sprint's; a retro on the session's day moves.
+    const retro = (day: 4 | "last", today: string) =>
+      nextRitual({ ...base, day, today, begunOn: new Map([["s3", "2026-12-11"]]) });
+    expect(retro("last", "2026-12-11")).toMatchObject({ milestone: { id: "s4" } });
+    expect(retro(4, "2026-12-10")).toMatchObject({ milestone: { id: "s3" } });
   });
 
   it("falls on the sprint's last day or a weekday of its last week", () => {

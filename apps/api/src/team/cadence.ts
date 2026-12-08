@@ -100,8 +100,10 @@ export async function nextRituals(
   const p = await ritualPlan(deps, session, team, today, { askerZone });
   const { cadence } = p;
   const begunOn = begunIsHeld ? p.session.heldOn : undefined;
-  // The retro is in the session when they share their day (#235), and moves with it.
-  const retroBegun = begunIsHeld && cadence.retroDay === cadence.sessionDay ? begunOn : undefined;
+  // The retro is in the session when it falls on that sprint's session day (#235): by its own
+  // date, whatever the settings say (#489 review). Its session started on or after the retro's
+  // day, with that day not passed, is that same day: a retro before it has passed already.
+  const retroBegun = begunOn;
   return {
     retro: nextRitual({
       ...p.retro,
