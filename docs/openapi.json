@@ -6824,6 +6824,15 @@
             "type": "boolean",
             "description": "Whether it shows today"
           },
+          "readyAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null,
+            "description": "When you said you're ready for it (#434); null when you haven't"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -7039,6 +7048,15 @@
                 "standup": {
                   "type": "boolean",
                   "description": "Posted today's standup"
+                },
+                "readyAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "default": null,
+                  "description": "When they said they're ready (#434); null when they haven't"
                 }
               },
               "required": [
@@ -7056,6 +7074,23 @@
         "required": [
           "ritual",
           "people"
+        ]
+      },
+      "PrepReady": {
+        "type": "object",
+        "properties": {
+          "milestone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The sprint (milestone ID) it's for"
+          },
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "milestone",
+          "ready"
         ]
       },
       "PrepTick": {
@@ -18520,6 +18555,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamReadiness"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prep/ready": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Say you're ready for the next retro or sprint session (#434), or take it back: for the ritual in hand, kept with when you said it",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepReady"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your checklist as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prep"
                 }
               }
             }

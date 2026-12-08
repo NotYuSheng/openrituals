@@ -122,6 +122,13 @@ const fromTeamMessageRow = (r: TeamMessageRow): TeamMessage => ({
   editedAt: r.edited_at?.toISOString() ?? null,
 });
 
+/**
+ * "Ready for the session" (#434), kept as a Get ready tick no team item can be named (item IDs
+ * start with a letter or digit), with the time it was said.
+ */
+const readyItem = (kind: ReadyKind) => `:ready:${kind}`;
+export type ReadyKind = "retro" | "session";
+
 /** How "from the start" is kept in working_patterns.from_date (#315). */
 const PATTERN_START = "0001-01-01";
 const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -365,6 +372,19 @@ export interface AvailabilityStore {
   setTeamLlm(groupId: number, c: TeamLlm | null, by: number): Promise<void>;
   /** The prep items someone has ticked for a sprint (#204). */
   prepTicks(groupId: number, milestoneId: string, gitlabUserId: number): Promise<string[]>;
+  /**
+   * When each person said they're ready for a sprint's retro or session (#434), by GitLab user
+   * ID: a retro and the session after it are readied apart.
+   */
+  readyAt(groupId: number, milestoneId: string, kind: ReadyKind): Promise<Map<number, string>>;
+  /** Says someone is ready (at a time), or (null) takes it back (#434). */
+  setReady(
+    groupId: number,
+    milestoneId: string,
+    kind: ReadyKind,
+    gitlabUserId: number,
+    at: string | null,
+  ): Promise<void>;
   /** Assignees' confirmations of estimates others set (#408), by ticket. */
   estimateConfirmations(
     groupId: number,
@@ -1654,11 +1674,39 @@ export class PgAvailabilityStore implements AvailabilityStore {
         gitlab_user_id = excluded.gitlab_user_id, confirmed_at = excluded.confirmed_at`;
   }
 
+  async readyAt(groupId: number, milestoneId: string, kind: ReadyKind) {
+    const rows = await this.sql<{ gitlab_user_id: string; ticked_at: Date }[]>`
+      select gitlab_user_id, ticked_at from prep_ticks
+      where group_id = ${groupId} and milestone_id = ${milestoneId} and item_id = ${readyItem(kind)}`;
+    return new Map(rows.map((r) => [Number(r.gitlab_user_id), r.ticked_at.toISOString()]));
+  }
+
+  async setReady(
+    groupId: number,
+    milestoneId: string,
+    kind: ReadyKind,
+    gitlabUserId: number,
+    at: string | null,
+  ) {
+    if (at) {
+      // Said again: the time it was first said stands.
+      await this.sql`
+        insert into prep_ticks (group_id, milestone_id, gitlab_user_id, item_id, ticked_at)
+        values (${groupId}, ${milestoneId}, ${gitlabUserId}, ${readyItem(kind)}, ${at}::timestamptz)
+        on conflict do nothing`;
+    } else {
+      await this.sql`
+        delete from prep_ticks
+        where group_id = ${groupId} and milestone_id = ${milestoneId}
+          and gitlab_user_id = ${gitlabUserId} and item_id = ${readyItem(kind)}`;
+    }
+  }
+
   async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
     const rows = await this.sql<{ item_id: string }[]>`
       select item_id from prep_ticks
       where group_id = ${groupId} and milestone_id = ${milestoneId}
-        and gitlab_user_id = ${gitlabUserId}`;
+        and gitlab_user_id = ${gitlabUserId} and item_id not like ':%'`;
     return rows.map((r) => r.item_id);
   }
 
@@ -2804,6 +2852,26 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async confirmEstimate(groupId: number, c: EstimateConfirmation & { ref: string }) {
     const { ref, ...rest } = c;
     this.#confirmations.set(`${groupId}\n${ref}`, rest);
+  }
+  readonly #ready = new Map<string, string>();
+  async readyAt(groupId: number, milestoneId: string, kind: ReadyKind) {
+    const prefix = `${groupId}\n${milestoneId}\n${kind}\n`;
+    return new Map(
+      [...this.#ready]
+        .filter(([k]) => k.startsWith(prefix))
+        .map(([k, at]) => [Number(k.slice(prefix.length)), at] as const),
+    );
+  }
+  async setReady(
+    groupId: number,
+    milestoneId: string,
+    kind: ReadyKind,
+    gitlabUserId: number,
+    at: string | null,
+  ) {
+    const key = `${groupId}\n${milestoneId}\n${kind}\n${gitlabUserId}`;
+    if (!at) this.#ready.delete(key);
+    else if (!this.#ready.has(key)) this.#ready.set(key, at);
   }
   async prepTicks(groupId: number, milestoneId: string, gitlabUserId: number) {
     const prefix = `${groupId}\n${milestoneId}\n${gitlabUserId}\n`;

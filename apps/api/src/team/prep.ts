@@ -3,6 +3,7 @@ import {
   DEFAULT_PREP_ITEMS,
   type Prep,
   type PrepCheck,
+  PrepReadySchema,
   PrepSchema,
   PrepTickSchema,
   prepItemFor,
@@ -44,6 +45,19 @@ const teamRoute = createRoute({
     "Who's ready for the next retro or sprint session (#406): each person's Get ready items ticked, retro cards written and today's standup, from stored data alone",
   request: { query: z.object({ group: groupParam, today, timeZone }) },
   responses: { 200: json(TeamReadinessSchema, "The team's readiness"), ...errors },
+});
+
+const readyRoute = createRoute({
+  method: "put",
+  path: "/api/v1/prep/ready",
+  tags: ["rituals"],
+  summary:
+    "Say you're ready for the next retro or sprint session (#434), or take it back: for the ritual in hand, kept with when you said it",
+  request: {
+    query: z.object({ group: groupParam, today, timeZone }),
+    body: { required: true, content: { "application/json": { schema: PrepReadySchema } } },
+  },
+  responses: { 200: json(PrepSchema, "Your checklist as it is now"), ...errors },
 });
 
 const tickRoute = createRoute({
@@ -97,12 +111,12 @@ export function registerPrepRoutes(
     const { prep } = settings;
     // Each item for whoever it's for (#298): everyone, the leads, or a role.
     const items = prep.items.filter((i) => prepItemFor(i.who, me));
-    if (!coming) return { ritual: null, from: null, shown: false, items: [] };
-    const ticked = new Set(
-      await stored(
-        availability.store.prepTicks(team.group.id, coming.milestone.id, me.gitlabUserId),
-      ),
-    );
+    if (!coming) return { ritual: null, from: null, shown: false, readyAt: null, items: [] };
+    const [tickedList, ready] = await Promise.all([
+      stored(availability.store.prepTicks(team.group.id, coming.milestone.id, me.gitlabUserId)),
+      stored(availability.store.readyAt(team.group.id, coming.milestone.id, coming.kind)),
+    ]);
+    const ticked = new Set(tickedList);
     const from = workingDaysBefore(coming.date, prep.daysBefore);
     const shown = items.length > 0 && day >= from && day <= coming.date;
     // Each built-in item checked from the sprint's data (#254), only while it shows: a check
@@ -123,6 +137,7 @@ export function registerPrepRoutes(
           })
         : {};
     return {
+      readyAt: ready.get(me.gitlabUserId) ?? null,
       ritual: {
         kind: coming.kind,
         name: coming.name,
@@ -184,6 +199,9 @@ export function registerPrepRoutes(
         retro && deps.retros && !retro.hideAuthors
           ? await stored(deps.retros.cards(retro.id))
           : null;
+      const ready = await stored(
+        availability.store.readyAt(team.group.id, ritual.milestone.id, mine.ritual.kind),
+      );
       const people = await Promise.all(
         team.members.map(async (m) => {
           const items = prep.items.filter((i) => prepItemFor(i.who, m));
@@ -200,6 +218,7 @@ export function registerPrepRoutes(
             ticked: items.filter((i) => ticks.has(i.id)).length,
             cards: cards ? cards.filter((x) => x.authorId === m.gitlabUserId).length : null,
             standup: standups.some((s) => s.gitlabUserId === m.gitlabUserId && !s.notWorking),
+            readyAt: ready.get(m.gitlabUserId) ?? null,
           };
         }),
       );
@@ -210,6 +229,43 @@ export function registerPrepRoutes(
         },
         200,
       );
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(readyRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints } = deps;
+    if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group);
+      // Your day, within a day of ours (time zones); never another week's ritual (#434 review).
+      const ours = clock().toISOString().slice(0, 10);
+      const day =
+        q.today && Math.abs(Date.parse(q.today) - Date.parse(ours)) <= 86_400_000 ? q.today : ours;
+      const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone, false);
+      // Only the ritual in hand, as for ticks: a past one is never the next one.
+      if (!now.ritual || now.ritual.milestone.id !== body.milestone) {
+        return c.json(
+          { error: "not_found", message: "That sprint has no session to get ready for just now" },
+          404,
+        );
+      }
+      await stored(
+        availability.store.setReady(
+          team.group.id,
+          body.milestone,
+          now.ritual.kind,
+          me.gitlabUserId,
+          body.ready ? clock().toISOString() : null,
+        ),
+      );
+      const after = await prepFor(availability, sprints, session, team, me, day, q.timeZone);
+      return c.json(after, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

@@ -3156,6 +3156,41 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await notes("sam")).toContain("jot your notes down");
   });
 
+  it("keeps when each person said they're ready, and takes it back (#434)", async () => {
+    const { as } = await setup();
+    const M = "gid://gitlab/Milestone/1";
+    const R = "/api/v1/prep/ready?group=my-team&today=2026-11-23";
+    // Only the ritual in hand.
+    expect(
+      (await as("sam").send("PUT", R, { milestone: "gid://gitlab/Milestone/9", ready: true }))
+        .status,
+    ).toBe(404);
+    const said = await as("sam").send("PUT", R, { milestone: M, ready: true });
+    expect(said.status).toBe(200);
+    const at = ((await said.json()) as { readyAt: string | null }).readyAt;
+    expect(at).toMatch(/^\d{4}-\d\d-\d\dT/);
+    // Said again: the first time stands.
+    const again = (await (
+      await as("sam").send("PUT", R, { milestone: M, ready: true })
+    ).json()) as {
+      readyAt: string | null;
+    };
+    expect(again.readyAt).toBe(at);
+    // Everyone sees who's ready; only your own is yours to say.
+    const team = (await (
+      await as("alex").get("/api/v1/prep/team?group=my-team&today=2026-11-23")
+    ).json()) as { people: { username: string; readyAt: string | null }[] };
+    expect(team.people.find((p) => p.username === "sam")?.readyAt).toBe(at);
+    expect(team.people.find((p) => p.username === "alex")?.readyAt).toBeNull();
+    // Taken back.
+    const back = (await (
+      await as("sam").send("PUT", R, { milestone: M, ready: false })
+    ).json()) as {
+      readyAt: string | null;
+    };
+    expect(back.readyAt).toBeNull();
+  });
+
   it("says who's ready for the session, from stored data alone (#406)", async () => {
     const { as } = await setup();
     const M = "gid://gitlab/Milestone/1";
