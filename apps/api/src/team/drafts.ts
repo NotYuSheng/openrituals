@@ -897,6 +897,8 @@ const GITLAB_WRITES: {
   { match: /^\/api\/v1\/sessions\/refinement\/issue$/, kind: "gitlab_change" },
   { match: /^\/api\/v1\/sessions\/refinement\/issues$/, kind: "gitlab_issue" },
   { match: /^\/api\/v1\/sessions\/apply$/, kind: "gitlab_change" },
+  // Closing the sprint's milestone (#448).
+  { match: /^\/api\/v1\/sessions\/close-milestone$/, kind: "gitlab_change" },
   // A ticket proposed for the review, created when the team agrees (#424).
   { match: /^\/api\/v1\/sessions\/review\/proposals\/([^/]+)\/create$/, kind: "gitlab_issue" },
   { match: /^\/api\/v1\/sessions\/export$/, kind: "gitlab_change" },
@@ -908,6 +910,7 @@ export const GITLAB_WRITE_PATHS = [
   "/api/v1/plans/commit",
   "/api/v1/milestones",
   "/api/v1/sessions/apply",
+  "/api/v1/sessions/close-milestone",
   "/api/v1/sessions/export",
   "/api/v1/sessions/feedback",
   "/api/v1/sessions/review/proposals/:id/create",
@@ -1099,6 +1102,14 @@ export async function describeWrite(
     }
     // The text in the title: drafts with the same title replace each other.
     return { kind, title: `Comment on ${ref} from the review: ${excerpt(text)}`, preview: text };
+  }
+  if (path.endsWith("/sessions/close-milestone")) {
+    if (!milestone) return null;
+    return {
+      kind,
+      title: "Close the sprint's milestone in GitLab",
+      preview: `Milestone ${milestone}: closed, so pages move on to the next sprint.`,
+    };
   }
   const proposal = /\/sessions\/review\/proposals\/([^/]+)\/create$/.exec(path);
   if (proposal) {
