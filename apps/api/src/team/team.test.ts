@@ -54,6 +54,8 @@ function fakeGitLab() {
     removeJordan: false,
     // Comments posted on tickets, as path → bodies.
     notes: [] as { path: string; body: string }[],
+    // Milestones closed (#448), by ID.
+    milestonesClosed: [] as string[],
     // Issue templates (#438), by project path: name → content.
     templates: {
       "my-team/core": {
@@ -182,6 +184,13 @@ function fakeGitLab() {
       }
       state.milestonesMade.push(JSON.parse(String(init.body)));
       return Response.json({ id: 90, iid: 3 }, { status: 201 });
+    }
+    const closing = /^\/api\/v4\/groups\/(?:5|my-team)\/milestones\/(\d+)$/.exec(url.pathname);
+    if (closing && init?.method === "PUT") {
+      if (JSON.parse(String(init.body)).state_event === "close") {
+        state.milestonesClosed.push(closing[1] as string);
+      }
+      return Response.json({ id: Number(closing[1]), state: "closed" });
     }
     const tmpl = /^\/api\/v4\/projects\/([^/]+)\/templates\/issues(?:\/([^/]+))?$/.exec(
       url.pathname,
@@ -7726,6 +7735,32 @@ describe("sprint session API", () => {
     const spike = again.review.proposals.find((p) => p.title === "Spike: streaming")?.id as string;
     const gone = (await (await as("sam").send("DELETE", one(spike))).json()) as Review;
     expect(gone.review.proposals.map((p) => p.title)).not.toContain("Spike: streaming");
+  });
+
+  it("closes the sprint's milestone once nothing is left open in it (#448)", async () => {
+    const { as, gl, planning, clock, milestones } = await setup();
+    const C = S.replace("/sessions?", "/sessions/close-milestone?");
+    // Where it lives in GitLab: this team's group.
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/my-team/-/milestones/1`;
+    // A lead's, with write access.
+    expect((await as("sam").send("POST", C)).status).toBe(403);
+    // Tickets still open in it: decide and carry them out first.
+    const open = await as("jordan").send("POST", C);
+    expect(open.status).toBe(400);
+    expect(((await open.json()) as { message: string }).message).toContain("still open");
+    expect(gl.state.milestonesClosed).toEqual([]);
+    // All done: closed in GitLab. A parent group's milestone, shared, is closed there.
+    planning.closed = [1, 2, 3];
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/parent/-/milestones/1`;
+    clock.t += 10 * 60_000; // past the cached sprint and milestones
+    const shared = await as("jordan").send("POST", C);
+    expect(shared.status).toBe(400);
+    expect(((await shared.json()) as { message: string }).message).toContain("shared");
+    (milestones[0] as { webUrl: string | null }).webUrl = `${GITLAB}/groups/my-team/-/milestones/1`;
+    clock.t += 10 * 60_000;
+    const done = await as("jordan").send("POST", C);
+    expect(done.status).toBe(200);
+    expect(gl.state.milestonesClosed).toEqual(["1"]);
   });
 
   it("keeps each developer's recommendation for their open tickets (#417)", async () => {

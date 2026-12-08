@@ -282,6 +282,31 @@ export function SessionSection({
     }
   };
 
+  // Closing the sprint's milestone (#448): every page moves on to the next sprint. Closed
+  // ones, so the button goes once it's done (#449 review).
+  const [closedIds, setClosedIds] = useState<string[]>([]);
+  const closeSprint = async () => {
+    if (!s) return;
+    if (
+      !window.confirm(
+        `Close ${s.milestone.title} in GitLab? Every page then moves on to the next sprint.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setStatus("");
+    try {
+      await send("POST", `/api/v1/sessions/close-milestone?${q}`);
+      setClosedIds((x) => [...x, s.milestone.id]);
+      setStatus(`${s.milestone.title} is closed: pages move on to the next sprint.`);
+      reload();
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const exportIt = async () => {
     setBusy(true);
     setStatus("");
@@ -449,6 +474,9 @@ export function SessionSection({
                   present={present}
                   onChange={change}
                   onApply={apply}
+                  {...(!closedIds.includes(s.milestone.id) && {
+                    onClose: () => void closeSprint(),
+                  })}
                   only="apply"
                 />
               )}
@@ -1160,6 +1188,7 @@ function Delivery({
   present,
   onChange,
   onApply,
+  onClose,
   only,
 }: {
   s: SessionState;
@@ -1168,6 +1197,8 @@ function Delivery({
   present: boolean;
   onChange: (body: unknown) => Promise<boolean>;
   onApply: () => void;
+  /** Closes the sprint's milestone in GitLab (#448); only where decisions are carried out. */
+  onClose?: () => void;
   /**
    * One step's part (#417): deciding each ticket (the numbers, the table, the next sprint),
    * or carrying the decisions out. Both when not given.
@@ -1179,6 +1210,8 @@ function Delivery({
   const moving = Object.values(s.decisions).filter((x) => x === "move").length;
   const pending = pendingDecisions(s);
   const editable = s.lead && !present;
+  // Still open in the sprint: closing waits for them (#448).
+  const openLeft = s.tickets.filter((t) => t.inMilestone && t.state === "open").length;
   const tiles = [
     { v: `${d.delivered} / ${d.planned}`, l: "committed tickets done" },
     { v: `${days(d.plannedSpent)} d`, l: `logged of ${days(d.plannedEstimate)} d estimated` },
@@ -1402,6 +1435,22 @@ function Delivery({
             <Button disabled={busy || !pending || !s.canWrite} onClick={onApply}>
               Carry out {pending} decision{pending === 1 ? "" : "s"} in GitLab
             </Button>
+          )}
+          {/* Then the sprint itself (#448), once nothing's left open in it. */}
+          {only === "apply" && onClose && (
+            <Button
+              variant="outline"
+              disabled={busy || !s.canWrite || openLeft > 0}
+              onClick={onClose}
+            >
+              Close {s.milestone.title} in GitLab
+            </Button>
+          )}
+          {only === "apply" && onClose && openLeft > 0 && (
+            <span className="basis-full text-sm text-ink-2">
+              {openLeft === 1 ? "1 ticket is" : `${openLeft} tickets are`} still open in{" "}
+              {s.milestone.title}: carry out the decisions first, then close it.
+            </span>
           )}
         </div>
       )}

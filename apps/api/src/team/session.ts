@@ -168,6 +168,23 @@ const recommendRoute = createRoute({
   responses: { 200: json(SessionStateSchema, "The session, with the recommendation"), ...errors },
 });
 
+const closeMilestoneRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/close-milestone",
+  tags: ["rituals"],
+  summary:
+    "Close the sprint's milestone in GitLab (#448), once no tickets are left open in it, so every page moves on to the next sprint: Maintainers and Owners, with the api scope. From an API token it's drafted for approval unless the team lets agents write at once",
+  request: { query },
+  responses: {
+    202: json(
+      DraftSchema,
+      "From an API token whose GitLab writes are drafted: the draft, waiting for its person (#31)",
+    ),
+    200: json(z.object({ closed: z.literal(true) }), "Closed"),
+    ...errors,
+  },
+});
+
 const proposalParam = z.object({ id: z.string().min(1).max(64) });
 
 const proposeRoute = createRoute({
@@ -883,6 +900,65 @@ export function registerSessionRoutes(
           200,
         );
       }
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(closeMilestoneRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready() || !deps.gitlab) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    try {
+      const ctx = await asLead(session, group, milestone, true, "gitlab_change");
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const now = await load(d, session, team, me, m, true, timeZone);
+      // Nothing left behind in a closed milestone: decided and carried out first.
+      const open = now.tickets.filter((t) => t.inMilestone && t.state === "open");
+      if (open.length) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${open.length === 1 ? "1 ticket is" : `${open.length} tickets are`} still open in ${m.title}: decide ${open.length === 1 ? "it" : "them"} and carry the decisions out first`,
+        );
+      }
+      // Closed already (here or in GitLab): nothing to do.
+      if (m.state === "closed") return c.json({ closed: true as const }, 200);
+      // Where it lives, from its address (#449 review): this team's group, or one of its
+      // projects. A parent group's is shared with other teams, so it's closed there, not here.
+      const id = /(\d+)$/.exec(m.id)?.[1];
+      const path = m.webUrl ? new URL(m.webUrl).pathname : "";
+      const inGroup = /^\/groups\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+      const inProject = /^\/(.+)\/-\/milestones\/\d+$/.exec(path)?.[1];
+      if (!id || (!inGroup && !inProject)) {
+        throw new Refusal(400, "invalid_request", `Can't tell where ${m.title} lives in GitLab`);
+      }
+      const ours = team.group.path.toLowerCase();
+      if (inGroup && inGroup.toLowerCase() !== ours) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${m.title} belongs to ${inGroup}, shared with other teams: close it there`,
+        );
+      }
+      const owner = inGroup
+        ? `groups/${encodeURIComponent(inGroup)}`
+        : `projects/${encodeURIComponent(inProject as string)}`;
+      const res = await deps.gitlab.fetch(session, `/api/v4/${owner}/milestones/${id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state_event: "close" }),
+      });
+      // GitLab's own answer (expired sign-in, no rights, rate limit), as the other writes say it.
+      if (!res.ok)
+        throw new GitLabError(`GitLab didn't close ${m.title} (${res.status})`, res.status);
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `milestone ${m.title} closed`);
+      // Read afresh: your pages move on at once; teammates' when their list next refreshes.
+      await d.sprints.milestonesFresh(session, team.group.path).catch(() => undefined);
+      return c.json({ closed: true as const }, 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);
