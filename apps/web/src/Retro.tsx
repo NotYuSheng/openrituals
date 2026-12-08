@@ -997,39 +997,42 @@ function Write({
           </section>
         ))}
       </div>
-      {s.sprintData ? (
-        <SprintData
-          data={s.sprintData}
-          sprint={s.retro.milestone.title}
-          group={group}
-          onStart={startCard}
-        />
-      ) : (
-        facts.length > 0 && (
-          <section
-            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
-            aria-labelledby="facts-h"
-          >
-            <h4 id="facts-h">From this sprint's data</h4>
-            <ul className="flex flex-col divide-y divide-border">
-              {facts.map((f, i) => (
-                <FactRow
-                  key={f.text}
-                  fact={f}
-                  index={i}
-                  group={group}
-                  onStart={(column) =>
-                    startCard(
-                      column,
-                      factCard(f, (r) => shortRef(r, group)),
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-        )
-      )}
+      {s.sprintData
+        ? // Nothing in the sprint yet (no tickets, nothing said): nothing to show.
+          (s.sprintData.everyone.summary.planned > 0 ||
+            s.sprintData.everyone.summary.carrying > 0 ||
+            s.sprintData.everyone.topics.length > 0) && (
+            <SprintData
+              data={s.sprintData}
+              sprint={s.retro.milestone.title}
+              group={group}
+              onStart={startCard}
+            />
+          )
+        : facts.length > 0 && (
+            <section
+              className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 [&_h4]:text-[15px] [&_h4]:font-bold"
+              aria-labelledby="facts-h"
+            >
+              <h4 id="facts-h">From this sprint's data</h4>
+              <ul className="flex flex-col divide-y divide-border">
+                {facts.map((f, i) => (
+                  <FactRow
+                    key={f.text}
+                    fact={f}
+                    index={i}
+                    group={group}
+                    onStart={(column) =>
+                      startCard(
+                        column,
+                        factCard(f, (r) => shortRef(r, group)),
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
     </>
   );
 }
