@@ -2692,7 +2692,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
               ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
               : true),
       )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      // Same millisecond: in the order written (a stable sort), never by the random ID.
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((m) => this.#withReactions(m));
   }
   async teamMessage(groupId: number, id: string) {
