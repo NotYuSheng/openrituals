@@ -8,7 +8,7 @@ import {
   type SessionTicket,
 } from "@openrituals/shared";
 import { ChevronDown, ChevronLeft, ChevronRight, Flag, MessageSquarePlus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,7 @@ export function workByPerson(tickets: readonly SessionTicket[]): PersonWork[] {
   return nobody.tickets.length ? [...all, { ...nobody, tickets: order(nobody.tickets) }] : all;
 }
 
-/** "2 done · 1 partly · 1 not started", leaving out what there's none of. */
+/** "2 done · 1 partly done · 1 not started", leaving out what there's none of. */
 export function workCounts(tickets: readonly SessionTicket[]): string {
   const live = tickets.filter((t) => t.inMilestone);
   const n = (o: SessionTicket["outcome"]) => live.filter((t) => t.outcome === o).length;
@@ -115,10 +115,12 @@ export function PeopleWork({
   const people = workByPerson(s.tickets);
   const [picked, setPicked] = useState<string | null>(null);
   const key = (p: PersonWork) => p.username ?? "";
-  const at = Math.max(
-    0,
-    people.findIndex((p) => key(p) === picked),
-  );
+  // The one picked; if they've no tickets left after a refresh, the one now in their place
+  // (said aloud below), never a silent jump to the first (#464 review).
+  const lastAt = useRef(0);
+  const found = people.findIndex((p) => key(p) === picked);
+  const at = found >= 0 ? found : Math.max(0, Math.min(lastAt.current, people.length - 1));
+  lastAt.current = at;
   const person = people[at];
   const heading = useRef<HTMLHeadingElement>(null);
   const go = (i: number) => {
@@ -173,48 +175,43 @@ export function PeopleWork({
           );
         })}
       </ul>
-      <article aria-labelledby={`${id}-who`} className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
-          <PersonFace p={person} size={56} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h5
-              id={`${id}-who`}
-              ref={heading}
-              tabIndex={-1}
-              className="text-xl font-bold outline-none"
-            >
-              {person.name}
-            </h5>
-            <span className="text-sm text-ink-2">
-              {person.username && `@${person.username} · `}
-              {workCounts(person.tickets)}
-            </span>
-          </div>
-          {people.length > 1 && (
-            <span className="flex gap-1">
-              <Button
-                variant="outline"
-                className="min-h-11"
-                disabled={at <= 0}
-                onClick={() => go(at - 1)}
-              >
-                <ChevronLeft aria-hidden="true" />
-                Previous<span className="sr-only"> person</span>
-              </Button>
-              <Button
-                variant="outline"
-                className="min-h-11"
-                disabled={at >= people.length - 1}
-                onClick={() => go(at + 1)}
-              >
-                Next person
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            </span>
-          )}
-        </div>
-        <ul className="flex flex-col gap-2.5">
-          {person.tickets.map((t) => (
+      <p aria-live="polite" className="sr-only">
+        Showing {person.name}'s work
+      </p>
+      {/* Everyone's stays mounted, hidden but the one picked (#464 review): what's typed in a
+          demo, and which demos are open, survive a look at someone else. */}
+      {people.map((p, i) => (
+        <PersonPanel
+          key={key(p)}
+          p={p}
+          shown={i === at}
+          headingRef={i === at ? heading : undefined}
+          nav={
+            people.length > 1 && (
+              <span className="flex gap-1">
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={at <= 0}
+                  onClick={() => go(at - 1)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  Previous<span className="sr-only"> person</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={at >= people.length - 1}
+                  onClick={() => go(at + 1)}
+                >
+                  Next person
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </span>
+            )
+          }
+        >
+          {p.tickets.map((t) => (
             <TicketWork
               key={t.ref}
               s={s}
@@ -227,9 +224,49 @@ export function PeopleWork({
               onPost={onPost}
             />
           ))}
-        </ul>
-      </article>
+        </PersonPanel>
+      ))}
     </section>
+  );
+}
+
+/** One person's heading and tickets; hidden, not unmounted, when someone else is picked. */
+function PersonPanel({
+  p,
+  shown,
+  headingRef,
+  nav,
+  children,
+}: {
+  p: PersonWork;
+  shown: boolean;
+  headingRef: Ref<HTMLHeadingElement> | undefined;
+  nav: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <article aria-labelledby={`${id}-who`} hidden={!shown} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+        <PersonFace p={p} size={56} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h5
+            id={`${id}-who`}
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-xl font-bold outline-none"
+          >
+            {p.name}
+          </h5>
+          <span className="text-sm text-ink-2">
+            {p.username && `@${p.username} · `}
+            {workCounts(p.tickets)}
+          </span>
+        </div>
+        {nav}
+      </div>
+      <ul className="flex flex-col gap-2.5">{children}</ul>
+    </article>
   );
 }
 
@@ -272,6 +309,8 @@ function TicketWork({
   const flagged = s.review.flags.includes(t.ref);
   const done = t.state === "closed";
   const [open, setOpen] = useState(false);
+  // Once opened, kept (hidden when closed): its typing and criteria survive closing it.
+  const [opened, setOpened] = useState(false);
   return (
     <li
       className={cn(
@@ -326,7 +365,10 @@ function TicketWork({
               className="min-h-11"
               aria-expanded={open}
               aria-controls={`${id}-demo`}
-              onClick={() => setOpen((x) => !x)}
+              onClick={() => {
+                setOpen((x) => !x);
+                setOpened(true);
+              }}
             >
               <ChevronDown
                 aria-hidden="true"
@@ -362,7 +404,8 @@ function TicketWork({
               </select>
             </>
           ) : (
-            !done && (
+            // A done ticket shows one only when it's being reopened (#464 review).
+            (!done || decision !== "close") && (
               <span>
                 <span className="font-semibold">Decision:</span>{" "}
                 {decision ? decisionLabel(decision, t, s, milestones) : "Not decided"}
@@ -396,8 +439,8 @@ function TicketWork({
           onUse={(d) => void onChange({ decisions: { [t.ref]: d } })}
         />
       )}
-      {done && open && (
-        <div id={`${id}-demo`}>
+      {done && opened && (
+        <div id={`${id}-demo`} hidden={!open}>
           <Demo
             s={s}
             t={t}
@@ -441,7 +484,7 @@ function Demo({
   const [status, setStatus] = useState("");
   const feedbackBox = useRef<HTMLTextAreaElement>(null);
   const flagged = s.review.flags.includes(t.ref);
-  // Read when opened; again when opened next if it failed.
+  // Read once, when first opened (it stays mounted after).
   useEffect(() => {
     let live = true;
     fetchParsed(`/api/v1/sessions/criteria?${q}&ref=${encodeURIComponent(t.ref)}`, (v) =>

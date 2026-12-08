@@ -5,7 +5,6 @@ import {
   AUDIENCE_NAMES,
   audienceOf,
   DECISION_NAMES,
-  DECISIONS,
   type Decision,
   GOAL_OUTCOME_NAMES,
   GOAL_OUTCOMES,
@@ -15,7 +14,6 @@ import {
   MilestonesResponseSchema,
   missingParts,
   NextRitualsSchema,
-  OUTCOME_NAMES,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
@@ -36,7 +34,6 @@ import { clockText } from "./Retro.js";
 import { PeopleWork } from "./ReviewPeople.js";
 import {
   Proposals,
-  RecommendationLine,
   ReviewGuide,
   type ReviewStep,
   ReviewStepTabs,
@@ -412,8 +409,8 @@ export function SessionSection({
         (() => {
           const step = reviewStep ?? (s.current >= 0 ? "people" : "yours");
           const steps = reviewSteps(s.agenda.some((a) => a.id === "refine"));
-          // One panel for every step (#417), so the demo's place and what's typed survive a
-          // look at another step; hidden on the steps without it.
+          // One panel for New tickets and Close (#417), so what's typed survives a look at
+          // another step; hidden on the steps without it.
           const part = ({ new: "new", close: "close" } as const)[step as "new" | "close"];
           const panel = (
             <div className={part ? "contents" : "hidden"}>
@@ -455,27 +452,29 @@ export function SessionSection({
               )}
               {/* Each person's work (#456): the numbers, then one person at a time. */}
               {step === "people" && (
-                <>
-                  <Delivery
-                    s={s}
-                    milestones={milestones}
-                    busy={busy}
-                    present={present}
-                    onChange={change}
-                    onApply={apply}
-                    only="decide"
-                  />
-                  <PeopleWork
-                    s={s}
-                    q={q}
-                    milestones={milestones}
-                    busy={busy}
-                    present={present}
-                    onChange={change}
-                    onPost={post}
-                  />
-                </>
+                <Delivery
+                  s={s}
+                  milestones={milestones}
+                  busy={busy}
+                  present={present}
+                  onChange={change}
+                  onApply={apply}
+                  only="decide"
+                />
               )}
+              {/* Kept mounted (#464 review): who's picked, open demos and what's typed in them
+                  survive a look at another step. */}
+              <div className={step === "people" ? "contents" : "hidden"}>
+                <PeopleWork
+                  s={s}
+                  q={q}
+                  milestones={milestones}
+                  busy={busy}
+                  present={present}
+                  onChange={change}
+                  onPost={post}
+                />
+              </div>
               {step === "close" && (
                 <Delivery
                   s={s}
@@ -1211,9 +1210,9 @@ function Delivery({
   onClose?: () => void;
   /**
    * One step's part (#417): deciding (the numbers and the next sprint; the tickets are by
-   * person, #456), or carrying the decisions out. Both, with the table, when not given.
+   * person, #456), or carrying the decisions out.
    */
-  only?: "decide" | "apply";
+  only: "decide" | "apply";
 }) {
   const id = useId();
   const d = s.delivery;
@@ -1271,7 +1270,6 @@ function Delivery({
               </li>
             ))}
           </ul>
-          {!only && <Goal s={s} busy={busy} editable={editable} onChange={onChange} />}
           {/* Every recommendation at once (#417), for tickets not decided otherwise yet. */}
           {editable &&
             only === "decide" &&
@@ -1299,128 +1297,6 @@ function Delivery({
                 </div>
               ) : null;
             })()}
-          {/* At Each person's work (#456) the tickets are by person, below: no table. Positioned,
-              so hidden labels inside the scrolled table can't widen the page. */}
-          {only !== "decide" && (
-            <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse">
-                <caption className="sr-only">Committed tickets, their outcome and decision</caption>
-                <thead>
-                  <tr className="text-left text-xs tracking-wider text-muted-foreground uppercase">
-                    <th scope="col" className="p-2 font-semibold">
-                      Ticket
-                    </th>
-                    <th scope="col" className="p-2 font-semibold">
-                      Owner
-                    </th>
-                    <th scope="col" className="p-2 font-semibold">
-                      Est / logged
-                    </th>
-                    <th scope="col" className="p-2 font-semibold">
-                      Outcome
-                    </th>
-                    <th scope="col" className="p-2 font-semibold">
-                      Decision
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((t) => {
-                    const decision = shownDecision(s, t);
-                    return (
-                      <tr key={t.ref} className="border-t border-muted">
-                        <td className="p-2">
-                          {/* Ref and title are one link, so the target is 44 px tall. */}
-                          <a
-                            href={t.webUrl}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="inline-flex min-h-11 items-center gap-1.5 no-underline!"
-                          >
-                            <span className="shrink-0 font-mono text-xs whitespace-nowrap underline">
-                              {t.ref}
-                            </span>
-                            <span className="text-foreground">{t.title}</span>
-                          </a>
-                          {!t.planned && <Tag>added</Tag>}
-                          {!t.inMilestone && <Tag>taken out</Tag>}
-                          {t.pastDue && <Tag late>past due</Tag>}
-                          {t.state === "open" && t.blocked && <Tag late>blocked</Tag>}
-                          {/* What's in the way, beside the decision (#236): from standups. */}
-                          {t.state === "open" && t.blocker && (
-                            <p className="mt-0.5 text-xs text-ink-2">
-                              <span className="font-semibold">Blocker:</span> {t.blocker}
-                            </p>
-                          )}
-                        </td>
-                        <td className="p-2 text-ink-2">
-                          {t.assignees.map((a) => a.name).join(", ") || "—"}
-                        </td>
-                        <td className="p-2 text-ink-2 tabular-nums">
-                          {days(t.estimate)} / {days(t.spent)} d
-                        </td>
-                        <td className="p-2">
-                          <span
-                            className={cn(
-                              "rounded px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                              OUTCOME_LOOK[t.outcome],
-                            )}
-                          >
-                            {OUTCOME_NAMES[t.outcome]}
-                          </span>
-                        </td>
-                        <td className="p-2">
-                          {!t.inMilestone ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : editable ? (
-                            <>
-                              <label htmlFor={`${id}-${t.ref}`} className="sr-only">
-                                Decision for {t.ref}
-                              </label>
-                              <select
-                                id={`${id}-${t.ref}`}
-                                className={cn(SELECT, "w-full min-w-[200px]")}
-                                disabled={busy}
-                                value={decision ?? ""}
-                                onChange={(e) => {
-                                  const v = (e.target.value || null) as Decision | null;
-                                  // Closing a done ticket is no change: clear the decision instead.
-                                  const stored = t.state === "closed" && v === "close" ? null : v;
-                                  void onChange({ decisions: { [t.ref]: stored } });
-                                }}
-                              >
-                                {t.state === "open" && <option value="">Not decided</option>}
-                                {DECISIONS.map((dd) => (
-                                  <option key={dd} value={dd}>
-                                    {decisionLabel(dd, t, s, milestones)}
-                                  </option>
-                                ))}
-                              </select>
-                            </>
-                          ) : (
-                            <span>
-                              {decision ? decisionLabel(decision, t, s, milestones) : "Not decided"}
-                            </span>
-                          )}
-                          {t.inMilestone && (
-                            <RecommendationLine
-                              s={s}
-                              t={t}
-                              decision={decision}
-                              editable={editable}
-                              busy={busy}
-                              milestones={milestones}
-                              onUse={(dd) => void onChange({ decisions: { [t.ref]: dd } })}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
         </>
       )}
       {editable && (
