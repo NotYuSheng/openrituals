@@ -11,6 +11,16 @@ import { fetchParsed, send } from "./api.js";
  * team's planning assistance) drafted from a short note to follow it. Fills the form's title and
  * description; nothing is created until the form is saved.
  */
+/** What a draft suggested beyond the text (#470 review), as its status says it. */
+const suggested = (d: { estimateDays: number | null; labels: string[] }) =>
+  d.estimateDays !== null && d.labels.length
+    ? ", with an estimate and labels"
+    : d.estimateDays !== null
+      ? ", with an estimate"
+      : d.labels.length
+        ? ", with labels"
+        : "";
+
 export function TicketHelper({
   group,
   project,
@@ -126,9 +136,7 @@ export function TicketHelper({
       setStatus(
         cut
           ? `Drafted, and cut to ${maxLength} characters: check it, then save.`
-          : onSuggest
-            ? "Drafted, with an estimate and labels: check them all, then save."
-            : "Drafted: check it, then save.",
+          : `Drafted${onSuggest ? suggested(d) : ""}: check it, then save.`,
       );
     } catch (err) {
       setStatus((err as Error).message);

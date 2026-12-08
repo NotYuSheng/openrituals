@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
-import { TicketExtras } from "./TicketExtras.js";
+import { mergeLabels, TicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 import { Field } from "./ui.js";
 
@@ -357,6 +357,8 @@ export function NewIssueForm({
       <TicketHelper
         group={new URLSearchParams(q).get("group") ?? ""}
         project={project}
+        // Calibrated on the sprint the refinement is for (#470 review).
+        milestone={new URLSearchParams(q).get("milestone")}
         title={title}
         // OpenRituals' own starting text isn't the person's: replaced without asking.
         description={description === NEW_ISSUE_TEMPLATE ? "" : description}
@@ -366,11 +368,18 @@ export function NewIssueForm({
         }}
         // The draft's estimate and labels (#470): a priority label goes in Priority.
         onSuggest={(x) => {
-          if (x.estimateDays !== null) setEstimate(String(x.estimateDays));
-          setWhy(x.estimateDays !== null ? x.estimateWhy : "");
+          if (x.estimateDays !== null) {
+            setEstimate(String(x.estimateDays));
+            setWhy(x.estimateWhy);
+          }
           const p = x.labels.find((l) => r.priorities.includes(l));
           if (p) setPriority(p);
-          setLabels(x.labels.filter((l) => !r.priorities.includes(l)));
+          setLabels((was) =>
+            mergeLabels(
+              was,
+              x.labels.filter((l) => !r.priorities.includes(l)),
+            ),
+          );
         }}
       >
         <div className="grid gap-3 @md:grid-cols-2">

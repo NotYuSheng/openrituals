@@ -8122,6 +8122,16 @@ describe("sprint session API", () => {
     expect((await as("jordan").send("POST", one(log?.id as string, "/create"))).status).toBe(200);
     expect(gl.state.issues.at(-1)?.body).toMatchObject({ labels: "bug,type::feature" });
     expect(gl.state.estimates).toEqual([expect.stringContaining("duration=12h")]);
+    // Two of one scoped set: refused, as GitLab would keep only one (#470 review).
+    expect(
+      (
+        await propose("sam", {
+          title: "Two types",
+          project: "my-team/core",
+          labels: ["type::bug", "type::feature"],
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("closes the sprint's milestone once nothing is left open in it (#448)", async () => {
@@ -8195,6 +8205,31 @@ describe("sprint session API", () => {
     expect(
       ((await back.json()) as { review: { recommendations: object } }).review.recommendations,
     ).toEqual({});
+  });
+
+  it("shows a drafted new ticket's estimate and labels to whoever approves it (#470)", async () => {
+    const { as, app } = await setup();
+    const tok = (
+      await (
+        await as("jordan").send("POST", "/api/v1/tokens", { name: "bot", scopes: ["write:direct"] })
+      ).json()
+    ).token as string;
+    const res = await app.request(S.replace("/sessions?", "/sessions/feedback?"), {
+      method: "POST",
+      headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        kind: "ticket",
+        ref: "my-team/core#1",
+        title: "Show the retry count",
+        text: "From the demo",
+        estimateDays: 2,
+        labels: ["type::feature"],
+      }),
+    });
+    expect(res.status).toBe(202);
+    const draft = (await res.json()) as { preview: string };
+    expect(draft.preview).toContain("Estimate: 2 d");
+    expect(draft.preview).toContain("Labels: type::feature");
   });
 
   it("runs the Sprint Review: criteria, deviations, flags, feedback and follow-ups (#236)", async () => {
@@ -8749,6 +8784,10 @@ describe("sprint session API", () => {
         .status,
     ).toBe(200);
     expect(gl.state.issues.at(-1)?.body).toMatchObject({ labels: "Priority::1,type::bug" });
+    // A label of the priority's scoped set would replace it: refused (#470 review).
+    expect(
+      (await make({ place: "next", priority: "Priority::2", labels: ["Priority::1"] })).status,
+    ).toBe(400);
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       planning: { backlogLabel: "status::In Refinement" },
     });

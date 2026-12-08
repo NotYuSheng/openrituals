@@ -45,6 +45,7 @@ import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
 import { settingsOf } from "../team/health.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "../team/routes.js";
+import { labelScope } from "../team/templates.js";
 import { type LlmConnectionDeps, llmFor } from "./connection.js";
 import { EndpointError } from "./guarded-fetch.js";
 import { jsonIn, type Llm } from "./llm.js";
@@ -227,10 +228,10 @@ const issueDraftRoute = createRoute({
   responses: { 200: json(IssueDraftSchema, "A draft, not created"), ...failures },
 });
 
-/** Turns a note into a ticket that follows the team's template (#438). */
 /** At most this many of a project's labels are sent to pick from. */
 const MAX_DRAFT_LABELS = 150;
 
+/** Turns a note into a ticket that follows the team's template (#438). */
 const ISSUE_DRAFTER = `You help someone on a software team write a new ticket for their project's issue tracker.
 From their note, write a short, specific title (under 80 characters) and a description in Markdown.
 When a template is given, follow it: keep its headings, checklists and order; fill each part from the note; where the note says nothing for a part, keep the template's prompt there rather than making something up. Drop HTML comments from the template.
@@ -1481,8 +1482,8 @@ export function registerAssistRoutes(
         if (typeof raw !== "string") continue;
         const name = have.get(names.show(raw).trim().toLowerCase());
         if (!name || picked.includes(name)) continue;
-        const scope = name.includes("::") ? name.slice(0, name.lastIndexOf("::")) : null;
-        if (scope && picked.some((x) => x.startsWith(`${scope}::`))) continue;
+        const scope = labelScope(name);
+        if (scope && picked.some((x) => labelScope(x) === scope)) continue;
         picked.push(name);
       }
       // Half days, from half a day to four weeks; anything else isn't an estimate.

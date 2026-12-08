@@ -41,6 +41,10 @@ const labelsRoute = createRoute({
   responses: { 200: json(ProjectLabelsSchema, "Its labels, by name"), ...errors },
 });
 
+/** A scoped label's scope ("type" for type::bug; "a::b" for a::b::c), else null. */
+export const labelScope = (name: string) =>
+  name.includes("::") ? name.slice(0, name.lastIndexOf("::")) : null;
+
 /**
  * A project's labels as GitLab has them (#470), its own and its groups', a few pages at most.
  * Null when GitLab won't say (no access, or trouble), so a caller can tell none from unknown.

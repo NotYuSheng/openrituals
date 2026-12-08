@@ -67,7 +67,7 @@ import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 import { groupProjects } from "./standup.js";
 import { SessionStartedError } from "./store.js";
-import { projectLabels } from "./templates.js";
+import { projectLabels, labelScope as scopeOf } from "./templates.js";
 
 const knownZone = (zone: string) => {
   try {
@@ -632,7 +632,6 @@ export function registerSessionRoutes(
     return { d, team, me, m };
   }
 
-  /** A ticket's GitLab address in the API: its project and kind (#236). */
   /**
    * A new ticket's labels as the project has them (#470): each must exist there, as GitLab
    * would otherwise make it up; matched whatever the case, and said back as GitLab spells it.
@@ -652,11 +651,23 @@ export function registerSessionRoutes(
     for (const l of labels) {
       const name = byName.get(l.trim().toLowerCase());
       if (!name) throw new Refusal(400, "invalid_request", `${l} isn't a label in ${project}`);
-      if (!out.includes(name)) out.push(name);
+      if (out.includes(name)) continue;
+      // One from each scoped set (#470 review): GitLab would keep only one of them.
+      const scope = scopeOf(name);
+      const clash = scope && out.find((x) => scopeOf(x) === scope);
+      if (clash) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `${clash} and ${name} are both ${scope}:: labels: pick one`,
+        );
+      }
+      out.push(name);
     }
     return out;
   }
 
+  /** A ticket's GitLab address in the API: its project and kind (#236). */
   const ticketPath = (ref: string) => {
     const p = parseFullRef(ref);
     if (!p) throw new Refusal(400, "invalid_request", `${ref} isn't a ticket reference`);
@@ -874,7 +885,8 @@ export function registerSessionRoutes(
             body: JSON.stringify({
               title: p.title,
               description: `${p.text}${footer}`,
-              ...(p.labels.length && { labels: p.labels.join(",") }),
+              // Saved before #470, a proposal has neither (#470 review).
+              ...(p.labels?.length && { labels: p.labels.join(",") }),
             }),
           },
         );
@@ -899,14 +911,15 @@ export function registerSessionRoutes(
       const ref = made?.iid ? `${p.project}#${made.iid}` : null;
       c.set("auditDetail", `review proposal: new ticket ${ref ?? `in ${p.project}`}`);
       // Its estimate (#470), if GitLab takes it; the ticket is there either way.
+      const days = p.estimateDays ?? null;
       const estimated =
-        !p.estimateDays ||
+        !days ||
         (typeof made?.iid === "number" &&
           (await setEstimate(
             session,
             deps.gitlab,
             { project: encodeURIComponent(p.project), kind: "issues", iid: made.iid },
-            p.estimateDays,
+            days,
           ).catch(() => false)));
       try {
         await saveProposal(d, team, m, now, me, {
@@ -2022,6 +2035,16 @@ export function registerSessionRoutes(
       }
       // More labels (#470), each one the project has.
       for (const l of await knownLabels(session, project, body.labels)) {
+        // Not a second of a scoped set already set here, its priority say (#470 review).
+        const scope = scopeOf(l);
+        const clash = scope && labels.find((x) => x !== l && scopeOf(x) === scope);
+        if (clash) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `${clash} is set already; ${l} would replace it`,
+          );
+        }
         if (!labels.includes(l)) labels.push(l);
       }
       let milestoneId: number | null = null;
