@@ -13,7 +13,6 @@ import {
   type MergeRequestChoice,
   type Milestone,
   MilestonesResponseSchema,
-  missingTicketsMessage,
   type NextRituals,
   NextRitualsSchema,
   type Notifications,
@@ -72,6 +71,14 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -1846,6 +1853,10 @@ function CheckRow({
   );
 }
 
+/** "what got done", "what's next", or both, for the no-ticket dialog (#493). */
+const partNames = (parts: readonly StandupPart[]) =>
+  parts.map((p) => (p === "done" ? "what got done" : "what's next")).join(" and ");
+
 /** The sprint's open tickets and the person's merge requests, as things a standup mentions. */
 function refChoices(context: Context, myUsername: string | null | undefined): RefChoice[] {
   return ticketRefChoices(context.items, context.mergeRequests, myUsername);
@@ -1991,8 +2002,11 @@ function StandupForm({
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
   // Parts said to be not on a ticket (#491), for a team that asks each update to name them.
-  const [noTicket, setNoTicket] = useState<StandupPart[]>(existing?.noTicket ?? []);
+  // The team asks each update to name its tickets (#491): a part with none is asked about on
+  // Post (#493), and posted as not on a ticket if the person says so.
   const needTickets = context.settingsLoaded && context.standup.requireTickets;
+  const [askNoTicket, setAskNoTicket] = useState<StandupPart[] | null>(null);
+  const ticketsBox = useRef<HTMLFieldSetElement>(null);
   // Today's suggestion is about today: never picked for an earlier day (#452).
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? (past ? null : suggested));
   const [showAll, setShowAll] = useState(false);
@@ -2111,7 +2125,6 @@ function StandupForm({
         );
         setDone(d.done);
         setNext(d.next);
-        setNoTicket(d.noTicket ?? []);
         setBlockers(d.blockers);
         setNotes(d.notes);
         if (d.rag) setRag(d.rag);
@@ -2135,7 +2148,6 @@ function StandupForm({
           tickets,
           doneTickets: tickets.filter((r) => tagOf(r).done),
           nextTickets: tickets.filter((r) => tagOf(r).next),
-          noTicket,
           done,
           next,
           blockers,
@@ -2166,7 +2178,8 @@ function StandupForm({
     }
   };
 
-  const post = async () => {
+  /** Post; `noTicket`: the parts the person said aren't on a ticket, in the dialog (#493). */
+  const post = async (noTicket: StandupPart[] = []) => {
     // Done and Doing next are the update (#157); blockers only when there are some.
     if (needDoneNext && (!done.trim() || !next.trim())) {
       setStatus("Say what got done and what's next before posting (blockers are optional).");
@@ -2184,7 +2197,7 @@ function StandupForm({
         noTicket,
       });
       if (missing.length) {
-        setStatus(`${missingTicketsMessage(missing)}.`);
+        setAskNoTicket(missing);
         return;
       }
     }
@@ -2257,6 +2270,44 @@ function StandupForm({
         void post();
       }}
     >
+      {askNoTicket && (
+        // A part with no ticket (#493): post it as not on one, or go back and pick one.
+        <Dialog open onOpenChange={(o) => !o && setAskNoTicket(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>No ticket for {partNames(askNoTicket)}</DialogTitle>
+              <DialogDescription>
+                Your team asks each update to name its tickets. If this was work without one, like a
+                meeting, support or training, post it anyway: the team sees "Not on a ticket" there.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => {
+                  setAskNoTicket(null);
+                  requestAnimationFrame(() => ticketsBox.current?.focus());
+                }}
+              >
+                Pick a ticket
+              </Button>
+              <Button
+                type="button"
+                className="min-h-11"
+                onClick={() => {
+                  const parts = askNoTicket;
+                  setAskNoTicket(null);
+                  void post(parts);
+                }}
+              >
+                Post anyway
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       <div className="flex flex-wrap items-center gap-2.5">
         {name && <Avatar name={name} url={avatarUrl} />}
         <h3
@@ -2453,38 +2504,7 @@ function StandupForm({
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-5 xl:border-l xl:border-line-soft xl:pl-6">
-            {needTickets && (
-              // The team asks each update to name its tickets (#491); a part can say it isn't on one.
-              <fieldset className="flex flex-col gap-1 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
-                <legend className="sr-only">Not on a ticket</legend>
-                <p>
-                  Your team asks each update to name its tickets: mark one ticket Last update and
-                  one Doing next below. Work that isn't on a ticket (a meeting, support, training)?
-                  Say so here.
-                </p>
-                {(
-                  [
-                    ["done", "Done since last update isn't on a ticket"],
-                    ["next", "Doing next isn't on a ticket"],
-                  ] as const
-                ).map(([part, label]) => (
-                  <label key={part} className="flex min-h-11 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="size-4"
-                      checked={noTicket.includes(part)}
-                      onChange={(e) =>
-                        setNoTicket((n) =>
-                          e.target.checked ? [...n, part] : n.filter((x) => x !== part),
-                        )
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-            <fieldset className="flex flex-col gap-2">
+            <fieldset ref={ticketsBox} tabIndex={-1} className="flex flex-col gap-2">
               <legend className="mb-2 font-semibold">
                 Your tickets{" "}
                 <span className="font-normal text-muted-foreground">
