@@ -422,7 +422,6 @@ export function SessionSection({
                 q={q}
                 busy={busy}
                 present={present}
-                onChange={change}
                 onPost={post}
                 // Hidden: a part that reads nothing from GitLab.
                 only={part ?? "close"}
@@ -1256,7 +1255,7 @@ function Delivery({
             ? `${pending} decision${pending === 1 ? "" : "s"} to carry out in GitLab: moved tickets go to the next sprint, others back to the backlog or closed.`
             : "Nothing left to carry out in GitLab."}
           {s.tickets.some((t) => t.inMilestone && t.state === "open" && !s.decisions[t.ref]) &&
-            " Some unfinished tickets have no decision yet: see Open tickets."}
+            " Some unfinished tickets have no decision yet: see Each person's work."}
         </p>
       )}
       {only !== "apply" && (

@@ -288,7 +288,7 @@ function TicketWork({
           href={t.webUrl}
           target="_blank"
           rel="noreferrer noopener"
-          className="inline-flex min-h-11 min-w-0 flex-1 items-center gap-1.5 no-underline!"
+          className="inline-flex min-h-11 min-w-0 flex-[1_1_240px] items-center gap-1.5 no-underline!"
         >
           <span className="shrink-0 font-mono text-xs whitespace-nowrap text-primary underline">
             {t.ref}

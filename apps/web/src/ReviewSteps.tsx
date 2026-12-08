@@ -697,7 +697,7 @@ function Recommend({
   );
 }
 
-/** Under a ticket's decision at Open tickets (#417): what its developer recommends, to take. */
+/** Under a ticket's decision at Each person's work (#417, #456): what its developer recommends, to take. */
 export function RecommendationLine({
   s,
   t,
