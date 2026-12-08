@@ -91,7 +91,6 @@ const whatsNextKey = (s: SessionState) =>
 const PART_TITLE = {
   session: "Sprint session",
   review: "Review",
-  refine: "Refinement",
 } as const;
 
 /** Seconds as working days, one decimal: "2.5". */
@@ -143,7 +142,8 @@ export function SessionSection({
   part = null,
 }: {
   group: string;
-  part?: "review" | "refine" | null;
+  /** The Review's page (#417); Refinement is one of its steps now (#428). */
+  part?: "review" | null;
 }) {
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [milestone, setMilestone] = useState("");
@@ -311,23 +311,17 @@ export function SessionSection({
             {s
               ? part === "review"
                 ? `${s.milestone.title} review`
-                : part === "refine"
-                  ? `Refinement for after ${s.milestone.title}`
-                  : `${s.milestone.title} session`
+                : `${s.milestone.title} session`
               : PART_TITLE[part ?? "session"]}
           </h3>
           {s && (
             <span className="text-ink-2">
               {part === "review"
                 ? `What was delivered against the goal, what slipped, what happens to each ticket, and what's next. For ${AUDIENCE_NAMES[audienceOf(s.agenda.find((a) => a.id === "review") ?? { id: "review" })].toLowerCase()}.`
-                : part === "refine"
-                  ? "Before the session: go through these issues, fix what each is missing, and create the ones that don't exist yet. Everything is saved to GitLab as you."
-                  : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
+                : `${scheduleText(s.scheduledAt, agendaMinutes(s))} · ${s.agenda.map((a) => a.title).join(", ")}`}
             </span>
           )}
           {!present && <GuideLink ritual="session" />}
-          {/* When the team meets to refine (#358), if it does. */}
-          {!present && part === "refine" && <NextRitualLine group={group} kind="refinement" />}
           {!present && !part && (
             <NextRitualLine
               group={group}
@@ -363,12 +357,9 @@ export function SessionSection({
               Export notes to milestone
             </Button>
           )}
-          {/* Refinement is the team's work before the session (#349): nothing to present. */}
-          {part !== "refine" && (
-            <Button aria-pressed={present} onClick={() => setPresent(!present)}>
-              {present ? "Leave present mode" : "Present"}
-            </Button>
-          )}
+          <Button aria-pressed={present} onClick={() => setPresent(!present)}>
+            {present ? "Leave present mode" : "Present"}
+          </Button>
         </div>
       </div>
       {s && !part && (
@@ -412,9 +403,24 @@ export function SessionSection({
           return (
             <div className="flex min-w-0 flex-col gap-4">
               {/* Steps (#417): your tickets before the session, then each part in it. */}
-              <SayStepWhen page="review" when={step === "yours" ? "before" : "session"} />
+              <SayStepWhen
+                page="review"
+                when={step === "yours" || step === "refine" ? "before" : "session"}
+              />
               <ReviewStepTabs step={step} onGo={setReviewStep} />
               {!present && <ReviewGuide step={step} lead={s.lead} />}
+              {step === "refine" && (
+                <>
+                  {/* When the team meets to refine (#358), if it does. */}
+                  {!present && <NextRitualLine group={group} kind="refinement" />}
+                  <RefinePanel
+                    q={q}
+                    present={present}
+                    active
+                    reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
+                  />
+                </>
+              )}
               {step === "yours" && (
                 <YourTickets s={s} q={q} busy={busy} milestones={milestones} onPost={post} />
               )}
@@ -472,14 +478,6 @@ export function SessionSection({
             </div>
           );
         })()}
-      {s && part === "refine" && (
-        <RefinePanel
-          q={q}
-          present={present}
-          active
-          reloadKey={`${s.review.flags.join(" ")}|${s.nextMilestone ?? ""}`}
-        />
-      )}
       {s && !part && (
         <div className="flex flex-wrap items-start gap-4">
           <Agenda s={s} busy={busy} present={present} now={now} group={group} onChange={change} />

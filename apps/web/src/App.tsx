@@ -20,7 +20,7 @@ import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
 import { NOTIFICATIONS_CHANGED, NotificationsPage } from "./Notifications.js";
-import { mayLeave, type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
+import { mayLeave, type Page, pageHref, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
 import { RetroSection } from "./Retro.js";
@@ -273,10 +273,8 @@ export function App() {
           <SessionSection key={`${reload}:${group}:review`} group={group} part="review" />,
         );
       case "refine":
-        return titled(
-          "Refinement",
-          <SessionSection key={`${reload}:${group}:refine`} group={group} part="refine" />,
-        );
+        // Refinement is the Review's step now (#428): old links open it there.
+        return <ToReviewRefine group={group} />;
       case "session":
         return titled(
           "Sprint session",
@@ -383,4 +381,18 @@ export function App() {
       </DocsUrlContext.Provider>
     </AvatarPolicyContext.Provider>
   );
+}
+
+/** An old Refinement link (#428): the Review, on its Refine step, for the same sprint. */
+function ToReviewRefine({ group }: { group: string }) {
+  useEffect(() => {
+    const milestone = new URLSearchParams(window.location.search).get("milestone");
+    window.history.replaceState(
+      null,
+      "",
+      pageHref("review", group, { step: "refine", ...(milestone && { milestone }) }),
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, [group]);
+  return null;
 }

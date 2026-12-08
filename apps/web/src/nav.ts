@@ -114,7 +114,9 @@ export function ritualGroups(
   for (const id of ids) {
     // A Map: a team's own part named "constructor" or "toString" is just another part.
     const p = PART_PAGE.get(id);
-    if (p && !inSession.includes(p)) inSession.push(p);
+    // Refinement in the session is the Review's (#428).
+    const page = p === "refine" ? "review" : p;
+    if (page && !inSession.includes(page)) inSession.push(page);
   }
   const retroInSession = inSession.includes("retro");
   const writeFirst = retro.order === "write_first";
@@ -129,9 +131,8 @@ export function ritualGroups(
     "availability",
     // Your tickets' recommendations, before the session (#417); the rest of it is in it.
     "review",
-    ...(["refine", "retro"] as Page[]).filter(
-      (p) => !inSession.includes(p) || (p === "retro" && writeFirst),
-    ),
+    // Refinement is the Review's before-the-session step (#428), not a page of its own.
+    ...(["retro"] as Page[]).filter((p) => !inSession.includes(p) || (p === "retro" && writeFirst)),
   ];
   // Review and planning always belong with the session, in it or not.
   const after = (["review", "planning"] as Page[]).filter((p) => !inSession.includes(p));
@@ -145,7 +146,7 @@ export function ritualGroups(
       hints: {
         prep: "Your checklist",
         availability: "Your days off and working pattern",
-        review: "Recommend for your unfinished tickets",
+        review: "Your tickets, and the next sprint's",
         refine: "Comment on and estimate tickets",
         retro: retroInSession ? "Write your retro cards" : "The retro, held before the session",
       },

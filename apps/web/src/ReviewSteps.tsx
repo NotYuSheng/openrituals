@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
  */
 export const REVIEW_STEPS = [
   { id: "yours", when: "before", name: "Your tickets" },
+  // Refinement, the next sprint's tickets, is the Review's too (#428).
+  { id: "refine", when: "before", name: "Refine next sprint" },
   { id: "show", when: "session", name: "Show what's done" },
   { id: "open", when: "session", name: "Open tickets" },
   { id: "new", when: "session", name: "New tickets" },
@@ -31,7 +33,13 @@ const WHEN = {
 
 /** The step a sidebar link asks for: "before" opens step 1, "session" step 2. */
 export const stepFor = (asked: string | null): ReviewStep | null =>
-  asked === "before" ? "yours" : asked === "session" ? "show" : null;
+  asked === "before"
+    ? "yours"
+    : asked === "session"
+      ? "show"
+      : asked === "refine"
+        ? "refine"
+        : null;
 
 /** The steps as tabs, grouped by when each is done. */
 export function ReviewStepTabs({
@@ -110,6 +118,9 @@ export function ReviewStepTabs({
 const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
   yours: {
     what: "Your tickets in this sprint: the done ones you'll show, and for each unfinished one, what you recommend (move it on, back to the backlog, or close it) and why. The team goes through your recommendations together.",
+  },
+  refine: {
+    what: "The next sprint's tickets: fix what each is missing (why, acceptance criteria, an estimate, a priority), estimate your own, confirm estimates others set on yours, and create the ones that don't exist yet. Everything is saved to GitLab as you.",
   },
   show: {
     what: "Each done ticket, one at a time: its developer shows it, against its acceptance criteria.",

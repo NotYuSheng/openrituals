@@ -113,9 +113,10 @@ describe("ritual groups (#293)", () => {
   it("says what each page is for, and lists the retro before the session too (#378)", async () => {
     const { ritualGroups } = await import("./nav.js");
     const [, before, session] = ritualGroups(null, { order: "write_first", voting: "decide" });
-    expect(before?.pages).toEqual(["prep", "availability", "review", "refine", "retro"]);
+    expect(before?.pages).toEqual(["prep", "availability", "review", "retro"]);
     expect(before?.hints.retro).toBe("Write your retro cards");
-    expect(before?.hints.refine).toBe("Comment on and estimate tickets");
+    // Refinement is the Review's step (#428).
+    expect(before?.hints.review).toBe("Your tickets, and the next sprint's");
     expect(session?.pages).toEqual(["session", "review", "retro", "planning"]);
     expect(session?.hints.retro).toBe("Last actions, Decide");
     // Every page listed has a line saying what it's for.
@@ -137,21 +138,21 @@ describe("ritual groups (#293)", () => {
   it("follows the team's agenda: what's in the session, and what comes before it", async () => {
     const { ritualGroups } = await import("./nav.js");
     const pages = (agenda: string[] | null) => ritualGroups(agenda).map((g) => [g.name, g.pages]);
-    // The default agenda (#357): refinement before the session.
+    // The default agenda (#357): refinement before the session, as the Review's step (#428).
     expect(pages(null)).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "review", "refine"]],
+      ["Before the session", ["prep", "availability", "review"]],
       ["In the session", ["session", "review", "retro", "planning"]],
     ]);
-    // A team that refines in the session.
+    // A team that refines in the session: that's the Review's too (#428).
     expect(pages(["review", "retro", "refine", "plan"])[2]).toEqual([
       "In the session",
-      ["session", "review", "retro", "refine", "planning"],
+      ["session", "review", "retro", "planning"],
     ]);
     // The retro the day before, refinement ahead: review and planning in the session.
     expect(pages(["review", "plan"])).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "review", "refine", "retro"]],
+      ["Before the session", ["prep", "availability", "review", "retro"]],
       ["In the session", ["session", "review", "planning"]],
     ]);
     // Names like built-in object keys are parts like any other.
@@ -162,7 +163,7 @@ describe("ritual groups (#293)", () => {
     // A team's own parts have no page; review and planning are always listed.
     expect(pages(["demo", "retro"])).toEqual([
       ["Every day", ["standup"]],
-      ["Before the session", ["prep", "availability", "review", "refine"]],
+      ["Before the session", ["prep", "availability", "review"]],
       ["In the session", ["session", "retro", "review", "planning"]],
     ]);
   });

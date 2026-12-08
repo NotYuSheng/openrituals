@@ -94,21 +94,25 @@ opens step 2.
    recommended for yet. New ticket ideas from your work (a follow-up, a bug you found, tech
    debt) are proposed here too, with a title, what it's for and one of the sprint's projects
    (#424); nothing is created in GitLab until the team agrees.
-2. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
+2. **Refine next sprint** (before the session, on your own; #428). The next sprint's tickets,
+   as described under part 3 below: fix what each is missing, estimate your own, confirm
+   estimates others set on yours, and create the ones that don't exist yet. This used to be its
+   own Refinement page; old links to it open this step.
+3. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
    criteria from its task list; note any deviation from the requirements, flag what needs
    refining, and take feedback on it as a comment on the ticket.
-3. **Open tickets.** The delivery numbers, and each unfinished ticket with its blocker from
+4. **Open tickets.** The delivery numbers, and each unfinished ticket with its blocker from
    standups and its developer's recommendation. A lead takes a recommendation with **Use it**,
    or all of them at once, or picks something else; closed means dropped, never "done". Choose
    the next sprint for moved tickets.
-4. **New tickets.** First the ones proposed before the session, each with who proposed it: a
+5. **New tickets.** First the ones proposed before the session, each with who proposed it: a
    lead presses **Create** (the issue is made in GitLab, as the lead) or **Skip** (#424). Then
    any the demo brought up, created now in one of the sprint's projects, so Planning has them.
-5. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
+6. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
    team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
    the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both
    in, still editable. What was sent to the model is shown.
-6. **Close the sprint.** Carry out the decisions in GitLab, see what slipped on the roadmap,
+7. **Close the sprint.** Carry out the decisions in GitLab, see what slipped on the roadmap,
    and copy the written summary for stakeholders who weren't there (or export it into the
    milestone's description). What's next follows.
 
@@ -129,7 +133,7 @@ into the backlog, #339) the backlog's issues, and says plainly what each
 still lacks: a description saying why, acceptance criteria (a task list), an estimate, a
 priority. What counts as ready is the team's (Settings → Sprints → Ready for a sprint).
 
-Most of refinement happens **before the session** (#349), on **Rituals → Refinement**: everyone
+Most of refinement happens **before the session** (#349), on the Review's **Refine next sprint** step (Rituals → Review, step 2; #428): everyone
 in the team goes through the issues and fixes what each lacks (**Edit**: title, description,
 estimate, priority, assignee, due date), and creates the ones that don't exist yet (**New
 issue**, in the backlog or the next sprint, its description started as Why / Acceptance
