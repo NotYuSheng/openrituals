@@ -8,6 +8,7 @@ import {
   offReason,
   oldestOpenSprint,
   openingSprint,
+  pastFeed,
   ticketChoices,
 } from "./standupLayout.js";
 import { writesRef } from "./Today.js";
@@ -856,5 +857,19 @@ describe("the sprint Health opens on (#446)", () => {
     const q3 = m("q3", "active", "2026-07-01", "2026-09-30");
     expect(oldestOpenSprint([s3, old, { ...s2, state: "closed" }], "2026-12-09")?.id).toBe("s3");
     expect(oldestOpenSprint([s3, q3, s2], "2026-12-09")?.id).toBe("s2");
+  });
+});
+
+describe("pastFeed (#452)", () => {
+  it("reads a far day's feed as past: nobody still due, today still today", () => {
+    const f = {
+      today: "2026-11-02",
+      days: ["2026-10-29", "2026-10-30", "2026-11-02"],
+      people: [{ username: "sam", marks: ["posted", "off", "due"] }],
+    } as unknown as Parameters<typeof pastFeed>[0];
+    const p = pastFeed(f, "2026-11-23");
+    expect(p.today).toBe("2026-11-23");
+    expect(p.days).toEqual(f.days);
+    expect(p.people[0]?.marks).toEqual(["posted", "off", "missed"]);
   });
 });

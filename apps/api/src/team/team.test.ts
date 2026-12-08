@@ -1795,6 +1795,78 @@ describe("standup API", () => {
     expect(sam.reported).toMatchObject({ level: "green", note: "Waiting on infra access" });
   });
 
+  it("posts or changes a past day within the team's days back, keeping Health on the newest (#452)", async () => {
+    const { as } = await setup();
+    const m = "gid://gitlab/Milestone/1";
+    const reported = async () =>
+      (
+        await (
+          await as("sam").get(
+            `/api/v1/health?group=my-team&milestone=${encodeURIComponent(m)}&today=2026-11-23`,
+          )
+        ).json()
+      ).people.find((p: { username: string }) => p.username === "sam").reported;
+    await post(as, "sam", { milestone: m, rag: "green", blockers: "" });
+    // Last Thursday, forgotten: posted now, without changing what today's update said.
+    const late = await post(
+      as,
+      "sam",
+      { milestone: m, rag: "red", blockers: "Stuck" },
+      "2026-11-19",
+    );
+    expect(late.status).toBe(200);
+    expect(await late.json()).toMatchObject({ date: "2026-11-19", rag: "red", ahead: false });
+    expect((await reported()).level).toBe("green");
+    // Changed again: still that day's.
+    await post(as, "sam", { milestone: m, rag: "amber", done: "Fixed" }, "2026-11-19");
+    const feed = await (
+      await as("alex").get("/api/v1/standups?group=my-team&today=2026-11-19")
+    ).json();
+    expect(
+      feed.entries.filter((e: { gitlabUserId: number }) => e.gitlabUserId === 3),
+    ).toMatchObject([{ date: "2026-11-19", done: "Fixed", rag: "amber" }]);
+    // With no newer update in the sprint, a past one is what Health shows.
+    await post(as, "alex", { milestone: m, rag: "amber" }, "2026-11-20");
+    const alex = (
+      await (
+        await as("alex").get(
+          `/api/v1/health?group=my-team&milestone=${encodeURIComponent(m)}&today=2026-11-23`,
+        )
+      ).json()
+    ).people.find((p: { username: string }) => p.username === "alex").reported;
+    expect(alex.level).toBe("amber");
+    // Older than 14 days (the default) is refused, saying the limit.
+    const old = await post(as, "sam", { rag: "green" }, "2026-11-08");
+    expect(old.status).toBe(400);
+    expect((await old.json()).message).toMatch(/up to 14 days back/);
+    expect((await post(as, "sam", { rag: "green" }, "2026-11-09")).status).toBe(200);
+    // Drafts for those days too, not further.
+    const draft = (date: string) =>
+      as("sam").send("PUT", `/api/v1/standups/mine/draft?group=my-team&date=${date}`, {
+        tickets: [],
+        done: "Half",
+        next: "",
+        blockers: "",
+        notes: "",
+        rag: null,
+      });
+    expect((await draft("2026-11-12")).status).toBe(200);
+    expect((await draft("2026-10-01")).status).toBe(400);
+    // A team that posts for today only.
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          standup: { backfillDays: 0 },
+        })
+      ).status,
+    ).toBe(200);
+    const none = await post(as, "sam", { rag: "green" }, "2026-11-20");
+    expect(none.status).toBe(400);
+    expect((await none.json()).message).toMatch(/today only/);
+    expect((await draft("2026-11-12")).status).toBe(400);
+    expect((await post(as, "sam", { rag: "green" })).status).toBe(200);
+  });
+
   it("replaces the day's standup, and refuses other days and missing answers", async () => {
     const { as } = await setup();
     await post(as, "sam", { rag: "green", done: "first" });
@@ -1803,8 +1875,9 @@ describe("standup API", () => {
       await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")
     ).json();
     expect(feed.entries.map((e: { done: string }) => e.done)).toEqual(["second"]);
-    expect((await post(as, "sam", { rag: "green" }, "2026-11-19")).status).toBe(400);
-    // With a time zone, only that zone's today: 09:00 UTC is still the 23rd in London…
+    // Further back than the team's days back (14).
+    expect((await post(as, "sam", { rag: "green" }, "2026-11-01")).status).toBe(400);
+    // With a time zone, that zone's today: 09:00 UTC is still the 23rd in London…
     const tz = (zone: string, date: string) =>
       as("sam").send(
         "PUT",
@@ -1812,8 +1885,10 @@ describe("standup API", () => {
         { done: "Work", next: "More work", rag: "green" },
       );
     expect((await tz("Europe/London", "2026-11-23")).status).toBe(200);
-    // …so yesterday is refused there, even though it's within a day of UTC.
-    expect((await tz("Europe/London", "2026-11-22")).status).toBe(400);
+    // …so the 24th is ahead there (written ahead, not posted), though it's today east of UTC.
+    expect(await (await tz("Europe/London", "2026-11-24")).json()).toMatchObject({
+      ahead: true,
+    });
     expect((await tz("Mars/Olympus", "2026-11-23")).status).toBe(400);
     expect((await post(as, "sam", { done: "no answer" })).status).toBe(400);
     expect((await post(as, "outsider", { rag: "green" })).status).toBe(403);
@@ -3905,7 +3980,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         )
       ).status,
     ).toBe(204);
-    // Only those days; never an earlier day; not "not working".
+    // Only those days; never further back than the team's days back (#452); not "not working".
     const refused = async (date: string, b: unknown) => {
       const r = await as("sam").send("PUT", P(date), b);
       return [r.status, (await r.json()).message];
@@ -3915,7 +3990,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(why).toMatch(
       /^You can write ahead for your standup days in the next two weeks: Tue 24 Nov, Wed 25 Nov/,
     );
-    expect((await refused("2026-11-20", body))[0]).toBe(400);
+    expect((await refused("2026-11-02", body))[0]).toBe(400);
     expect((await refused("2026-11-24", { notWorking: true }))[0]).toBe(400);
 
     // Not before its day starts (in Sam's time zone, the team having none).

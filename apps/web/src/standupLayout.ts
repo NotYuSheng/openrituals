@@ -585,3 +585,18 @@ export function atRiskLinks(
     return { ref, url: `${gitlabUrl.replace(/\/+$/, "")}/${m[1]}/-/${kind}/${m[3]}` };
   });
 }
+
+/**
+ * A far day's feed (#452), ending that day, read as past: nobody is still due on it, and
+ * today is still today.
+ */
+export function pastFeed(f: StandupFeed, today: string): StandupFeed {
+  return {
+    ...f,
+    today,
+    people: f.people.map((p) => ({
+      ...p,
+      marks: p.marks.map((m) => (m === "due" ? "missed" : m)),
+    })),
+  };
+}

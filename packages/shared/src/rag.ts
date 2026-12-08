@@ -437,6 +437,10 @@ const standupField = {
         "The quick set of emoji for reactions on updates and replies (#172); empty turns reactions off",
       example: DEFAULT_REACTIONS,
     }),
+  backfillDays: z.number().int().min(0).max(90).meta({
+    description:
+      "How many days back people can post or change their own standup (#452); 0: today only",
+  }),
   readReceipts: z.enum(["auto", "manual", "off"]).meta({
     description:
       "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing",
@@ -458,6 +462,7 @@ export const StandupSettingsSchema = z
     mode: standupField.mode.default("async"),
     ticketComments: standupField.ticketComments.default(true),
     readReceipts: standupField.readReceipts.default("auto"),
+    backfillDays: standupField.backfillDays.default(14),
     reactions: standupField.reactions.default(DEFAULT_REACTIONS),
   })
   .refine((s) => s.mode === "async" || s.time !== null, {

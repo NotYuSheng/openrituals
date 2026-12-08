@@ -234,7 +234,8 @@ export function TeamRoster({
             : [
                 groups.help.length && `${groups.help.length} asking for help`,
                 groups.posted.length && `${groups.posted.length} posted`,
-                groups.notPosted.length && `${groups.notPosted.length} not posted yet`,
+                groups.notPosted.length &&
+                  `${groups.notPosted.length} not posted${isToday ? " yet" : ""}`,
                 groups.off.length && `${groups.off.length} off`,
               ]
                 .filter(Boolean)
@@ -250,7 +251,12 @@ export function TeamRoster({
           <ul className="flex flex-col gap-1">
             {section("help", "Asking for help", "text-amber-ink", groups.help)}
             {section("posted", "Posted", "text-ink-2", groups.posted)}
-            {section("not", "Not posted yet", "text-destructive", groups.notPosted)}
+            {section(
+              "not",
+              isToday ? "Not posted yet" : "Not posted",
+              "text-destructive",
+              groups.notPosted,
+            )}
           </ul>
           {groups.off.length > 0 && (
             // Off (#257): grouped by why, each reason once; nothing to open, so not links.
