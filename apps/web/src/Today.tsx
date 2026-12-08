@@ -57,7 +57,16 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -502,6 +511,9 @@ export function TodayPage({
   }, [group, today, myId, settingsStamp]);
 
   const day = viewing && viewing < today ? viewing : today;
+  // A later day (#482), gone to with the arrows or the date: its update, written ahead.
+  const later = viewing && viewing > today ? viewing : null;
+  const onDay = later ?? day;
   // How far back the day picker goes (#452): a year of the team's standups.
   const earliest = addDays(today, -366);
   // What the team posted on the day shown: today's feed, or the far day's (#452), read as
@@ -637,7 +649,17 @@ export function TodayPage({
     extras.drafts +
     overdue.length +
     followUps;
-  const todo = dashboard && day === today;
+  const todo = dashboard && day === today && !later;
+  // As far as the arrows go: the last day you can write ahead for (#482), else today.
+  const latest = [
+    today,
+    ...(feed?.me.aheadDays ?? []),
+    ...(feed?.me.aheads ?? []).map((a) => a.date),
+  ]
+    .sort()
+    .at(-1) as string;
+  const go = (d: string) =>
+    setViewing(d === today ? null : d < earliest ? earliest : d > latest ? latest : d);
 
   if (!group) {
     return (
@@ -656,23 +678,20 @@ export function TodayPage({
           variant="outline"
           size="icon"
           aria-label="Previous day"
-          disabled={day <= earliest}
-          onClick={() => setViewing(addDays(day, -1))}
+          disabled={onDay <= earliest}
+          onClick={() => go(addDays(onDay, -1))}
         >
           <ChevronLeft />
         </Button>
         <h2 id="today-h" className="text-2xl font-bold">
-          {todo ? "Today" : "Standup"} · {longDay(day)}
+          {todo ? "Today" : "Standup"} · {longDay(onDay)}
         </h2>
         <Button
           variant="outline"
           size="icon"
           aria-label="Next day"
-          disabled={day >= today}
-          onClick={() => {
-            const next = addDays(day, 1);
-            setViewing(next >= today ? null : next);
-          }}
+          disabled={onDay >= latest}
+          onClick={() => go(addDays(onDay, 1))}
         >
           <ChevronRight />
         </Button>
@@ -682,12 +701,11 @@ export function TodayPage({
           aria-label="Go to a day"
           className="w-auto min-h-11"
           min={earliest}
-          max={today}
-          value={day}
+          max={latest}
+          value={onDay}
           onChange={(e) => {
             const v = e.target.value;
-            if (!v) return;
-            setViewing(v < today ? (v < earliest ? earliest : v) : null);
+            if (v) go(v);
           }}
         />
         {context?.milestone && sd && day === today && (
@@ -704,7 +722,7 @@ export function TodayPage({
             })()}
           </span>
         )}
-        {day !== today && (
+        {onDay !== today && (
           <Button variant="link" onClick={() => setViewing(null)}>
             Back to today
           </Button>
@@ -718,11 +736,26 @@ export function TodayPage({
         </p>
       )}
       {(!context || !feed) && !error && <p>Loading today…</p>}
+      {context && feed && later && (
+        <LaterDay
+          key={later}
+          day={later}
+          feed={feed}
+          group={group}
+          name={me?.name ?? null}
+          avatarUrl={me?.avatarUrl ?? null}
+          myId={myId}
+          context={context}
+          refTeam={refTeam}
+          onPosted={loadFeed}
+        />
+      )}
       {context && feed && (
         // One layout for Today's list and the Standup page, so the form and Team today keep
         // their place (and a draft or a half-written reply survives switching, #189). The
         // team's day is below, full width.
-        <div className="flex flex-col gap-6">
+        // Kept mounted on a later day (#482), only hidden: a draft of today's isn't lost.
+        <div hidden={Boolean(later)} className="flex flex-col gap-6">
           <section
             aria-labelledby={todo ? "todo-h" : undefined}
             // Full width, like the form and Team today (#213); text inside each card keeps a
@@ -1519,6 +1552,63 @@ function PrepFindings({ check }: { check: NonNullable<Prep["items"][number]["che
 }
 
 /**
+ * A later day gone to with the arrows or the date (#482): your update for it, written ahead
+ * (new, or yours to change), or why there's none to write.
+ */
+function LaterDay({
+  day,
+  feed,
+  group,
+  name,
+  avatarUrl,
+  myId,
+  context,
+  refTeam,
+  onPosted,
+}: {
+  day: string;
+  feed: StandupFeed;
+  group: string;
+  name: string | null;
+  avatarUrl: string | null;
+  myId: number;
+  context: ComponentProps<typeof StandupForm>["context"];
+  refTeam: ComponentProps<typeof StandupForm>["refTeam"];
+  onPosted: () => void;
+}) {
+  const written = feed.me.aheads.find((a) => a.date === day) ?? null;
+  const works = feed.me.aheadDays.includes(day);
+  if (!works && !written) {
+    return (
+      <p className="rounded-xl border border-border bg-card px-4 py-3">
+        {longDay(day)} isn't a day you work (time off, a holiday, a day off in your pattern, or not
+        one of the team's days), so there's no update to write for it.
+      </p>
+    );
+  }
+  return (
+    <StandupForm
+      key={`${group}:later:${day}:${written?.updatedAt ?? ""}`}
+      hidden={false}
+      startOpen={works}
+      group={group}
+      today={day}
+      name={name}
+      avatarUrl={avatarUrl}
+      myId={myId}
+      context={context}
+      existing={
+        written ? { ...written, gitlabUserId: myId, notWorking: false, editedAt: null } : null
+      }
+      ahead={{ share: written?.share ?? null, next: day === feed.me.nextDay }}
+      onPosted={onPosted}
+      myDays={feed.me.standupDays}
+      refTeam={refTeam}
+    />
+  );
+}
+
+/**
  * Your next standup day's update (#214): written ahead (with Edit and Delete), or an offer to
  * write it now.
  */
@@ -1760,7 +1850,10 @@ function StandupForm({
   onFold,
   ahead = null,
   past = null,
+  startOpen = false,
 }: {
+  /** Open from the start: a later day gone to on purpose, to write for it (#482). */
+  startOpen?: boolean;
   /**
    * For a past day (#452), posted late or changed: `today` is that day; `milestone` is the
    * sprint it was in.
@@ -1801,7 +1894,7 @@ function StandupForm({
   const notToday = Boolean(myDays && !myDays[weekdayIndex(today)]);
   // Follows what you need to do (posted elsewhere, say, it folds) until you open or fold it.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? (!ahead && !off && !notToday && !existing);
+  const open = chosen ?? (startOpen || (!ahead && !off && !notToday && !existing));
   const postedAt = existing
     ? new Date(existing.postedAt ?? existing.updatedAt).toLocaleTimeString("en-GB", {
         hour: "2-digit",

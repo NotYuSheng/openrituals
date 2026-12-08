@@ -35,8 +35,10 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
    @jordan by Monday".
 6. **Post.** Optionally to the team's chat, and as a comment on the tickets you picked.
 
-Off tomorrow morning, or want the next update ready now? **Write it now** under your form
-writes the update for the next day you work (or any of them in the next two weeks), even before
+Off tomorrow morning, or want the next update ready now? Go to that day with the **next** arrow
+or the date box (#482): they reach the last day you can write ahead for, and a day you work
+opens your update for it. Or press **Write it now** under your form, which
+opens the update for the next day you work (or any of them in the next two weeks), even before
 today's is posted (#474), and even when your own standup days are none (#478). Only you see it until that day starts; then it posts. Once today's is
 posted, the Standup page shows the form for your next standup day (or, with none of your own,
 the next day you work) by itself; Today lists every update
