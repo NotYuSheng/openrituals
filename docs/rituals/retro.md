@@ -83,6 +83,9 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    step is **Decide**: someone presents each card, the team talks it through, and the facilitator
    presses **Commit** or **Drop** for what the team decided (#458): whether the team acts on the
    card, not whether it agrees with it. Everyone sees it at once, and committed cards come first.
+   A committed card's Now what (else its words) is the action, so it isn't repeated: the card
+   shows who owns it (whoever wrote it when the board shows writers, else the team) and its due
+   date (#476). An action reworded since (through the API, say) shows its own words.
    The actions brought forward at **Last retro's actions** are on the board too, as cards in the
    column of the card each came from (Change when it came from none), marked **Brought forward**:
    the team commits to each again or drops it. Each card's footer holds grouping and the
