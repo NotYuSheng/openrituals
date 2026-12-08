@@ -21,7 +21,7 @@ export function readyText(iso: string): string {
 
 /**
  * Who's ready for the next ritual (#406): each person's Get ready items ticked, their retro
- * cards and today's standup, from stored data alone.
+ * cards, from stored data alone. Today's standup isn't getting ready, so it's left out (#444).
  */
 export function TeamReadinessCard({
   group,
@@ -119,14 +119,6 @@ export function TeamReadinessCard({
                       {p.cards === 1 ? "1 retro card" : `${p.cards} retro cards`}
                     </span>
                   )}
-                  <span className="flex items-center gap-1 text-ink-2">
-                    {p.standup ? (
-                      <Check aria-hidden="true" className="size-4 text-ok-ink" />
-                    ) : (
-                      <Minus aria-hidden="true" className="size-4" />
-                    )}
-                    {p.standup ? "Standup posted today" : "No standup today"}
-                  </span>
                 </li>
               );
             })}
