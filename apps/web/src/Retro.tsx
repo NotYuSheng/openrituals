@@ -168,16 +168,21 @@ export function RetroSection({ group }: { group: string }) {
     return () => window.removeEventListener(SETTINGS_CHANGED, readSettings);
   }, [g, group, load]);
 
-  // Catching up with GitLab (#486): the sprints, and which retro is next.
+  // Catching up with GitLab (#486): the sprints, for their names and states. The retro open
+  // stays open (#486 review): a catch-up never moves you to another one mid-meeting.
   useCatchUp(() => {
-    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
-      .then((v) => setMilestones(v.milestones))
-      .catch(() => undefined);
-    const q = new URLSearchParams({ group, today: localToday() });
-    fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
-      .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
+    if (!milestones) return;
+    const asked = g;
+    fetchParsed(`/api/v1/milestones?group=${asked}`, (v) => MilestonesResponseSchema.parse(v))
+      .then((v) => {
+        if (gNow.current !== asked) return;
+        if (open) setPicked(true);
+        setMilestones(v.milestones);
+      })
       .catch(() => undefined);
   });
+  const gNow = useRef(g);
+  gNow.current = g;
 
   // The sprint being closed (#351): as the cadence says, else as other pages choose it.
   const closing =

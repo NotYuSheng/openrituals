@@ -421,7 +421,10 @@ export function TodayPage({
   // Catching up with GitLab (#486): the sprint, tickets and health read again, quietly.
   const [caughtUp, setCaughtUp] = useState(0);
   const caughtUpSeen = useRef(0);
-  useCatchUp(() => setCaughtUp((n) => n + 1));
+  // Not while the first read is still going (#486 review): nothing to keep yet.
+  const hasContext = useRef(false);
+  hasContext.current = context !== null;
+  useCatchUp(() => hasContext.current && setCaughtUp((n) => n + 1));
   useEffect(() => {
     const changed = () => setSettingsStamp((n) => n + 1);
     window.addEventListener(SETTINGS_CHANGED, changed);
@@ -485,32 +488,33 @@ export function TodayPage({
             };
           }).catch(() => null),
         ]);
-        // A catch-up that couldn't read it all keeps what's shown, rather than less (#486).
-        if (
-          quiet &&
-          (!milestones ||
-            (q && (!sprint || !health)) ||
-            !availability ||
-            !integrations ||
-            !teamSettings)
-        )
-          return;
+        // A catch-up that couldn't read the sprint keeps what's shown (#486).
+        if (quiet && (!milestones || (q && !sprint))) return;
         if (n !== seq.current) return;
         // Only this team's answer counts; none (it failed) offers nothing.
-        setSetupState(teamSettings?.setup ?? "done");
+        if (!quiet || teamSettings) setSetupState(teamSettings?.setup ?? "done");
         const settings = teamSettings?.settings ?? null;
-        setContext({
-          milestone,
-          milestones: milestones?.milestones ?? [],
-          items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
-          mergeRequests: mrs?.mergeRequests ?? [],
-          projects: mrs?.projects ?? [],
-          suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
-          availability,
-          integrations,
-          standup: settings?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
-          settingsLoaded: settings !== null,
-          statusLabels: settings?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
+        setContext((prev) => {
+          // A catch-up keeps the last copy of any part it couldn't read (#486 review); the
+          // sprint's own parts only while it's the same sprint.
+          const was = quiet ? prev : null;
+          const same = was && was.milestone?.id === milestone?.id ? was : null;
+          return {
+            milestone,
+            milestones: milestones?.milestones ?? [],
+            items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
+            mergeRequests: mrs?.mergeRequests ?? was?.mergeRequests ?? [],
+            projects: mrs?.projects ?? was?.projects ?? [],
+            suggestion: health
+              ? (health.people.find((p) => p.gitlabUserId === myId) ?? null)
+              : (same?.suggestion ?? null),
+            availability: availability ?? was?.availability ?? null,
+            integrations: integrations ?? was?.integrations ?? null,
+            standup: settings?.standup ?? was?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
+            settingsLoaded: settings !== null || Boolean(was?.settingsLoaded),
+            statusLabels:
+              settings?.statusLabels ?? was?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
+          };
         });
       } catch (err) {
         if (n === seq.current && !quiet) {

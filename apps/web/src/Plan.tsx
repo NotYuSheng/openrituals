@@ -181,6 +181,8 @@ export function PlanView({ group }: { group: string }) {
 
   useEffect(() => {
     let live = true;
+    // Another team: a catch-up still reading the last one's is dropped.
+    listSeq.current++;
     fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
       .then((v) => {
         if (!live) return;
@@ -200,9 +202,21 @@ export function PlanView({ group }: { group: string }) {
 
   // Catching up with GitLab (#486): the sprints, the one being planned kept, and the plan as
   // it's being edited left alone.
+  const listSeq = useRef(0);
   useCatchUp(() => {
+    const failed = Boolean(error) && !milestones;
+    const n = ++listSeq.current;
     fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
-      .then((v) => setMilestones(v.milestones))
+      .then((v) => {
+        // A sprint made meanwhile, or another team: this answer is older (#486 review).
+        if (n !== listSeq.current) return;
+        setMilestones(v.milestones);
+        // The first read had failed: open as it would have.
+        if (failed) {
+          setError(null);
+          setMilestone(nextSprint(v.milestones, today)?.id ?? "");
+        }
+      })
       .catch(() => undefined);
   });
 
@@ -242,6 +256,7 @@ export function PlanView({ group }: { group: string }) {
             group={group}
             milestones={milestones}
             onCreated={(m) => {
+              listSeq.current++;
               setMilestones([m]);
               setMilestone(m.id);
             }}
@@ -494,6 +509,7 @@ export function PlanView({ group }: { group: string }) {
             group={group}
             milestones={milestones}
             onCreated={(m) => {
+              listSeq.current++;
               setMilestones([m, ...milestones.filter((x) => x.id !== m.id)]);
               setMilestone(m.id);
             }}

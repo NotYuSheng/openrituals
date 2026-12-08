@@ -224,18 +224,38 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       .catch(() => setUpcoming(null));
   }, [group, today]);
   useEffect(loadUpcoming, [loadUpcoming]);
-  // Catching up with GitLab (#486): the sprints, the one shown kept; then the days.
+  // Catching up with GitLab (#486): the sprints, the one shown kept; then the days. Quietly:
+  // a read that fails keeps what's shown, and an answer for a team no longer shown is dropped.
+  const groupNow = useRef(group);
+  groupNow.current = group;
   useCatchUp(() => {
-    if (!group) return;
+    if (!group || !ready || data.kind !== "ok") return;
+    const asked = group;
+    const failedBefore = Boolean(loaded?.failed);
     fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
       MilestonesResponseSchema.parse(v),
     )
-      .then((v) =>
-        setLoaded({ group, list: datedSprints(v.milestones), api: v.milestones, failed: false }),
-      )
+      .then((v) => {
+        if (groupNow.current !== asked) return;
+        const list = datedSprints(v.milestones);
+        setLoaded({ group: asked, list, api: v.milestones, failed: false });
+        // The first read had failed: open on a sprint now, as it would have.
+        if (failedBefore && list.length) {
+          setSprintId(opening(v.milestones, list));
+          setMode("sprint");
+        }
+      })
       .catch(() => undefined);
-    load();
-    loadUpcoming();
+    const n = ++seq.current;
+    fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
+      AvailabilityResponseSchema.parse(v),
+    )
+      .then((value) => n === seq.current && setData({ kind: "ok", value }))
+      .catch(() => undefined);
+    const up = new URLSearchParams({ group, from: today, to: addDays(today, 8 * 7) });
+    fetchParsed(`/api/v1/availability?${up}`, (v) => AvailabilityResponseSchema.parse(v))
+      .then((v) => groupNow.current === asked && setUpcoming(v))
+      .catch(() => undefined);
   });
 
   const d = data.kind === "ok" ? data.value : null;

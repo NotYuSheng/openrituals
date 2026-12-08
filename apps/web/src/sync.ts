@@ -80,6 +80,8 @@ function start() {
 
 /** Called at each catch-up until the returned function is called. */
 export function subscribeCatchUp(c: () => void): () => void {
+  // A page just opened has just read (#486 review): coming back soon after reads nothing.
+  lastCatchUp = Date.now();
   catchers.add(c);
   stop ??= start();
   return () => {

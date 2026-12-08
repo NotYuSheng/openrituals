@@ -29,6 +29,9 @@ describe("catching up with GitLab (#486)", () => {
     const read = vi.fn();
     const stop = subscribeCatchUp(read);
     expect(read).not.toHaveBeenCalled(); // not on mount: the page has just read
+    show("hidden");
+    show("visible"); // back at once after opening it: it has just read
+    expect(read).not.toHaveBeenCalled();
     vi.advanceTimersByTime(CATCH_UP_MS);
     expect(read).toHaveBeenCalledTimes(1);
     show("hidden");

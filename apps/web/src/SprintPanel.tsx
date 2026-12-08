@@ -226,6 +226,8 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
   useEffect(() => loadSprint(), [loadSprint]);
   // Catching up with GitLab (#486): quietly, the sprint chosen kept.
   useCatchUp(() => {
+    // Not over a read or a Refresh still going (#486 review): it would drop its answer.
+    if (milestones.kind !== "ok" || sprint.kind !== "ok" || refreshing) return;
     loadMilestones(group, true);
     loadSprint(false, true);
   });
