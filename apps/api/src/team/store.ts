@@ -21,6 +21,7 @@ import {
   type ReviewChange,
   type Standup,
   type StandupAhead,
+  type StandupDraftInput,
   type StandupResponse,
   type TeamEventInput,
   type TeamMessage,
@@ -370,6 +371,20 @@ export interface AvailabilityStore {
   teamLlm(groupId: number): Promise<TeamLlm | null>;
   /** Sets or (null) clears a team's LLM connection. */
   setTeamLlm(groupId: number, c: TeamLlm | null, by: number): Promise<void>;
+  /** Someone's standup draft for a day (#440), or null. */
+  standupDraft(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+  ): Promise<{ body: StandupDraftInput; savedAt: string } | null>;
+  /** Keeps a standup draft (replacing the day's), or (null) removes it (#440). */
+  setStandupDraft(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    body: StandupDraftInput | null,
+    at: string,
+  ): Promise<void>;
   /** The prep items someone has ticked for a sprint (#204). */
   prepTicks(groupId: number, milestoneId: string, gitlabUserId: number): Promise<string[]>;
   /**
@@ -1674,6 +1689,33 @@ export class PgAvailabilityStore implements AvailabilityStore {
         gitlab_user_id = excluded.gitlab_user_id, confirmed_at = excluded.confirmed_at`;
   }
 
+  async standupDraft(groupId: number, gitlabUserId: number, date: string) {
+    const [row] = await this.sql<{ body: StandupDraftInput; saved_at: Date }[]>`
+      select body, saved_at from standup_drafts
+      where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date`;
+    return row ? { body: row.body, savedAt: row.saved_at.toISOString() } : null;
+  }
+
+  async setStandupDraft(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    body: StandupDraftInput | null,
+    at: string,
+  ) {
+    if (!body) {
+      await this.sql`
+        delete from standup_drafts
+        where group_id = ${groupId} and gitlab_user_id = ${gitlabUserId} and date = ${date}::date`;
+      return;
+    }
+    await this.sql`
+      insert into standup_drafts (group_id, gitlab_user_id, date, body, saved_at)
+      values (${groupId}, ${gitlabUserId}, ${date}::date, ${this.sql.json(body as never)}, ${at}::timestamptz)
+      on conflict (group_id, gitlab_user_id, date)
+      do update set body = excluded.body, saved_at = excluded.saved_at`;
+  }
+
   async readyAt(groupId: number, milestoneId: string, kind: ReadyKind) {
     const rows = await this.sql<{ gitlab_user_id: string; ticked_at: Date }[]>`
       select gitlab_user_id, ticked_at from prep_ticks
@@ -2855,6 +2897,22 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async confirmEstimate(groupId: number, c: EstimateConfirmation & { ref: string }) {
     const { ref, ...rest } = c;
     this.#confirmations.set(`${groupId}\n${ref}`, rest);
+  }
+  readonly #standupDrafts = new Map<string, { body: StandupDraftInput; savedAt: string }>();
+  async standupDraft(groupId: number, gitlabUserId: number, date: string) {
+    const d = this.#standupDrafts.get(`${groupId}\n${gitlabUserId}\n${date}`);
+    return d ? structuredClone(d) : null;
+  }
+  async setStandupDraft(
+    groupId: number,
+    gitlabUserId: number,
+    date: string,
+    body: StandupDraftInput | null,
+    at: string,
+  ) {
+    const key = `${groupId}\n${gitlabUserId}\n${date}`;
+    if (body) this.#standupDrafts.set(key, { body: structuredClone(body), savedAt: at });
+    else this.#standupDrafts.delete(key);
   }
   readonly #ready = new Map<string, string>();
   async readyAt(groupId: number, milestoneId: string, kind: ReadyKind) {

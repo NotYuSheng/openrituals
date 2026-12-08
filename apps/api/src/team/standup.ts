@@ -23,6 +23,8 @@ import {
   type Standup,
   type StandupConversation,
   StandupDaysChangeSchema,
+  StandupDraftInputSchema,
+  StandupDraftSchema,
   StandupEntrySchema,
   StandupFeedSchema,
   StandupHistorySchema,
@@ -154,6 +156,39 @@ const postRoute = createRoute({
 });
 
 const groupQuery = z.object({ group: groupParam });
+
+const draftQuery = z.object({ group: groupParam, date: z.iso.date() });
+
+const getDraftRoute = createRoute({
+  method: "get",
+  path: "/api/v1/standups/mine/draft",
+  tags: ["rituals"],
+  summary: "Your standup draft for a day (#440): what you saved without posting; only you see it",
+  request: { query: draftQuery },
+  responses: { 200: json(StandupDraftSchema, "Your draft, or null"), ...errors },
+});
+
+const saveDraftRoute = createRoute({
+  method: "put",
+  path: "/api/v1/standups/mine/draft",
+  tags: ["rituals"],
+  summary:
+    "Save your standup for a day as a draft (#440), replacing the day's: not posted, shared with no one; posting the day's standup removes it",
+  request: {
+    query: draftQuery,
+    body: { required: true, content: { "application/json": { schema: StandupDraftInputSchema } } },
+  },
+  responses: { 200: json(StandupDraftSchema, "The draft as saved"), ...errors },
+});
+
+const deleteDraftRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/standups/mine/draft",
+  tags: ["rituals"],
+  summary: "Discard your standup draft for a day (#440)",
+  request: { query: draftQuery },
+  responses: { 204: { description: "Discarded" }, ...errors },
+});
 
 const entryRoute = createRoute({
   method: "get",
@@ -930,6 +965,10 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
           throw err;
         }
         posted++;
+        // The day's draft, if any, is done with too (#440).
+        await stored(
+          availability.store.setStandupDraft(a.groupId, a.gitlabUserId, a.date, null, ""),
+        ).catch((err: unknown) => console.warn("Removing a standup draft failed:", String(err)));
         await audit(
           a,
           me.username,
@@ -1967,6 +2006,70 @@ export function registerStandupRoutes(
     }
   });
 
+  app.openapi(getDraftRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const d = await stored(availability.store.standupDraft(team.group.id, me.gitlabUserId, date));
+      return c.json({ draft: d ? { ...d.body, savedAt: d.savedAt } : null }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(saveDraftRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    const body = c.req.valid("json");
+    // A day near now: yesterday (time zones) to two weeks ahead, as standups are written.
+    const now = clock();
+    const from = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + 15 * 86_400_000).toISOString().slice(0, 10);
+    if (date < from || date > to) {
+      return c.json(
+        {
+          error: "invalid_request",
+          message: "A draft is for today or a day in the next two weeks",
+        },
+        400,
+      );
+    }
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      const at = now.toISOString();
+      await stored(
+        availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, body, at),
+      );
+      return c.json({ draft: { ...body, savedAt: at } }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(deleteDraftRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { group, date } = c.req.valid("query");
+    try {
+      const { team, me } = await availability.directory.team(session, group);
+      await stored(
+        availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, null, ""),
+      );
+      return c.body(null, 204);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
   app.openapi(postRoute, async (c) => {
     const session = c.get("session");
     const { availability } = deps;
@@ -2118,8 +2221,11 @@ export function registerStandupRoutes(
         input,
         milestone,
       );
-      // Posting today replaces anything written ahead for it.
+      // Posting today replaces anything written ahead for it, and its draft (#440).
       await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
+      await stored(
+        availability.store.setStandupDraft(team.group.id, me.gitlabUserId, date, null, ""),
+      ).catch((err: unknown) => console.warn("Removing a standup draft failed:", String(err)));
       if (drafted) c.set("auditOutcome", "drafted");
       if (said.length) c.set("auditDetail", said.join("; "));
       return c.json({ ...saved, shared, ahead: false }, 200);

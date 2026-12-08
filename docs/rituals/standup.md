@@ -17,6 +17,9 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 
 1. **Open Today.** Your update is the first thing there when it's due. On days you're off (time
    off, a holiday, not one of your standup days) it says so and doesn't count as missed.
+   Interrupted halfway? **Save as draft** keeps what you've written for the day, seen only by
+   you; it comes back when you open the form again, on any device, and posting removes it
+   (#440). **Discard draft** throws it away.
 2. **Tick the tickets you touched.** They come from GitLab: your issues in the sprint and your
    merge requests. Typing `#` or `!` in any field suggests them too.
 3. **Answer three questions:**

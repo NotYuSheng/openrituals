@@ -425,6 +425,36 @@ describe.skipIf(!url)("Postgres", () => {
     expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
+  it("keeps one standup draft per person and day (#440)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const body = {
+      tickets: ["my-team/core#2"],
+      doneTickets: ["my-team/core#2"],
+      nextTickets: null,
+      done: "Half",
+      next: "",
+      blockers: "",
+      notes: "",
+      rag: "amber" as const,
+    };
+    expect(await store.standupDraft(5, 3, "2026-12-09")).toBeNull();
+    await store.setStandupDraft(5, 3, "2026-12-09", body, "2026-12-09T01:00:00.000Z");
+    await store.setStandupDraft(
+      5,
+      3,
+      "2026-12-09",
+      { ...body, done: "More" },
+      "2026-12-09T02:00:00.000Z",
+    );
+    expect(await store.standupDraft(5, 3, "2026-12-09")).toEqual({
+      body: { ...body, done: "More" },
+      savedAt: "2026-12-09T02:00:00.000Z",
+    });
+    expect(await store.standupDraft(5, 4, "2026-12-09")).toBeNull();
+    await store.setStandupDraft(5, 3, "2026-12-09", null, "");
+    expect(await store.standupDraft(5, 3, "2026-12-09")).toBeNull();
+  });
+
   it("keeps when someone said they're ready, apart from their ticks (#434)", async () => {
     const store = new PgAvailabilityStore(sql);
     await store.setReady(5, "m/1", "retro", 3, "2026-12-09T06:05:00.000Z");

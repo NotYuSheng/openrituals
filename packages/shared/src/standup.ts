@@ -1193,3 +1193,28 @@ export const TeamReactionInputSchema = z
     on: z.boolean().default(true).meta({ description: "True to react, false to take it back" }),
   })
   .meta({ id: "TeamReactionInput" });
+
+/** What a standup draft holds (#440): what's written, not yet posted, so nothing is required. */
+export const StandupDraftInputSchema = z
+  .object({
+    tickets: z.array(z.string().min(1).max(300)).max(50).default([]),
+    doneTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
+    nextTickets: z.array(z.string().min(1).max(300)).max(50).nullable().default(null),
+    done: text("What got done, so far"),
+    next: text("What's next, so far"),
+    blockers: text("What's in the way, so far"),
+    notes: notes(),
+    rag: RagLevelSchema.nullable().default(null),
+  })
+  .meta({ id: "StandupDraftInput" });
+export type StandupDraftInput = z.infer<typeof StandupDraftInputSchema>;
+
+/** Your saved draft for a day (#440), or null when there's none. */
+export const StandupDraftSchema = z
+  .object({
+    draft: StandupDraftInputSchema.extend({
+      savedAt: z.iso.datetime({ offset: true }),
+    }).nullable(),
+  })
+  .meta({ id: "StandupDraft" });
+export type StandupDraft = z.infer<typeof StandupDraftSchema>;
