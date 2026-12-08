@@ -37,12 +37,14 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
 
 Off tomorrow morning, or want the next update ready now? Go to that day with the **next** arrow
 or the date box (#482): they reach the last day you can write ahead for, and a day you work
-opens your update for it. Or press **Write it now** under your form, which
-opens the update for the next day you work (or any of them in the next two weeks), even before
-today's is posted (#474), and even when your own standup days are none (#478). Only you see it until that day starts; then it posts. Once today's is
-posted, the Standup page shows the form for your next standup day (or, with none of your own,
-the next day you work) by itself; Today lists every update
-you've written ahead, to edit or delete, and offers the other days.
+opens your update for it. Or pick a day under today's update and press **Write it now**: it takes
+you to that day, the same form. That works even before today's is posted (#474), and even when
+your own standup days are none (#478). Only you see it until that day starts; then it posts.
+Today and the Standup page both list what you've written ahead, to edit or delete; on its day,
+the update has its Delete too. What you type for one day stays while you look at another.
+
+On a day that isn't one of your standup days, the page doesn't show an empty form for today:
+just a line with **Post one anyway**, beside the offer to write ahead.
 
 Forgot a day, or need to correct an update? Go back with the arrows, or pick the day in the
 date box next to them (#452). Within the team's days back (14 unless a lead changes it in
