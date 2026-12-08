@@ -733,3 +733,22 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
 export function suggestReviewMinutes(presenters: number, stakeholders: boolean): number {
   return Math.min(45, 15 + 3 * Math.max(0, presenters)) + (stakeholders ? 10 : 0);
 }
+
+/**
+ * Where a sprint's unfinished tickets can move (#471): milestones still open, other than this
+ * sprint, and none that ends before it does (an earlier sprint). One without dates is kept, as
+ * its place can't be told.
+ */
+export function moveTargets<
+  M extends { id: string; state: string; startDate: string | null; dueDate: string | null },
+>(milestones: readonly M[], current: Pick<M, "id" | "startDate" | "dueDate">): M[] {
+  const end = current.dueDate ?? current.startDate;
+  const start = current.startDate ?? current.dueDate;
+  // Earlier: it ends before this one does; without an end, it starts before this one starts
+  // (#472 review: a next sprint may start before this one ends).
+  const earlier = (m: M) =>
+    m.dueDate
+      ? Boolean(end && m.dueDate < end)
+      : Boolean(start && m.startDate && m.startDate < start);
+  return milestones.filter((m) => m.id !== current.id && m.state === "active" && !earlier(m));
+}

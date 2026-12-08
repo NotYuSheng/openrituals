@@ -16,6 +16,7 @@ import {
   isSpike,
   isWaiting,
   type Milestone,
+  moveTargets,
   ProposeInputSchema,
   parseFullRef,
   placeOf,
@@ -1142,17 +1143,16 @@ export function registerSessionRoutes(
   async function nextSprint(d: Ready, session: Session, team: Team, m: Milestone) {
     const all = (await d.sprints.milestones(session, team.group.path)).data;
     const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
-    const chosen = saved?.nextMilestone && all.find((x) => x.id === saved.nextMilestone);
+    // Only an open, later sprint (#471): one chosen that has closed since isn't used.
+    const targets = moveTargets(all, m);
+    const chosen = saved?.nextMilestone && targets.find((x) => x.id === saved.nextMilestone);
     if (chosen) return chosen;
     // Starting after this one starts: a next sprint may start the day this one ends.
     const from = m.startDate ?? m.dueDate;
     if (!from) return null;
     return (
-      all
-        .filter(
-          (x) =>
-            x.id !== m.id && x.startDate && x.startDate > from && ownMilestone(x, team.group.path),
-        )
+      targets
+        .filter((x) => x.startDate && x.startDate > from && ownMilestone(x, team.group.path))
         .sort((a, b) => (a.startDate ?? "").localeCompare(b.startDate ?? ""))[0] ?? null
     );
   }
@@ -2180,7 +2180,23 @@ export function registerSessionRoutes(
             "Pick a different milestone to move tickets to",
           );
         }
-        await findMilestone(d, session, group, body.nextMilestone);
+        // Read fresh (#472 review): one closed or reopened a minute ago is seen as it is.
+        const target = (await d.sprints.milestones(session, group, true)).data.find(
+          (x) => x.id === body.nextMilestone,
+        );
+        if (!target) {
+          throw new Refusal(404, "not_found", `No milestone ${body.nextMilestone} in ${group}`);
+        }
+        // Open, and not an earlier sprint (#471).
+        if (!moveTargets([target], m).length) {
+          throw new Refusal(
+            400,
+            "invalid_request",
+            target.state === "active"
+              ? `${target.title} ends before ${m.title}: pick a later sprint to move tickets to`
+              : `${target.title} is closed: pick an open sprint to move tickets to`,
+          );
+        }
       }
       // Any ticket still in the milestone: unfinished ones, and done ones the review sends
       // back (moving or backlogging a closed ticket reopens it).
@@ -2250,6 +2266,30 @@ export function registerSessionRoutes(
       const now = await load(d, session, team, me, m, true, timeZone);
       const { data: sprint } = await d.sprints.sprint(session, team.group.path, m.id);
       const ids = new Map(sprint.items.map((i) => [i.ref, i.workItemId]));
+      // Moves go only to an open, later sprint (#471): one closed since it was chosen is refused
+      // before anything is written; read fresh, and only when a move is still to be made (one
+      // carried out already doesn't block what's left, #472 review).
+      const unfinishedNow = new Set(now.unfinished);
+      const doneNow = new Set(
+        now.tickets.filter((t) => t.inMilestone && t.state === "closed").map((t) => t.ref),
+      );
+      const movesLeft = Object.entries(now.decisions).some(
+        ([ref, decision]) =>
+          decision === "move" &&
+          (unfinishedNow.has(ref) || (doneNow.has(ref) && now.sendBack.includes(ref))),
+      );
+      if (now.nextMilestone && movesLeft) {
+        const all = (await d.sprints.milestones(session, team.group.path, true)).data;
+        if (!moveTargets(all, m).some((x) => x.id === now.nextMilestone)) {
+          const was =
+            all.find((x) => x.id === now.nextMilestone)?.title ?? "The next sprint chosen";
+          throw new Refusal(
+            400,
+            "invalid_request",
+            `${was} is closed or ends before ${m.title}: pick another next sprint, then carry the decisions out`,
+          );
+        }
+      }
       // Freeze "planned" before tickets move out, when there's no written plan to go by.
       if (now.delivery.basis === "milestone") {
         const saved = await stored(d.availability.store.getSession(team.group.id, m.id));

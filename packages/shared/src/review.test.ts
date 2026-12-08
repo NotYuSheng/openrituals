@@ -79,3 +79,33 @@ describe("the review's suggested time (#240)", () => {
     expect(suggestReviewMinutes(20, true)).toBe(55);
   });
 });
+
+describe("where unfinished tickets can move (#471)", () => {
+  const m = (id: string, state: string, dueDate: string | null) => ({
+    id,
+    title: id,
+    state,
+    startDate: null,
+    dueDate,
+  });
+  it("offers open sprints after this one, never this one", async () => {
+    const { moveTargets } = await import("./session.js");
+    const all = [
+      m("s3", "active", "2026-12-31"),
+      m("s2", "active", "2026-12-07"),
+      m("s1", "closed", "2026-11-06"),
+      m("old", "active", "2026-11-20"),
+      m("undated", "active", null),
+      m("s4", "closed", "2027-01-15"),
+    ];
+    const here = { id: "s2", startDate: "2026-11-11", dueDate: "2026-12-07" };
+    expect(moveTargets(all, here).map((x) => x.id)).toEqual(["s3", "undated"]);
+    // A next sprint with a start but no end yet, starting before this one ends, is offered.
+    const overlapping = { ...m("next", "active", null), startDate: "2026-12-05" };
+    expect(moveTargets([overlapping], here).map((x) => x.id)).toEqual(["next"]);
+    // On Sprint 3, Sprint 2 isn't offered: it's earlier.
+    expect(
+      moveTargets(all, { id: "s3", startDate: null, dueDate: "2026-12-31" }).map((x) => x.id),
+    ).toEqual(["undated"]);
+  });
+});

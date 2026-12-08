@@ -8760,7 +8760,7 @@ describe("sprint session API", () => {
   });
 
   it("runs the agenda, takes notes and decides; then carries the decisions out in GitLab", async () => {
-    const { as, writes } = await setup();
+    const { as, writes, milestones, clock } = await setup();
     const s = await (
       await patch(as, "jordan", {
         current: 0,
@@ -8786,6 +8786,31 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/99" })).status).toBe(
       404,
     );
+    // Only an open sprint, and not an earlier one (#471).
+    milestones.push(
+      {
+        ...milestones[0],
+        id: "gid://gitlab/Milestone/5",
+        title: "Sprint 0",
+        state: "closed",
+        startDate: "2026-12-01",
+        dueDate: "2026-12-12",
+      } as never,
+      {
+        ...milestones[0],
+        id: "gid://gitlab/Milestone/6",
+        title: "Sprint 1",
+        startDate: "2026-11-02",
+        dueDate: "2026-11-13",
+      } as never,
+    );
+    clock.t += 6 * 60_000;
+    const closed = await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/5" });
+    expect(closed.status).toBe(400);
+    expect(((await closed.json()) as { message: string }).message).toContain("is closed");
+    const earlier = await patch(as, "jordan", { nextMilestone: "gid://gitlab/Milestone/6" });
+    expect(earlier.status).toBe(400);
+    expect(((await earlier.json()) as { message: string }).message).toContain("ends before");
     expect((await patch(as, "jordan", { current: 9 })).status).toBe(400);
 
     expect((await as("sam").send("POST", S.replace("/sessions?", "/sessions/apply?"))).status).toBe(
@@ -8906,6 +8931,15 @@ describe("sprint session API", () => {
       nextMilestone: "gid://gitlab/Milestone/2",
       decisions: { "my-team/core#3": "move" },
     });
+    // Closed in GitLab since it was chosen: nothing is moved there (#471).
+    const next = milestones.find((x) => x.id === "gid://gitlab/Milestone/2") as { state: string };
+    next.state = "closed";
+    clock.t += 6 * 60_000;
+    const refused = await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"));
+    expect(refused.status).toBe(400);
+    expect(writes).toEqual([]);
+    next.state = "active";
+    clock.t += 6 * 60_000;
     const applied = await (
       await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"))
     ).json();
