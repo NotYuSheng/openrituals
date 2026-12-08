@@ -558,9 +558,9 @@ export function TodayPage({
     setEditingStandupState(v);
     if (v) setOpenSignal((n) => n + 1);
   };
-  // Writing ahead for one of your standup days (#214, #253), as editing today's opens its form.
+  // Writing ahead for a day you work (#214, #253), as editing today's opens its form.
   const [editingAhead, setEditingAheadState] = useState(false);
-  // The day chosen to write for; none: your next standup day.
+  // The day chosen to write for; none: your next standup day, else the next day you work.
   const [aheadPick, setAheadPick] = useState<string | null>(null);
   const [aheadSignal, setAheadSignal] = useState(0);
   // Closed again (#474 review): focus goes back to the offer that opened it.
@@ -569,7 +569,7 @@ export function TodayPage({
     setEditingAheadState(v);
     setAheadClosed(!v);
     if (v) setAheadSignal((n) => n + 1);
-    // Done or cancelled: back to your next standup day, here and on the Standup page.
+    // Done or cancelled: back to that day, here and on the Standup page.
     else setAheadPick(null);
   };
   const offToday = context?.availability
@@ -1536,7 +1536,7 @@ function AheadLine({
   focusWrite?: boolean;
   /** What you've written ahead, by day. */
   aheads: readonly StandupAhead[];
-  /** Your standup days in the next two weeks: the days you can write for (#253). */
+  /** The days you work in the next two weeks (#478): the days you can write for (#253). */
   days: readonly string[];
   today: string;
   /** Today is one of your working standup days: one written for today still posts. */
@@ -1570,8 +1570,8 @@ function AheadLine({
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Label htmlFor={`${id}-day`} className="font-normal">
             {aheads.length
-              ? "Busy on another standup day? Write ahead for"
-              : "Busy on a standup day? Write your update ahead for"}
+              ? "Busy on another day you work? Write ahead for"
+              : "Busy on a day you work? Write your update ahead for"}
           </Label>
           <select
             id={`${id}-day`}
@@ -1833,7 +1833,7 @@ function StandupForm({
     ? existing
       ? `Written ahead: it posts when ${longDay(today)} starts`
       : ahead.next
-        ? `For ${longDay(today)}, your next standup day`
+        ? `For ${longDay(today)}, the next day you work`
         : `For ${longDay(today)}`
     : existing
       ? existing.notWorking

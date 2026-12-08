@@ -9622,7 +9622,7 @@
                 ],
                 "format": "date",
                 "default": null,
-                "description": "Your next standup day after today (by your standup days, time off and holidays, within two weeks), the first you can write ahead for (#214)"
+                "description": "Your next standup day after today (by your standup days, time off and holidays, within two weeks), else the next day you work (#478): the day Today offers first to write ahead for (#214)"
               },
               "ahead": {
                 "oneOf": [
@@ -9651,7 +9651,7 @@
                   "format": "date"
                 },
                 "default": [],
-                "description": "Your standup days after today, within two weeks, which you can write ahead for (#253)"
+                "description": "The days you work after today, within two weeks, which you can write ahead for (#253): your standup days or the team's (#478), less time off and holidays"
               }
             },
             "required": [

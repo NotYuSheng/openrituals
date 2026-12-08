@@ -194,7 +194,7 @@ export const StandupFeedSchema = z
       }),
       nextDay: z.iso.date().nullable().default(null).meta({
         description:
-          "Your next standup day after today (by your standup days, time off and holidays, within two weeks), the first you can write ahead for (#214)",
+          "Your next standup day after today (by your standup days, time off and holidays, within two weeks), else the next day you work (#478): the day Today offers first to write ahead for (#214)",
       }),
       ahead: z
         .lazy(() => StandupAheadSchema)
@@ -207,7 +207,7 @@ export const StandupFeedSchema = z
         .meta({ description: "Everything you've written ahead, by day (#253)" }),
       aheadDays: z.array(z.iso.date()).default([]).meta({
         description:
-          "Your standup days after today, within two weeks, which you can write ahead for (#253)",
+          "The days you work after today, within two weeks, which you can write ahead for (#253): your standup days or the team's (#478), less time off and holidays",
       }),
     }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),

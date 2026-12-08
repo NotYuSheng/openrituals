@@ -1515,6 +1515,14 @@ export function registerStandupRoutes(
       const aheadDays = (
         await aheadDaysFor(availability, team, me.gitlabUserId, aheadToday, settings.standup.days)
       ).filter((d) => d > day);
+      const ownAhead = await standupDaysIn(
+        availability,
+        team,
+        me.gitlabUserId,
+        addDays(aheadToday, 1),
+        addDays(aheadToday, AHEAD_DAYS),
+        settings.standup.days,
+      );
       const shown = (a: StoredAhead) => ({
         date: a.date,
         milestone: a.milestone,
@@ -1554,7 +1562,8 @@ export function registerStandupRoutes(
             ],
             ownDays: ownDays.has(me.gitlabUserId),
             works: me.works,
-            nextDay: aheadDays[0] ?? null,
+            // Your next own standup day, else the next day you work (#478 review).
+            nextDay: aheadDays.find((d) => ownAhead.includes(d)) ?? aheadDays[0] ?? null,
             ahead: aheads[0] ? shown(aheads[0]) : null,
             aheads: aheads.map(shown),
             aheadDays,
@@ -2227,7 +2236,7 @@ export function registerStandupRoutes(
         // Today where it'll be posted: the team's time zone, else yours (#214).
         const today =
           todayIn(aheadZone(standup.timeZone, yours ? (tz ?? null) : null), now) ?? utcToday(now);
-        // Any of your standup days in the next two weeks (#253).
+        // Any day you work in the next two weeks (#253, #478).
         const allowed = await aheadDaysFor(
           availability,
           team,
@@ -2240,8 +2249,8 @@ export function registerStandupRoutes(
             {
               error: "invalid_request",
               message: allowed.length
-                ? `You can write ahead for your standup days in the next two weeks: ${allowed.map(longDate).join(", ")}`
-                : "You have no standup day in the next two weeks to write ahead for",
+                ? `You can write ahead for the days you work in the next two weeks: ${allowed.map(longDate).join(", ")}`
+                : "You have no day you work in the next two weeks to write ahead for",
             },
             400,
           );
@@ -2317,11 +2326,11 @@ function backfillFrom(yours: string | null, now: Date, days: number): string {
 /** What a team's days back (#452) allow, said when a day is further back than that. */
 function backfillRule(days: number): string {
   return days === 0
-    ? "This team posts standups for today only, or written ahead for your next standup days"
-    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for your next standup days`;
+    ? "This team posts standups for today only, or written ahead for the next days you work"
+    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for the next days you work`;
 }
 
-/** How far ahead someone can write their standup (#214, #253): their standup days in this many days. */
+/** How far ahead someone can write their standup (#214, #253): the days they work in this many. */
 const AHEAD_DAYS = 14;
 
 /** Where "today" is judged for writing and posting ahead (#214): the team's, else the author's. */
@@ -2340,10 +2349,16 @@ async function standupDayFrom(
   last: string,
   teamDays: readonly boolean[],
 ): Promise<string | null> {
-  return (await standupDaysIn(availability, team, userId, first, last, teamDays))[0] ?? null;
+  // An update written ahead posts on any day they work (#478).
+  return (await standupDaysIn(availability, team, userId, first, last, teamDays, true))[0] ?? null;
 }
 
-/** Someone's standup days from `first` to `last`: their days, less time off and holidays. */
+/**
+ * The days someone can write ahead for (#214, #478), from `first` to `last`: the days they work,
+ * the team's standup days or their own (so one whose own days are none still has the next
+ * working day), less time off, holidays and days their pattern has off. When one is due from
+ * them is still their own days alone (standupDaysFor).
+ */
 async function standupDaysIn(
   availability: AvailabilityDeps,
   team: Team,
@@ -2351,6 +2366,8 @@ async function standupDaysIn(
   first: string,
   last: string,
   teamDays: readonly boolean[],
+  /** The team's days too (#478), for someone who does the work: the days they work. */
+  withTeamDays = false,
 ): Promise<string[]> {
   const out: string[] = [];
   const scope = await scopeOf(availability, team);
@@ -2365,7 +2382,9 @@ async function standupDaysIn(
   );
   // From everyone, as the feed's `me` is: someone the team hides (#132) too.
   const works = team.everyone.find((m) => m.gitlabUserId === userId)?.works ?? true;
-  const days = standupDaysFor(teamDays, ownDays.get(userId), works);
+  const theirs = standupDaysFor(teamDays, ownDays.get(userId), works);
+  // Not for someone who doesn't do the work (#313, #479 review): they have their own alone.
+  const days = withTeamDays && works ? theirs.map((d, i) => d || Boolean(teamDays[i])) : theirs;
   const holidaySet = new Set(holidays.map((h) => h.date));
   for (let d = first; d <= last; d = addDays(d, 1)) {
     if (!days[weekdayIndex(d)]) continue;
@@ -2395,6 +2414,7 @@ const aheadDaysFor = (
     addDays(today, 1),
     addDays(today, AHEAD_DAYS),
     teamDays,
+    true,
   );
 
 /** The team as last seen (#183), for work done with nobody signed in (#214). */

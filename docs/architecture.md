@@ -450,8 +450,9 @@ ticket comments already sent stay; drafts of them made by an agent can no longer
 The audit log records it ("standup <day> deleted").
 
 People can also write their update ahead (#214), for any of their standup days in the next two
-weeks (#253): a day after today that's one of their standup days and that they work (not off
-for time off, a holiday or their pattern). Today offers them in a list, the next one first; so
+weeks (#253): a day after today that they work, one of the team's standup days or their own
+(#478: someone whose own standup days are none still has the next working day), and not off for
+time off, a holiday or their pattern. When one is due from them is still their own days alone. Today offers them in a list, the next one first; so
 does the Standup page, under today's form while today's is still due (#474), and once it's done
 the next day's form shows there by itself. Writing ahead never waits for today's update.
 `PUT /api/v1/standups/mine` takes those dates too; any other day, or one earlier than today, is
