@@ -97,7 +97,8 @@ export function registerPrepRoutes(
   ): Promise<Prep> {
     const [settings, next] = await Promise.all([
       settingsOf(availability, team),
-      nextRituals({ availability, sprints, retros: deps.retros }, session, team, day, zone),
+      // A session started on its day is over for getting ready (#488): the next one's shows.
+      nextRituals({ availability, sprints, retros: deps.retros }, session, team, day, zone, true),
     ]);
     // The first of the two still to come; on the same day, the sprint session (#235), which the
     // retro is part of.

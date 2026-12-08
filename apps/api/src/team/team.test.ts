@@ -3077,6 +3077,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         })
       ).status,
     ).toBe(403);
+    // A session started early, to try it (today, 23 Nov), doesn't end getting ready for it
+    // (#488): only one started on its day does (see the cadence's own tests).
+    const run = `/api/v1/sessions?group=my-team&milestone=${encodeURIComponent(milestone)}`;
+    await as("jordan").send("PATCH", run, { current: 0 });
+    await as("jordan").send("PATCH", run, { current: -1 });
+    expect((await prep("sam", "2026-11-27")).ritual).toMatchObject({
+      kind: "session",
+      milestone: { id: milestone },
+    });
   });
 
   it("saves a checklist item's former shipped wording as today's (#275)", async () => {

@@ -10,6 +10,28 @@ const sprints = [
 ];
 
 describe("ritual cadence (#133)", () => {
+  it("for getting ready, a session started on its day is over at once (#488)", () => {
+    const base = { sprints, held: new Set<string>(), every: 1, day: "last" as const };
+    const on = (begun: string, today = "2026-12-11") =>
+      nextRitual({ ...base, today, begunOn: new Map([["s3", begun]]) });
+    // Not started, or started early to try it: still s3's, on its day.
+    expect(nextRitual({ ...base, today: "2026-12-11" })).toMatchObject({ milestone: { id: "s3" } });
+    expect(on("2026-12-09")).toMatchObject({ milestone: { id: "s3" } });
+    // Started on its day: the next one is s4's.
+    expect(on("2026-12-11")).toMatchObject({ milestone: { id: "s4" }, date: "2026-12-25" });
+    // A day a lead set: the same.
+    const dates = new Map([["s3", "2026-12-10"]]);
+    expect(
+      nextRitual({ ...base, today: "2026-12-10", dates, begunOn: new Map([["s3", "2026-12-10"]]) }),
+    ).toMatchObject({ milestone: { id: "s4" } });
+    // A retro on a Thursday, its sprint's session on the Friday (12-11) started: the retro was
+    // the day before, so this is about the next sprint's; a retro on the session's day moves.
+    const retro = (day: 4 | "last", today: string) =>
+      nextRitual({ ...base, day, today, begunOn: new Map([["s3", "2026-12-11"]]) });
+    expect(retro("last", "2026-12-11")).toMatchObject({ milestone: { id: "s4" } });
+    expect(retro(4, "2026-12-10")).toMatchObject({ milestone: { id: "s3" } });
+  });
+
   it("falls on the sprint's last day or a weekday of its last week", () => {
     expect(ritualDate(sprints[2] as (typeof sprints)[number], "last")).toBe("2026-12-11");
     expect(ritualDate(sprints[2] as (typeof sprints)[number], 3)).toBe("2026-12-10"); // Thu
