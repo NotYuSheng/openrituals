@@ -96,7 +96,11 @@ Refine step there, after Close the sprint.
    back to the backlog, or close it) and say why. Get ready lists the ones you haven't
    recommended for yet. New ticket ideas from your work (a follow-up, a bug you found, tech
    debt) are proposed here too, with a title, what it's for and one of the sprint's projects
-   (#424); nothing is created in GitLab until the team agrees.
+   (#424); nothing is created in GitLab until the team agrees. A new ticket can start from one of
+   the project's GitLab issue templates (Bug, Story, Task…), and with the team's planning
+   assistance on, **Draft it** turns a sentence or two into a title and description that follow
+   the chosen template (#438), to edit before proposing. The same help is on the New tickets
+   step and on refinement's new issue.
 2. **Refine next sprint** (before the session, on your own; #428). The next sprint's tickets,
    as described under part 3 below: fix what each is missing, estimate your own, confirm
    estimates others set on yours, and create the ones that don't exist yet. This used to be its

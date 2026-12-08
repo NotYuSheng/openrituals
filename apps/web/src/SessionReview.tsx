@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
+import { TicketHelper } from "./TicketHelper.js";
 
 const CARD = "rounded-xl border border-border bg-card";
 
@@ -360,6 +361,20 @@ export function ReviewPanel({
                   </option>
                 ))}
               </select>
+              {/* From the project's templates, or drafted from a note (#438). */}
+              <TicketHelper
+                // Afresh after each ticket (#438 review).
+                key={s.review.feedback.length}
+                group={s.group}
+                project={target}
+                title={title}
+                description={feedback}
+                maxLength={5000}
+                onFill={(f) => {
+                  if (f.title) setTitle(f.title);
+                  setFeedback(f.description);
+                }}
+              />
             </>
           )}
           <div className="flex flex-wrap gap-2">

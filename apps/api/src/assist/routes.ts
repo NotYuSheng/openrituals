@@ -18,6 +18,9 @@ import {
   HealthAdviceQuerySchema,
   HealthAdviceSchema,
   HealthResponseSchema,
+  IssueDraftInputSchema,
+  IssueDraftSchema,
+  IssueTemplatesSchema,
   keepsTokens,
   MilestonesResponseSchema,
   type PlanningResponse,
@@ -209,6 +212,26 @@ const healthAdviceRoute = createRoute({
   },
   responses: { 200: json(HealthAdviceSchema, "Suggested actions, not taken"), ...failures },
 });
+
+const issueDraftRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/issue-draft",
+  tags: ["team"],
+  summary:
+    "Draft a new ticket from a note (#438), following one of the project's issue templates: a title and description to edit; nothing is created (LLM; any member; the team's planning assistance)",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: { required: true, content: { "application/json": { schema: IssueDraftInputSchema } } },
+  },
+  responses: { 200: json(IssueDraftSchema, "A draft, not created"), ...failures },
+});
+
+/** Turns a note into a ticket that follows the team's template (#438). */
+const ISSUE_DRAFTER = `You help someone on a software team write a new ticket for their project's issue tracker.
+From their note, write a short, specific title (under 80 characters) and a description in Markdown.
+When a template is given, follow it: keep its headings, checklists and order; fill each part from the note; where the note says nothing for a part, keep the template's prompt there rather than making something up. Drop HTML comments from the template.
+Use only what the note says. NEVER invent facts, people, numbers, dates or tickets; name tickets exactly as written in the note.
+Answer with JSON only.`;
 
 const goalOutcomeRoute = createRoute({
   method: "post",
@@ -1333,6 +1356,72 @@ export function registerAssistRoutes(
         );
       }
       return c.json({ actions, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(issueDraftRoute, async (c) => {
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "planning");
+      // The template as GitLab has it, read as the person (and only from the team's projects).
+      let template = "";
+      if (body.template) {
+        const read = IssueTemplatesSchema.safeParse(
+          await required(
+            c,
+            `/api/v1/issue-templates?${new URLSearchParams({ group, project: body.project, name: body.template })}`,
+          ),
+        );
+        const t = read.success ? read.data.templates.find((x) => x.name === body.template) : null;
+        if (!t) {
+          throw new AssistFailure(
+            404,
+            "not_found",
+            `${body.project} has no template "${body.template}"`,
+          );
+        }
+        template = t.content;
+      }
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const sent = [
+        `Project: ${body.project}`,
+        `Note: ${names.hide(body.note)}`,
+        template
+          ? `Template "${body.template}":\n${names.hide(template.slice(0, 6000))}`
+          : "No template: write a plain description with what the note says.",
+      ].join("\n\n");
+      const answer = (await ask(
+        llm,
+        ISSUE_DRAFTER,
+        `${sent}\n\nReply as JSON: {"title":"the title","description":"the description, in Markdown"}`,
+        "title",
+      )) as { title?: unknown; description?: unknown };
+      const title = typeof answer.title === "string" ? answer.title.trim() : "";
+      const description = typeof answer.description === "string" ? answer.description.trim() : "";
+      // A ticket named that wasn't in the note or the template is made up: not used. Only
+      // references with a project count (core#12, my-team/core!3), not "step #1" or a colour;
+      // a longer or shorter form of one sent is the same ticket (#438 review).
+      const REF = /(?<![\w#/])(?:[\w.-]+\/)*[\w.-]+[#!]\d+\b/g;
+      const sentRefs = [...new Set(sent.match(REF) ?? [])];
+      const same = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+      const known = (t: string) =>
+        (t.match(REF) ?? []).every((r) => sentRefs.some((x) => same(r, x)));
+      if (!title || !description || !known(title) || !known(description)) {
+        throw new AssistFailure(502, "model_failed", "The model gave no usable draft; try again");
+      }
+      return c.json(
+        {
+          title: names.show(title).slice(0, 255),
+          description: names.show(description).slice(0, 20000),
+          sent,
+        },
+        200,
+      );
     } catch (err) {
       return fail(c, err);
     }

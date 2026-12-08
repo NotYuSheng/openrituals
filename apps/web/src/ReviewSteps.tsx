@@ -9,6 +9,7 @@ import { Check, ChevronRight, User, Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TicketHelper } from "./TicketHelper.js";
 
 /**
  * The Review's steps (#417), shaped like the retro's (#413): the first before the session, on
@@ -340,6 +341,7 @@ function Propose({
   const [text, setText] = useState("");
   const [project, setProject] = useState("");
   const [status, setStatus] = useState("");
+  const [made, setMade] = useState(0);
   const target = projects.includes(project) ? project : (projects[0] ?? "");
   const mine = s.review.proposals.filter(
     (p) => p.by.toLowerCase() === s.me.toLowerCase() && p.status === "proposed",
@@ -408,6 +410,7 @@ function Propose({
             if (ok) {
               setTitle("");
               setText("");
+              setMade((n) => n + 1);
               setStatus("Proposed.");
             }
           }}
@@ -427,7 +430,7 @@ function Propose({
           </label>
           <textarea
             id={`${id}-text`}
-            rows={2}
+            rows={text.includes("\n") ? 8 : 2}
             maxLength={5000}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -448,6 +451,20 @@ function Propose({
               </option>
             ))}
           </select>
+          {/* From the project's templates, or drafted from a note (#438). */}
+          <TicketHelper
+            // Afresh after each proposal (#438 review): no template or note left over.
+            key={made}
+            group={s.group}
+            project={target}
+            title={title}
+            description={text}
+            maxLength={5000}
+            onFill={(f) => {
+              if (f.title) setTitle(f.title);
+              setText(f.description);
+            }}
+          />
           <div>
             <Button type="submit" className="min-h-11" disabled={busy || !title.trim()}>
               Propose it

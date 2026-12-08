@@ -338,6 +338,35 @@ export const HealthAdviceQuerySchema = z.object({
   today: z.iso.date().optional(),
 });
 
+/** A project's issue templates (#438), by name, as GitLab has them. */
+export const IssueTemplatesSchema = z
+  .object({
+    project: z.string(),
+    templates: z.array(z.object({ name: z.string(), content: z.string() })),
+  })
+  .meta({ id: "IssueTemplates" });
+export type IssueTemplates = z.infer<typeof IssueTemplatesSchema>;
+
+export const IssueDraftInputSchema = z
+  .object({
+    project: z.string().min(1).max(300),
+    template: z.string().max(200).nullable().default(null).meta({
+      description: "The template to follow, by name; null for none",
+    }),
+    note: z.string().trim().min(1).max(2000).meta({ description: "What the ticket is about" }),
+  })
+  .meta({ id: "IssueDraftInput" });
+
+/** A new ticket drafted from a note (#438), to edit before it's created: nothing is created. */
+export const IssueDraftSchema = z
+  .object({
+    title: z.string(),
+    description: z.string(),
+    sent: Sent,
+  })
+  .meta({ id: "IssueDraft" });
+export type IssueDraft = z.infer<typeof IssueDraftSchema>;
+
 export const GoalOutcomeQuerySchema = z.object({
   milestone: z.string().min(1).max(200),
 });
