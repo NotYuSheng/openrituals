@@ -3283,14 +3283,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         items: number;
         ticked: number;
         cards: number | null;
-        standup: boolean;
       }[];
     };
     expect(body.ritual?.milestone.id).toBe(M);
     const who = (u: string) => body.people.find((p) => p.username === u);
-    expect(who("sam")).toMatchObject({ ticked: 1, cards: 0, standup: true });
+    expect(who("sam")).toMatchObject({ ticked: 1, cards: 0 });
+    // Today's standup isn't getting ready (#444).
+    expect(who("sam")).not.toHaveProperty("standup");
     expect(who("sam")?.items).toBeGreaterThan(1);
-    expect(who("alex")).toMatchObject({ ticked: 0, cards: 1, standup: false });
+    expect(who("alex")).toMatchObject({ ticked: 0, cards: 1 });
     // A retro that hides authors: no counts, they'd unmask who wrote what.
     await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?group=my-team`, {
       hideAuthors: true,
