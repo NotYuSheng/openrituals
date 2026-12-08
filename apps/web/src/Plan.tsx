@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { GoalCoach, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { cleanParts, GoalPartsEditor, LastGoal } from "./GoalParts.js";
 import { GuideLink } from "./GuideLink.js";
 import { NewSprintButton } from "./NewSprint.js";
 import { pageHref, useUrlRequest } from "./nav.js";
@@ -140,6 +141,8 @@ export function PlanView({ group }: { group: string }) {
   const [milestone, setMilestone] = useState("");
   const [data, setData] = useState<PlanningResponse | null>(null);
   const [goal, setGoal] = useState("");
+  // The goal's parts (#480), as edited; saved trimmed, none empty.
+  const [goalParts, setGoalParts] = useState<string[]>([]);
   // The goal field, to bring into view when a suggestion fills it, and what it says (#396).
   const goalRef = useRef<HTMLTextAreaElement>(null);
   const [goalNote, setGoalNote] = useState("");
@@ -197,6 +200,7 @@ export function PlanView({ group }: { group: string }) {
   const accept = useCallback((v: PlanningResponse) => {
     setData(v);
     setGoal(v.goal);
+    setGoalParts(v.goalParts);
     setItems(v.items);
     setSorting(v.sorting);
   }, []);
@@ -256,18 +260,26 @@ export function PlanView({ group }: { group: string }) {
   const dirty =
     data !== null &&
     (goal !== data.goal ||
+      JSON.stringify(cleanParts(goalParts)) !== JSON.stringify(data.goalParts) ||
       JSON.stringify(items) !== JSON.stringify(data.items) ||
       JSON.stringify(sorting) !== JSON.stringify(data.sorting));
 
   const save = async () => {
     // Said by the goal only when the goal is what changed (#396).
-    const goalChanged = goal !== data?.goal;
+    const goalChanged =
+      goal !== data?.goal ||
+      JSON.stringify(cleanParts(goalParts)) !== JSON.stringify(data?.goalParts);
     setBusy(true);
     setStatus("");
     try {
       accept(
         PlanningResponseSchema.parse(
-          await send("PUT", `/api/v1/plans?${q}`, { goal, items, sorting }),
+          await send("PUT", `/api/v1/plans?${q}`, {
+            goal,
+            goalParts: cleanParts(goalParts),
+            items,
+            sorting,
+          }),
         ),
       );
       setStatus("Plan saved. Nothing has been written to GitLab yet.");
@@ -556,6 +568,18 @@ export function PlanView({ group }: { group: string }) {
                 </a>
               </p>
             )}
+          {/* How the last sprint's goal went, part by part (#480): the new one starts from it. */}
+          {data.lastSprint && (
+            <LastGoal
+              last={data.lastSprint}
+              parts={cleanParts(goalParts)}
+              canEdit={lead}
+              onCarry={(part) => {
+                setGoalParts((was) => [...cleanParts(was), part]);
+                setGoalNote(`Added "${part}" to this sprint's parts. Save the plan to keep it.`);
+              }}
+            />
+          )}
           <div className="flex max-w-[720px] flex-col gap-1 [&_label]:font-semibold">
             <label htmlFor="plan-goal">Sprint goal</label>
             {/* Wraps and grows with its sentence (#396); Enter saves, Shift+Enter a new line. */}
@@ -599,6 +623,14 @@ export function PlanView({ group }: { group: string }) {
               One objective the team can meet this sprint: an outcome, not a list of tickets ("Our
               focus is …, and we'll know when …"). Tickets can be traded and it still holds.
             </p>
+            <GoalPartsEditor
+              parts={goalParts}
+              disabled={!lead || busy}
+              onChange={(p) => {
+                setGoalParts(p);
+                setGoalNote("");
+              }}
+            />
           </div>
           {assist?.available && assist.planning && (
             <GoalCoach
