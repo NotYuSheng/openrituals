@@ -2183,6 +2183,11 @@
             "default": true,
             "description": "Whether a working-day standup must say what got done and what's next"
           },
+          "requireTickets": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether a working-day standup must name a ticket for what got done and for what's next (#491), unless that part is marked not on a ticket"
+          },
           "postBy": {
             "type": [
               "string",
@@ -2295,6 +2300,7 @@
           "redPrompt": "What won't make it (ticket, date), what you need, from whom (@name), and by when.",
           "requireHelpOnRed": false,
           "requireDoneNext": true,
+          "requireTickets": true,
           "postBy": null,
           "postByFrom": null,
           "lateToLeads": false,
@@ -3892,6 +3898,10 @@
               "requireDoneNext": {
                 "type": "boolean",
                 "description": "Whether a working-day standup must say what got done and what's next"
+              },
+              "requireTickets": {
+                "type": "boolean",
+                "description": "Whether a working-day standup must name a ticket for what got done and for what's next (#491), unless that part is marked not on a ticket"
               },
               "reactions": {
                 "type": "array",
@@ -9099,6 +9109,17 @@
             },
             "description": "Of `tickets`, those up next (#404); null: not said"
           },
+          "noTicket": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "done",
+                "next"
+              ]
+            },
+            "description": "Parts said to be not on a ticket (#491)"
+          },
           "done": {
             "type": "string"
           },
@@ -9916,6 +9937,16 @@
               "type": "string"
             }
           },
+          "noTicket": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "done",
+                "next"
+              ]
+            }
+          },
           "done": {
             "type": "string"
           },
@@ -10142,6 +10173,17 @@
                   "type": "string"
                 },
                 "description": "Of `tickets`, those up next (#404); null: not said"
+              },
+              "noTicket": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "done",
+                    "next"
+                  ]
+                },
+                "description": "Parts said to be not on a ticket (#491)"
               },
               "done": {
                 "type": "string"
@@ -10660,6 +10702,17 @@
             },
             "description": "Of `tickets`, those up next (#404); null: not said"
           },
+          "noTicket": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "done",
+                "next"
+              ]
+            },
+            "description": "Parts said to be not on a ticket (#491)"
+          },
           "done": {
             "type": "string"
           },
@@ -10850,6 +10903,19 @@
             "maxItems": 50,
             "default": null,
             "description": "Of `tickets`, those up next (#404); null: not said"
+          },
+          "noTicket": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "done",
+                "next"
+              ]
+            },
+            "maxItems": 2,
+            "default": [],
+            "description": "Parts not on a ticket (#491): meetings, support, training. A team that asks for tickets accepts a part with none when it's here"
           },
           "done": {
             "type": "string",

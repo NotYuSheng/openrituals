@@ -22,6 +22,7 @@ import {
   type Standup,
   type StandupAhead,
   type StandupDraftInput,
+  type StandupPart,
   type StandupResponse,
   type TeamEventInput,
   type TeamMessage,
@@ -963,6 +964,7 @@ interface StandupRow {
   tickets: string[];
   done_tickets: string[] | null;
   next_tickets: string[] | null;
+  no_ticket: string[];
   done: string;
   next: string;
   blockers: string;
@@ -974,7 +976,7 @@ interface StandupRow {
   edited_at: Date | null;
 }
 
-const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done_tickets, next_tickets, done, next,
+const STANDUP_COLUMNS = `gitlab_user_id, date::text as date, milestone_id, tickets, done_tickets, next_tickets, no_ticket, done, next,
   blockers, notes, rag, not_working, updated_at, posted_at, edited_at`;
 
 const fromStandupRow = (r: StandupRow): Standup => ({
@@ -984,6 +986,7 @@ const fromStandupRow = (r: StandupRow): Standup => ({
   tickets: r.tickets,
   doneTickets: r.done_tickets,
   nextTickets: r.next_tickets,
+  noTicket: r.no_ticket.filter((p): p is StandupPart => p === "done" || p === "next"),
   done: r.done,
   next: r.next,
   blockers: r.blockers,
@@ -1862,13 +1865,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async saveStandup(groupId: number, s: Omit<Standup, "updatedAt" | "postedAt" | "editedAt">) {
     const [row] = await this.sql<StandupRow[]>`
       insert into standups (group_id, gitlab_user_id, date, milestone_id, tickets, done_tickets,
-        next_tickets, done, next, blockers, notes, rag, not_working)
+        next_tickets, no_ticket, done, next, blockers, notes, rag, not_working)
       values (${groupId}, ${s.gitlabUserId}, ${s.date}::date, ${s.milestone}, ${s.tickets}::text[],
         ${s.doneTickets ?? null}::text[], ${s.nextTickets ?? null}::text[],
+        ${s.noTicket ?? []}::text[],
         ${s.done}, ${s.next}, ${s.blockers}, ${s.notes ?? ""}, ${s.rag}, ${s.notWorking})
       on conflict (group_id, gitlab_user_id, date) do update set
         milestone_id = excluded.milestone_id, tickets = excluded.tickets,
         done_tickets = excluded.done_tickets, next_tickets = excluded.next_tickets,
+        no_ticket = excluded.no_ticket,
         done = excluded.done,
         next = excluded.next, blockers = excluded.blockers, notes = excluded.notes,
         rag = excluded.rag, not_working = excluded.not_working, updated_at = now(),
@@ -3457,6 +3462,7 @@ const aheadInput = (
   tickets: a.tickets,
   doneTickets: a.doneTickets ?? null,
   nextTickets: a.nextTickets ?? null,
+  noTicket: a.noTicket ?? [],
   done: a.done,
   next: a.next,
   blockers: a.blockers,

@@ -593,7 +593,16 @@ export function UpdateThread({
                 <dl className="flex flex-col gap-2">
                   {fields.map(([label, t]) => (
                     <div key={label}>
-                      <dt className="font-semibold">{label}</dt>
+                      <dt className="font-semibold">
+                        {label}
+                        {/* Said to be not on a ticket (#491). */}
+                        {((label === "Done" && entry.noTicket?.includes("done")) ||
+                          (label === "Next" && entry.noTicket?.includes("next"))) && (
+                          <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-ink-2">
+                            Not on a ticket
+                          </span>
+                        )}
+                      </dt>
                       <dd className="text-ink-2">
                         <Markdown text={t} ctx={ctx} />
                       </dd>

@@ -21,7 +21,12 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
    you; it comes back when you open the form again, on any device, and posting removes it
    (#440). **Discard draft** throws it away.
 2. **Tick the tickets you touched.** They come from GitLab: your issues in the sprint and your
-   merge requests. Typing `#` or `!` in any field suggests them too.
+   merge requests. Typing `#` or `!` in any field suggests them too. Mark each **Last update**,
+   **Doing next** or both. By default (#491) an update needs a ticket for each: what got done
+   and what's next. For work that isn't on a ticket (a meeting, support, training), tick
+   _Done since last update isn't on a ticket_ or _Doing next isn't on a ticket_, and the team
+   sees **Not on a ticket** on that part. A lead can turn the rule off in Settings → Standups →
+   What an update must say.
 3. **Answer three questions:**
    - _Done since last update_: what you finished or moved forward ("Merged the login fix
      (core#12); load test ran").

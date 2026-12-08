@@ -342,6 +342,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     lateToLeads: s.lateToLeads,
     flagPostedLate: s.flagPostedLate,
     requireDoneNext: s.requireDoneNext,
+    requireTickets: s.requireTickets,
     requireHelpOnRed: s.requireHelpOnRed,
     amberPrompt: s.amberPrompt,
     redPrompt: s.redPrompt,
@@ -470,6 +471,11 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           label="Every update says what got done and what's next (blockers optional)"
           checked={draft.requireDoneNext}
           onChange={(v) => set({ requireDoneNext: v })}
+        />
+        <Check
+          label="Every update names the ticket for what got done and what's next (a part can be marked not on a ticket)"
+          checked={draft.requireTickets}
+          onChange={(v) => set({ requireTickets: v })}
         />
         <Check
           label="Red must say what would help before it's posted"

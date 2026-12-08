@@ -420,6 +420,10 @@ const standupField = {
   requireDoneNext: z
     .boolean()
     .meta({ description: "Whether a working-day standup must say what got done and what's next" }),
+  requireTickets: z.boolean().meta({
+    description:
+      "Whether a working-day standup must name a ticket for what got done and for what's next (#491), unless that part is marked not on a ticket",
+  }),
   reactions: z
     .array(z.string())
     .max(12)
@@ -452,6 +456,7 @@ export const StandupSettingsSchema = z
     redPrompt: standupField.redPrompt.default(DEFAULT_RED_PROMPT),
     requireHelpOnRed: standupField.requireHelpOnRed.default(false),
     requireDoneNext: standupField.requireDoneNext.default(true),
+    requireTickets: standupField.requireTickets.default(true),
     postBy: standupField.postBy.default(null),
     postByFrom: standupField.postByFrom.default(null),
     lateToLeads: standupField.lateToLeads.default(false),

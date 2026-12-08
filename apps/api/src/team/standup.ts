@@ -13,8 +13,10 @@ import {
   type MemberSettings,
   type MergeRequestChoice,
   mentionsIn,
+  missingTicketsMessage,
   notificationRecipients,
   type Patterns,
+  partsWithoutTicket,
   patternOn,
   RECORD_DAYS,
   type RefContext,
@@ -762,6 +764,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         // Only tickets it lists, each tag at most once (#404); null when not said.
         doneTickets: input.notWorking ? null : tagsOn(input.doneTickets, input.tickets),
         nextTickets: input.notWorking ? null : tagsOn(input.nextTickets, input.tickets),
+        noTicket: input.notWorking ? [] : [...new Set(input.noTicket)],
         done: input.notWorking ? "" : input.done,
         next: input.notWorking ? "" : input.next,
         blockers: input.notWorking ? "" : input.blockers,
@@ -1009,6 +1012,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
               notWorking: false,
               doneTickets: taken.doneTickets ?? null,
               nextTickets: taken.nextTickets ?? null,
+              noTicket: taken.noTicket ?? [],
             },
             taken.milestone,
           ));
@@ -2179,6 +2183,13 @@ export function registerStandupRoutes(
           400,
         );
       }
+      // A team can ask that each part names its ticket, or says it's not on one (#491).
+      if (standup.requireTickets && !input.notWorking) {
+        const missing = partsWithoutTicket(input);
+        if (missing.length) {
+          return c.json({ error: "invalid_request", message: missingTicketsMessage(missing) }, 400);
+        }
+      }
       // A team can ask that red says what would help (#134).
       if (input.rag === "red" && !input.notWorking && !input.blockers.trim()) {
         if (standup.requireHelpOnRed) {
@@ -2265,6 +2276,7 @@ export function registerStandupRoutes(
             tickets: input.tickets,
             doneTickets: tagsOn(input.doneTickets, input.tickets),
             nextTickets: tagsOn(input.nextTickets, input.tickets),
+            noTicket: [...new Set(input.noTicket)],
             done: input.done,
             next: input.next,
             blockers: input.blockers,
@@ -2454,6 +2466,7 @@ const aheadAsStandup = (a: StoredAhead): Standup => ({
   tickets: a.tickets,
   doneTickets: a.doneTickets ?? null,
   nextTickets: a.nextTickets ?? null,
+  noTicket: a.noTicket ?? [],
   done: a.done,
   next: a.next,
   blockers: a.blockers,

@@ -321,7 +321,9 @@ const session = (who: Who): Session => ({
   lastSeenAt: new Date(),
 });
 
-async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
+async function setup(
+  opts: { llm?: Llm; llmAllowPrivate?: boolean; requireTickets?: boolean } = {},
+) {
   const gl = fakeGitLab();
   const retroStore = new MemoryRetroStore();
   const sessions = new MemorySessionStore();
@@ -538,6 +540,11 @@ async function setup(opts: { llm?: Llm; llmAllowPrivate?: boolean } = {}) {
     gitlabUrl: GITLAB,
     drafts: new MemoryDraftStore(),
   });
+  // Most tests post updates without picking tickets: the rule (#491) is on only where a test
+  // asks for it, as teams have it by default.
+  if (!opts.requireTickets) {
+    await store.setSettings(gl.state.myTeamId, { standup: { requireTickets: false } }, 0);
+  }
   return {
     gl,
     store,
@@ -619,7 +626,7 @@ describe("availability API", () => {
 
   it("says whether a team has been set up yet (#299)", async () => {
     // (Saving a setting setup covers also sets it up: see readTeamSettings' tests.)
-    const { as } = await setup();
+    const { as } = await setup({ requireTickets: true });
     const read = async (who: Who) =>
       (await (await as(who).get("/api/v1/team-settings?group=my-team")).json()) as {
         configured: boolean;
@@ -3381,7 +3388,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
   });
 
   it("says who's ready for the session, from stored data alone (#406)", async () => {
-    const { as } = await setup();
+    const { as } = await setup({ requireTickets: true });
     const M = "gid://gitlab/Milestone/1";
     await as("sam").send("PUT", "/api/v1/prep/ticks?group=my-team&today=2026-11-25", {
       milestone: M,
@@ -4733,6 +4740,58 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       standup: { requireDoneNext: false },
     });
     expect((await put({ rag: "green" })).status).toBe(200);
+  });
+
+  it("needs a ticket for what got done and what's next, unless a part isn't on one (#491)", async () => {
+    // On by default, as teams have it.
+    const { as } = await setup({ requireTickets: true });
+    const put = (body: Record<string, unknown>, date = "2026-11-23") =>
+      as("sam").send("PUT", `/api/v1/standups/mine?group=my-team&date=${date}`, {
+        done: "Parser",
+        next: "Tests",
+        rag: "green",
+        ...body,
+      });
+    const none = await put({});
+    expect(none.status).toBe(400);
+    expect((await none.json()).message).toBe(
+      'Pick the ticket for what got done and what\'s next, or mark each "Not on a ticket"',
+    );
+    // Tagged for done only: next still needs one.
+    const half = await put({
+      tickets: ["my-team/core#1"],
+      doneTickets: ["my-team/core#1"],
+      nextTickets: [],
+    });
+    expect((await half.json()).message).toBe(
+      'Pick the ticket for what\'s next, or mark it "Not on a ticket"',
+    );
+    // Not on a ticket: accepted, and kept for the team to see.
+    const ok = await put({
+      tickets: ["my-team/core#1"],
+      doneTickets: ["my-team/core#1"],
+      nextTickets: [],
+      noTicket: ["next"],
+    });
+    expect(ok.status).toBe(200);
+    const feed = await (
+      await as("jordan").get("/api/v1/standups?group=my-team&today=2026-11-23")
+    ).json();
+    expect(feed.entries.find((e: { date: string }) => e.date === "2026-11-23")?.noTicket).toEqual([
+      "next",
+    ]);
+    // Tags not said (an older client): any ticket picked counts for both.
+    expect((await put({ tickets: ["my-team/core#1"] })).status).toBe(200);
+    // Not working: exempt. Written ahead: the same rule.
+    expect((await put({ notWorking: true })).status).toBe(200);
+    const ahead = await put({}, "2026-11-24");
+    expect(ahead.status).toBe(400);
+    expect((await ahead.json()).message).toMatch(/^Pick the ticket/);
+    // A team that turns it off.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      standup: { requireTickets: false },
+    });
+    expect((await put({})).status).toBe(200);
   });
 
   it("lets a team require red standups to say what would help (#134)", async () => {
@@ -6743,7 +6802,7 @@ describe("retro API", () => {
   });
 
   it("makes an agreed card's action, and takes it back with the decision (#409)", async () => {
-    const { as } = await setup();
+    const { as } = await setup({ requireTickets: true });
     await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
       cadence: { retroVoting: "decide" },
     });
@@ -7581,7 +7640,7 @@ describe("retro API", () => {
   });
 
   it("shows authors in a new retro unless the team makes new retros anonymous (#279)", async () => {
-    const { as, milestones } = await setup();
+    const { as, milestones } = await setup({ requireTickets: true });
     // A closed Sprint 1 to open a second retro for.
     milestones.push({
       ...milestones[0],
