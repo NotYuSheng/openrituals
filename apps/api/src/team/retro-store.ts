@@ -62,6 +62,8 @@ export interface ActionRow {
   issue: { ref: string; url: string; projectId: number; iid: number } | null;
   /** At the next retro, what became of it (#368). */
   review?: "done" | "forward" | "dropped" | null;
+  /** At the next retro's Decide (#458): committed or dropped there; null until then. */
+  decided?: "agree" | "disagree" | null;
   /** The last retro's action this one was brought forward from (#368). */
   carriedFrom?: string | null;
 }
@@ -162,6 +164,8 @@ export interface RetroStore {
     retroId: string,
     actionId: string,
     review: NonNullable<ActionRow["review"]> | null,
+    /** At Decide (#458); reviewing at Last actions clears it. */
+    decided?: "agree" | "disagree" | null,
   ): Promise<boolean>;
   /** Changes a proposed action; false if it isn't proposed (any more). */
   updateAction(
@@ -416,10 +420,11 @@ export class PgRetroStore implements RetroStore {
         issue_project_id: string | null;
         issue_iid: number | null;
         review: "done" | "forward" | "dropped" | null;
+        decided: "agree" | "disagree" | null;
         carried_from: string | null;
       }[]
     >`
-      select id, text, owner, card_id, due_date::text as due_date, status, issue_ref, issue_url, issue_project_id, issue_iid, review, carried_from
+      select id, text, owner, card_id, due_date::text as due_date, status, issue_ref, issue_url, issue_project_id, issue_iid, review, decided, carried_from
       from retro_actions where retro_id = ${retroId}::uuid order by created_at`;
     return rows.map((r) => ({
       id: r.id,
@@ -438,6 +443,7 @@ export class PgRetroStore implements RetroStore {
             }
           : null,
       review: r.review,
+      decided: r.decided,
       carriedFrom: r.carried_from,
     }));
   }
@@ -507,10 +513,11 @@ export class PgRetroStore implements RetroStore {
     retroId: string,
     actionId: string,
     review: NonNullable<ActionRow["review"]> | null,
+    decided: "agree" | "disagree" | null = null,
   ) {
     if (!UUID.test(actionId)) return false;
     const res = await this.sql`
-      update retro_actions set review = ${review}
+      update retro_actions set review = ${review}, decided = ${decided}
       where id = ${actionId}::uuid and retro_id = ${retroId}::uuid and status = 'approved'`;
     return res.count > 0;
   }
@@ -776,10 +783,12 @@ export class MemoryRetroStore implements RetroStore {
     retroId: string,
     actionId: string,
     review: NonNullable<ActionRow["review"]> | null,
+    decided: "agree" | "disagree" | null = null,
   ) {
     const a = this.#actions.get(actionId);
     if (!a || a.retroId !== retroId || a.status !== "approved") return false;
     a.review = review;
+    a.decided = decided;
     return true;
   }
   async updateAction(

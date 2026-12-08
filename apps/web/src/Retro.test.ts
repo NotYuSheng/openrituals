@@ -206,3 +206,30 @@ describe("a card's title (#382)", () => {
     expect(cardTitle("What:\nSo what: nothing said").title).toBeNull();
   });
 });
+
+describe("what committing keeps at Decide (#458)", () => {
+  const action = (id: string, more: Record<string, unknown> = {}) =>
+    ({ id, text: id, status: "proposed", cardId: null, carriedFrom: null, ...more }) as never;
+  const card = (id: string, decision: "agree" | "disagree" | null) =>
+    ({ id, decision, groupedUnder: null }) as never;
+
+  it("counts the committed cards' actions and those brought forward", async () => {
+    const { commitSays } = await import("./Retro.js");
+    const cards = [card("c1", "agree"), card("c2", "agree"), card("c3", "disagree")];
+    expect(
+      commitSays({
+        cards,
+        actions: [
+          action("a1", { cardId: "c1" }),
+          action("a2", { cardId: "c2" }),
+          action("a3", { carriedFrom: "old" }),
+          action("a4", { status: "approved" }),
+        ],
+      }),
+    ).toBe("Committing keeps 3 actions: 2 from cards, 1 brought forward.");
+    expect(commitSays({ cards, actions: [action("a1", { cardId: "c1" })] })).toBe(
+      "Committing keeps 1 action: 1 from a card.",
+    );
+    expect(commitSays({ cards, actions: [] })).toMatch(/^Nothing committed yet/);
+  });
+});

@@ -559,7 +559,9 @@ actions together; cards stay hidden until the vote or decide step either way, un
 fixed when a retro opens (`retro.order`), and a new retro opens on its first step. Last retro's actions show
 as cards (#368): whose each is (avatar and name, or the team), the card and column it came from,
 its due date and issue. A lead marks each Done, Bring forward or Drop
-(`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the Last actions step only); bringing one forward
+(`PUT /api/v1/retros/{id}/last-actions/{actionId}`, at the Last actions step; at Decide a team
+deciding together commits to or drops the ones brought forward, on the board, with `decision`, kept
+as the action's `decided`, #458); bringing one forward
 adds it to this retro's actions once (a unique index, so two leads at once can't add it twice),
 with its owner if still in the team, and with its issue if it had one (approved already, so the
 work keeps one issue); otherwise it's proposed. Changing that takes the copy back while it's

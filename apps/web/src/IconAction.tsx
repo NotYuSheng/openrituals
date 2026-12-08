@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 export function IconAction({
   icon: Icon,
   label,
+  hint,
   onClick,
   disabled,
   editFor,
@@ -18,6 +19,8 @@ export function IconAction({
 }: {
   icon: LucideIcon;
   label: string;
+  /** The tooltip, when shorter than the label read by screen readers. */
+  hint?: string;
   onClick?: () => void;
   disabled?: boolean;
   /** "submit" for a form's own action (#277), e.g. adding a retro card. */
@@ -52,7 +55,7 @@ export function IconAction({
         aria-hidden="true"
         className="pointer-events-none absolute top-full left-1/2 z-10 mt-1 hidden -translate-x-1/2 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background group-hover:block group-has-[:focus-visible]:block"
       >
-        {label}
+        {hint ?? label}
       </span>
     </span>
   );

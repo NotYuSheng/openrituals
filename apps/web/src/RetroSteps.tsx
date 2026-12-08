@@ -197,7 +197,11 @@ export function StepGuide({
   const g = free
     ? { ...guide, lead: guide.lead.replace(/[;,] (?:then )?move to [^.;]*(?=[.;])/i, "") }
     : guide;
-  const phases = retroPhases(order, voting);
+  // Counted as the tabs show them (#458): a free retro's Done appears once it's committed, so
+  // until then it isn't a step to count ("3 of 4" with no fourth to open).
+  const phases = retroPhases(order, voting).filter(
+    (p) => !free || p !== "done" || phase === "done",
+  );
   const n = phases.indexOf(phase) + 1;
   const when = phaseWhen(phase, order);
   // Only a write-first retro marks its steps for the session (#374), so only it warns.
