@@ -562,7 +562,14 @@ export function GroupByControl({
  * Tickets missing planning details: those with no due date can't be placed on the timeline;
  * the rest are on it but lack a start date or an assignee.
  */
-export function Tray({ items }: { items: TrayItem[] }) {
+export function Tray({
+  items,
+  closed = [],
+}: {
+  items: TrayItem[];
+  /** Closed tickets with no dates (#436), when closed tickets are shown. */
+  closed?: TrayItem[];
+}) {
   return (
     <>
       <TrayGroup
@@ -576,6 +583,12 @@ export function Tray({ items }: { items: TrayItem[] }) {
         title="Missing a start date or assignee"
         hint="On the timeline, but GitLab doesn't say when they start or who has them."
         items={items.filter((t) => !t.missing.includes("due date"))}
+      />
+      <TrayGroup
+        id="tray-closed-h"
+        title="Closed, with no dates"
+        hint="Done, but never given a due date, so they can't be placed on the timeline."
+        items={closed}
       />
     </>
   );
@@ -623,7 +636,11 @@ function TrayGroup({
               </span>
               <span className="font-medium">{item.title}</span>
             </a>
-            <span className="text-xs text-warn-ink">Missing: {missing.join(", ")}</span>
+            {missing.length > 0 ? (
+              <span className="text-xs text-warn-ink">Missing: {missing.join(", ")}</span>
+            ) : (
+              <span className="text-xs text-muted-foreground">Closed</span>
+            )}
           </li>
         ))}
       </ul>

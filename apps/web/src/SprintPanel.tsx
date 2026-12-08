@@ -41,6 +41,7 @@ import {
 import {
   buildRoadmap,
   type ColumnChoice,
+  closedUndated,
   type Filter,
   type GroupBy,
   isRealDay,
@@ -808,7 +809,7 @@ function RoadmapSection({
           filtered={view.filter !== "all"}
         />
       </div>
-      <Tray items={full.tray} />
+      <Tray items={full.tray} closed={showClosed ? closedUndated(sprint.items) : []} />
     </>
   );
 }
