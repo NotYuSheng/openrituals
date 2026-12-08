@@ -2,6 +2,7 @@ import type { Sprint, SprintItem } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import {
   buildRoadmap,
+  closedUndated,
   isNotStarted,
   isRealDay,
   rangeWindow,
@@ -403,17 +404,14 @@ describe("day or week columns (#140)", () => {
   });
 });
 
-describe("closed tickets with no dates (#436)", () => {
-  it("are listed apart; open or dated ones aren't", async () => {
-    const { closedUndated } = await import("./roadmapLayout.js");
-    const item = (ref: string, state: "open" | "closed", dueDate: string | null) =>
-      ({ ref, state, dueDate }) as unknown as Parameters<typeof closedUndated>[0][number];
+describe("closed tickets with no due date (#436)", () => {
+  it("are listed apart; open or dated ones aren't", () => {
     expect(
       closedUndated([
-        item("my-team/core#1", "closed", null),
-        item("my-team/core#2", "closed", "2026-11-06"),
-        item("my-team/core#3", "open", null),
-      ]).map((t) => t.item.ref),
-    ).toEqual(["my-team/core#1"]);
+        item(1, { state: "closed", dueDate: null }),
+        item(2, { state: "closed", dueDate: "2026-11-06" }),
+        item(3, { state: "open", dueDate: null }),
+      ]).map((t) => t.item.iid),
+    ).toEqual([1]);
   });
 });

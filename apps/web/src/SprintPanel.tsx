@@ -710,9 +710,12 @@ function RoadmapSection({
           .map((l) => ({ ...l, bars: l.bars.filter((b) => b.item.state !== "closed") }))
           .filter((l) => l.bars.length > 0),
       };
+  // Closed ones off the chart, and (#437 review) closed ones with no due date: the toggle shows
+  // both, so the empty note points to it for either.
   const hiddenClosed = showClosed
     ? 0
-    : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0);
+    : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0) +
+      closedUndated(sprint.items).length;
   const from = full.days[0]?.date;
   // The last day shown; one availability request covers at most MAX_RANGE_DAYS, so whole
   // weeks past that are asked for only as far as it goes.
@@ -809,7 +812,11 @@ function RoadmapSection({
           filtered={view.filter !== "all"}
         />
       </div>
-      <Tray items={full.tray} closed={showClosed ? closedUndated(sprint.items) : []} />
+      {/* Closed ones only with the toggle on and no filter chip: they're no planning gap. */}
+      <Tray
+        items={full.tray}
+        closed={showClosed && view.filter === "all" ? closedUndated(sprint.items) : []}
+      />
     </>
   );
 }

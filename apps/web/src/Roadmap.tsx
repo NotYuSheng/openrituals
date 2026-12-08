@@ -560,14 +560,15 @@ export function GroupByControl({
 
 /**
  * Tickets missing planning details: those with no due date can't be placed on the timeline;
- * the rest are on it but lack a start date or an assignee.
+ * the rest are on it but lack a start date or an assignee. Apart from them, closed tickets with
+ * no due date (#436), which are no planning gap, when closed tickets are shown.
  */
 export function Tray({
   items,
   closed = [],
 }: {
   items: TrayItem[];
-  /** Closed tickets with no dates (#436), when closed tickets are shown. */
+  /** Closed tickets with no due date (#436), when closed tickets are shown. */
   closed?: TrayItem[];
 }) {
   return (
@@ -586,7 +587,7 @@ export function Tray({
       />
       <TrayGroup
         id="tray-closed-h"
-        title="Closed, with no dates"
+        title="Closed, with no due date"
         hint="Done, but never given a due date, so they can't be placed on the timeline."
         items={closed}
       />

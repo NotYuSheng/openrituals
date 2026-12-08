@@ -214,7 +214,7 @@ export function trayItems(
 }
 
 /**
- * Closed tickets with no due date (#436): never on the timeline, and not a planning gap, so
+ * Closed tickets with no due date (#436), a start date or not: never on the timeline, and not a planning gap, so
  * listed apart when closed tickets are shown.
  */
 export function closedUndated(items: readonly SprintItem[]): TrayItem[] {
