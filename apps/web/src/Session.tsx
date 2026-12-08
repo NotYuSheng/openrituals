@@ -5,7 +5,6 @@ import {
   AUDIENCE_NAMES,
   audienceOf,
   DECISION_NAMES,
-  DECISIONS,
   type Decision,
   GOAL_OUTCOME_NAMES,
   GOAL_OUTCOMES,
@@ -15,7 +14,6 @@ import {
   MilestonesResponseSchema,
   missingParts,
   NextRitualsSchema,
-  OUTCOME_NAMES,
   type SessionState,
   SessionStateSchema,
   type SessionTicket,
@@ -33,9 +31,9 @@ import { GuideLink } from "./GuideLink.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { clockText } from "./Retro.js";
+import { PeopleWork } from "./ReviewPeople.js";
 import {
   Proposals,
-  RecommendationLine,
   ReviewGuide,
   type ReviewStep,
   ReviewStepTabs,
@@ -409,13 +407,11 @@ export function SessionSection({
       {s &&
         part === "review" &&
         (() => {
-          const step = reviewStep ?? (s.current >= 0 ? "show" : "yours");
+          const step = reviewStep ?? (s.current >= 0 ? "people" : "yours");
           const steps = reviewSteps(s.agenda.some((a) => a.id === "refine"));
-          // One panel for every step (#417), so the demo's place and what's typed survive a
-          // look at another step; hidden on the steps without it.
-          const part = ({ show: "done", open: "open", new: "new", close: "close" } as const)[
-            step as "show" | "open" | "new" | "close"
-          ];
+          // One panel for New tickets and Close (#417), so what's typed survives a look at
+          // another step; hidden on the steps without it.
+          const part = ({ new: "new", close: "close" } as const)[step as "new" | "close"];
           const panel = (
             <div className={part ? "contents" : "hidden"}>
               <ReviewPanel
@@ -423,7 +419,6 @@ export function SessionSection({
                 q={q}
                 busy={busy}
                 present={present}
-                onChange={change}
                 onPost={post}
                 // Hidden: a part that reads nothing from GitLab.
                 only={part ?? "close"}
@@ -455,7 +450,8 @@ export function SessionSection({
               {step === "yours" && (
                 <YourTickets s={s} q={q} busy={busy} milestones={milestones} onPost={post} />
               )}
-              {step === "open" && (
+              {/* Each person's work (#456): the numbers, then one person at a time. */}
+              {step === "people" && (
                 <Delivery
                   s={s}
                   milestones={milestones}
@@ -466,6 +462,19 @@ export function SessionSection({
                   only="decide"
                 />
               )}
+              {/* Kept mounted (#464 review): who's picked, open demos and what's typed in them
+                  survive a look at another step. */}
+              <div className={step === "people" ? "contents" : "hidden"}>
+                <PeopleWork
+                  s={s}
+                  q={q}
+                  milestones={milestones}
+                  busy={busy}
+                  present={present}
+                  onChange={change}
+                  onPost={post}
+                />
+              </div>
               {step === "close" && (
                 <Delivery
                   s={s}
@@ -535,7 +544,7 @@ const agendaMinutes = (s: Pick<SessionState, "agenda">) =>
   s.agenda.reduce((t, a) => t + a.minutes, 0);
 
 /** A native select in the kit's look: 44 px tall, the input border. */
-const SELECT = "h-11 rounded-md border border-input bg-card px-2 text-sm";
+export const SELECT = "h-11 rounded-md border border-input bg-card px-2 text-sm";
 const CARD = "rounded-xl border border-border bg-card";
 
 /** Done items get a tick on green, the running one blue, the rest grey (as drafted). */
@@ -1162,13 +1171,13 @@ function Header({
   );
 }
 
-const OUTCOME_LOOK: Record<SessionTicket["outcome"], string> = {
+export const OUTCOME_LOOK: Record<SessionTicket["outcome"], string> = {
   done: "bg-ok-soft text-ok-ink",
   partly: "bg-amber-soft text-amber-ink",
   not_started: "bg-muted text-ink-2",
 };
 
-function Tag({ late, children }: { late?: boolean; children: string }) {
+export function Tag({ late, children }: { late?: boolean; children: string }) {
   return (
     <span
       className={cn(
@@ -1200,10 +1209,10 @@ function Delivery({
   /** Closes the sprint's milestone in GitLab (#448); only where decisions are carried out. */
   onClose?: () => void;
   /**
-   * One step's part (#417): deciding each ticket (the numbers, the table, the next sprint),
-   * or carrying the decisions out. Both when not given.
+   * One step's part (#417): deciding (the numbers and the next sprint; the tickets are by
+   * person, #456), or carrying the decisions out.
    */
-  only?: "decide" | "apply";
+  only: "decide" | "apply";
 }) {
   const id = useId();
   const d = s.delivery;
@@ -1245,7 +1254,7 @@ function Delivery({
             ? `${pending} decision${pending === 1 ? "" : "s"} to carry out in GitLab: moved tickets go to the next sprint, others back to the backlog or closed.`
             : "Nothing left to carry out in GitLab."}
           {s.tickets.some((t) => t.inMilestone && t.state === "open" && !s.decisions[t.ref]) &&
-            " Some unfinished tickets have no decision yet: see Open tickets."}
+            " Some unfinished tickets have no decision yet: see Each person's work."}
         </p>
       )}
       {only !== "apply" && (
@@ -1261,7 +1270,6 @@ function Delivery({
               </li>
             ))}
           </ul>
-          {!only && <Goal s={s} busy={busy} editable={editable} onChange={onChange} />}
           {/* Every recommendation at once (#417), for tickets not decided otherwise yet. */}
           {editable &&
             only === "decide" &&
@@ -1289,125 +1297,6 @@ function Delivery({
                 </div>
               ) : null;
             })()}
-          {/* Positioned, so hidden labels inside the scrolled table can't widen the page. */}
-          <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse">
-              <caption className="sr-only">Committed tickets, their outcome and decision</caption>
-              <thead>
-                <tr className="text-left text-xs tracking-wider text-muted-foreground uppercase">
-                  <th scope="col" className="p-2 font-semibold">
-                    Ticket
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Owner
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Est / logged
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Outcome
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Decision
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((t) => {
-                  const decision = shownDecision(s, t);
-                  return (
-                    <tr key={t.ref} className="border-t border-muted">
-                      <td className="p-2">
-                        {/* Ref and title are one link, so the target is 44 px tall. */}
-                        <a
-                          href={t.webUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="inline-flex min-h-11 items-center gap-1.5 no-underline!"
-                        >
-                          <span className="shrink-0 font-mono text-xs whitespace-nowrap underline">
-                            {t.ref}
-                          </span>
-                          <span className="text-foreground">{t.title}</span>
-                        </a>
-                        {!t.planned && <Tag>added</Tag>}
-                        {!t.inMilestone && <Tag>taken out</Tag>}
-                        {t.pastDue && <Tag late>past due</Tag>}
-                        {t.state === "open" && t.blocked && <Tag late>blocked</Tag>}
-                        {/* What's in the way, beside the decision (#236): from standups. */}
-                        {t.state === "open" && t.blocker && (
-                          <p className="mt-0.5 text-xs text-ink-2">
-                            <span className="font-semibold">Blocker:</span> {t.blocker}
-                          </p>
-                        )}
-                      </td>
-                      <td className="p-2 text-ink-2">
-                        {t.assignees.map((a) => a.name).join(", ") || "—"}
-                      </td>
-                      <td className="p-2 text-ink-2 tabular-nums">
-                        {days(t.estimate)} / {days(t.spent)} d
-                      </td>
-                      <td className="p-2">
-                        <span
-                          className={cn(
-                            "rounded px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                            OUTCOME_LOOK[t.outcome],
-                          )}
-                        >
-                          {OUTCOME_NAMES[t.outcome]}
-                        </span>
-                      </td>
-                      <td className="p-2">
-                        {!t.inMilestone ? (
-                          <span className="text-muted-foreground">—</span>
-                        ) : editable ? (
-                          <>
-                            <label htmlFor={`${id}-${t.ref}`} className="sr-only">
-                              Decision for {t.ref}
-                            </label>
-                            <select
-                              id={`${id}-${t.ref}`}
-                              className={cn(SELECT, "w-full min-w-[200px]")}
-                              disabled={busy}
-                              value={decision ?? ""}
-                              onChange={(e) => {
-                                const v = (e.target.value || null) as Decision | null;
-                                // Closing a done ticket is no change: clear the decision instead.
-                                const stored = t.state === "closed" && v === "close" ? null : v;
-                                void onChange({ decisions: { [t.ref]: stored } });
-                              }}
-                            >
-                              {t.state === "open" && <option value="">Not decided</option>}
-                              {DECISIONS.map((dd) => (
-                                <option key={dd} value={dd}>
-                                  {decisionLabel(dd, t, s, milestones)}
-                                </option>
-                              ))}
-                            </select>
-                          </>
-                        ) : (
-                          <span>
-                            {decision ? decisionLabel(decision, t, s, milestones) : "Not decided"}
-                          </span>
-                        )}
-                        {t.inMilestone && (
-                          <RecommendationLine
-                            s={s}
-                            t={t}
-                            decision={decision}
-                            editable={editable}
-                            busy={busy}
-                            milestones={milestones}
-                            onUse={(dd) => void onChange({ decisions: { [t.ref]: dd } })}
-                          />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
       {editable && (
@@ -1459,7 +1348,7 @@ function Delivery({
 }
 
 /** "Move to Sprint 3" once the next sprint is chosen; reopening noted for done tickets. */
-function decisionLabel(
+export function decisionLabel(
   d: Decision,
   t: SessionTicket,
   s: Pick<SessionState, "nextMilestone">,

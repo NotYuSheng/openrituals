@@ -87,7 +87,7 @@ them to leave. A lead changes it when editing the agenda.
 
 The Review page runs in steps (#417), shaped like the retro's: each is a tab anyone opens.
 In the sidebar, **Before the session → Review** opens step 1 and **In the session → Review**
-opens Show what's done (step 3). A team whose agenda refines together in the session has the
+opens Each person's work (step 3). A team whose agenda refines together in the session has the
 Refine step there, after Close the sprint.
 
 1. **Your tickets** (before the session, on your own). Your done tickets in the sprint, the
@@ -105,21 +105,22 @@ Refine step there, after Close the sprint.
    as described under part 3 below: fix what each is missing, estimate your own, confirm
    estimates others set on yours, and create the ones that don't exist yet. This used to be its
    own Refinement page; old links to it open this step.
-3. **Show what's done.** Each done ticket, one at a time, shown by its developer against the
-   criteria from its task list; note any deviation from the requirements, flag what needs
-   refining, and take feedback on it as a comment on the ticket.
-4. **Open tickets.** The delivery numbers, and each unfinished ticket with its blocker from
-   standups and its developer's recommendation. A lead takes a recommendation with **Use it**,
-   or all of them at once, or picks something else; closed means dropped, never "done". Choose
-   the next sprint for moved tickets.
-5. **New tickets.** First the ones proposed before the session, each with who proposed it: a
+3. **Each person's work** (#456). The delivery numbers, then one person at a time, picked by
+   their picture and name: everything of theirs together, so each person talks once. Their
+   done tickets first: **Show it** opens the criteria from its task list, to show against; note
+   any deviation from the requirements, flag what needs refining, and take feedback on it as a
+   comment on the ticket. Then the partly done and not started ones, each with its blocker from
+   standups and the developer's recommendation: a lead takes it with **Use it**, or all of them
+   at once, or picks something else; closed means dropped, never "done". Choose the next sprint
+   for moved tickets. Tickets with no one assigned come last.
+4. **New tickets.** First the ones proposed before the session, each with who proposed it: a
    lead presses **Create** (the issue is made in GitLab, as the lead) or **Skip** (#424). Then
    any the demo brought up, created now in one of the sprint's projects, so Planning has them.
-6. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
+5. **Was the goal met?** Met, partly met or not met, and what happened in a line. With the
    team's planning assistance on, a lead can ask the assistant (#419): it reads the goal and
    the tickets done and not done, and suggests an outcome with a reason; **Use it** fills both
    in, still editable. What was sent to the model is shown.
-7. **Close the sprint.** Carry out the decisions in GitLab, then **Close <sprint> in GitLab**
+6. **Close the sprint.** Carry out the decisions in GitLab, then **Close <sprint> in GitLab**
    (#448), once nothing's left open in it: the milestone is closed, and every page (Get ready,
    Retro, Review, the Roadmap, Health) moves on to the next sprint, yours at once and
    teammates' when their sprint list next refreshes (a few minutes). A milestone closed in

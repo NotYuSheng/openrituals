@@ -19,8 +19,8 @@ export const REVIEW_STEPS = [
   { id: "yours", when: "before", name: "Your tickets" },
   // Refinement, the next sprint's tickets, is the Review's too (#428).
   { id: "refine", when: "before", name: "Refine next sprint" },
-  { id: "show", when: "session", name: "Show what's done" },
-  { id: "open", when: "session", name: "Open tickets" },
+  // One step per person (#456): their done and unfinished tickets together.
+  { id: "people", when: "session", name: "Each person's work" },
   { id: "new", when: "session", name: "New tickets" },
   { id: "goal", when: "session", name: "Was the goal met?" },
   { id: "close", when: "session", name: "Close the sprint" },
@@ -45,12 +45,15 @@ const WHEN = {
   session: { label: "In the session", how: "together", Icon: Users },
 } as const;
 
-/** The step a sidebar link asks for: "before" opens Your tickets, "session" Show what's done. */
+/**
+ * The step a sidebar link asks for: "before" opens Your tickets, "session" Each person's work;
+ * the old "show" and "open" steps are that one now (#456).
+ */
 export const stepFor = (asked: string | null): ReviewStep | null =>
   asked === "before"
     ? "yours"
-    : asked === "session"
-      ? "show"
+    : asked === "session" || asked === "show" || asked === "open" || asked === "people"
+      ? "people"
       : asked === "refine"
         ? "refine"
         : null;
@@ -138,13 +141,9 @@ const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
   refine: {
     what: "The next sprint's tickets: fix what each is missing (why, acceptance criteria, an estimate, a priority), estimate your own, confirm estimates others set on yours, and create the ones that don't exist yet. Everything is saved to GitLab as you.",
   },
-  show: {
-    what: "Each done ticket, one at a time: its developer shows it, against its acceptance criteria.",
-    lead: "Note any deviation from the requirements, and flag what needs refining.",
-  },
-  open: {
-    what: "Each unfinished ticket, with what its developer recommends. Agree, or pick something else.",
-    lead: "Use a recommendation with one press, or all of them at once; choose the next sprint for moved tickets.",
+  people: {
+    what: "One person at a time, everything of theirs together: they show each done ticket against its acceptance criteria, then say where each unfinished one stands and what they recommend.",
+    lead: "Note any deviation and flag what needs refining; decide each unfinished ticket, using the recommendation with one press or all of them at once; choose the next sprint for moved tickets.",
   },
   new: {
     what: "New tickets the demo brought up, created now so Planning has them.",
@@ -698,7 +697,7 @@ function Recommend({
   );
 }
 
-/** Under a ticket's decision at Open tickets (#417): what its developer recommends, to take. */
+/** Under a ticket's decision at Each person's work (#417, #456): what its developer recommends, to take. */
 export function RecommendationLine({
   s,
   t,
