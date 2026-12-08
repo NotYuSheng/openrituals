@@ -92,6 +92,10 @@ export function GetReadyPage({ group }: { group: string }) {
           }
         />
       )}
+      {prep?.ritual && (
+        // Who else is (#434), right under saying you are (#468), before the checklist.
+        <TeamReadinessCard group={group} milestone={prep.ritual.milestone.id} refresh={said} />
+      )}
       {prep?.ritual && prep.items.length > 0 && (
         <>
           {!prep.shown && prep.from && (
@@ -102,10 +106,6 @@ export function GetReadyPage({ group }: { group: string }) {
           )}
           <PrepCard prep={prep} group={group} today={today} tickPrep={tickPrep} />
         </>
-      )}
-      {prep?.ritual && (
-        // Who else is (#434), as the Sprint session page shows it.
-        <TeamReadinessCard group={group} milestone={prep.ritual.milestone.id} refresh={said} />
       )}
     </section>
   );
