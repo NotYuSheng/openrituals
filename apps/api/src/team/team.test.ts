@@ -4755,7 +4755,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const none = await put({});
     expect(none.status).toBe(400);
     expect((await none.json()).message).toBe(
-      'Pick the ticket for what got done and what\'s next, or mark each "Not on a ticket"',
+      "Pick the ticket for what got done and what's next, or post them as not on a ticket",
     );
     // Tagged for done only: next still needs one.
     const half = await put({
@@ -4764,7 +4764,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       nextTickets: [],
     });
     expect((await half.json()).message).toBe(
-      'Pick the ticket for what\'s next, or mark it "Not on a ticket"',
+      "Pick the ticket for what's next, or post it as not on a ticket",
     );
     // Not on a ticket: accepted, and kept for the team to see.
     const ok = await put({

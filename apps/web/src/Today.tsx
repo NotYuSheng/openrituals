@@ -2001,11 +2001,14 @@ function StandupForm({
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  // Parts said to be not on a ticket (#491), for a team that asks each update to name them.
   // The team asks each update to name its tickets (#491): a part with none is asked about on
   // Post (#493), and posted as not on a ticket if the person says so.
   const needTickets = context.settingsLoaded && context.standup.requireTickets;
   const [askNoTicket, setAskNoTicket] = useState<StandupPart[] | null>(null);
+  // Parts already said to be not on a ticket, in a posted update or a draft (#493 review):
+  // an edit doesn't ask about them again.
+  const [saidNoTicket, setSaidNoTicket] = useState<StandupPart[]>(existing?.noTicket ?? []);
+  const pickTicket = useRef(false);
   const ticketsBox = useRef<HTMLFieldSetElement>(null);
   // Today's suggestion is about today: never picked for an earlier day (#452).
   const [rag, setRag] = useState<RagLevel | null>(existing?.rag ?? (past ? null : suggested));
@@ -2125,6 +2128,7 @@ function StandupForm({
         );
         setDone(d.done);
         setNext(d.next);
+        setSaidNoTicket(d.noTicket ?? []);
         setBlockers(d.blockers);
         setNotes(d.notes);
         if (d.rag) setRag(d.rag);
@@ -2148,6 +2152,7 @@ function StandupForm({
           tickets,
           doneTickets: tickets.filter((r) => tagOf(r).done),
           nextTickets: tickets.filter((r) => tagOf(r).next),
+          noTicket: saidNoTicket,
           done,
           next,
           blockers,
@@ -2179,7 +2184,7 @@ function StandupForm({
   };
 
   /** Post; `noTicket`: the parts the person said aren't on a ticket, in the dialog (#493). */
-  const post = async (noTicket: StandupPart[] = []) => {
+  const post = async (noTicket: StandupPart[] = saidNoTicket, asked = false) => {
     // Done and Doing next are the update (#157); blockers only when there are some.
     if (needDoneNext && (!done.trim() || !next.trim())) {
       setStatus("Say what got done and what's next before posting (blockers are optional).");
@@ -2223,7 +2228,8 @@ function StandupForm({
             doneTickets: tickets.filter((r) => tagOf(r).done),
             nextTickets: tickets.filter((r) => tagOf(r).next),
             // Only while the team asks (#491 review): its boxes show only then.
-            noTicket: needTickets ? noTicket : [],
+            // Kept while the team asks, or when just asked in the dialog.
+            noTicket: needTickets || asked ? noTicket : [],
             done,
             next,
             blockers,
@@ -2254,7 +2260,16 @@ function StandupForm({
       }
       onPosted();
     } catch (err) {
-      setStatus((err as Error).message);
+      // The rule turned on since the page loaded, or settings didn't load (#493 review): ask.
+      const missing = partsWithoutTicket({
+        tickets,
+        doneTickets: tickets.filter((r) => tagOf(r).done),
+        nextTickets: tickets.filter((r) => tagOf(r).next),
+        noTicket,
+      });
+      if (/^Pick the ticket for /.test((err as Error).message) && missing.length) {
+        setAskNoTicket(missing);
+      } else setStatus((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -2273,7 +2288,16 @@ function StandupForm({
       {askNoTicket && (
         // A part with no ticket (#493): post it as not on one, or go back and pick one.
         <Dialog open onOpenChange={(o) => !o && setAskNoTicket(null)}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent
+            className="sm:max-w-md"
+            onCloseAutoFocus={(e) => {
+              // Pick a ticket: on to Your tickets, not back to Post (#493 review).
+              if (!pickTicket.current) return;
+              pickTicket.current = false;
+              e.preventDefault();
+              ticketsBox.current?.focus();
+            }}
+          >
             <DialogHeader>
               <DialogTitle>No ticket for {partNames(askNoTicket)}</DialogTitle>
               <DialogDescription>
@@ -2287,8 +2311,8 @@ function StandupForm({
                 variant="outline"
                 className="min-h-11"
                 onClick={() => {
+                  pickTicket.current = true;
                   setAskNoTicket(null);
-                  requestAnimationFrame(() => ticketsBox.current?.focus());
                 }}
               >
                 Pick a ticket
@@ -2297,9 +2321,10 @@ function StandupForm({
                 type="button"
                 className="min-h-11"
                 onClick={() => {
-                  const parts = askNoTicket;
+                  const parts = [...new Set([...saidNoTicket, ...askNoTicket])];
+                  setSaidNoTicket(parts);
                   setAskNoTicket(null);
-                  void post(parts);
+                  void post(parts, true);
                 }}
               >
                 Post anyway
