@@ -52,6 +52,7 @@ import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { StandupHistoryCard } from "./StandupHistory.js";
 import { oldestOpenSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { longDay } from "./Today.js";
 
 /**
@@ -199,8 +200,13 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
     };
   }, [group]);
   const seq = useRef(0);
+  // A first read that failed is tried again at a catch-up (#486 review).
+  const [retry, setRetry] = useState(0);
+  const groupNow = useRef(group);
+  groupNow.current = group;
 
   useEffect(() => {
+    void retry;
     if (!group) return;
     let live = true;
     // Anything still loading belongs to the previous group.
@@ -223,42 +229,64 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, retry]);
 
-  const load = useCallback(() => {
-    if (!group || !milestone) return;
-    const n = ++seq.current;
-    const today = localToday();
-    const key = `${group}\n${milestone}`;
-    setHealth((h) =>
-      h.kind === "ok" && h.value.milestone.id === milestone ? h : { kind: "loading" },
-    );
-    const q = new URLSearchParams({ group, milestone, today });
-    fetchParsed(`/api/v1/health?${q}`, (v) => HealthResponseSchema.parse(v))
-      .then(async (value) => {
-        if (n !== seq.current) return;
-        setHealth({ kind: "ok", value });
-        // The remaining days need each day's availability, from today to the due date.
-        const from = value.range && (today > value.range.from ? today : value.range.from);
-        if (value.range && from && from <= value.range.to) {
-          const a = await fetchParsed(
-            `/api/v1/availability?${new URLSearchParams({ group, from, to: value.range.to })}`,
-            (v) => AvailabilityResponseSchema.parse(v),
-          ).catch(() => null);
-          if (n === seq.current) setAvailability({ key, data: a });
-        } else if (n === seq.current) {
-          setAvailability({ key, data: null });
-        }
-      })
-      .catch(
-        (err: Error) => n === seq.current && setHealth({ kind: "error", message: err.message }),
+  // Quiet (#486): a catch-up, which keeps the last copy if it can't read.
+  const load = useCallback(
+    (quiet = false) => {
+      if (!group || !milestone) return;
+      const n = ++seq.current;
+      const today = localToday();
+      const key = `${group}\n${milestone}`;
+      setHealth((h) =>
+        h.kind === "ok" && h.value.milestone.id === milestone ? h : { kind: "loading" },
       );
-  }, [group, milestone]);
-  useEffect(load, [load]);
+      const q = new URLSearchParams({ group, milestone, today });
+      fetchParsed(`/api/v1/health?${q}`, (v) => HealthResponseSchema.parse(v))
+        .then(async (value) => {
+          if (n !== seq.current) return;
+          setHealth({ kind: "ok", value });
+          // The remaining days need each day's availability, from today to the due date.
+          const from = value.range && (today > value.range.from ? today : value.range.from);
+          if (value.range && from && from <= value.range.to) {
+            const a = await fetchParsed(
+              `/api/v1/availability?${new URLSearchParams({ group, from, to: value.range.to })}`,
+              (v) => AvailabilityResponseSchema.parse(v),
+            ).catch(() => null);
+            if (n === seq.current && (a || !quiet)) setAvailability({ key, data: a });
+          } else if (n === seq.current) {
+            setAvailability({ key, data: null });
+          }
+        })
+        .catch(
+          (err: Error) =>
+            n === seq.current && !quiet && setHealth({ kind: "error", message: err.message }),
+        );
+    },
+    [group, milestone],
+  );
+  useEffect(() => load(), [load]);
+  // Catching up with GitLab (#486): the sprints (a closed one shows as closed) and the
+  // sprint's health, the sprint chosen kept.
+  useCatchUp(() => {
+    if (!group) return;
+    if (milestones.kind === "error") return setRetry((n) => n + 1);
+    // Still reading: nothing to catch up on yet (#486 review).
+    if (milestones.kind !== "ok" || health.kind === "loading") return;
+    const asked = group;
+    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
+      MilestonesResponseSchema.parse(v),
+    )
+      // Only for the team still shown (#486 review).
+      .then((v) => groupNow.current === asked && setMilestones({ kind: "ok", value: v.milestones }))
+      .catch(() => undefined); // the last list stays
+    load(true);
+  });
   // Rules changed in Settings (#258): shown with the new ones when you come back.
   useEffect(() => {
-    window.addEventListener(SETTINGS_CHANGED, load);
-    return () => window.removeEventListener(SETTINGS_CHANGED, load);
+    const again = () => load();
+    window.addEventListener(SETTINGS_CHANGED, again);
+    return () => window.removeEventListener(SETTINGS_CHANGED, again);
   }, [load]);
 
   const h = health.kind === "ok" ? health.value : null;

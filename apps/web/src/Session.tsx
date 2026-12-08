@@ -50,6 +50,7 @@ import { PartPages, TeamReadinessCard } from "./SessionReadiness.js";
 import { RefinePanel } from "./SessionRefine.js";
 import { ReviewPanel } from "./SessionReview.js";
 import { currentSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { WhatsNext } from "./WhatsNext.js";
 
 /** Seconds left in the running agenda item; negative once it overruns. */
@@ -204,6 +205,13 @@ export function SessionSection({
       })
       .catch((err: Error) => setError(err.message));
   }, [g]);
+
+  // Catching up with GitLab (#486): the sprints; the one shown stays (the session follows by itself).
+  useCatchUp(() => {
+    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
+      .then((v) => setMilestones(v.milestones))
+      .catch(() => undefined);
+  });
 
   // The browser's time zone, so "went past due" uses the team's own dates.
   const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);

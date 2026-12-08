@@ -52,6 +52,7 @@ import {
   windowAtToday,
 } from "./roadmapLayout.js";
 import { openingSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -168,10 +169,10 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     wantedDone();
   }, [wanted, wantedDone, milestones]);
 
-  const loadMilestones = useCallback((g: string) => {
+  const loadMilestones = useCallback((g: string, quiet = false) => {
     if (!g) return;
     const seq = ++milestonesSeq.current;
-    setMilestones({ kind: "loading" });
+    if (!quiet) setMilestones({ kind: "loading" });
     fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(g)}`, (v) =>
       MilestonesResponseSchema.parse(v),
     )
@@ -184,16 +185,18 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
         );
       })
       .catch((err: Error) => {
-        if (seq === milestonesSeq.current) setMilestones({ kind: "error", message: err.message });
+        // A catch-up that fails keeps the last list (#486).
+        if (seq === milestonesSeq.current && !quiet)
+          setMilestones({ kind: "error", message: err.message });
       });
   }, []);
 
   const loadSprint = useCallback(
-    (refresh = false) => {
+    (refresh = false, quiet = false) => {
       if (!group || !milestone) return;
       const seq = ++sprintSeq.current;
       if (refresh) setRefreshing(true);
-      else setSprint({ kind: "loading" });
+      else if (!quiet) setSprint({ kind: "loading" });
       const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
       // `milestone` holds the milestone's global ID, which is unique even across parent groups.
       fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v))
@@ -201,7 +204,8 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
           if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
         })
         .catch((err: Error) => {
-          if (seq === sprintSeq.current) setSprint({ kind: "error", message: err.message });
+          if (seq === sprintSeq.current && !quiet)
+            setSprint({ kind: "error", message: err.message });
         })
         .finally(() => {
           if (seq === sprintSeq.current) setRefreshing(false);
@@ -220,6 +224,13 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     loadMilestones(group);
   }, [group, loadMilestones]);
   useEffect(() => loadSprint(), [loadSprint]);
+  // Catching up with GitLab (#486): quietly, the sprint chosen kept.
+  useCatchUp(() => {
+    // Not over a read or a Refresh still going (#486 review): it would drop its answer.
+    if (milestones.kind !== "ok" || sprint.kind !== "ok" || refreshing) return;
+    loadMilestones(group, true);
+    loadSprint(false, true);
+  });
 
   return (
     <section aria-labelledby="sprint-h" className="flex flex-col gap-4 py-6">

@@ -112,6 +112,7 @@ import {
   ticketChoices,
   unreadToShow,
 } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { TeamConversationPanel } from "./TeamConversation.js";
 import { TeamRoster } from "./TeamRoster.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
@@ -417,6 +418,13 @@ export function TodayPage({
   // Bumped when settings are saved (#258): the context (the team's standup days, deadline…)
   // and the feed (your days) are loaded again, keeping what's shown meanwhile.
   const [settingsStamp, setSettingsStamp] = useState(0);
+  // Catching up with GitLab (#486): the sprint, tickets and health read again, quietly.
+  const [caughtUp, setCaughtUp] = useState(0);
+  const caughtUpSeen = useRef(0);
+  // Not while the first read is still going (#486 review): nothing to keep yet.
+  const hasContext = useRef(false);
+  hasContext.current = context !== null;
+  useCatchUp(() => hasContext.current && setCaughtUp((n) => n + 1));
   useEffect(() => {
     const changed = () => setSettingsStamp((n) => n + 1);
     window.addEventListener(SETTINGS_CHANGED, changed);
@@ -429,8 +437,11 @@ export function TodayPage({
   useEffect(() => {
     if (!group) return;
     const n = ++seq.current;
+    // A catch-up keeps everything shown (and every form) while it reads.
+    const quiet = caughtUpSeen.current !== caughtUp && contextGroup.current === group;
+    caughtUpSeen.current = caughtUp;
     // Another team: nothing of the last one's may show. The same team again: keep it meanwhile.
-    if (contextGroup.current !== group || !settingsStamp) setContext(null);
+    if (contextGroup.current !== group || (!settingsStamp && !quiet)) setContext(null);
     if (contextGroup.current !== group) setSetupState("done");
     contextGroup.current = group;
     setError(null);
@@ -477,25 +488,36 @@ export function TodayPage({
             };
           }).catch(() => null),
         ]);
+        // A catch-up that couldn't read the sprint keeps what's shown (#486).
+        if (quiet && (!milestones || (q && !sprint))) return;
         if (n !== seq.current) return;
         // Only this team's answer counts; none (it failed) offers nothing.
-        setSetupState(teamSettings?.setup ?? "done");
+        if (!quiet || teamSettings) setSetupState(teamSettings?.setup ?? "done");
         const settings = teamSettings?.settings ?? null;
-        setContext({
-          milestone,
-          milestones: milestones?.milestones ?? [],
-          items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
-          mergeRequests: mrs?.mergeRequests ?? [],
-          projects: mrs?.projects ?? [],
-          suggestion: health?.people.find((p) => p.gitlabUserId === myId) ?? null,
-          availability,
-          integrations,
-          standup: settings?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
-          settingsLoaded: settings !== null,
-          statusLabels: settings?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
+        setContext((prev) => {
+          // A catch-up keeps the last copy of any part it couldn't read (#486 review); the
+          // sprint's own parts only while it's the same sprint.
+          const was = quiet ? prev : null;
+          const same = was && was.milestone?.id === milestone?.id ? was : null;
+          return {
+            milestone,
+            milestones: milestones?.milestones ?? [],
+            items: sprint?.sprint.items.filter((i) => i.state === "open") ?? [],
+            mergeRequests: mrs?.mergeRequests ?? was?.mergeRequests ?? [],
+            projects: mrs?.projects ?? was?.projects ?? [],
+            suggestion: health
+              ? (health.people.find((p) => p.gitlabUserId === myId) ?? null)
+              : (same?.suggestion ?? null),
+            availability: availability ?? was?.availability ?? null,
+            integrations: integrations ?? was?.integrations ?? null,
+            standup: settings?.standup ?? was?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
+            settingsLoaded: settings !== null || Boolean(was?.settingsLoaded),
+            statusLabels:
+              settings?.statusLabels ?? was?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
+          };
         });
       } catch (err) {
-        if (n === seq.current) {
+        if (n === seq.current && !quiet) {
           setError((err as Error).message);
           setContext({
             milestone: null,
@@ -513,7 +535,7 @@ export function TodayPage({
         }
       }
     })();
-  }, [group, today, myId, settingsStamp]);
+  }, [group, today, myId, settingsStamp, caughtUp]);
 
   const day = viewing && viewing < today ? viewing : today;
   // A later day (#482), gone to with the arrows or the date: its update, written ahead.
