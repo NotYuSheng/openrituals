@@ -19,7 +19,6 @@ import {
   ProposeInputSchema,
   parseFullRef,
   placeOf,
-  RETIRED_STEPS,
   ReadyInputSchema,
   type ReadySettings,
   RecommendInputSchema,
@@ -49,6 +48,7 @@ import {
   taskList,
   ticketOutcome,
   wentPastDue,
+  withoutRetiredSteps,
   withSummary,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -559,11 +559,8 @@ export function registerSessionRoutes(
       group: team.group.path,
       milestone: { id: m.id, title: m.title, webUrl: m.webUrl },
       // A first look shows the team's agenda (#235) without saving anything.
-      // Steps no longer offered (#417, #450), whichever agenda they're in; a team's own stay.
-      agenda: (saved?.agenda ?? settings.session.agenda).map((a) => ({
-        ...a,
-        steps: a.steps.filter((x) => !RETIRED_STEPS.has(x.id)),
-      })),
+      // Steps no longer offered (#417, #450), whichever agenda they're in.
+      agenda: withoutRetiredSteps(saved?.agenda ?? settings.session.agenda),
       current: saved?.current ?? -1,
       itemStartedAt: saved?.itemStartedAt ?? null,
       notes: saved?.notes ?? "",
@@ -2128,7 +2125,7 @@ export function registerSessionRoutes(
         if (!body.agenda) {
           throw new Refusal(400, "invalid_request", "Send the agenda to make it the team's");
         }
-        const valid = SessionSettingsSchema.safeParse({ agenda: body.agenda });
+        const valid = SessionSettingsSchema.safeParse({ agenda: withoutRetiredSteps(body.agenda) });
         if (!valid.success) {
           throw new Refusal(
             400,
@@ -2204,7 +2201,9 @@ export function registerSessionRoutes(
           {
             ...(body.ifNotStarted && { ifNotStarted: true }),
             // Only what changed: decisions as changes, merged with the saved ones under a lock.
-            ...(body.agenda ? { agenda: body.agenda } : !saved && { agenda: now.agenda }),
+            ...(body.agenda
+              ? { agenda: withoutRetiredSteps(body.agenda) }
+              : !saved && { agenda: now.agenda }),
             ...(body.step && { stepChanges: { [body.step.id]: body.step.done } }),
             ...(Object.keys(reviewChange).length && { reviewChange }),
             ...(body.decisions && { decisionChanges: body.decisions, sendBackChanges }),

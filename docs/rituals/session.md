@@ -131,7 +131,8 @@ Refine step there, after Close the sprint.
 Follow-ups with owners and dates are the retro's (#417): who does what next is agreed there.
 The agenda's follow-ups step and the summary's follow-ups section are gone with them.
 
-**2. Retro (~30 min).** The team only. See [How to run a retro](retro.md): check last retro's
+**2. Retro (~30 min).** The team only. The session page has no steps to tick for it (#450): the
+retro page runs its own. See [How to run a retro](retro.md): check last retro's
 actions, read the notes written beforehand, group and vote, discuss the top few, agree actions
 with owners.
 
