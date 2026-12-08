@@ -2468,14 +2468,23 @@ function BroughtForward({
 
 /** On an agreed card (#398, #409): its action, made when the team agreed, and whose it is. */
 function CardAction({ s, card, act }: { s: RetroState; card: RetroCard; act: Act }) {
-  const action = s.actions.find((a) => a.cardId === card.id);
+  // The one its Now what made, if it has several (#476 review); else the first.
+  const from = actionFrom(card.text);
+  const all = s.actions.filter((a) => a.cardId === card.id);
+  const action = all.find((a) => a.text === from) ?? all[0];
   if (!action) return null;
+  // The card's Now what is the action (#476): said again only when the action's words differ.
+  const differs = action.text !== from;
   return (
-    // The action is the card's own Now what (#476): not said again, only who owns it and when.
-    <div className="mt-1.5 text-sm">
+    <div className="mt-1.5 flex flex-col gap-1 text-sm">
+      {differs && (
+        <p>
+          <span className="font-semibold">Action:</span> {action.text}
+        </p>
+      )}
       {/* Whoever wrote the card owns it (#411); an anonymous card's is the team's. */}
       <span className="flex flex-wrap items-center gap-x-2">
-        <span className="text-ink-2">Owner</span>
+        <span className="text-ink-2">Owner:</span>
         <Person
           name={action.owner ? (nameOf(s.people, action.owner) ?? action.owner) : null}
           avatarUrl={s.people.find((p) => p.username === action.owner)?.avatarUrl ?? null}
