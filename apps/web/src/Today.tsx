@@ -112,6 +112,7 @@ import {
   ticketChoices,
   unreadToShow,
 } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { TeamConversationPanel } from "./TeamConversation.js";
 import { TeamRoster } from "./TeamRoster.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
@@ -417,6 +418,10 @@ export function TodayPage({
   // Bumped when settings are saved (#258): the context (the team's standup days, deadline…)
   // and the feed (your days) are loaded again, keeping what's shown meanwhile.
   const [settingsStamp, setSettingsStamp] = useState(0);
+  // Catching up with GitLab (#486): the sprint, tickets and health read again, quietly.
+  const [caughtUp, setCaughtUp] = useState(0);
+  const caughtUpSeen = useRef(0);
+  useCatchUp(() => setCaughtUp((n) => n + 1));
   useEffect(() => {
     const changed = () => setSettingsStamp((n) => n + 1);
     window.addEventListener(SETTINGS_CHANGED, changed);
@@ -429,8 +434,11 @@ export function TodayPage({
   useEffect(() => {
     if (!group) return;
     const n = ++seq.current;
+    // A catch-up keeps everything shown (and every form) while it reads.
+    const quiet = caughtUpSeen.current !== caughtUp && contextGroup.current === group;
+    caughtUpSeen.current = caughtUp;
     // Another team: nothing of the last one's may show. The same team again: keep it meanwhile.
-    if (contextGroup.current !== group || !settingsStamp) setContext(null);
+    if (contextGroup.current !== group || (!settingsStamp && !quiet)) setContext(null);
     if (contextGroup.current !== group) setSetupState("done");
     contextGroup.current = group;
     setError(null);
@@ -477,6 +485,16 @@ export function TodayPage({
             };
           }).catch(() => null),
         ]);
+        // A catch-up that couldn't read it all keeps what's shown, rather than less (#486).
+        if (
+          quiet &&
+          (!milestones ||
+            (q && (!sprint || !health)) ||
+            !availability ||
+            !integrations ||
+            !teamSettings)
+        )
+          return;
         if (n !== seq.current) return;
         // Only this team's answer counts; none (it failed) offers nothing.
         setSetupState(teamSettings?.setup ?? "done");
@@ -495,7 +513,7 @@ export function TodayPage({
           statusLabels: settings?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
         });
       } catch (err) {
-        if (n === seq.current) {
+        if (n === seq.current && !quiet) {
           setError((err as Error).message);
           setContext({
             milestone: null,
@@ -513,7 +531,7 @@ export function TodayPage({
         }
       }
     })();
-  }, [group, today, myId, settingsStamp]);
+  }, [group, today, myId, settingsStamp, caughtUp]);
 
   const day = viewing && viewing < today ? viewing : today;
   // A later day (#482), gone to with the arrows or the date: its update, written ahead.

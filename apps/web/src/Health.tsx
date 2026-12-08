@@ -52,6 +52,7 @@ import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { StandupHistoryCard } from "./StandupHistory.js";
 import { oldestOpenSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { longDay } from "./Today.js";
 
 /**
@@ -255,6 +256,17 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
       );
   }, [group, milestone]);
   useEffect(load, [load]);
+  // Catching up with GitLab (#486): the sprints (a closed one shows as closed) and the
+  // sprint's health, the sprint chosen kept.
+  useCatchUp(() => {
+    if (!group) return;
+    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
+      MilestonesResponseSchema.parse(v),
+    )
+      .then((v) => setMilestones({ kind: "ok", value: v.milestones }))
+      .catch(() => undefined); // the last list stays
+    load();
+  });
   // Rules changed in Settings (#258): shown with the new ones when you come back.
   useEffect(() => {
     window.addEventListener(SETTINGS_CHANGED, load);

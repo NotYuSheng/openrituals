@@ -15,7 +15,11 @@
 
 - **API service.** Holds the GitLab sign-in, calls GitLab on behalf of the person, caches
   GitLab data, stores ritual data, and generates the OpenAPI spec from code.
-- **Web app.** The UI. Uses only the public API. Installable as a PWA.
+- **Web app.** The UI. Uses only the public API. Installable as a PWA. Open pages catch up
+  with GitLab by themselves (#486): every 3 minutes while the tab is in view, and when you
+  come back to it after a minute or more, each page reads its sprints and tickets again,
+  quietly, keeping what's typed, chosen and shown (a read that fails keeps the last copy).
+  The API's cache still answers (5 minutes fresh), so GitLab isn't asked more often.
 - **Worker.** Background jobs (#194): the GitLab sync refresh of recently viewed sprints,
   standup reminders, deadline notices, and session and audit cleanup. Same image as the API
   (`node dist/worker.js`); each job runs in one place at a time (a Postgres advisory lock per

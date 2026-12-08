@@ -38,6 +38,7 @@ import { GuideLink } from "./GuideLink.js";
 import { NewSprintButton } from "./NewSprint.js";
 import { pageHref, useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
+import { useCatchUp } from "./sync.js";
 
 /** The milestone to plan: the next one to start, else the one running now. */
 export function nextSprint<
@@ -196,6 +197,14 @@ export function PlanView({ group }: { group: string }) {
       live = false;
     };
   }, [g, today]);
+
+  // Catching up with GitLab (#486): the sprints, the one being planned kept, and the plan as
+  // it's being edited left alone.
+  useCatchUp(() => {
+    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
+      .then((v) => setMilestones(v.milestones))
+      .catch(() => undefined);
+  });
 
   const accept = useCallback((v: PlanningResponse) => {
     setData(v);

@@ -50,6 +50,7 @@ import { openPage, pageHref, useUrlRequest } from "./nav.js";
 import { rangeText } from "./Plan.js";
 import { localToday } from "./Roadmap.js";
 import { openingSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 import { markPatch, TypeSwatch, typeStyle } from "./timeOffLook.js";
 import { Field } from "./ui.js";
 
@@ -223,6 +224,19 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
       .catch(() => setUpcoming(null));
   }, [group, today]);
   useEffect(loadUpcoming, [loadUpcoming]);
+  // Catching up with GitLab (#486): the sprints, the one shown kept; then the days.
+  useCatchUp(() => {
+    if (!group) return;
+    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(group)}`, (v) =>
+      MilestonesResponseSchema.parse(v),
+    )
+      .then((v) =>
+        setLoaded({ group, list: datedSprints(v.milestones), api: v.milestones, failed: false }),
+      )
+      .catch(() => undefined);
+    load();
+    loadUpcoming();
+  });
 
   const d = data.kind === "ok" ? data.value : null;
   const me = d?.people.find((p) => p.gitlabUserId === d.me.gitlabUserId);

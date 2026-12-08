@@ -74,6 +74,7 @@ import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
 import { SayStepWhen } from "./SayStepWhen.js";
 import { refContext } from "./StandupRefs.js";
 import { openingSprint } from "./standupLayout.js";
+import { useCatchUp } from "./sync.js";
 
 export { clockText } from "./RetroTimer.js";
 // Tested here, where they were first written.
@@ -166,6 +167,17 @@ export function RetroSection({ group }: { group: string }) {
       .catch(() => setRetroSprint(null));
     return () => window.removeEventListener(SETTINGS_CHANGED, readSettings);
   }, [g, group, load]);
+
+  // Catching up with GitLab (#486): the sprints, and which retro is next.
+  useCatchUp(() => {
+    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
+      .then((v) => setMilestones(v.milestones))
+      .catch(() => undefined);
+    const q = new URLSearchParams({ group, today: localToday() });
+    fetchParsed(`/api/v1/rituals/next?${q}`, (v) => NextRitualsSchema.parse(v))
+      .then((v) => setRetroSprint(v.retro?.milestone.id ?? null))
+      .catch(() => undefined);
+  });
 
   // The sprint being closed (#351): as the cadence says, else as other pages choose it.
   const closing =
