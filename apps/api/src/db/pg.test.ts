@@ -425,6 +425,20 @@ describe.skipIf(!url)("Postgres", () => {
     expect(kinds.sort()).toEqual(["conf", "leave", "other", "training-2"]);
   });
 
+  it("keeps when someone said they're ready, apart from their ticks (#434)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    await store.setReady(5, "m/1", 3, "2026-12-09T06:05:00.000Z");
+    await store.setReady(5, "m/1", 3, "2026-12-09T07:00:00.000Z"); // the first time stands
+    await store.setPrepTick(5, "m/1", 3, "retro-notes", true);
+    expect([...(await store.readyAt(5, "m/1")).entries()]).toEqual([
+      [3, "2026-12-09T06:05:00.000Z"],
+    ]);
+    expect((await store.readyAt(5, "m/2")).size).toBe(0);
+    await store.setReady(5, "m/1", 3, null);
+    expect((await store.readyAt(5, "m/1")).size).toBe(0);
+    expect(await store.prepTicks(5, "m/1", 3)).toEqual(["retro-notes"]);
+  });
+
   it("keeps an assignee's confirmation of an estimate, one per ticket (#408)", async () => {
     const store = new PgAvailabilityStore(sql);
     expect((await store.estimateConfirmations(5, ["my-team/core#1"])).size).toBe(0);

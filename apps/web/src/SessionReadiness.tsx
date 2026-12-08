@@ -1,17 +1,38 @@
 import { type SessionState, type TeamReadiness, TeamReadinessSchema } from "@openrituals/shared";
 import { ArrowRight, Check, Minus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { openPage, PART_PAGE, type Page, pageHref } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { longDay } from "./Today.js";
 
+/** "Tue 9 Dec, 14:05", in this browser's time zone. */
+export function readyText(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /**
  * Who's ready for the next ritual (#406): each person's Get ready items ticked, their retro
  * cards and today's standup, from stored data alone.
  */
-export function TeamReadinessCard({ group, milestone }: { group: string; milestone: string }) {
+export function TeamReadinessCard({
+  group,
+  milestone,
+  refresh = 0,
+}: {
+  group: string;
+  milestone: string;
+  /** Changes when the viewer said they're ready (#434), to read it again at once. */
+  refresh?: number;
+}) {
   const id = useId();
   const [r, setR] = useState<TeamReadiness | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +49,7 @@ export function TeamReadinessCard({ group, milestone }: { group: string; milesto
   }, [group]);
   useEffect(() => {
     void tick;
+    void refresh;
     if (!group) return;
     let live = true;
     const q = new URLSearchParams({
@@ -45,7 +67,7 @@ export function TeamReadinessCard({ group, milestone }: { group: string; milesto
     return () => {
       live = false;
     };
-  }, [group, tick]);
+  }, [group, tick, refresh]);
   // Only for the sprint shown: the next ritual's, not one looked back at.
   if (r?.ritual && r.ritual.milestone.id !== milestone) return null;
   return (
@@ -54,7 +76,7 @@ export function TeamReadinessCard({ group, milestone }: { group: string; milesto
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
     >
       <h3 id={`${id}-h`} className="text-[15px] font-bold">
-        Before the session: who's ready
+        Who's ready
       </h3>
       {error && <p className="text-warn-ink">{error}</p>}
       {!r && !error && <p className="text-muted-foreground">Checking…</p>}
@@ -74,6 +96,20 @@ export function TeamReadinessCard({ group, milestone }: { group: string; milesto
                   <span className="flex min-w-40 flex-1 items-center gap-2">
                     <Avatar name={p.name} url={p.avatarUrl} size={28} />
                     <span className="font-semibold">{p.name}</span>
+                  </span>
+                  {/* Said they're ready (#434), with when. */}
+                  <span
+                    className={cn(
+                      "flex items-center gap-1",
+                      p.readyAt ? "font-semibold text-ok-ink" : "text-ink-2",
+                    )}
+                  >
+                    {p.readyAt ? (
+                      <Check aria-hidden="true" className="size-4" />
+                    ) : (
+                      <Minus aria-hidden="true" className="size-4" />
+                    )}
+                    {p.readyAt ? `Ready since ${readyText(p.readyAt)}` : "Not ready yet"}
                   </span>
                   <span className={all ? "font-semibold text-ok-ink" : "text-ink-2"}>
                     {p.items ? `${p.ticked} of ${p.items} ticked` : "No items"}

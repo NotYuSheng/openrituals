@@ -224,6 +224,9 @@ export const PrepSchema = z
       .nullable()
       .meta({ description: "The first day the checklist shows (daysBefore working days before)" }),
     shown: z.boolean().meta({ description: "Whether it shows today" }),
+    readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
+      description: "When you said you're ready for it (#434); null when you haven't",
+    }),
     items: z
       .array(
         PrepItemSchema.extend({
@@ -263,11 +266,21 @@ export const TeamReadinessSchema = z
             "Cards written in the sprint's retro; null without a retro, or when it hides authors (counts would unmask them)",
         }),
         standup: z.boolean().meta({ description: "Posted today's standup" }),
+        readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
+          description: "When they said they're ready (#434); null when they haven't",
+        }),
       }),
     ),
   })
   .meta({ id: "TeamReadiness" });
 export type TeamReadiness = z.infer<typeof TeamReadinessSchema>;
+
+export const PrepReadySchema = z
+  .object({
+    milestone: z.string().min(1).meta({ description: "The sprint (milestone ID) it's for" }),
+    ready: z.boolean(),
+  })
+  .meta({ id: "PrepReady" });
 
 export const PrepTickSchema = z
   .object({
