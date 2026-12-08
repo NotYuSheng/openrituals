@@ -158,6 +158,31 @@ export const DECISION_NAMES: Record<Decision, string> = {
 export const GOAL_OUTCOMES = ["met", "partly", "not_met"] as const;
 export const GoalOutcomeSchema = z.enum(GOAL_OUTCOMES).meta({ id: "GoalOutcome" });
 export type GoalOutcome = z.infer<typeof GoalOutcomeSchema>;
+/** One part of the sprint goal at the Review (#480): its outcome, and what's left of it. */
+export const GoalPartOutcomeSchema = z
+  .object({
+    text: z.string().meta({ description: "The part, as the plan has it" }),
+    outcome: GoalOutcomeSchema.nullable(),
+    left: z.string().meta({
+      description: "What's left of it, about the work (not people); empty when nothing is",
+    }),
+  })
+  .meta({ id: "GoalPartOutcome" });
+export type GoalPartOutcome = z.infer<typeof GoalPartOutcomeSchema>;
+
+/**
+ * The goal's outcome its parts suggest (#480): all met, met; none met or partly, not met;
+ * else partly. Null until every part has one.
+ */
+export function outcomeFromParts(
+  parts: readonly { outcome: GoalOutcome | null }[],
+): GoalOutcome | null {
+  if (!parts.length || parts.some((p) => p.outcome === null)) return null;
+  if (parts.every((p) => p.outcome === "met")) return "met";
+  if (parts.every((p) => p.outcome === "not_met")) return "not_met";
+  return "partly";
+}
+
 export const GOAL_OUTCOME_NAMES: Record<GoalOutcome, string> = {
   met: "met",
   partly: "partly met",
@@ -350,6 +375,10 @@ export const ReviewSchema = z
       .array(ReviewProposalSchema)
       .default([])
       .meta({ description: "New tickets proposed for the team to create or skip (#424)" }),
+    goalParts: z
+      .record(z.string(), z.object({ outcome: GoalOutcomeSchema.nullable(), left: z.string() }))
+      .default({})
+      .meta({ description: "Each goal part's outcome and what's left, by its text (#480)" }),
   })
   .meta({ id: "Review" });
 export type Review = z.infer<typeof ReviewSchema>;
@@ -428,6 +457,7 @@ export const SessionStateSchema = z
         followups: [],
         recommendations: {},
         proposals: [],
+        goalParts: {},
       }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
@@ -461,6 +491,10 @@ export const SessionStateSchema = z
     goal: z.string().nullable().meta({ description: "The committed plan's sprint goal" }),
     goalOutcome: GoalOutcomeSchema.nullable(),
     goalNote: z.string(),
+    goalParts: z
+      .array(GoalPartOutcomeSchema)
+      .default([])
+      .meta({ description: "The goal's parts from the plan, each with its outcome (#480)" }),
     lead: z.boolean(),
     canWrite: z.boolean(),
   })
@@ -520,6 +554,14 @@ export const SessionChangeSchema = z
     }),
     goalOutcome: GoalOutcomeSchema.nullable().optional(),
     goalNote: z.string().trim().max(500).optional(),
+    goalPart: z
+      .object({
+        text: z.string().min(1).max(200).meta({ description: "The part, as the plan has it" }),
+        outcome: GoalOutcomeSchema.nullable().optional(),
+        left: z.string().trim().max(300).optional(),
+      })
+      .optional()
+      .meta({ description: "One goal part's outcome or what's left (#480); leads" }),
   })
   .meta({ id: "SessionChange" });
 
@@ -572,6 +614,8 @@ export function sessionSummary(s: {
   goal?: string | null;
   goalOutcome?: GoalOutcome | null;
   goalNote?: string;
+  /** The goal's parts and what the Review said of each (#480). */
+  goalParts?: readonly GoalPartOutcome[];
   delivery: Delivery;
   decisions: Readonly<Record<string, Decision>>;
   tickets: readonly SessionTicket[];
@@ -589,6 +633,15 @@ export function sessionSummary(s: {
     const outcome = s.goalOutcome ? `: **${GOAL_OUTCOME_NAMES[s.goalOutcome]}**` : "";
     const note = s.goalNote?.trim() ? `. ${safe(s.goalNote.trim())}` : "";
     lines.push(`Sprint goal: ${safe(s.goal.trim())}${outcome}${note}`, "");
+    // Each part, and what's left of it (#480).
+    if (s.goalParts?.length) {
+      for (const p of s.goalParts) {
+        const o = p.outcome ? `: **${GOAL_OUTCOME_NAMES[p.outcome]}**` : "";
+        const left = p.left.trim() ? `. What's left: ${safe(p.left.trim())}` : "";
+        lines.push(`- ${safe(p.text)}${o}${left}`);
+      }
+      lines.push("");
+    }
   }
   lines.push(
     `- Delivered **${d.delivered} of ${d.planned}** planned tickets (${days(d.deliveredEstimate)} of ${days(d.plannedEstimate)} days estimated, ${days(d.plannedSpent)} days logged)`,
@@ -648,6 +701,8 @@ export interface ReviewChange {
    * A proposal moved on, only from the statuses given, under the store's lock: creating it is
    * claimed, so two requests never both make its issue (#425 review).
    */
+  /** A goal part's outcome or what's left (#480), by its text. */
+  goalPart?: { text: string; outcome?: GoalOutcome | null | undefined; left?: string | undefined };
   proposalMove?: {
     id: string;
     from: ReviewProposal["status"][];
@@ -685,6 +740,7 @@ export const EMPTY_REVIEW: Review = {
   followups: [],
   recommendations: {},
   proposals: [],
+  goalParts: {},
 };
 
 /** The review's record with one change made; pure, so a store can apply it under its lock. */
@@ -697,7 +753,17 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     // Older records have none (#417).
     recommendations: { ...(r?.recommendations ?? {}) },
     proposals: [...(r?.proposals ?? [])],
+    // Older records have none (#480).
+    goalParts: { ...(r?.goalParts ?? {}) },
   };
+  if (c.goalPart) {
+    const g = c.goalPart;
+    const was = out.goalParts[g.text] ?? { outcome: null, left: "" };
+    out.goalParts[g.text] = {
+      outcome: g.outcome !== undefined ? g.outcome : was.outcome,
+      left: g.left !== undefined ? g.left.trim() : was.left,
+    };
+  }
   if (c.deviation) {
     if (c.deviation.note.trim()) out.deviations[c.deviation.ref] = c.deviation.note.trim();
     else delete out.deviations[c.deviation.ref];

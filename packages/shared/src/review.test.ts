@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyReview, EMPTY_REVIEW, sessionSummary, taskList } from "./session.js";
+import {
+  applyReview,
+  EMPTY_REVIEW,
+  outcomeFromParts,
+  sessionSummary,
+  taskList,
+} from "./session.js";
 
 describe("the Sprint Review's record (#236)", () => {
   it("reads acceptance criteria from a task list", () => {
@@ -107,5 +113,63 @@ describe("where unfinished tickets can move (#471)", () => {
     expect(
       moveTargets(all, { id: "s3", startDate: null, dueDate: "2026-12-31" }).map((x) => x.id),
     ).toEqual(["undated"]);
+  });
+});
+
+describe("a sprint goal's parts (#480)", () => {
+  it("suggests the goal's outcome once every part has one", () => {
+    const p = (...o: ("met" | "partly" | "not_met" | null)[]) => o.map((outcome) => ({ outcome }));
+    expect(outcomeFromParts([])).toBeNull();
+    expect(outcomeFromParts(p("met", null))).toBeNull();
+    expect(outcomeFromParts(p("met", "met"))).toBe("met");
+    expect(outcomeFromParts(p("not_met", "not_met"))).toBe("not_met");
+    expect(outcomeFromParts(p("met", "not_met"))).toBe("partly");
+    expect(outcomeFromParts(p("partly", "partly"))).toBe("partly");
+  });
+
+  it("records each part's outcome and what's left, one at a time", () => {
+    let r = applyReview(EMPTY_REVIEW, { goalPart: { text: "Path A", outcome: "met" } });
+    r = applyReview(r, { goalPart: { text: "Path B", outcome: "partly" } });
+    r = applyReview(r, { goalPart: { text: "Path B", left: " Retest on the deployment " } });
+    expect(r.goalParts).toEqual({
+      "Path A": { outcome: "met", left: "" },
+      "Path B": { outcome: "partly", left: "Retest on the deployment" },
+    });
+    // Older records have none.
+    const old = { ...EMPTY_REVIEW } as Partial<typeof EMPTY_REVIEW>;
+    delete old.goalParts;
+    expect(
+      applyReview(old as typeof EMPTY_REVIEW, { flag: { ref: "a#1", on: true } }).goalParts,
+    ).toEqual({});
+  });
+
+  it("lists them in the summary, with what's left", () => {
+    const text = sessionSummary({
+      milestone: { title: "Sprint 2" },
+      goal: "Imports survive timeouts",
+      goalOutcome: "partly",
+      goalParts: [
+        { text: "Path A", outcome: "met", left: "" },
+        { text: "Path B", outcome: "partly", left: "Retest on the deployment" },
+      ],
+      delivery: {
+        basis: "plan",
+        planned: 0,
+        delivered: 0,
+        added: 0,
+        addedDelivered: 0,
+        dropped: 0,
+        plannedEstimate: 0,
+        deliveredEstimate: 0,
+        plannedSpent: 0,
+        pastDue: 0,
+      },
+      decisions: {},
+      tickets: [],
+      notes: "",
+      hoursPerDay: 8,
+    });
+    expect(text).toContain("- Path A: **met**");
+    expect(text).toContain("- Path B: **partly met**. What's left: Retest on the deployment");
   });
 });

@@ -6041,6 +6041,40 @@ describe("planning API", () => {
     expect(body).toMatchObject({ status: "draft", canWrite: false, checks: { limit: 0.8 } });
   });
 
+  it("keeps the goal's parts with the plan, and recaps the last sprint's with what's left (#480)", async () => {
+    const { as, store, milestones, clock } = await setup();
+    const plan = plans;
+    const { items } = await (await as("jordan").get(plan)).json();
+    const put = (goalParts: string[]) =>
+      as("jordan").send("PUT", plan, { goal: "Alerts reach chat", goalParts, items });
+    expect((await put(["Path A", "path a"])).status).toBe(400);
+    expect((await put(["1", "2", "3", "4", "5", "6", "7"])).status).toBe(400);
+    const saved = await (await put(["Path A", "Path B"])).json();
+    expect(saved.goalParts).toEqual(["Path A", "Path B"]);
+    // The sprint before, its parts as its Review recorded them.
+    milestones.push({
+      ...milestones[0],
+      id: "gid://gitlab/Milestone/0",
+      title: "Sprint 1",
+      startDate: "2026-11-02",
+      dueDate: "2026-11-13",
+    } as never);
+    clock.t += 30_000;
+    const M0 = "gid://gitlab/Milestone/0";
+    await store.savePlan(5, M0, { goal: "Webhooks", goalParts: ["In", "Out"], items: [] }, 4);
+    await store.saveSession(
+      5,
+      M0,
+      { reviewChange: { goalPart: { text: "Out", outcome: "partly", left: "Retest it" } } },
+      4,
+    );
+    const last = (await (await as("sam").get(plan)).json()).lastSprint;
+    expect(last.goalParts).toEqual([
+      { text: "In", outcome: null, left: "" },
+      { text: "Out", outcome: "partly", left: "Retest it" },
+    ]);
+  });
+
   it("gives what the board needs: working days, availability, carry-overs, drop-first, spikes", async () => {
     const { as, store, milestones, clock } = await setup();
     // Sprint 1 ended before Sprint 2; its session moved core#3 here.
@@ -6087,6 +6121,7 @@ describe("planning API", () => {
     // Closing out Sprint 1 (#239): its session's decisions and what's left undecided.
     expect(body.lastSprint).toMatchObject({
       milestone: { title: "Sprint 1" },
+      goalParts: [],
       // Gone from Sprint 1, its title from where it is now.
       moved: [{ ref: "my-team/core#3", title: "Ticket 3" }],
       backlog: [],
@@ -9046,6 +9081,37 @@ describe("sprint session API", () => {
     expect(byRef["my-team/core#3"]).toMatchObject({ outcome: "not_started" });
     expect(s.delivery).toMatchObject({ planned: 2, delivered: 1, plannedSpent: 4 * 3600 });
     expect((await patch(as, "jordan", { goalOutcome: "brilliant" })).status).toBe(400);
+  });
+
+  it("records each part of the sprint goal, with what's left (#480)", async () => {
+    const { as, store } = await setup();
+    const m = "gid://gitlab/Milestone/1";
+    await store.savePlan(
+      5,
+      m,
+      { goal: "Alerts reach chat", goalParts: ["Path A works", "Path B works"], items: [] },
+      4,
+    );
+    const first = await (await as("sam").get(S)).json();
+    expect(first.goalParts).toEqual([
+      { text: "Path A works", outcome: null, left: "" },
+      { text: "Path B works", outcome: null, left: "" },
+    ]);
+    // A lead's to record, for one of the plan's parts.
+    const part = (body: object) => ({ goalPart: body });
+    expect((await patch(as, "sam", part({ text: "Path A works", outcome: "met" }))).status).toBe(
+      403,
+    );
+    expect((await patch(as, "jordan", part({ text: "Path C", outcome: "met" }))).status).toBe(400);
+    await patch(as, "jordan", part({ text: "Path A works", outcome: "met" }));
+    await patch(as, "jordan", part({ text: "Path B works", outcome: "partly" }));
+    const s = await (
+      await patch(as, "jordan", part({ text: "Path B works", left: "Retest on the deployment" }))
+    ).json();
+    expect(s.goalParts).toEqual([
+      { text: "Path A works", outcome: "met", left: "" },
+      { text: "Path B works", outcome: "partly", left: "Retest on the deployment" },
+    ]);
   });
 
   it("reopens a done ticket the review sends back", async () => {

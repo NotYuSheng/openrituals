@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PortionSchema, TimeOffKindSchema } from "./availability.js";
-import { GoalOutcomeSchema } from "./session.js";
+import { GoalOutcomeSchema, GoalPartOutcomeSchema } from "./session.js";
 import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
 
 /**
@@ -134,9 +134,24 @@ export const PlanSortSchema = z
   .meta({ id: "PlanSort" });
 export type PlanSort = z.infer<typeof PlanSortSchema>;
 
+/** A sprint goal's parts (#480): optional, each a short outcome of its own. */
+export const MAX_GOAL_PARTS = 6;
+export const GoalPartsSchema = z
+  .array(z.string().trim().min(1).max(200))
+  .max(MAX_GOAL_PARTS)
+  .refine((a) => new Set(a.map((x) => x.toLowerCase())).size === a.length, {
+    message: "Each part of the goal once",
+  })
+  .meta({
+    id: "GoalParts",
+    description:
+      "The sprint goal's parts (#480), each an outcome the Review says was met or not; none when the goal is one thing",
+  });
+
 export const PlanInputSchema = z
   .object({
     goal: z.string().trim().max(1000).default(""),
+    goalParts: GoalPartsSchema.default([]),
     items: z.array(PlanItemInputSchema).max(300).meta({
       description: "Planned tickets, most important first; the last are dropped first",
     }),
@@ -253,6 +268,10 @@ export const LastSprintSchema = z
     goal: z.string().meta({ description: "Its committed plan's goal; empty when none" }),
     goalOutcome: GoalOutcomeSchema.nullable(),
     goalNote: z.string(),
+    goalParts: z
+      .array(GoalPartOutcomeSchema)
+      .default([])
+      .meta({ description: "Its goal's parts, each with its outcome and what's left (#480)" }),
     delivered: z
       .array(LastTicketSchema)
       .meta({ description: "Closed in it: not dropped, and not waiting to be sent back" }),
@@ -278,6 +297,7 @@ export const PlanningResponseSchema = z
       description: "Working days in the sprint after public holidays (Monday to Friday)",
     }),
     goal: z.string(),
+    goalParts: z.array(z.string()).default([]).meta({ description: "The goal's parts (#480)" }),
     items: z.array(PlanItemInputSchema).meta({ description: "The saved plan, in drop order" }),
     candidates: z.array(PlanTicketSchema).meta({
       description: "Tickets that can be planned: open ones in the milestone, then the backlog",

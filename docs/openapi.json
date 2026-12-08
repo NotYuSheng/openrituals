@@ -4146,6 +4146,14 @@
           "goal": {
             "type": "string"
           },
+          "goalParts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "The goal's parts (#480)"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -4296,6 +4304,14 @@
               },
               "goalNote": {
                 "type": "string"
+              },
+              "goalParts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GoalPartOutcome"
+                },
+                "default": [],
+                "description": "Its goal's parts, each with its outcome and what's left (#480)"
               },
               "delivered": {
                 "type": "array",
@@ -4849,6 +4865,27 @@
           null
         ]
       },
+      "GoalPartOutcome": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The part, as the plan has it"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/GoalOutcome"
+          },
+          "left": {
+            "type": "string",
+            "description": "What's left of it, about the work (not people); empty when nothing is"
+          }
+        },
+        "required": [
+          "text",
+          "outcome",
+          "left"
+        ]
+      },
       "PlanInput": {
         "type": "object",
         "properties": {
@@ -4856,6 +4893,9 @@
             "type": "string",
             "maxLength": 1000,
             "default": ""
+          },
+          "goalParts": {
+            "$ref": "#/components/schemas/GoalParts"
           },
           "items": {
             "type": "array",
@@ -4878,6 +4918,17 @@
         "required": [
           "items"
         ]
+      },
+      "GoalParts": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "maxItems": 6,
+        "default": [],
+        "description": "The sprint goal's parts (#480), each an outcome the Review says was met or not; none when the goal is one thing"
       },
       "CommitResult": {
         "type": "object",
@@ -5185,7 +5236,8 @@
               "feedback": [],
               "followups": [],
               "recommendations": {},
-              "proposals": []
+              "proposals": [],
+              "goalParts": {}
             }
           },
           "people": {
@@ -5282,6 +5334,14 @@
           "goalNote": {
             "type": "string"
           },
+          "goalParts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalPartOutcome"
+            },
+            "default": [],
+            "description": "The goal's parts from the plan, each with its outcome (#480)"
+          },
           "lead": {
             "type": "boolean"
           },
@@ -5364,6 +5424,26 @@
             },
             "default": [],
             "description": "New tickets proposed for the team to create or skip (#424)"
+          },
+          "goalParts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "$ref": "#/components/schemas/GoalOutcome"
+                },
+                "left": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "outcome",
+                "left"
+              ]
+            },
+            "default": {},
+            "description": "Each goal part's outcome and what's left, by its text (#480)"
           }
         },
         "required": [
@@ -6589,6 +6669,28 @@
           "goalNote": {
             "type": "string",
             "maxLength": 500
+          },
+          "goalPart": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "The part, as the plan has it"
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/GoalOutcome"
+              },
+              "left": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "One goal part's outcome or what's left (#480); leads"
           }
         }
       },
@@ -16374,7 +16476,8 @@
                         "feedback": [],
                         "followups": [],
                         "recommendations": {},
-                        "proposals": []
+                        "proposals": [],
+                        "goalParts": {}
                       }
                     },
                     "people": {
@@ -16470,6 +16573,14 @@
                     },
                     "goalNote": {
                       "type": "string"
+                    },
+                    "goalParts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GoalPartOutcome"
+                      },
+                      "default": [],
+                      "description": "The goal's parts from the plan, each with its outcome (#480)"
                     },
                     "lead": {
                       "type": "boolean"
@@ -17043,7 +17154,8 @@
                         "feedback": [],
                         "followups": [],
                         "recommendations": {},
-                        "proposals": []
+                        "proposals": [],
+                        "goalParts": {}
                       }
                     },
                     "people": {
@@ -17139,6 +17251,14 @@
                     },
                     "goalNote": {
                       "type": "string"
+                    },
+                    "goalParts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GoalPartOutcome"
+                      },
+                      "default": [],
+                      "description": "The goal's parts from the plan, each with its outcome (#480)"
                     },
                     "lead": {
                       "type": "boolean"

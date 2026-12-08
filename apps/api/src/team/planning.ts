@@ -7,6 +7,8 @@ import {
   dayAvailability,
   daysPerWeekIn,
   eachDay,
+  type GoalOutcome,
+  type GoalPartOutcome,
   HOURS_PER_DAY,
   type LastSprint,
   PlanInputSchema,
@@ -140,8 +142,10 @@ async function carriedOver(
       const i = byRef.get(ref);
       return { ref, title: i?.title ?? ref, webUrl: i?.webUrl ?? "" };
     };
-    const out: Omit<LastSprint, "milestone" | "goal" | "goalOutcome" | "goalNote" | "sessionHeld"> =
-      { delivered: [], moved: [], backlog: [], dropped: [], pending: [], undecided: [] };
+    const out: Omit<
+      LastSprint,
+      "milestone" | "goal" | "goalOutcome" | "goalNote" | "goalParts" | "sessionHeld"
+    > = { delivered: [], moved: [], backlog: [], dropped: [], pending: [], undecided: [] };
     for (const i of data.items) {
       const d = decisions[i.ref];
       if (i.state === "open") {
@@ -170,6 +174,8 @@ async function carriedOver(
       goal: sprintGoal(plan?.goal, previous) ?? "",
       goalOutcome: s?.goalOutcome ?? null,
       goalNote: s?.goalNote ?? "",
+      // Each part with what the Review said of it (#480), to carry what's left into this goal.
+      goalParts: goalPartsOf(plan?.goalParts, s?.review?.goalParts),
       ...out,
       sessionHeld: Object.keys(decisions).length > 0,
     };
@@ -332,12 +338,25 @@ async function loadPlanning(
   };
 }
 
+/** A plan's goal parts with what the Review recorded of each (#480), by its text. */
+export function goalPartsOf(
+  parts: readonly string[] | undefined,
+  recorded: Record<string, { outcome: GoalOutcome | null; left: string }> | undefined,
+): GoalPartOutcome[] {
+  return (parts ?? []).map((text) => ({
+    text,
+    outcome: recorded?.[text]?.outcome ?? null,
+    left: recorded?.[text]?.left ?? "",
+  }));
+}
+
 function respond(group: string, session: Session, p: Awaited<ReturnType<typeof loadPlanning>>) {
   return {
     group,
     milestone: p.sprint.milestone,
     // A plan not saved yet starts from the goal in the milestone's description (#309).
     goal: sprintGoal(p.saved?.goal, p.sprint.milestone) ?? "",
+    goalParts: p.saved?.goalParts ?? [],
     items: p.items,
     candidates: [...p.tickets.values()],
     checks: p.checks,
