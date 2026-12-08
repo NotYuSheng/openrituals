@@ -508,7 +508,8 @@ export function registerRetroRoutes(
     const factsShown = r.phase === "write" || (freeOpen(r) && phaseAt(r.phase) <= phaseAt("vote"));
     // What the facts are read from, the team's, kept the minute; each person's own from it.
     const read = factsShown
-      ? await remember(`facts:${r.id}`, async () => {
+      ? // Per viewer (#467 review): read as them, so nobody sees tickets they can't in GitLab.
+        await remember(`facts:${r.id}:${me.gitlabUserId}`, async () => {
           try {
             const today = clock().toISOString().slice(0, 10);
             const { input } = await loadSprintInput(d.availability, d.sprints, session, {
@@ -522,8 +523,9 @@ export function registerRetroRoutes(
             const status = (i: Pick<SprintItem, "state" | "labels">) =>
               STATUS_NAMES[ticketStatus(i, settings.statusLabels).status];
             // Each fact with the tickets behind it (#284), for clients from before #459.
+            const health = sprintHealth(input, settings);
             const factDetails = sprintFactDetails(
-              { ...sprintHealth(input, settings), hoursPerDay: 8 },
+              { ...health, hoursPerDay: 8 },
               input.sprint.items,
               status,
             );
@@ -550,7 +552,14 @@ export function registerRetroRoutes(
                 : [];
             });
             const statuses = new Map(input.sprint.items.map((i) => [i.ref, status(i)]));
-            return { factDetails, items: input.sprint.items, planned, standups, statuses };
+            return {
+              factDetails,
+              items: input.sprint.items,
+              planned,
+              standups,
+              statuses,
+              health: health.team.reasons.map((x) => ({ message: x.message, refs: x.refs ?? [] })),
+            };
           } catch {
             return null; // Facts are a help, not a must.
           }
@@ -559,20 +568,25 @@ export function registerRetroRoutes(
     const factDetails: RetroFact[] = read?.factDetails ?? [];
     const sprintData = read
       ? (() => {
-          const data = (items: typeof read.items, standups: typeof read.standups) =>
+          const data = (items: typeof read.items, standups: typeof read.standups, own: boolean) =>
             retroSprintData({
               items,
               planned: read.planned ? new Set(read.planned) : null,
               standups,
               hoursPerDay: 8,
               status: (i) => read.statuses.get(i.ref) ?? "",
+              health: read.health,
+              own,
+              // An anonymous retro names nobody beside a rough day (#467 review); your own are yours.
+              anonymous: r.hideAuthors && !own,
             });
           return {
-            everyone: data(read.items, read.standups),
+            everyone: data(read.items, read.standups, false),
             // Yours (#459): tickets you're assigned, and your own standups.
             mine: data(
               read.items.filter((i) => i.assignees.some((a) => a.username === me.username)),
               read.standups.filter((u) => u.person.username === me.username),
+              true,
             ),
           };
         })()

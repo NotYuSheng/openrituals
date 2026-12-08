@@ -8255,7 +8255,8 @@
               "added",
               "unfinished",
               "rough_days",
-              "blockers"
+              "blockers",
+              "health"
             ]
           },
           "question": {
@@ -8270,13 +8271,18 @@
             "items": {
               "$ref": "#/components/schemas/RetroDataItem"
             }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many are behind it; only so many are listed"
           }
         },
         "required": [
           "kind",
           "question",
           "fact",
-          "items"
+          "items",
+          "total"
         ]
       },
       "RetroDataItem": {

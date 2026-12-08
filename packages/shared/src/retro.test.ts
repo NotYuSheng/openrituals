@@ -44,6 +44,38 @@ describe("the retro's step order (#374)", () => {
 });
 
 describe("the sprint's data for the retro (#459)", () => {
+  it("lists only so many, but counts them all; anonymous retros leave names out", async () => {
+    const { retroSprintData } = await import("./retro.js");
+    const many = Array.from({ length: 15 }, (_, n) => ({
+      ref: `my-team/core#${n + 1}`,
+      title: "T",
+      webUrl: "",
+      state: "open" as const,
+      timeEstimate: 0,
+      timeSpent: 0,
+      labels: [],
+    }));
+    const d = retroSprintData({
+      items: many,
+      planned: null,
+      hoursPerDay: 8,
+      status: () => "To do",
+      anonymous: true,
+      standups: [
+        {
+          date: "2026-11-24",
+          rag: "red",
+          blockers: "",
+          notWorking: false,
+          person: { username: "sam", name: "Sam", avatarUrl: null },
+        },
+      ],
+    });
+    expect(d.topics[0]).toMatchObject({ kind: "unfinished", total: 15 });
+    expect(d.topics[0]?.items).toHaveLength(12);
+    expect(d.topics[1]?.items[0]).toMatchObject({ title: "Someone: red", person: null });
+  });
+
   const H = 8 * 3600;
   const item = (n: number, state: "open" | "closed", est: number, spent: number) => ({
     ref: `my-team/core#${n}`,
@@ -83,6 +115,14 @@ describe("the sprint's data for the retro (#459)", () => {
       estimatedDays: 5,
       loggedDays: 7,
     });
+    // A planned ticket moved out of the sprint still counts as planned.
+    const moved = retroSprintData({
+      ...base,
+      items,
+      planned: new Set([...items.slice(0, 3).map((i) => i.ref), "my-team/core#9"]),
+      standups: [],
+    });
+    expect(moved.summary).toMatchObject({ planned: 4, finished: 2 });
     // Without a plan: all are counted as planned, and nothing as added.
     const free = retroSprintData({ ...base, items, planned: null, standups: [] });
     expect(free.summary).toMatchObject({ planned: 4, finished: 3, added: null });
@@ -119,7 +159,9 @@ describe("the sprint's data for the retro (#459)", () => {
           person: sam,
         },
         { date: "2026-11-27", rag: "green", blockers: "", notWorking: false, person: alex },
+        { date: "2026-11-27", rag: null, blockers: "Laptop died", notWorking: false, person: alex },
       ],
+      health: [{ message: "2 tickets have no assignee.", refs: ["my-team/core#3"] }],
     });
     expect(d.topics.map((t) => t.kind)).toEqual([
       "over_estimate",
@@ -127,7 +169,12 @@ describe("the sprint's data for the retro (#459)", () => {
       "unfinished",
       "rough_days",
       "blockers",
+      "health",
     ]);
+    expect(d.topics[5]).toMatchObject({
+      question: "Health warned: 2 tickets have no assignee. What was behind it?",
+      total: 1,
+    });
     const [over, added, , rough, blockers] = d.topics;
     // 3 days on a 1-day estimate; 1 day on none isn't "over".
     expect(over?.items.map((i) => [i.ref, i.note])).toEqual([
@@ -140,7 +187,9 @@ describe("the sprint's data for the retro (#459)", () => {
       ["2026-11-23", "Sam: red", "Nothing said about what would help"],
       ["2026-11-24", "Alex: amber", "What would help: Staging access"],
     ]);
-    // The same blocker said twice is listed once.
-    expect(blockers?.items.map((i) => i.note)).toEqual(["Waiting on review"]);
+    // The same blocker said twice is listed once; one said with no RAG counts too.
+    expect(blockers?.items.map((i) => i.note)).toEqual(["Waiting on review", "Laptop died"]);
+    expect(blockers?.total).toBe(2);
+    expect(blockers?.total).toBe(2);
   });
 });

@@ -242,10 +242,14 @@ export type RetroDataItem = z.infer<typeof RetroDataItemSchema>;
 /** Something in the sprint worth talking about (#459), as a question, with what's behind it. */
 export const RetroTopicSchema = z
   .object({
-    kind: z.enum(["over_estimate", "added", "unfinished", "rough_days", "blockers"]),
+    kind: z.enum(["over_estimate", "added", "unfinished", "rough_days", "blockers", "health"]),
     question: z.string(),
     fact: z.string().meta({ description: "As a card's What, when a card is started from it" }),
     items: z.array(RetroDataItemSchema),
+    total: z
+      .number()
+      .int()
+      .meta({ description: "How many are behind it; only so many are listed" }),
   })
   .meta({ id: "RetroTopic" });
 export type RetroTopic = z.infer<typeof RetroTopicSchema>;
@@ -541,6 +545,12 @@ export function retroSprintData(input: {
   }[];
   hoursPerDay: number;
   status: (i: Pick<SprintItem, "ref" | "state" | "labels">) => string;
+  /** Health's warnings for the sprint, with the tickets behind each (from before #459). */
+  health?: readonly { message: string; refs?: readonly string[] }[];
+  /** Only one person's (Mine): a warning with none of their tickets behind it is left out. */
+  own?: boolean;
+  /** An anonymous retro: standups are listed without their author. */
+  anonymous?: boolean;
 }): RetroSprintData {
   const { items, planned } = input;
   const days = (s: number) => Math.round((s / (input.hoursPerDay * 3600)) * 10) / 10;
@@ -554,11 +564,14 @@ export function retroSprintData(input: {
     person: null,
   });
   const plannedItems = planned ? items.filter((i) => planned.has(i.ref)) : items;
+  // Planned tickets moved out of the sprint still count as planned (#467 review); a person's
+  // own count can't see them (their assignees aren't known), so it counts what's left.
   const added = planned ? items.filter((i) => !planned.has(i.ref)) : null;
   const open = items.filter((i) => i.state === "open");
   const estimate = items.reduce((n, i) => n + i.timeEstimate, 0);
   const summary: RetroSummary = {
-    planned: plannedItems.length,
+    planned:
+      planned && !input.own ? Math.max(planned.size, plannedItems.length) : plannedItems.length,
     finished: plannedItems.filter((i) => i.state === "closed").length,
     added: added ? added.length : null,
     carrying: open.length,
@@ -566,8 +579,8 @@ export function retroSprintData(input: {
     loggedDays: days(items.reduce((n, i) => n + i.timeSpent, 0)),
   };
   const topics: RetroTopic[] = [];
-  const topic = (t: Omit<RetroTopic, "items">, all: RetroDataItem[]) => {
-    if (all.length) topics.push({ ...t, items: all.slice(0, TOPIC_ITEMS) });
+  const topic = (t: Omit<RetroTopic, "items" | "total">, all: RetroDataItem[]) => {
+    if (all.length) topics.push({ ...t, items: all.slice(0, TOPIC_ITEMS), total: all.length });
   };
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -610,6 +623,8 @@ export function retroSprintData(input: {
     open.map((i) => ticket(i, input.status(i).toLowerCase())),
   );
   const said = (b: string) => b.trim().slice(0, 300);
+  const who = (p: (typeof input.standups)[number]["person"]) =>
+    input.anonymous ? { name: "Someone", person: null } : { name: p.name, person: p };
   const rough = input.standups
     .filter((u) => !u.notWorking && (u.rag === "amber" || u.rag === "red"))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -621,19 +636,20 @@ export function retroSprintData(input: {
     },
     rough.map((u) => ({
       ref: null,
-      title: `${u.person.name}: ${u.rag}`,
+      title: `${who(u.person).name}: ${u.rag}`,
       url: null,
       note: said(u.blockers)
         ? `What would help: ${said(u.blockers)}`
         : "Nothing said about what would help",
       date: u.date,
-      person: u.person,
+      person: who(u.person).person,
     })),
   );
-  // Blockers said on green days (amber and red ones are above), each said once per person.
+  // Blockers said on other days (amber and red ones are above), each said once per person.
   const seen = new Set<string>();
   const blockers = input.standups
-    .filter((u) => !u.notWorking && u.rag === "green" && said(u.blockers))
+    // Green or not said (#467 review): amber and red are above.
+    .filter((u) => !u.notWorking && u.rag !== "amber" && u.rag !== "red" && said(u.blockers))
     .sort((a, b) => a.date.localeCompare(b.date))
     .filter((u) => {
       const key = `${u.person.username}\n${said(u.blockers).toLowerCase()}`;
@@ -649,13 +665,30 @@ export function retroSprintData(input: {
     },
     blockers.map((u) => ({
       ref: null,
-      title: u.person.name,
+      title: who(u.person).name,
       url: null,
       note: said(u.blockers),
       date: u.date,
-      person: u.person,
+      person: who(u.person).person,
     })),
   );
+  // Health's warnings, as before #459 (#467 review): each a question over its tickets.
+  const byRef = new Map(items.map((i) => [i.ref, i]));
+  for (const w of input.health ?? []) {
+    const behind = (w.refs ?? []).flatMap((ref) => {
+      const i = byRef.get(ref);
+      return i ? [ticket(i, input.status(i).toLowerCase())] : [];
+    });
+    if (input.own && !behind.length) continue;
+    const text = w.message.replace(/[.!]\s*$/, "");
+    topics.push({
+      kind: "health",
+      question: `Health warned: ${text}. What was behind it?`,
+      fact: `Health warned: ${text}`,
+      items: behind.slice(0, TOPIC_ITEMS),
+      total: behind.length,
+    });
+  }
   return { summary, topics };
 }
 

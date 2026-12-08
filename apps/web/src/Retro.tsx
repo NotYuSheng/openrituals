@@ -2032,7 +2032,6 @@ function ColumnHead({ id, col }: { id: string; col: RetroColumn }) {
   );
 }
 
-/** A fact from the sprint's data (#284): what it says, the tickets behind it, and a card from it. */
 /**
  * The sprint's data for the retro (#459): a few numbers, then only what stands out, each a
  * question folded over the tickets or standups behind it, for the team or just your own. Start
@@ -2107,7 +2106,7 @@ function SprintData({
         <p className="text-sm text-muted-foreground">
           {mine
             ? "Nothing stands out in your tickets and standups."
-            : "Nothing stands out: no ticket far over its estimate, nothing added, no rough days or blockers in standups."}
+            : `Nothing stands out: no ticket far over its estimate${n.added === 0 ? ", nothing added" : ""}, no rough days or blockers in standups.`}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -2148,7 +2147,7 @@ function Topic({
           />
           <span className="min-w-0 flex-1 font-semibold">{topic.question}</span>
           <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
-            {topic.items.length}
+            {topic.total}
           </span>
         </summary>
         <div className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm">
@@ -2206,6 +2205,8 @@ function Topic({
                     {
                       text: topic.fact,
                       tickets: refs.map((ref) => ({ ref, title: "", url: "", note: "" })),
+                      // Only so many are listed: "and N more" for the rest (#467 review).
+                      more: refs.length ? topic.total - topic.items.length : 0,
                     },
                     (r) => shortRef(r, group),
                   ),
@@ -2221,6 +2222,7 @@ function Topic({
   );
 }
 
+/** A fact from the sprint's data (#284): what it says, the tickets behind it, and a card from it. */
 function FactRow({
   fact,
   index,
