@@ -2211,6 +2211,24 @@
             "default": false,
             "description": "Whether the team's leads are told who is late, once a day (#183)"
           },
+          "chatReminderAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": null,
+            "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
+          },
+          "chatReminderFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "The first day the chat reminder goes out (set by the server when chatReminderAt changes): today if its time hasn't passed yet, else tomorrow"
+          },
           "flagPostedLate": {
             "type": "boolean",
             "default": true,
@@ -2304,6 +2322,8 @@
           "postBy": null,
           "postByFrom": null,
           "lateToLeads": false,
+          "chatReminderAt": null,
+          "chatReminderFrom": null,
           "flagPostedLate": true,
           "days": [
             true,
@@ -3841,17 +3861,17 @@
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                 "description": "A deadline for standups (#183), HH:MM in timeZone: after it, people who haven't posted are late; null for none"
               },
-              "postByFrom": {
+              "lateToLeads": {
+                "type": "boolean",
+                "description": "Whether the team's leads are told who is late, once a day (#183)"
+              },
+              "chatReminderAt": {
                 "type": [
                   "string",
                   "null"
                 ],
-                "format": "date",
-                "description": "The day the deadline took effect (set by the server when postBy changes): days before it aren't judged late"
-              },
-              "lateToLeads": {
-                "type": "boolean",
-                "description": "Whether the team's leads are told who is late, once a day (#183)"
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
               },
               "flagPostedLate": {
                 "type": "boolean",

@@ -403,6 +403,17 @@ if the team asks, its leads who is late. Because that runs when nobody may be si
 team's people are kept as last seen (refreshed when someone loads the team, at most every ten
 minutes).
 
+A lead can also set a **chat reminder** time (#93, `standup.chatReminderAt`, team time zone). At
+that time, the same kind of job posts one message to the team's chat webhook naming who works
+that day and hasn't posted: "Standup: still waiting on Alex and Sam (due by 09:30)." People away
+(time off, holidays, not their standup day) are never named, and nothing is sent when nobody is
+missing. It needs the team's time zone. A new time starts today if it hasn't passed yet, else
+tomorrow (`chatReminderFrom`), so setting one doesn't post at once; the job sends within half an
+hour of the time, on the same day. Once a team a day, claimed in `standup_chat_reminder_runs`; a
+failed post isn't repeated, since it may have reached the chat. A lead setting the time is the
+team's say-so for this one system message a day, so it isn't a draft (the drafts rule is about
+agents and people's own writes). It needs neither https nor anyone's browser.
+
 **Today** is a list to clear (#189): a card only for what needs you now (your standup when
 it's due and not posted, asks for help that mention you and you haven't answered or opened,
 unread notifications, drafts waiting for your approval, and your overdue tickets in the

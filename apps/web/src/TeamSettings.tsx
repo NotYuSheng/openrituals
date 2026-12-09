@@ -339,6 +339,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     time: s.time ?? "",
     mode: s.mode,
     postBy: s.postBy ?? "",
+    chatReminderAt: s.chatReminderAt ?? "",
     lateToLeads: s.lateToLeads,
     flagPostedLate: s.flagPostedLate,
     requireDoneNext: s.requireDoneNext,
@@ -364,6 +365,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               ...draft,
               time: draft.time || null,
               postBy: draft.postBy || null,
+              chatReminderAt: draft.chatReminderAt || null,
               // An emptied prompt goes back to the default rather than being refused.
               amberPrompt: draft.amberPrompt.trim() || DEFAULT_AMBER_PROMPT,
               redPrompt: draft.redPrompt.trim() || DEFAULT_RED_PROMPT,
@@ -422,6 +424,20 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
                 aria-describedby={hint}
                 value={draft.postBy}
                 onChange={(e) => set({ postBy: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Remind in the team chat at"
+            hint="One message in the team's chat naming who works that day and hasn't posted yet; none when everyone has. Needs the chat webhook below and the team's time zone (Team & people). Starts tomorrow if the time has passed today. Blank: none."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                type="time"
+                aria-describedby={hint}
+                value={draft.chatReminderAt}
+                onChange={(e) => set({ chatReminderAt: e.target.value })}
               />
             )}
           </Field>

@@ -86,13 +86,13 @@ message goes to the current sprint's conversation: its form shows only there.
 
 ## Common pitfalls
 
-| Pitfall                                          | What helps in OpenRituals                                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| The standup becomes a status report nobody reads | Updates show on teammates' Today with what's new to them; asks for help come first                     |
-| Everything is always green                       | Your tickets' colour sits next to yours; Health shows a mismatch as worth a check-in                   |
-| Asks for help get lost in a chat thread          | An amber or red update is an ask on everyone's Today until someone offers help                         |
-| People forget, or post late                      | Reminders on your phone, a posting deadline with late notices (Settings → Standups)                    |
-| A busy morning means no update                   | Write it the day before for your next standup day; it posts when that day starts                       |
-| Vague updates ("worked on stuff")                | Picking tickets links them; **Tidy up** (if your team turned on assistance) suggests a clearer version |
+| Pitfall                                          | What helps in OpenRituals                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| The standup becomes a status report nobody reads | Updates show on teammates' Today with what's new to them; asks for help come first                      |
+| Everything is always green                       | Your tickets' colour sits next to yours; Health shows a mismatch as worth a check-in                    |
+| Asks for help get lost in a chat thread          | An amber or red update is an ask on everyone's Today until someone offers help                          |
+| People forget, or post late                      | Reminders on your phone or in the team chat, a posting deadline with late notices (Settings → Standups) |
+| A busy morning means no update                   | Write it the day before for your next standup day; it posts when that day starts                        |
+| Vague updates ("worked on stuff")                | Picking tickets links them; **Tidy up** (if your team turned on assistance) suggests a clearer version  |
 
 See also: [Standups](../architecture.md#standups) in the architecture notes.

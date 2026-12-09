@@ -2,7 +2,8 @@ import type { Sql } from "postgres";
 import type { AuditStore } from "./audit.js";
 import type { SessionStore } from "./auth/sessions.js";
 import type { SprintService } from "./sprints/service.js";
-import { noteLateStandups } from "./team/deadline.js";
+import { noteLateStandups, remindInChat } from "./team/deadline.js";
+import { postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, remindStandups } from "./team/push.js";
 import type { AvailabilityDeps } from "./team/routes.js";
 import type { standupService } from "./team/standup.js";
@@ -119,6 +120,15 @@ export function startJobs(deps: JobDeps): () => Promise<void> {
       every("deadlines", 60_000, async () => {
         const n = await noteLateStandups(availability.store, new Date(), push, checkMember);
         if (n) console.log(`Sent ${n} late-standup notification(s)`);
+      }),
+    );
+    // The team chat's reminder (#93): each team's once a day, at its time; posted as other
+    // chat posts are, with the same fallback.
+    const post = availability.postWebhook ?? postWebhook;
+    timers.push(
+      every("chat-reminders", 60_000, async () => {
+        const n = await remindInChat(availability.store, new Date(), post);
+        if (n) console.log(`Posted ${n} standup reminder(s) to team chats`);
       }),
     );
   }

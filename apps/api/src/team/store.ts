@@ -433,6 +433,10 @@ export interface AvailabilityStore {
   takeAhead(groupId: number, gitlabUserId: number, date: string): Promise<StoredAhead | null>;
   /** Gives a claimed run back after it failed, so the next tick tries again. */
   releaseDeadline(groupId: number, date: string): Promise<void>;
+  /** Claims a team's chat reminder for a day (#93); false if already claimed. */
+  claimChatReminder(groupId: number, date: string): Promise<boolean>;
+  /** Gives a claimed chat reminder back, so a failed one is tried again. */
+  releaseChatReminder(groupId: number, date: string): Promise<void>;
   /** When someone last opened each update's page in a team, from–to (#182). */
   standupViews(
     groupId: number,
@@ -1436,6 +1440,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
   async releaseDeadline(groupId: number, date: string) {
     await this.sql`
       delete from standup_deadline_runs where group_id = ${groupId} and date = ${date}::date`;
+  }
+
+  async claimChatReminder(groupId: number, date: string) {
+    const rows = await this.sql`
+      insert into standup_chat_reminder_runs (group_id, date) values (${groupId}, ${date}::date)
+      on conflict do nothing returning group_id`;
+    return rows.length > 0;
+  }
+
+  async releaseChatReminder(groupId: number, date: string) {
+    await this.sql`
+      delete from standup_chat_reminder_runs
+      where group_id = ${groupId} and date = ${date}::date`;
   }
 
   async standupViews(groupId: number, viewer: number, from: string, to: string) {
@@ -2624,6 +2641,16 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async releaseDeadline(groupId: number, date: string) {
     this.#deadlines.delete(`${groupId}:${date}`);
+  }
+  readonly #chatReminders = new Set<string>();
+  async claimChatReminder(groupId: number, date: string) {
+    const key = `${groupId}:${date}`;
+    if (this.#chatReminders.has(key)) return false;
+    this.#chatReminders.add(key);
+    return true;
+  }
+  async releaseChatReminder(groupId: number, date: string) {
+    this.#chatReminders.delete(`${groupId}:${date}`);
   }
   readonly #views = new Map<string, string>();
   async standupViews(groupId: number, viewer: number, from: string, to: string) {

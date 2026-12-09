@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  addDays,
   HealthResponseSchema,
   HOURS_PER_DAY,
   looksLikeBot,
@@ -349,6 +350,22 @@ export function registerHealthRoutes(
               postByFrom: change.standup.postBy
                 ? zonedNow(change.standup.timeZone ?? current.standup.timeZone ?? "UTC", clock())
                     .date
+                : null,
+            }),
+          // A new chat reminder time (#93) starts today only if it hasn't passed yet: setting
+          // one for earlier in the day doesn't post at once.
+          ...(change.standup?.chatReminderAt !== undefined &&
+            change.standup.chatReminderAt !== current.standup.chatReminderAt && {
+              chatReminderFrom: change.standup.chatReminderAt
+                ? (() => {
+                    const here = zonedNow(
+                      change.standup.timeZone ?? current.standup.timeZone ?? "UTC",
+                      clock(),
+                    );
+                    return here.time < change.standup.chatReminderAt
+                      ? here.date
+                      : addDays(here.date, 1);
+                  })()
                 : null,
             }),
         },

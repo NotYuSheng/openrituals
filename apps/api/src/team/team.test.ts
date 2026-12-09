@@ -4527,6 +4527,21 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     // The deadline counts from the day it was set.
     const saved = await (await as("jordan").get(S)).json();
     expect(saved.settings.standup.postByFrom).toBe("2026-11-23");
+    // A chat reminder (#93) set for a time already past starts tomorrow, else today.
+    const remindAt = async (t: string) => {
+      await as("jordan").send("PATCH", S, { standup: { chatReminderAt: t } });
+      return (await (await as("jordan").get(S)).json()).settings.standup.chatReminderFrom;
+    };
+    expect(await remindAt("08:30")).toBe("2026-11-24");
+    expect(await remindAt("10:00")).toBe("2026-11-23");
+    // Without the team's time zone, it's refused.
+    expect(
+      (
+        await as("jordan").send("PATCH", S, {
+          standup: { postBy: null, timeZone: null, chatReminderAt: "10:00" },
+        })
+      ).status,
+    ).toBe(400);
     // Loading the feed kept the team's people for the deadline run.
     const [kept] = await store.rosters();
     expect(kept?.members.map((m) => m.username).sort()).toEqual(["alex", "jordan", "sam"]);

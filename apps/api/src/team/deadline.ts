@@ -1,4 +1,5 @@
 import {
+  chatSafe,
   DEFAULT_PATTERN,
   dayAvailability,
   doesTheWork,
@@ -66,8 +67,11 @@ async function lateToday(
   ]);
   const posted = new Set(standups.map((s) => s.gitlabUserId));
   const holidaySet = new Set(holidays.map((h) => h.date));
+  // Accounts the team now lists as not people (#93 review), even on a roster kept before.
+  const notPeople = new Set(members.notPeople.map((u) => u.toLowerCase()));
   return roster.members.filter((m) => {
     if (posted.has(m.gitlabUserId)) return false;
+    if (notPeople.has(m.username.toLowerCase())) return false;
     if (
       !standupDaysFor(teamDays, own.get(m.gitlabUserId), worksIn(m, members))[weekdayIndex(date)]
     ) {
@@ -152,6 +156,65 @@ export async function noteLateStandups(
       console.warn(`Standup deadline for ${roster.groupPath} failed:`, String(err));
       // Given back, so the next tick tries again (what was added already isn't repeated).
       if (claimed) await store.releaseDeadline(roster.groupId, claimed).catch(() => undefined);
+    }
+  }
+  return sent;
+}
+
+/** "Alex", "Alex and Sam", "Alex, Jordan and Sam". */
+export const namesList = (names: readonly string[]) =>
+  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/**
+ * At each team's chat reminder time (#93), posts one message to the team's chat naming who
+ * works that day and hasn't posted; nothing when nobody is missing. A lead turning it on is
+ * the team's say-so for this one message a day, so it isn't a draft. Once a team a day,
+ * claimed first; a failed post isn't tried again (it may have reached the chat). Returns how
+ * many messages went out.
+ */
+export async function remindInChat(
+  store: AvailabilityStore,
+  now: Date,
+  post: (url: string, body: unknown) => Promise<void>,
+): Promise<number> {
+  let sent = 0;
+  for (const roster of await store.rosters()) {
+    let claimed: string | null = null;
+    let posting = false;
+    try {
+      if (roster.updatedAt && now.getTime() - Date.parse(roster.updatedAt) > ROSTER_MAX_AGE_MS) {
+        continue;
+      }
+      const { standup, members } = readTeamSettings(
+        await store.getSettings(roster.groupId),
+      ).settings;
+      if (!standup.chatReminderAt || !standup.timeZone) continue;
+      const here = zonedNow(standup.timeZone, now);
+      // Within half an hour of its time, on the same day (a late-evening time gets less).
+      const past = minutes(here.time) - minutes(standup.chatReminderAt);
+      if (past < 0 || past > DEADLINE_WINDOW_MINUTES) continue;
+      if (standup.chatReminderFrom && here.date < standup.chatReminderFrom) continue;
+      const url = await store.chatWebhook(roster.groupId);
+      if (!url) continue;
+      if (!(await store.claimChatReminder(roster.groupId, here.date))) continue;
+      claimed = here.date;
+      const late = await lateToday(store, roster, here.date, standup.days, members);
+      if (!late.length) continue;
+      const due = standup.postBy ? ` (due by ${standup.postBy})` : "";
+      posting = true;
+      await post(url, {
+        // Names as plain text (#93 review): no chat mentions or links from a GitLab name.
+        text: `Standup: still waiting on ${namesList(late.map((m) => chatSafe(m.name)))}${due}.`,
+      });
+      sent += 1;
+    } catch (err) {
+      console.warn(`Chat reminder for ${roster.groupPath} failed:`, String(err));
+      // Given back only when it failed before posting (#93 review): a post that failed may
+      // have reached the chat (a timeout after it was taken), and one refused (a deleted
+      // webhook) would be refused every minute. A missed reminder beats a repeated one.
+      if (claimed && !posting) {
+        await store.releaseChatReminder(roster.groupId, claimed).catch(() => undefined);
+      }
     }
   }
   return sent;
