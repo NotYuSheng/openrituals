@@ -28,6 +28,8 @@ export function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boole
 const supported = () =>
   typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
 
+const PUSH_CHANGED = "openrituals:push-changed";
+
 /** Push for this browser and team (#29, #173): its status, and saving what it gets. */
 export function usePush(group: string) {
   const [status, setStatus] = useState<PushStatus | null>(null);
@@ -55,6 +57,15 @@ export function usePush(group: string) {
   useEffect(() => {
     void load();
   }, [load]);
+  // Today's banner and Settings each use this (#497 review): a save by one is read by the
+  // other, so neither writes back what it showed before.
+  useEffect(() => {
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === group) void load();
+    };
+    window.addEventListener(PUSH_CHANGED, changed);
+    return () => window.removeEventListener(PUSH_CHANGED, changed);
+  }, [group, load]);
 
   /**
    * Saves what this browser gets for the team: the reminder (a time, or none) and pushed
@@ -134,6 +145,7 @@ export function usePush(group: string) {
       return false;
     } finally {
       setBusy(false);
+      window.dispatchEvent(new CustomEvent(PUSH_CHANGED, { detail: group }));
     }
   };
 
@@ -250,7 +262,7 @@ function minus(time: string, minutes: number): string | null {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
-/** A time zone's offset from UTC now, in minutes: two names for one zone are the same. */
+/** A time zone's offset from UTC on a day, in minutes. */
 function offsetOf(timeZone: string, now = new Date()): number | null {
   try {
     const at = new Date(now.toLocaleString("en-US", { timeZone }));
@@ -259,6 +271,19 @@ function offsetOf(timeZone: string, now = new Date()): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether two zone names keep the same clock all year (#497 review): their offsets match in
+ * January and July, so Asia/Calcutta is Asia/Kolkata, but London isn't Abidjan.
+ */
+function sameZone(a: string, b: string): boolean {
+  const year = new Date().getUTCFullYear();
+  return [0, 6].every((month) => {
+    const day = new Date(Date.UTC(year, month, 1, 12));
+    const x = offsetOf(a, day);
+    return x !== null && x === offsetOf(b, day);
+  });
 }
 
 /**
@@ -271,10 +296,7 @@ export function suggestedReminder(
   team: { time: string | null; postBy: string | null; timeZone: string | null },
   here = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): string {
-  if (team.timeZone && team.timeZone !== here) {
-    const a = offsetOf(team.timeZone);
-    if (a === null || a !== offsetOf(here)) return "09:30";
-  }
+  if (team.timeZone && team.timeZone !== here && !sameZone(team.timeZone, here)) return "09:30";
   const before = team.postBy ? minus(team.postBy, 30) : null;
   const options = [team.time, before].filter((t): t is string => Boolean(t));
   if (options.length) return options.sort()[0] as string;

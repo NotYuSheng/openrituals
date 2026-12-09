@@ -23,5 +23,12 @@ describe("the reminder's time offered on Today (#497)", () => {
     expect(
       suggestedReminder({ time: "10:00", postBy: null, timeZone: "Asia/Calcutta" }, "Asia/Kolkata"),
     ).toBe("10:00");
+    // Same clock in winter, not in summer: not the same zone (#497 review).
+    expect(
+      suggestedReminder(
+        { time: "10:00", postBy: null, timeZone: "Europe/London" },
+        "Africa/Abidjan",
+      ),
+    ).toBe("09:30");
   });
 });
