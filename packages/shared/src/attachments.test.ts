@@ -36,6 +36,9 @@ describe("attachments (#506)", () => {
   it("names attached files in text copied out of the app, and encodes awkward names", () => {
     const md = attachmentMarkdown({ id: ID, name: "notes(1.txt" });
     expect(md).toBe(`[notes(1.txt](/api/v1/attachments/${ID}/notes%281.txt)`);
+    expect(attachmentMarkdown({ id: ID, name: "run.log", size: 2048 })).toBe(
+      `[run.log (2 KB)](/api/v1/attachments/${ID}/run.log)`,
+    );
     expect(
       withoutAttachmentLinks(`See ${md} and ![shot.png](/api/v1/attachments/${ID}/shot.png)`),
     ).toBe("See notes(1.txt (attached in OpenRituals) and shot.png (attached in OpenRituals)");

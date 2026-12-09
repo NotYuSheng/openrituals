@@ -9861,7 +9861,7 @@ describe("attachments (#506)", () => {
     expect(img).toMatchObject({ name: "shot.png", size: 9, attached: false });
     expect(img.markdown).toBe(`![shot.png](/api/v1/attachments/${img.id}/shot.png)`);
     const log = await (await upload(app, "sam", "run.log", "line")).json();
-    expect(log.markdown).toBe(`[run.log](/api/v1/attachments/${log.id}/run.log)`);
+    expect(log.markdown).toBe(`[run.log (4 B)](/api/v1/attachments/${log.id}/run.log)`);
     const shot = await as("alex").get(img.url);
     expect(shot.status).toBe(200);
     expect(shot.headers.get("content-type")).toBe("image/png");

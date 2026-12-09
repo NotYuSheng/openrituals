@@ -192,7 +192,9 @@ export function useAttach({
           role="status"
           className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
         >
-          {message}
+          {/* The limits, said before anything is picked (#506). */}
+          {message ||
+            `Up to ${limits.maxPerItem} files, ${limits.maxFileMb} MB each; or paste or drop them in`}
         </span>
       </span>
     ),

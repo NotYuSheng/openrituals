@@ -124,8 +124,13 @@ export const withoutAttachmentLinks = (text: string) =>
   );
 
 /** The Markdown that links an uploaded file. */
-export const attachmentMarkdown = (a: { id: string; name: string }) =>
-  `${isInlineImage(a.name) ? "!" : ""}[${a.name.replace(/[[\]]/g, "")}](${attachmentPath(a.id, a.name)})`;
+export const attachmentMarkdown = (a: { id: string; name: string; size?: number }) => {
+  const name = a.name.replace(/[[\]]/g, "");
+  // An image shows as itself; any other file by its name and size, to download.
+  return isInlineImage(a.name)
+    ? `![${name}](${attachmentPath(a.id, a.name)})`
+    : `[${name}${a.size === undefined ? "" : ` (${sizeText(a.size)})`}](${attachmentPath(a.id, a.name)})`;
+};
 
 /** "2.4 MB" */
 export function sizeText(bytes: number): string {
