@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-09-any-day",
+    date: "2026-12-09",
+    title: "Go to any day, and post on a day off",
+    text: "The arrows and the date box on Today and Standup now reach two weeks ahead whatever days you work. On a day you don't work, Write one anyway writes an update that posts on that day.",
+    area: "Today, Standup",
+  },
+  {
     id: "2026-12-09-whats-new",
     date: "2026-12-09",
     title: "What's new",

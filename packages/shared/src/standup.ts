@@ -305,9 +305,15 @@ export const StandupAheadSchema = z
     notes: z.string(),
     rag: RagLevelSchema,
     share: z.object({ chat: z.boolean(), comment: z.boolean() }),
+    offDay: z.boolean().optional().meta({
+      description: "Written for a day you don't work (#513): it posts on that day all the same",
+    }),
     updatedAt: z.iso.datetime({ offset: true }),
   })
   .meta({ id: "StandupAhead" });
+
+/** How far ahead you can look and write (#253, #513): two weeks. */
+export const STANDUP_AHEAD_DAYS = 14;
 export type StandupAhead = z.infer<typeof StandupAheadSchema>;
 export type StandupPosted = z.infer<typeof StandupPostedSchema>;
 

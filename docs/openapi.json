@@ -10079,6 +10079,10 @@
               "comment"
             ]
           },
+          "offDay": {
+            "type": "boolean",
+            "description": "Written for a day you don't work (#513): it posts on that day all the same"
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time"

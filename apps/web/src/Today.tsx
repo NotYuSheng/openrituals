@@ -27,6 +27,7 @@ import {
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
+  STANDUP_AHEAD_DAYS,
   STANDUP_NOTES_MAX,
   type Standup,
   type StandupAhead,
@@ -670,12 +671,9 @@ export function TodayPage({
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
-  // As far as the arrows go: the last day you can write ahead for (#482), else today.
-  const latest = [
-    today,
-    ...(feed?.me.aheadDays ?? []),
-    ...(feed?.me.aheads ?? []).map((a) => a.date),
-  ]
+  // As far as the arrows go (#513): two weeks ahead, whatever days you work, and any day
+  // already written for.
+  const latest = [addDays(today, STANDUP_AHEAD_DAYS), ...(feed?.me.aheads ?? []).map((a) => a.date)]
     .sort()
     .at(-1) as string;
   const go = (d: string) => {
@@ -1595,7 +1593,9 @@ function LaterDay({
   onDeleted: () => void;
 }) {
   const written = feed.me.aheads.find((a) => a.date === day) ?? null;
-  const works = feed.me.aheadDays.includes(day);
+  // A day you don't work can be written for all the same (#513), when asked.
+  const [anyway, setAnyway] = useState(false);
+  const works = feed.me.aheadDays.includes(day) || Boolean(written?.offDay) || anyway;
   // Edit on its line: the form below opens.
   const [editAsk, setEditAsk] = useState(0);
   // Deleted: once the feed says it's gone, the form starts again, empty.
@@ -1624,7 +1624,14 @@ function LaterDay({
       {!works && !written && (
         <p className="rounded-xl border border-border bg-card px-4 py-3">
           {longDay(day)} isn't a day you work (time off, a holiday, a day off in your pattern, or
-          not one of the team's days), so there's no update to write for it.
+          not one of the team's days), so no update is due.{" "}
+          <Button
+            variant="link"
+            className="h-auto min-h-11 px-0 align-baseline"
+            onClick={() => setAnyway(true)}
+          >
+            Write one anyway
+          </Button>
         </p>
       )}
       {works && (
