@@ -292,6 +292,25 @@ describe("the team chat's standup reminder (#93)", () => {
     expect(await remindInChat(later, new Date("2026-11-24T09:01:00Z"), post)).toBe(1);
   });
 
+  it("leaves out accounts now listed as not people, and names are plain text (#93 review)", async () => {
+    const store = await team({ chatReminderAt: "09:00" });
+    await store.setChatWebhook(5, "https://chat.example/hook", 2);
+    await store.setSettings(
+      5,
+      { standup: { timeZone: "UTC", chatReminderAt: "09:00" }, members: { notPeople: ["Alex"] } },
+      2,
+    );
+    await store.saveRoster({
+      ...roster,
+      members: roster.members.map((m) => (m.gitlabUserId === 2 ? { ...m, name: "<!channel>" } : m)),
+    });
+    const { posts, post } = chat();
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), post)).toBe(1);
+    const text = (posts[0]?.body as { text: string }).text;
+    expect(text).not.toContain("Alex");
+    expect(text).not.toContain("<!channel>");
+  });
+
   it("lists names in plain English", () => {
     expect(namesList(["Alex"])).toBe("Alex");
     expect(namesList(["Alex", "Sam"])).toBe("Alex and Sam");

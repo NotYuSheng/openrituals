@@ -690,7 +690,12 @@ export const TeamSettingsChangeSchema = z
       })
       .partial()
       .optional(),
-    standup: z.strictObject(standupField).partial().optional(),
+    // The server sets the From dates (#183, #93 review): a change can't.
+    standup: z
+      .strictObject(standupField)
+      .omit({ postByFrom: true, chatReminderFrom: true })
+      .partial()
+      .optional(),
     cadence: z.strictObject(cadenceField).partial().optional(),
     assist: z.strictObject(assistField).partial().optional(),
     prep: PrepSettingsChangeSchema.optional(),

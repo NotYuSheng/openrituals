@@ -1,4 +1,5 @@
 import {
+  chatSafe,
   DEFAULT_PATTERN,
   dayAvailability,
   doesTheWork,
@@ -66,8 +67,11 @@ async function lateToday(
   ]);
   const posted = new Set(standups.map((s) => s.gitlabUserId));
   const holidaySet = new Set(holidays.map((h) => h.date));
+  // Accounts the team now lists as not people (#93 review), even on a roster kept before.
+  const notPeople = new Set(members.notPeople.map((u) => u.toLowerCase()));
   return roster.members.filter((m) => {
     if (posted.has(m.gitlabUserId)) return false;
+    if (notPeople.has(m.username.toLowerCase())) return false;
     if (
       !standupDaysFor(teamDays, own.get(m.gitlabUserId), worksIn(m, members))[weekdayIndex(date)]
     ) {
@@ -199,7 +203,8 @@ export async function remindInChat(
       const due = standup.postBy ? ` (due by ${standup.postBy})` : "";
       posting = true;
       await post(url, {
-        text: `Standup: still waiting on ${namesList(late.map((m) => m.name))}${due}.`,
+        // Names as plain text (#93 review): no chat mentions or links from a GitLab name.
+        text: `Standup: still waiting on ${namesList(late.map((m) => chatSafe(m.name)))}${due}.`,
       });
       sent += 1;
     } catch (err) {
