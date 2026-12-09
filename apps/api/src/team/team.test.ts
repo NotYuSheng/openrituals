@@ -219,6 +219,19 @@ function fakeGitLab() {
         ? new Response("{}", { status: 404 })
         : Response.json({ name: decodeURIComponent(tmpl[2]), content });
     }
+    // A review asked for again (#516): system notes on !41.
+    const notes = /^\/api\/v4\/projects\/11\/merge_requests\/(\d+)\/notes$/.exec(url.pathname);
+    if (notes && (!init?.method || init.method === "GET")) {
+      const note = (body: string, at: string, system = true) => ({ system, body, created_at: at });
+      if (notes[1] === "41")
+        return Response.json([
+          note("requested review from @sam and removed approval", "2026-11-22T08:00:00Z"),
+          note("requested review from @samuel", "2026-11-22T09:00:00Z"),
+          note("requested review from @sam", "2026-11-22T10:00:00Z", false),
+          note("requested review from @alex and @sam", "2026-11-10T08:00:00Z"),
+        ]);
+      return Response.json([]);
+    }
     if (
       (!init?.method || init.method === "GET") &&
       /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)
@@ -237,6 +250,20 @@ function fakeGitLab() {
         { path_with_namespace: "my-team/infra" },
       ]);
     }
+    const reviewers = /^\/api\/v4\/projects\/11\/merge_requests\/(\d+)\/reviewers$/.exec(
+      url.pathname,
+    );
+    if (reviewers) {
+      const sam = (state: string, at: string) => [
+        { user: { id: 4 }, state: "approved", created_at: "2026-11-01T00:00:00Z" },
+        { user: { id: 3 }, state, created_at: at },
+      ];
+      if (reviewers[1] === "40") return Response.json(sam("unreviewed", "2026-11-18T08:00:00Z"));
+      // First asked on the 10th; asked again yesterday (a note says so, below).
+      if (reviewers[1] === "41")
+        return Response.json(sam("review_started", "2026-11-10T08:00:00Z"));
+      if (reviewers[1] === "42") return Response.json(sam("approved", "2026-11-17T08:00:00Z"));
+    }
     if (url.pathname === "/api/v4/groups/5/merge_requests") {
       const mr = (iid: number, title: string, st: string) => ({
         iid,
@@ -246,6 +273,32 @@ function fakeGitLab() {
         references: { full: `my-team/core!${iid}` },
         updated_at: "2026-11-22T10:00:00Z",
       });
+      // Review requests (#516): Sam reviews Alex's !40 (asked on the 18th), Jordan's draft !41
+      // (asked yesterday, review started) and Alex's !42 (approved).
+      if (url.searchParams.get("reviewer_id") === "3") {
+        expect(url.searchParams.get("state")).toBe("opened");
+        // Oldest first, so the longest asked are never the ones cut.
+        expect(url.searchParams.get("order_by")).toBe("created_at");
+        expect(url.searchParams.get("sort")).toBe("asc");
+        const by = (id: number, username: string, name: string) => ({ id, username, name });
+        const rq = (iid: number, title: string, author: ReturnType<typeof by>, more = {}) => ({
+          ...mr(iid, title, "opened"),
+          project_id: 11,
+          author,
+          draft: false,
+          has_conflicts: false,
+          blocking_discussions_resolved: true,
+          ...more,
+        });
+        return Response.json([
+          rq(42, "Cache headers", by(2, "alex", "Alex"), { updated_at: "2026-11-22T12:00:00Z" }),
+          rq(41, "Draft: retry", by(4, "jordan", "Jordan"), { draft: true }),
+          rq(40, "Parser fix", by(2, "alex", "Alex"), {
+            has_conflicts: true,
+            blocking_discussions_resolved: false,
+          }),
+        ]);
+      }
       const scope = url.searchParams.get("scope");
       const st = url.searchParams.get("state");
       if (scope === "created_by_me" && st === "opened")
@@ -2056,6 +2109,43 @@ describe("sharing standups", () => {
         body: expect.stringContaining("- **Done:** Reviewed"),
       },
     ]);
+  });
+});
+
+describe("review requests (#516)", () => {
+  it("lists the merge requests waiting for your review, then those you've reviewed", async () => {
+    const { as } = await setup();
+    const res = await as("sam").get("/api/v1/reviews/mine?group=my-team");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.truncated).toBe(false);
+    expect(
+      body.items.map(
+        (i: { ref: string; state: string; waitingOnYou: boolean }) =>
+          `${i.ref} ${i.state} ${i.waitingOnYou}`,
+      ),
+    ).toEqual([
+      "my-team/core!40 unreviewed true",
+      "my-team/core!41 review_started true",
+      "my-team/core!42 approved false",
+    ]);
+    expect(body.items[0]).toMatchObject({
+      title: "Parser fix",
+      author: { gitlabUserId: 2, username: "alex", name: "Alex" },
+      requestedAt: "2026-11-18T08:00:00.000Z",
+      conflicts: true,
+      unresolvedThreads: true,
+      draft: false,
+      webUrl: `${GITLAB}/my-team/core/-/merge_requests/40`,
+    });
+    expect(body.items[1].draft).toBe(true);
+    // Asked again: the latest request (a system note naming Sam), not the first.
+    expect(body.items[1].requestedAt).toBe("2026-11-22T08:00:00.000Z");
+    // Nobody asked Alex: an empty list. Outsiders are refused.
+    expect(
+      (await (await as("alex").get("/api/v1/reviews/mine?group=my-team")).json()).items,
+    ).toEqual([]);
+    expect((await as("outsider").get("/api/v1/reviews/mine?group=my-team")).status).toBe(403);
   });
 });
 

@@ -25,6 +25,8 @@ import {
   PrepSchema,
   partsWithoutTicket,
   type RagLevel,
+  type ReviewRequests,
+  ReviewRequestsSchema,
   type SprintItem,
   SprintResponseSchema,
   STANDUP_AHEAD_DAYS,
@@ -96,6 +98,7 @@ import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
 import { ReminderOffer, suggestedReminder } from "./Reminders.js";
+import { ReviewsCard } from "./ReviewsCard.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
@@ -224,6 +227,9 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   // Answered (or failed), so "All clear" waits for it as for the others.
   const [waitingLoaded, setWaitingLoaded] = useState(false);
+  // Merge requests waiting for your review (#516); a failure only leaves them out.
+  const [reviews, setReviews] = useState<ReviewRequests | null>(null);
+  const [reviewsLoaded, setReviewsLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
   // Another team's answers never count for this one.
@@ -233,6 +239,8 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     setPrepLoaded(false);
     setWaiting(null);
     setWaitingLoaded(false);
+    setReviews(null);
+    setReviewsLoaded(false);
   }, [group]);
   const load = useCallback(() => {
     if (!active) return;
@@ -263,6 +271,12 @@ function useTodoExtras(group: string, active: boolean, today: string) {
         .then(mine(setWaiting))
         .catch(() => n === seq.current && setWaiting(null))
         .finally(() => n === seq.current && setWaitingLoaded(true));
+      fetchParsed(`/api/v1/reviews/mine?${new URLSearchParams({ group })}`, (v) =>
+        ReviewRequestsSchema.parse(v),
+      )
+        .then(mine(setReviews))
+        .catch(() => n === seq.current && setReviews(null))
+        .finally(() => n === seq.current && setReviewsLoaded(true));
       // Getting ready for the next ritual (#204); a failure only leaves it out.
       const p = ++prepSeq.current;
       const ours = () => p === prepSeq.current && groupNow.current === group;
@@ -312,7 +326,11 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     prep,
     tickPrep,
     waiting,
-    loaded: unread !== null && drafts !== null && ((prepLoaded && waitingLoaded) || !group),
+    reviews,
+    loaded:
+      unread !== null &&
+      drafts !== null &&
+      ((prepLoaded && waitingLoaded && reviewsLoaded) || !group),
     failed,
   };
 }
@@ -651,6 +669,9 @@ export function TodayPage({
   const overdue = overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
   // Waiting tickets count only once they need a follow-up (#273).
   const followUps = waitingItems.filter((i) => i.followUp).length;
+  // Each merge request waiting on your review is one thing to do (#516).
+  const reviewItems = extras.reviews?.items ?? [];
+  const toReview = reviewItems.filter((r) => r.waitingOnYou).length;
   // Notifications already on the list (an ask's mention, a late notice) aren't counted again.
   const { list: unreadList, count: unreadCount } = unreadToShow(
     extras.unread?.notifications ?? [],
@@ -668,7 +689,8 @@ export function TodayPage({
     unreadCount +
     extras.drafts +
     overdue.length +
-    followUps;
+    followUps +
+    toReview;
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
@@ -1045,6 +1067,9 @@ export function TodayPage({
             )}
             {todo && overdue.length > 0 && (
               <OverdueCard items={overdue} group={group} today={today} />
+            )}
+            {todo && reviewItems.length > 0 && extras.reviews && (
+              <ReviewsCard reviews={extras.reviews} group={group} />
             )}
             {todo && waitingItems.length > 0 && extras.waiting && (
               <WaitingCard waiting={extras.waiting} group={group} />

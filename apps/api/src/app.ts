@@ -51,6 +51,7 @@ import { registerRefRoutes } from "./team/refs.js";
 import { registerRetroRoutes } from "./team/retro.js";
 import type { RetroBus } from "./team/retro-bus.js";
 import type { RetroStore } from "./team/retro-store.js";
+import { registerReviewRoutes } from "./team/reviews.js";
 import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes.js";
 import { registerSessionRoutes } from "./team/session.js";
 import { registerStandupRoutes } from "./team/standup.js";
@@ -322,6 +323,10 @@ export function createApp(deps: AppDeps) {
     deps.now,
   );
   registerWaitingRoutes(app, teamDeps, deps.now);
+  registerReviewRoutes(app, {
+    availability: deps.availability ?? null,
+    gitlab: deps.gitlab ?? null,
+  });
   registerRefRoutes(
     app,
     { availability: deps.availability ?? null, gitlab: deps.gitlab ?? null },
