@@ -178,6 +178,40 @@ export class MissingReplyError extends Error {
   }
 }
 
+/** A reminder someone set (#518), until it's due. */
+export interface StoredReminder {
+  id: string;
+  gitlabUserId: number;
+  groupId: number;
+  groupPath: string;
+  /** Whose update it's about (for a reply, the update it's on; for a message, its author). */
+  owner: { gitlabUserId: number; username: string; name: string };
+  date: string;
+  responseId: string | null;
+  messageId: string | null;
+  excerpt: string;
+  dueAt: string;
+  createdAt: string;
+}
+
+/** The sender of notices OpenRituals writes itself. */
+export const OPENRITUALS_ACTOR = { gitlabUserId: 0, name: "OpenRituals" };
+
+/** A reminder as the notification it becomes when due (#518). */
+export const reminderNotification = (r: StoredReminder): NewNotification => ({
+  groupId: r.groupId,
+  groupPath: r.groupPath,
+  recipient: r.gitlabUserId,
+  kind: "reminder",
+  actor: OPENRITUALS_ACTOR,
+  owner: r.owner,
+  date: r.date,
+  responseId: r.responseId,
+  messageId: r.messageId,
+  onReply: r.responseId !== null,
+  text: r.excerpt,
+});
+
 /** A file attached to a team (#506); its bytes are in the object store under objectKey. */
 export interface StoredAttachment {
   id: string;
@@ -493,6 +527,26 @@ export interface AvailabilityStore {
     /** Only these (to look again just before removing one). */
     ids?: readonly string[],
   ): Promise<(StoredAttachment & { linked: boolean })[]>;
+  /** One reply, comment, reaction or help on a team's updates, or null (#518). */
+  standupResponse(groupId: number, id: string): Promise<StandupResponse | null>;
+  /**
+   * Keeps a reminder (#518), unless the person has `max` already ("full") or its reply or
+   * message has just gone (null). Counted and added together, so parallel ones can't pass max.
+   */
+  addReminder(
+    r: Omit<StoredReminder, "id" | "createdAt">,
+    max: number,
+  ): Promise<StoredReminder | "full" | null>;
+  /** Someone's upcoming reminders in every team, soonest first. */
+  reminders(gitlabUserId: number): Promise<StoredReminder[]>;
+  /** Removes one of someone's reminders; false if they have no such reminder. */
+  deleteReminder(gitlabUserId: number, id: string): Promise<boolean>;
+  /**
+   * Takes the reminders due by `now` out, once each, and adds their notifications; one whose
+   * item has gone, or whose person has left the team, is dropped without one. Returns the
+   * notifications added.
+   */
+  fireReminders(now: Date): Promise<AddedNotification[]>;
   /** Changes an attachment's state. */
   markAttachment(
     id: string,
@@ -1620,6 +1674,131 @@ export class PgAvailabilityStore implements AvailabilityStore {
       from attachments a where a.expired_at is null
         ${ids ? this.sql`and a.id = any(${ids as string[]}::uuid[])` : this.sql``}`;
     return rows.map((r) => ({ ...fromAttachmentRow(r), linked: r.linked }));
+  }
+
+  async standupResponse(groupId: number, id: string) {
+    if (!UUID.test(id)) return null;
+    const [r] = await this.sql<
+      {
+        id: string;
+        owner_id: string;
+        date: string;
+        author_id: string;
+        kind: StandupResponse["kind"];
+        text: string;
+        on_id: string | null;
+        reply_to: string | null;
+        created_at: Date;
+        edited_at: Date | null;
+      }[]
+    >`
+      select id, owner_id, date::text as date, author_id, kind, text, on_id, reply_to, created_at,
+        edited_at
+      from standup_responses where group_id = ${groupId} and id = ${id}::uuid`;
+    if (!r) return null;
+    return {
+      id: r.id,
+      owner: Number(r.owner_id),
+      date: r.date,
+      author: Number(r.author_id),
+      kind: r.kind,
+      text: r.text,
+      on: r.on_id,
+      replyTo: r.reply_to,
+      editedAt: r.edited_at?.toISOString() ?? null,
+      createdAt: r.created_at.toISOString(),
+    };
+  }
+
+  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">, max: number) {
+    try {
+      return await this.sql.begin(async (tx) => {
+        // One at a time per person, so the count holds (#519 review).
+        await tx`select pg_advisory_xact_lock(hashtext('reminders'), ${r.gitlabUserId}::int)`;
+        const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`
+          select count(*)::int as n from reminders where gitlab_user_id = ${r.gitlabUserId}`;
+        if (n >= max) return "full" as const;
+        const [row] = await tx<ReminderRow[]>`
+          insert into reminders (gitlab_user_id, group_id, group_path, owner_id, owner_username,
+            owner_name, date, response_id, message_id, excerpt, due_at)
+          values (${r.gitlabUserId}, ${r.groupId}, ${r.groupPath}, ${r.owner.gitlabUserId},
+            ${r.owner.username}, ${r.owner.name}, ${r.date}::date, ${r.responseId}::uuid,
+            ${r.messageId}::uuid, ${r.excerpt}, ${r.dueAt}::timestamptz)
+          returning *, date::text as date`;
+        return fromReminderRow(row as ReminderRow);
+      });
+    } catch (err) {
+      // Its reply or message deleted since it was found (#519 review).
+      if ((err as { code?: string }).code === "23503") return null;
+      throw err;
+    }
+  }
+
+  async reminders(gitlabUserId: number) {
+    const rows = await this.sql<ReminderRow[]>`
+      select *, date::text as date from reminders where gitlab_user_id = ${gitlabUserId}
+      order by due_at, created_at`;
+    return rows.map(fromReminderRow);
+  }
+
+  async deleteReminder(gitlabUserId: number, id: string) {
+    if (!UUID.test(id)) return false;
+    const gone = await this.sql`
+      delete from reminders where id = ${id}::uuid and gitlab_user_id = ${gitlabUserId}`;
+    return gone.count > 0;
+  }
+
+  async fireReminders(now: Date) {
+    // One statement: each due reminder is taken once, even with two workers.
+    const rows = await this.sql<(NotificationInsertRow & { id: string; created_at: Date })[]>`
+      with due as (
+        delete from reminders where due_at <= ${now.toISOString()}::timestamptz returning *
+      )
+      insert into notifications (group_id, group_path, recipient_id, kind, actor_id, actor_name,
+        owner_id, owner_username, owner_name, date, response_id, message_id, on_reply, text)
+      select group_id, group_path, gitlab_user_id, 'reminder', ${OPENRITUALS_ACTOR.gitlabUserId},
+        ${OPENRITUALS_ACTOR.name}, owner_id, owner_username, owner_name, date, response_id,
+        message_id, response_id is not null, excerpt
+      from due
+      where ((response_id is not null
+          and exists (select 1 from standup_responses x where x.id = due.response_id))
+        or (message_id is not null
+          and exists (select 1 from team_messages x where x.id = due.message_id))
+        or (response_id is null and message_id is null
+          and exists (select 1 from standups x where x.group_id = due.group_id
+            and x.gitlab_user_id = due.owner_id and x.date = due.date and not x.not_working)))
+      -- Still in the team, as last seen (#519 review). A team never seen yet, or seen only before
+      -- the reminder was set (they may have joined since), doesn't hold it up.
+      and (not exists (select 1 from team_rosters t where t.group_id = due.group_id
+          and t.updated_at > due.created_at)
+        or exists (select 1 from team_rosters t, jsonb_array_elements(t.members) m
+          where t.group_id = due.group_id
+            and (m->>'gitlabUserId')::bigint = due.gitlab_user_id))
+      returning id, created_at, group_id, group_path, recipient_id, owner_id, owner_username,
+        owner_name, date::text as date, response_id, message_id, text`;
+    return rows.map(
+      (r): AddedNotification => ({
+        ...reminderNotification({
+          id: "",
+          gitlabUserId: Number(r.recipient_id),
+          groupId: Number(r.group_id),
+          groupPath: r.group_path,
+          owner: {
+            gitlabUserId: Number(r.owner_id),
+            username: r.owner_username,
+            name: r.owner_name,
+          },
+          date: r.date,
+          responseId: r.response_id,
+          messageId: r.message_id,
+          excerpt: r.text,
+          dueAt: "",
+          createdAt: "",
+        }),
+        id: r.id,
+        createdAt: r.created_at.toISOString(),
+      }),
+    );
   }
 
   async markAttachment(
@@ -2791,20 +2970,24 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     for (const n of list) {
       if (n.responseId && !this.#responses.some((r) => r.id === n.responseId)) continue;
       if (n.messageId && !this.#teamMessages.some((m) => m.id === n.messageId)) continue;
-      const dupe = this.#notifications.some(
-        (x) =>
-          x.recipient === n.recipient &&
-          (n.messageId
-            ? x.messageId === n.messageId
-            : n.responseId
-              ? x.responseId === n.responseId
-              : x.responseId === null &&
-                !x.messageId &&
-                x.kind === n.kind &&
-                x.groupId === n.groupId &&
-                x.owner.gitlabUserId === n.owner.gitlabUserId &&
-                x.date === n.date),
-      );
+      // A reminder is never folded into another notification about the same item (#518).
+      const dupe =
+        n.kind !== "reminder" &&
+        this.#notifications.some(
+          (x) =>
+            x.kind !== "reminder" &&
+            x.recipient === n.recipient &&
+            (n.messageId
+              ? x.messageId === n.messageId
+              : n.responseId
+                ? x.responseId === n.responseId
+                : x.responseId === null &&
+                  !x.messageId &&
+                  x.kind === n.kind &&
+                  x.groupId === n.groupId &&
+                  x.owner.gitlabUserId === n.owner.gitlabUserId &&
+                  x.date === n.date),
+        );
       if (dupe) continue;
       // Strictly increasing, so newest-first is stable within one millisecond.
       const last = this.#notifications.at(-1)?.createdAt;
@@ -2903,6 +3086,61 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return [...this.#attachments.values()]
       .filter((a) => !a.expiredAt && (!ids || ids.includes(a.id)))
       .map((a) => ({ ...a, linked: texts(a.groupId).some((t) => t.toLowerCase().includes(a.id)) }));
+  }
+  async standupResponse(groupId: number, id: string) {
+    const r = this.#responses.find((x) => x.groupId === groupId && x.id === id);
+    if (!r) return null;
+    const { groupId: _, ...rest } = r;
+    return { ...rest };
+  }
+  readonly #reminders: StoredReminder[] = [];
+  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">, max: number) {
+    if (this.#reminders.filter((x) => x.gitlabUserId === r.gitlabUserId).length >= max)
+      return "full" as const;
+    if (r.responseId && !this.#responses.some((x) => x.id === r.responseId)) return null;
+    if (r.messageId && !this.#teamMessages.some((x) => x.id === r.messageId)) return null;
+    const kept = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    this.#reminders.push(kept);
+    return { ...kept };
+  }
+  async reminders(gitlabUserId: number) {
+    return this.#reminders
+      .filter((r) => r.gitlabUserId === gitlabUserId)
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.createdAt.localeCompare(b.createdAt))
+      .map((r) => ({ ...r }));
+  }
+  async deleteReminder(gitlabUserId: number, id: string) {
+    const i = this.#reminders.findIndex((r) => r.id === id && r.gitlabUserId === gitlabUserId);
+    if (i < 0) return false;
+    this.#reminders.splice(i, 1);
+    return true;
+  }
+  async fireReminders(now: Date) {
+    const due = this.#reminders.filter((r) => Date.parse(r.dueAt) <= now.getTime());
+    for (const r of due) this.#reminders.splice(this.#reminders.indexOf(r), 1);
+    const there = (r: StoredReminder) =>
+      r.responseId
+        ? this.#responses.some((x) => x.id === r.responseId)
+        : r.messageId
+          ? this.#teamMessages.some((x) => x.id === r.messageId)
+          : [...this.#standups.values()].some(
+              (x) =>
+                x.groupId === r.groupId &&
+                x.gitlabUserId === r.owner.gitlabUserId &&
+                x.date === r.date &&
+                !x.notWorking,
+            );
+    const inTeam = (r: StoredReminder) => {
+      const roster = this.#rosters.get(r.groupId);
+      return (
+        !roster ||
+        (roster.updatedAt ?? "") <= r.createdAt ||
+        roster.members.some((m) => m.gitlabUserId === r.gitlabUserId)
+      );
+    };
+    return this.addNotifications(
+      due.filter((r) => there(r) && inTeam(r)).map(reminderNotification),
+    );
   }
   async markAttachment(
     id: string,
@@ -3685,6 +3923,50 @@ const fromAheadRow = (r: AheadRow): StoredAhead => ({
   tokenId: r.token_id,
   updatedAt: r.updated_at.toISOString(),
 });
+
+interface ReminderRow {
+  id: string;
+  gitlab_user_id: string;
+  group_id: string;
+  group_path: string;
+  owner_id: string;
+  owner_username: string;
+  owner_name: string;
+  date: string;
+  response_id: string | null;
+  message_id: string | null;
+  excerpt: string;
+  due_at: Date;
+  created_at: Date;
+}
+
+const fromReminderRow = (r: ReminderRow): StoredReminder => ({
+  id: r.id,
+  gitlabUserId: Number(r.gitlab_user_id),
+  groupId: Number(r.group_id),
+  groupPath: r.group_path,
+  owner: { gitlabUserId: Number(r.owner_id), username: r.owner_username, name: r.owner_name },
+  date: r.date,
+  responseId: r.response_id,
+  messageId: r.message_id,
+  excerpt: r.excerpt,
+  dueAt: r.due_at.toISOString(),
+  createdAt: r.created_at.toISOString(),
+});
+
+/** A notification as a reminder's insert returns it. */
+interface NotificationInsertRow {
+  group_id: string;
+  group_path: string;
+  recipient_id: string;
+  owner_id: string;
+  owner_username: string;
+  owner_name: string;
+  date: string;
+  response_id: string | null;
+  message_id: string | null;
+  text: string;
+}
 
 interface AttachmentRow {
   id: string;

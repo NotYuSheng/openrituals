@@ -22,6 +22,7 @@ import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
+import { RemindMe } from "./Remind.js";
 import { reactionGroups } from "./StandupReactions.js";
 import {
   LinkedText,
@@ -537,6 +538,9 @@ export function UpdateThread({
     group,
     data.people.find((p) => p.gitlabUserId === c.me)?.username ?? null,
   );
+  // Whose update, for Remind me (#518).
+  const ownerUsername =
+    data.people.find((p) => p.gitlabUserId === entry.gitlabUserId)?.username ?? null;
   const people = data.people
     .filter((p) => p.gitlabUserId !== c.me)
     .map((p) => ({ username: p.username, name: p.name }));
@@ -591,6 +595,13 @@ export function UpdateThread({
             actions={
               <>
                 {!reacted(null) && c.reactionsOn(null, `${c.owner} update`, true)}
+                {ownerUsername && (
+                  <RemindMe
+                    group={group}
+                    item={{ kind: "update", username: ownerUsername, date: entry.date }}
+                    what={`${c.owner} update`}
+                  />
+                )}
                 {c.mine && editing !== "update" && (
                   <span className="flex gap-1">
                     <IconAction
@@ -709,6 +720,11 @@ export function UpdateThread({
                 actions={
                   <>
                     {!reacted(r.id) && c.reactionsOn(r.id, c.what(r), true)}
+                    <RemindMe
+                      group={group}
+                      item={{ kind: "response", id: r.id }}
+                      what={c.what(r)}
+                    />
                     {editing !== r.id && (
                       <IconAction
                         icon={Reply}

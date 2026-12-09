@@ -20,6 +20,8 @@ export const NOTIFICATION_KINDS = [
   // The team conversation (#323): you were mentioned, or someone answered your message.
   "team_mention",
   "team_reply",
+  // Remind me (#518): something you asked to come back to; from OpenRituals, with its text.
+  "reminder",
 ] as const;
 export const NotificationKindSchema = z.enum(NOTIFICATION_KINDS).meta({ id: "NotificationKind" });
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
@@ -157,6 +159,9 @@ export function updateMentions(
 /** Notices from OpenRituals itself (#183), not from a person. */
 export const fromOpenRituals = (n: Notification) => n.kind === "late" || n.kind === "team_late";
 
+/** Written by OpenRituals (a late notice, a reminder, #518): "OpenRituals: …", not a person. */
+export const byOpenRituals = (n: Notification) => fromOpenRituals(n) || n.kind === "reminder";
+
 /** What happened, as a sentence (without the actor, who comes first in bold). */
 export function notificationSentence(n: Notification, me: number): string {
   const whose = n.update.gitlabUserId === me ? "your update" : `${n.update.name}'s update`;
@@ -182,6 +187,12 @@ export function notificationSentence(n: Notification, me: number): string {
       return "mentioned you in the team conversation";
     case "team_reply":
       return "replied to your message in the team conversation";
+    case "reminder":
+      return n.message
+        ? "a reminder about a message in the team conversation"
+        : n.onReply
+          ? `a reminder about a reply on ${whose}`
+          : `a reminder about ${whose}`;
   }
 }
 

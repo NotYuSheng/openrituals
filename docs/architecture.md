@@ -470,6 +470,17 @@ none); deleting an older one, or a status changed in Health since, is left alone
 ticket comments already sent stay; drafts of them made by an agent can no longer be approved.
 The audit log records it ("standup <day> deleted").
 
+**Remind me** (#518): the bell on an update, a reply or comment, or a team message offers in 1
+hour, in 3 hours, tomorrow morning, next Monday morning (09:00 in your own time) or a time you
+pick, up to a year ahead and 50 at once. Only you see your reminders: the item shows the bell
+with the time, and Notifications lists **Upcoming reminders** with Cancel
+(`GET/POST /api/v1/reminders`, `DELETE /api/v1/reminders/{id}`). Each minute the worker turns
+the due ones into notifications from OpenRituals ("a reminder about Sam's update", with the
+start of its text), pushed like any other and never folded into another about the same item;
+each is taken once, in one statement, and one whose item was deleted meanwhile, or whose
+person has left the team, is dropped. A
+reminder is personal, not an outward write, so a token with `write:drafts` can set one.
+
 People can also write their update ahead (#214), for any of their standup days in the next two
 weeks (#253): a day after today that they work, one of the team's standup days or their own
 (#478: someone whose own standup days are none still has the next working day), and not off for

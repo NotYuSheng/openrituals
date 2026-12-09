@@ -107,6 +107,14 @@ export const MCP_TOOLS: ToolDef[] = [
     hint: "Writes the plan to GitLab: usually a draft (answer 202) for your person to approve.",
   },
   { name: "add_time_off", method: "post", path: "/api/v1/availability/time-off" },
+  { name: "my_reminders", method: "get", path: "/api/v1/reminders" },
+  {
+    name: "set_reminder",
+    method: "post",
+    path: "/api/v1/reminders",
+    hint: "Only your person sees it: it comes back to them as a notification at the time.",
+  },
+  { name: "cancel_reminder", method: "delete", path: "/api/v1/reminders/{id}" },
 ];
 
 type Json = Record<string, unknown>;

@@ -13,6 +13,7 @@ import {
 import { deliver } from "./notify.js";
 import type { MemberCheck, PushSender } from "./push.js";
 import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
+import { OPENRITUALS_ACTOR } from "./store.js";
 
 /** How long after the deadline late notices still go out (not hours later, #183). */
 export const DEADLINE_WINDOW_MINUTES = 30;
@@ -25,7 +26,7 @@ const minutes = (hhmm: string) => {
 };
 
 /** Who notifications from OpenRituals itself come from. */
-const OPENRITUALS = { gitlabUserId: 0, name: "OpenRituals" };
+const OPENRITUALS = OPENRITUALS_ACTOR;
 
 /** The group's path and its parents', lowercase, for holidays. */
 const paths = (groupPath: string) => {

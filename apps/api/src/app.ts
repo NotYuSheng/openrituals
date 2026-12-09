@@ -48,6 +48,7 @@ import { registerPlanningRoutes } from "./team/planning.js";
 import { registerPrepRoutes } from "./team/prep.js";
 import { type PushSender, registerPushRoutes } from "./team/push.js";
 import { registerRefRoutes } from "./team/refs.js";
+import { registerReminderRoutes } from "./team/reminders.js";
 import { registerRetroRoutes } from "./team/retro.js";
 import type { RetroBus } from "./team/retro-bus.js";
 import type { RetroStore } from "./team/retro-store.js";
@@ -323,6 +324,7 @@ export function createApp(deps: AppDeps) {
     deps.now,
   );
   registerWaitingRoutes(app, teamDeps, deps.now);
+  registerReminderRoutes(app, { availability: deps.availability ?? null }, deps.now);
   registerReviewRoutes(app, {
     availability: deps.availability ?? null,
     gitlab: deps.gitlab ?? null,

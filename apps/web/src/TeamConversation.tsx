@@ -13,6 +13,7 @@ import { useAttach, withLine } from "./Attach.js";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
+import { RemindMe } from "./Remind.js";
 import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import { Edited, ThreadCard } from "./StandupThread.js";
@@ -434,6 +435,7 @@ function Message({
           mode !== "edit" && (
             <>
               {groups.length === 0 && reactionRow(true)}
+              <RemindMe group={group} item={{ kind: "message", id: m.id }} what={what} />
               <IconAction
                 icon={Reply}
                 label={`Reply to ${what}`}

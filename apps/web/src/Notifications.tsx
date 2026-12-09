@@ -1,8 +1,10 @@
 import {
+  byOpenRituals,
   fromOpenRituals,
   type Notification,
   NotificationsSchema,
   notificationSentence,
+  type Reminder,
 } from "@openrituals/shared";
 import { Avatar } from "./Avatar.js";
 import { OPEN_WHATS_NEW, useWhatsNew, WhatsNewEntries } from "./WhatsNew.js";
@@ -14,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
 import { openPage, pageHref } from "./nav.js";
+import { remindersChanged, reminderWhen, useReminders } from "./Remind.js";
 import { UpdateLink } from "./StandupUpdate.js";
 
 /** Fired when notifications are read, so the badge catches up at once (#173). */
@@ -123,9 +126,10 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
         </h2>
         <p className="text-muted-foreground">
           Replies, offers of help and reactions on your standups, replies in conversations you're
-          in, and @mentions of you, in all your teams.
+          in, @mentions of you, and your reminders, in all your teams.
         </p>
       </div>
+      <UpcomingReminders />
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-warn-ink">
           {error}
@@ -163,7 +167,7 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
                   className="mr-2 align-middle"
                 />
                 <strong>{n.actor.name}</strong>
-                {fromOpenRituals(n) ? ": " : " "}
+                {byOpenRituals(n) ? ": " : " "}
                 {notificationSentence(n, me)}
               </p>
               {/* The sentence carries an emoji's or a late notice's text already. */}
@@ -260,6 +264,71 @@ function WhatsNewSection() {
       >
         See all changes
       </Button>
+    </section>
+  );
+}
+
+/** What a reminder is about, for a person: "Sam's update", "a reply on Sam's update". */
+const reminderAbout = (r: Reminder) =>
+  r.kind === "message"
+    ? `a message from ${r.owner.name}`
+    : r.kind === "response"
+      ? `a reply on ${r.owner.name}'s update`
+      : `${r.owner.name}'s update`;
+
+/** Your upcoming reminders (#518), soonest first, each with Cancel; nothing when there are none. */
+function UpcomingReminders() {
+  const reminders = useReminders();
+  const [error, setError] = useState<string | null>(null);
+  // An error stays in view even when the list is empty or couldn't be read (#519 review).
+  if (!error && (!reminders || reminders.length === 0)) return null;
+  return (
+    <section aria-labelledby="reminders-h" className="flex flex-col gap-2">
+      <h3 id="reminders-h" className="font-semibold">
+        Upcoming reminders
+      </h3>
+      {error && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      <ul className="flex flex-col rounded-xl border border-border bg-card">
+        {(reminders ?? []).map((r) => (
+          <li
+            key={r.id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-muted px-4 py-2 last:border-0"
+          >
+            <span className="min-w-0 flex-1 basis-60">
+              <strong>{reminderWhen(r.dueAt)}</strong>: {reminderAbout(r)} ({r.group})
+              {r.excerpt && <span className="block truncate text-sm text-ink-2">{r.excerpt}</span>}
+            </span>
+            <a
+              href={r.url}
+              className="inline-flex min-h-11 items-center text-sm text-primary underline"
+            >
+              Open
+            </a>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              aria-label={`Cancel the reminder about ${reminderAbout(r)}, ${reminderWhen(r.dueAt)}`}
+              onClick={async () => {
+                setError(null);
+                try {
+                  await send("DELETE", `/api/v1/reminders/${r.id}`);
+                  remindersChanged();
+                } catch (err) {
+                  setError((err as Error).message);
+                  remindersChanged();
+                }
+              }}
+            >
+              Cancel
+            </Button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
