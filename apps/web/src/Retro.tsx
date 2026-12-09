@@ -2355,7 +2355,14 @@ function useCardContext() {
 }
 
 function CardText({ text }: { text: string }) {
-  return <Markdown text={cardMarkdown(text)} ctx={useCardContext()} className="gap-1" />;
+  return (
+    <Markdown
+      text={cardMarkdown(text)}
+      ctx={useCardContext()}
+      // Cards stay dense (#509 review): the tighter gap and line height of a board.
+      className="gap-1 [&_li]:leading-normal [&_p]:leading-normal"
+    />
+  );
 }
 
 /** A card's face, and (#398) its words refined in place at Decide by a lead or its author. */

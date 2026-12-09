@@ -66,6 +66,9 @@ export const MARKDOWN_HINT =
  * without the page's referrer, headings are bold lines (they'd break the page's outline), and
  * images are links (no images loaded from elsewhere).
  */
+/** A heading sits closer to what it introduces than to what's above it (#509 review). */
+const HEADING = "-mb-1.5 font-semibold";
+
 const COMPONENTS: Components = {
   // In-page links (footnotes) stay in the tab and keep their ids; others open a new tab.
   a: ({ href, children, node: _, ...rest }) => {
@@ -113,7 +116,7 @@ const COMPONENTS: Components = {
     ) : null,
   ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
   blockquote: ({ children }) => (
-    <blockquote className="border-l-4 border-border pl-3 text-muted-foreground">
+    <blockquote className="flex flex-col gap-3 border-l-4 border-border pl-3 text-muted-foreground">
       {children}
     </blockquote>
   ),
@@ -134,17 +137,17 @@ const COMPONENTS: Components = {
       </table>
     </div>
   ),
-  h1: ({ children }) => <p className="font-semibold">{children}</p>,
+  h1: ({ children }) => <p className={HEADING}>{children}</p>,
   // The footnotes' own heading is for screen readers only (it carries sr-only); keep it so.
   h2: ({ children, className, id }) => (
-    <p id={id} className={cn("font-semibold", className)}>
+    <p id={id} className={cn(HEADING, className)}>
       {children}
     </p>
   ),
-  h3: ({ children }) => <p className="font-semibold">{children}</p>,
-  h4: ({ children }) => <p className="font-semibold">{children}</p>,
-  h5: ({ children }) => <p className="font-semibold">{children}</p>,
-  h6: ({ children }) => <p className="font-semibold">{children}</p>,
+  h3: ({ children }) => <p className={HEADING}>{children}</p>,
+  h4: ({ children }) => <p className={HEADING}>{children}</p>,
+  h5: ({ children }) => <p className={HEADING}>{children}</p>,
+  h6: ({ children }) => <p className={HEADING}>{children}</p>,
   hr: () => <hr className="border-border" />,
 };
 
@@ -167,7 +170,15 @@ export function Markdown({
   // Footnote ids are this block's own, so two updates on a page never jump into each other.
   const prefix = `${useId().replace(/:/g, "")}-`;
   return (
-    <div className={cn("flex flex-col gap-1.5 break-words", className)}>
+    // Room between paragraphs, lists and quotes (#509: 6px ran them together).
+    // Line height on the prose only (#509 review): code keeps its own, and a caller's text size
+    // can't drop it. Paragraphs inside a list item are spaced as at the top level.
+    <div
+      className={cn(
+        "flex flex-col gap-3 break-words [&_blockquote]:leading-relaxed [&_li]:leading-relaxed [&_li>ol]:mt-1 [&_li>p+*]:mt-3 [&_li>ul]:mt-1 [&_p]:leading-relaxed",
+        className,
+      )}
+    >
       <RefGroup.Provider value={ctx.groupPath}>
         <ReactMarkdown
           remarkPlugins={[

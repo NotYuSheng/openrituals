@@ -38,8 +38,10 @@ describe("Markdown in standups (#179)", () => {
   });
 
   it("keeps headings as bold lines, images as links, and single line breaks", () => {
-    expect(html("# Big")).toBe(
-      '<div class="flex flex-col gap-1.5 break-words"><p class="font-semibold">Big</p></div>',
+    expect(html("# Big")).toContain('<p class="-mb-1.5 font-semibold">Big</p>');
+    // Paragraphs in a quote are spaced as the top level's (#509 review).
+    expect(html("> First\n>\n> Second")).toContain(
+      '<blockquote class="flex flex-col gap-3 border-l-4',
     );
     expect(html("![chart](https://example.com/c.png)")).toContain(
       '<a href="https://example.com/c.png"',
