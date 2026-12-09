@@ -421,7 +421,11 @@ unread notifications, drafts waiting for your approval, and your overdue tickets
 sprint), each gone once it's done. **Waiting on others** (#273, `GET /api/v1/waiting`) lists
 your open tickets labelled Waiting, in a sprint or not, with how long since each changed in
 GitLab; it counts as something to do only once one needs a follow-up, and those tickets are
-never listed as overdue. Nothing is posted for you. A posted standup is one line with Edit. With nothing left
+never listed as overdue. **To review** (#516, `GET /api/v1/reviews/mine`) lists the open
+merge requests in the team's group where you're a reviewer: those waiting on you (not reviewed
+yet, started, or an approval taken back) count as things to do, longest asked first, with the
+author and whether threads are unresolved or there are conflicts; those you've reviewed that
+are still open are folded underneath. Nothing is posted for you. A posted standup is one line with Edit. With nothing left
 it says **All clear** and names the next ritual. Team today stays beside the list. Rituals →
 Standup keeps the full standup page and the standup settings (reminders, your standup days,
 team chat), with

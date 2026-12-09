@@ -51,6 +51,12 @@ export const MCP_TOOLS: ToolDef[] = [
     hint: "Messages to the whole team, outside anyone's standup (a lead's notes, mid-sprint checks), with replies and reactions.",
   },
   { name: "my_merge_requests", method: "get", path: "/api/v1/standups/references" },
+  {
+    name: "my_review_requests",
+    method: "get",
+    path: "/api/v1/reviews/mine",
+    hint: "Merge requests waiting for your person's review, longest asked first, with where they are with each; then ones they've reviewed that are still open.",
+  },
   { name: "team_calendar", method: "get", path: "/api/v1/calendar" },
   { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },
   {

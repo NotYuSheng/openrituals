@@ -72,6 +72,16 @@ when `startDate` is empty: the first time the ticket got the "in progress" statu
 - No `RateLimit-*` headers were returned by default; the sync worker should still back off
   on HTTP 429 and respect `Retry-After`.
 
+## Review requests (#516)
+
+Checked on CE 19.6 (Free):
+
+- `GET /groups/:id/merge_requests?state=opened&scope=all&reviewer_id=<id>` lists the group's
+  open merge requests with that person as a reviewer (`reviewer_username` works too).
+- `GET /projects/:id/merge_requests/:iid/reviewers` gives each reviewer's `state`
+  (`unreviewed`, `review_started`, `reviewed`, `requested_changes`, `approved`, `unapproved`)
+  and `created_at`, when their review was asked for. Asking again sets `unreviewed`.
+
 ## Planning: backlog and writes (#26)
 
 Checked on CE 19.6 with a Maintainer's token:

@@ -7870,6 +7870,119 @@
           "followUp"
         ]
       },
+      "ReviewRequests": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewRequest"
+            },
+            "description": "Waiting on you first, the longest-asked first; then the rest, newest first"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "There were more than were read"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Full reference, e.g. my-team/core!34"
+          },
+          "projectPath": {
+            "type": "string"
+          },
+          "iid": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "author": {
+            "type": "object",
+            "properties": {
+              "gitlabUserId": {
+                "type": "integer"
+              },
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "gitlabUserId",
+              "username",
+              "name"
+            ]
+          },
+          "requestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When your review was asked for; null when GitLab didn't say"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unreviewed",
+              "review_started",
+              "reviewed",
+              "requested_changes",
+              "approved",
+              "unapproved"
+            ],
+            "description": "Where you are with it"
+          },
+          "waitingOnYou": {
+            "type": "boolean",
+            "description": "Not reviewed yet, started, or an approval taken back"
+          },
+          "unresolvedThreads": {
+            "type": "boolean",
+            "description": "Threads that must be resolved are open"
+          },
+          "conflicts": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ref",
+          "projectPath",
+          "iid",
+          "title",
+          "webUrl",
+          "draft",
+          "author",
+          "requestedAt",
+          "state",
+          "waitingOnYou",
+          "unresolvedThreads",
+          "conflicts",
+          "updatedAt"
+        ]
+      },
       "RefTitles": {
         "type": "object",
         "properties": {
@@ -21245,6 +21358,110 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Waiting"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/mine": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Merge requests waiting for your review (#516): the open ones in the team's group where you're a reviewer, with when you were asked and where you are with each",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your review requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRequests"
                 }
               }
             }

@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-10-review-requests",
+    date: "2026-12-10",
+    title: "Merge requests to review, on Today",
+    text: "Today lists the merge requests in your team's group where you're a reviewer: the ones waiting on you first, longest asked first, with who wrote them and whether threads or conflicts are open. Ones you've reviewed that are still open are folded underneath.",
+    area: "Today",
+  },
+  {
     id: "2026-12-09-attachments",
     date: "2026-12-09",
     title: "Attach files",
