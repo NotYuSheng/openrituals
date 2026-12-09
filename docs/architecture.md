@@ -471,8 +471,10 @@ weeks (#253): a day after today that they work, one of the team's standup days o
 time off, a holiday or their pattern. When one is due from them is still their own days alone. Today offers them in a list, the next one first; so
 does the Standup page, under today's form while today's is still due (#474), and once it's done
 the next day's form shows there by itself. Writing ahead never waits for today's update.
-`PUT /api/v1/standups/mine` takes those dates too; any other day, or one earlier than today, is
-refused, and so is "not working" (that's time off). Updates written ahead are kept apart
+`PUT /api/v1/standups/mine` takes those dates too, and any other day in the next two weeks with
+`anyway: true` (#513): kept with `offDay`, it posts on its day all the same (the window is
+`me.aheadFrom` to `me.aheadUntil`). Today or earlier, or further ahead, is refused, and so is
+"not working" (that's time off). Updates written ahead are kept apart
 (`standups_ahead`, one per person per team per day), so nobody else sees them or is told about
 them before their day; the feed shows them to their author only (`me.aheads`, with the days
 they can write for in `me.aheadDays`; `me.ahead` and `me.nextDay` are the first of each). They can change it (write it again) or delete it until then. When its day starts, in the team's time zone (or the

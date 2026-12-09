@@ -1015,6 +1015,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
             {
               ...taken,
               notWorking: false,
+              anyway: false,
               doneTickets: taken.doneTickets ?? null,
               nextTickets: taken.nextTickets ?? null,
               noTicket: taken.noTicket ?? [],
@@ -1577,6 +1578,9 @@ export function registerStandupRoutes(
             ahead: aheads[0] ? shown(aheads[0]) : null,
             aheads: aheads.map(shown),
             aheadDays,
+            // The window the PUT allows (#514 review), so the page offers only those days.
+            aheadFrom: [addDays(aheadToday, 1), addDays(day, 1)].sort()[1] as string,
+            aheadUntil: addDays(aheadToday, AHEAD_DAYS),
           },
           days,
           people: team.members.map((m) => ({
@@ -2269,9 +2273,23 @@ export function registerStandupRoutes(
             400,
           );
         }
+        // A day you don't work only when asked (#514 review), or already written as such: a
+        // re-save after booking the day off doesn't quietly make it post.
         const offDay = !(
           await aheadDaysFor(availability, team, me.gitlabUserId, today, standup.days)
         ).includes(date);
+        const was = (
+          await stored(availability.store.aheadsOf(team.group.id, me.gitlabUserId))
+        ).find((a) => a.date === date);
+        if (offDay && !input.anyway && !was?.offDay) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: `${longDate(date)} isn't a day you work; write it anyway (anyway: true) to post it on that day all the same`,
+            },
+            400,
+          );
+        }
         const kept = await stored(
           availability.store.saveAhead({
             groupId: team.group.id,
@@ -2345,11 +2363,11 @@ function backfillFrom(yours: string | null, now: Date, days: number): string {
 /** What a team's days back (#452) allow, said when a day is further back than that. */
 function backfillRule(days: number): string {
   return days === 0
-    ? "This team posts standups for today only, or written ahead for the next days you work"
-    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for the next days you work`;
+    ? "This team posts standups for today only, or written ahead for the next two weeks"
+    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for the next two weeks`;
 }
 
-/** How far ahead someone can write their standup (#214, #253): the days they work in this many. */
+/** How far ahead someone can write their standup (#214, #253, #513): any day in this many. */
 const AHEAD_DAYS = STANDUP_AHEAD_DAYS;
 
 /** Where "today" is judged for writing and posting ahead (#214): the team's, else the author's. */

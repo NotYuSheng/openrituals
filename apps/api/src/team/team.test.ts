@@ -4042,7 +4042,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       return [r.status, (await r.json()).message];
     };
     // A day off (#513): kept as such, to post all the same; past two weeks: refused.
-    expect((await as("sam").send("PUT", P("2026-11-28"), body)).status).toBe(200); // a Saturday
+    // A Saturday: only when asked (#514 review).
+    expect((await as("sam").send("PUT", P("2026-11-28"), body)).status).toBe(400);
+    expect((await as("sam").send("PUT", P("2026-11-28"), { ...body, anyway: true })).status).toBe(
+      200,
+    );
+    // Saved again without it, it stays one to post.
+    expect((await as("sam").send("PUT", P("2026-11-28"), body)).status).toBe(200);
+    const window = (await feed("sam", "2026-11-23")).me;
+    expect([window.aheadFrom, window.aheadUntil]).toEqual(["2026-11-24", "2026-12-07"]);
     const off = (await feed("sam", "2026-11-23")).me.aheads.find(
       (x: { date: string }) => x.date === "2026-11-28",
     );
@@ -4150,7 +4158,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(off.aheadDays).toEqual(mwf.aheadDays);
     expect((await put("2026-11-24")).status).toBe(200);
     // A weekend day isn't one they work: still allowed, kept as a day off (#513).
-    const weekend = await put("2026-11-28");
+    expect((await put("2026-11-28")).status).toBe(400);
+    const weekend = await as("sam").send(
+      "PUT",
+      "/api/v1/standups/mine?group=my-team&date=2026-11-28",
+      { done: "a", next: "b", rag: "green", anyway: true },
+    );
     expect(weekend.status).toBe(200);
     // And posted on that day all the same.
     await standups.publishAhead(new Date("2026-11-28T12:00:00Z"), { sessions });

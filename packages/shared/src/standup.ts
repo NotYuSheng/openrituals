@@ -65,6 +65,10 @@ export const StandupInputSchema = z
       .default(null)
       .meta({ description: "Will your due dates hold? Null when not working" }),
     notWorking: z.boolean().default(false).meta({ description: "Not working today" }),
+    anyway: z.boolean().default(false).meta({
+      description:
+        "Written ahead for a day you don't work (#513): post it on that day all the same. Without it, such a day is refused",
+    }),
     share: z
       .object({
         chat: z.boolean().default(false).meta({ description: "Post it to the team's chat" }),
@@ -227,7 +231,13 @@ export const StandupFeedSchema = z
         .meta({ description: "Everything you've written ahead, by day (#253)" }),
       aheadDays: z.array(z.iso.date()).default([]).meta({
         description:
-          "The days you work after today, within two weeks, which you can write ahead for (#253): your standup days or the team's (#478), less time off and holidays",
+          "The days you work after today, within two weeks (#253): your standup days or the team's (#478), less time off and holidays. Any other day in the window can be written for with anyway (#513)",
+      }),
+      aheadFrom: z.iso.date().optional().meta({
+        description: "The first day you can write ahead for, as the team's today has it (#513)",
+      }),
+      aheadUntil: z.iso.date().optional().meta({
+        description: "The last day you can write ahead for, two weeks on (#513)",
       }),
     }),
     days: z.array(z.iso.date()).meta({ description: "The record's days, oldest first" }),
