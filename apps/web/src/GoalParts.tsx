@@ -8,6 +8,7 @@ import {
 import { Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit, NEAR_LIMIT } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 
 /** Each outcome's look: green met, amber partly, orange not met; each with its word too. */
@@ -68,7 +69,9 @@ export function GoalPartsEditor({
                 aria-describedby={`${id}-help`}
                 className="min-h-11 w-full rounded-md border border-input bg-card px-3"
                 onChange={(e) => onChange(parts.map((x, j) => (j === i ? e.target.value : x)))}
+                data-full={p.length >= 200 || undefined}
               />
+              {p.length >= 200 * NEAR_LIMIT && <CharLimit length={p.length} max={200} />}
               <Button
                 type="button"
                 variant="outline"

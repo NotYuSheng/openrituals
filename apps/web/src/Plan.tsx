@@ -18,6 +18,7 @@ import {
 import { Ellipsis } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit } from "@/components/ui/char-limit";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -640,7 +641,9 @@ export function PlanView({ group }: { group: string }) {
                 if (dirty) void save();
                 else setGoalNote("Nothing new to save.");
               }}
+              data-full={goal.length >= 1000 || undefined}
             />
+            <CharLimit length={goal.length} max={1000} />
             <p id="plan-goal-note" aria-live="polite" className="text-sm font-medium text-ink-2">
               {goalNote}
             </p>
@@ -1074,7 +1077,9 @@ export function PlanView({ group }: { group: string }) {
                   maxLength={500}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
+                  data-full={reason.length >= 500 || undefined}
                 />
+                <CharLimit length={reason.length} max={500} />
               </div>
             )}
             {reviewing && (

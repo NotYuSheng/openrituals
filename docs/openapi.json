@@ -9585,7 +9585,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1000
+            "maxLength": 5000
           },
           "createdAt": {
             "type": "string",
@@ -10364,7 +10364,7 @@
           },
           "text": {
             "type": "string",
-            "maxLength": 1000,
+            "maxLength": 5000,
             "default": ""
           },
           "on": {
@@ -10398,7 +10398,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1000
+            "maxLength": 5000
           }
         },
         "required": [

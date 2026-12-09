@@ -2668,7 +2668,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         ],
       }),
       one({ reactions: [{ author: "jordan", emoji: "👍", on: "nope" }] }),
-      one({ replies: [{ author: "jordan", text: "x".repeat(1001) }] }),
+      one({ replies: [{ author: "jordan", text: "x".repeat(5001) }] }),
     ]) {
       expect((await as("jordan").send("POST", url, bad)).status).toBe(400);
     }

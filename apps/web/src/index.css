@@ -249,3 +249,9 @@ input:is([type="date"], [type="time"], [type="datetime-local"]):focus-within {
   outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
+
+/* A plain field at its character limit (#504): red, as the shared ones are. */
+textarea[data-full],
+input[data-full] {
+  border-color: var(--destructive);
+}

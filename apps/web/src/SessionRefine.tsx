@@ -10,6 +10,7 @@ import {
 import { Check, Lightbulb, MessageSquarePlus, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit } from "@/components/ui/char-limit";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useAssist } from "./Assist.js";
@@ -493,7 +494,9 @@ function RefineRow({
             className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
             value={text}
             onChange={(e) => setText(e.target.value)}
+            data-full={text.length >= 5000 || undefined}
           />
+          <CharLimit length={text.length} max={5000} />
           <Button
             type="submit"
             size="sm"

@@ -57,6 +57,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit, NEAR_LIMIT } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
@@ -1187,7 +1188,9 @@ function NewCard({
               // A suggestion is for the words it was made from.
               startOver();
             }}
+            data-full={text.length >= 500 || undefined}
           />
+          <CharLimit length={text.length} max={500} />
         </CardWriter>
         {canRefine && (
           <IconAction
@@ -1282,7 +1285,9 @@ function MyCard({
               maxLength={500}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              data-full={text.length >= 500 || undefined}
             />
+            <CharLimit length={text.length} max={500} />
           </CardWriter>
           <button type="submit">Save</button>
         </form>
@@ -1911,7 +1916,9 @@ function Actions({
             maxLength={250}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            data-full={text.length >= 250 || undefined}
           />
+          {text.length >= 250 * NEAR_LIMIT && <CharLimit length={text.length} max={250} />}
           <ActionFields
             people={s.people}
             owner={owner}
@@ -2406,7 +2413,9 @@ function RefinableCard({
           maxLength={500}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          data-full={text.length >= 500 || undefined}
         />
+        <CharLimit length={text.length} max={500} />
       </CardWriter>
       <span className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         <button type="submit">Save</button>

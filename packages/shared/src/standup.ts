@@ -143,8 +143,11 @@ export const StandupTextEditSchema = z
 export type StandupTextEdit = z.input<typeof StandupTextEditSchema>;
 
 /** Changing a reply's text (#178). */
+/** How long a reply or comment on an update can be (#504; 1000 before). */
+export const STANDUP_REPLY_MAX = 5000;
+
 export const StandupReplyEditSchema = z
-  .object({ text: z.string().trim().min(1, "A reply needs some text").max(1000) })
+  .object({ text: z.string().trim().min(1, "A reply needs some text").max(STANDUP_REPLY_MAX) })
   .meta({ id: "StandupReplyEdit" });
 
 /** A merge request someone can pick in their standup (#112): theirs, open or just merged. */
@@ -618,7 +621,7 @@ export const StandupResponseInputSchema = z
     owner: z.number().int().meta({ description: "Whose standup (GitLab user ID)" }),
     date: z.iso.date(),
     kind: StandupResponseKindSchema,
-    text: z.string().trim().max(1000).default(""),
+    text: z.string().trim().max(STANDUP_REPLY_MAX).default(""),
     // Ids are stored lower-case; an upper-case one still finds its reply.
     on: z.uuid().toLowerCase().nullable().default(null).meta({
       description: "For a reaction: the reply to react to; null or left out for the update",
@@ -966,7 +969,7 @@ export const StandupImportReplySchema = z
     }),
     author: importUser,
     // As a reply posted here may be (#322 review).
-    text: z.string().trim().min(1).max(1000),
+    text: z.string().trim().min(1).max(STANDUP_REPLY_MAX),
     createdAt: z.iso.datetime({ offset: true }).optional().meta({
       description: "When it was written; without, the standup's time",
     }),
