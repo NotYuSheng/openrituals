@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchParsed, send } from "./api.js";
 import { isIosBrowser } from "./Install.js";
+import { SettingsLink } from "./SettingsFields.js";
 
 /** A VAPID public key (base64url) as the bytes pushManager.subscribe wants. */
 export function keyBytes(base64url: string): Uint8Array {
@@ -27,9 +28,8 @@ export function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boole
 const supported = () =>
   typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
 
-/** Today (#29): "remind me to post my standup", per browser and team, opt-in. */
-export function ReminderSetting({ group }: { group: string }) {
-  const id = useId();
+/** Push for this browser and team (#29, #173): its status, and saving what it gets. */
+export function usePush(group: string) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [time, setTime] = useState("09:30");
@@ -53,20 +53,6 @@ export function ReminderSetting({ group }: { group: string }) {
     void load();
   }, [load]);
 
-  if (!status?.available) return null;
-  const standalone =
-    window.matchMedia?.("(display-mode: standalone)").matches ||
-    (navigator as { standalone?: boolean }).standalone === true;
-  if (isIosBrowser(navigator.userAgent, standalone)) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        To get standup reminders on an iPhone or iPad, install the app first (Share, then Add to
-        Home Screen).
-      </p>
-    );
-  }
-  if (!supported()) return null;
-
   /**
    * Saves what this browser gets for the team: the reminder (a time, or none) and pushed
    * notifications (#173). Neither: unsubscribes.
@@ -77,7 +63,7 @@ export function ReminderSetting({ group }: { group: string }) {
     done: string,
     /** Switching something off: no permission or new subscription is needed. */
     turningOff = false,
-  ) => {
+  ): Promise<boolean> => {
     setBusy(true);
     setMessage("");
     try {
@@ -90,10 +76,10 @@ export function ReminderSetting({ group }: { group: string }) {
           );
         }
         setMessage(done);
-        return;
+        return true;
       }
       const reg = await navigator.serviceWorker.ready;
-      const key = keyBytes(status.publicKey ?? "");
+      const key = keyBytes(status?.publicKey ?? "");
       let sub = await reg.pushManager.getSubscription();
       // Turning one off with the other still on: the browser's subscription as it is, even if
       // notifications have since been blocked (so this can still be changed).
@@ -110,7 +96,7 @@ export function ReminderSetting({ group }: { group: string }) {
           ),
         );
         setMessage(done);
-        return;
+        return true;
       }
       if ((await Notification.requestPermission()) !== "granted") {
         throw new Error("Notifications are blocked for this site; allow them in your browser");
@@ -137,12 +123,44 @@ export function ReminderSetting({ group }: { group: string }) {
       );
       setEndpoint(json.endpoint);
       setMessage(done);
+      return true;
     } catch (err) {
       setMessage((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  return { status, setStatus, endpoint, time, setTime, message, busy, save };
+}
+
+/** Whether push can work in this browser: none on an iPhone or iPad until installed. */
+export function pushPossible(): boolean {
+  if (!supported()) return false;
+  const standalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    (navigator as { standalone?: boolean }).standalone === true;
+  return !isIosBrowser(navigator.userAgent, standalone);
+}
+
+/** Settings → Your standups (#29): "remind me to post my standup", per browser and team. */
+export function ReminderSetting({ group }: { group: string }) {
+  const id = useId();
+  const { status, time, setTime, message, busy, save } = usePush(group);
+  if (!status?.available) return null;
+  const standalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    (navigator as { standalone?: boolean }).standalone === true;
+  if (isIosBrowser(navigator.userAgent, standalone)) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        To get standup reminders on an iPhone or iPad, install the app first (Share, then Add to
+        Home Screen).
+      </p>
+    );
+  }
+  if (!supported()) return null;
 
   const reminderOn = Boolean(status.subscribed?.standupTime);
   const activityOn = Boolean(status.subscribed?.activity);
@@ -215,6 +233,127 @@ export function ReminderSetting({ group }: { group: string }) {
             ? `Reminder on, at ${status.subscribed?.standupTime} (${status.subscribed?.timeZone}).`
             : "")}
       </p>
+    </section>
+  );
+}
+
+/** "HH:MM" less some minutes, not before midnight. */
+function minus(time: string, minutes: number): string {
+  const [h = 0, m = 0] = time.split(":").map(Number);
+  const t = Math.max(0, h * 60 + m - minutes);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The reminder's time when turned on from Today (#497): the team's usual standup time, else
+ * half an hour before its posting deadline, else 09:30. The team's times are in its time
+ * zone: used only when that's this browser's too (or the team has none).
+ */
+export function suggestedReminder(
+  team: {
+    time: string | null;
+    postBy: string | null;
+    timeZone: string | null;
+  },
+  here = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  if (team.timeZone && team.timeZone !== here) return "09:30";
+  if (team.time) return team.time;
+  if (team.postBy) return minus(team.postBy, 30);
+  return "09:30";
+}
+
+const hiddenKey = (group: string) => `openrituals:reminder-offer:${group}`;
+
+/**
+ * Today (#497): offers the standup reminder and notifications in this browser, in one click
+ * (a browser asks its permission only after one), until turned on or dismissed here.
+ */
+export function ReminderOffer({ group, time }: { group: string; time: string }) {
+  const id = useId();
+  const { status, message, busy, save } = usePush(group);
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(hiddenKey(group)) === "1";
+    } catch {
+      return false;
+    }
+  });
+  // What just happened, said once in place of the offer.
+  const [after, setAfter] = useState<"on" | "dismissed" | null>(null);
+  const blocked = typeof Notification !== "undefined" && Notification.permission === "denied";
+  const later = (
+    <>
+      You can turn them on any time in{" "}
+      <SettingsLink group={group} section="you">
+        Settings → Your standups
+      </SettingsLink>
+      .
+    </>
+  );
+  const dismiss = () => {
+    try {
+      localStorage.setItem(hiddenKey(group), "1");
+    } catch {
+      // Private mode: hidden for this visit only.
+    }
+    setHidden(true);
+    setAfter("dismissed");
+  };
+  if (after) {
+    return (
+      <p role="status" className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+        {after === "on" ? message : <>Reminder offer hidden on this browser. {later}</>}
+      </p>
+    );
+  }
+  if (hidden || !status?.available || status.subscribed || !pushPossible()) return null;
+  return (
+    <section
+      aria-labelledby={`${id}-h`}
+      className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-card p-4"
+    >
+      <h3 id={`${id}-h`} className="text-base font-bold">
+        Get a reminder to post your standup
+      </h3>
+      {blocked ? (
+        <p className="text-sm text-ink-2">
+          Notifications are blocked for this site, so reminders can't reach this browser. To get
+          them, allow notifications for this site in your browser's settings. {later}
+        </p>
+      ) : (
+        <p className="text-sm text-ink-2">
+          A notification in this browser at {time} on days you work, if you haven't posted yet.
+          Replies, mentions and late standups come here too. You can change the time in Settings →
+          Your standups.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!blocked && (
+          <Button
+            className="min-h-11"
+            disabled={busy}
+            onClick={async () => {
+              const ok = await save(
+                time,
+                true,
+                `Reminders on: at ${time} on days you work, if you haven't posted, and your notifications come here too.`,
+              );
+              if (ok) setAfter("on");
+            }}
+          >
+            Turn on
+          </Button>
+        )}
+        <Button variant="outline" className="min-h-11" disabled={busy} onClick={dismiss}>
+          Dismiss
+        </Button>
+      </div>
+      {message && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {message}
+        </p>
+      )}
     </section>
   );
 }

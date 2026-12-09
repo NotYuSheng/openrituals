@@ -92,6 +92,7 @@ import { IconAction } from "./IconAction.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
+import { ReminderOffer, suggestedReminder } from "./Reminders.js";
 import { localToday } from "./Roadmap.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
@@ -818,6 +819,10 @@ export function TodayPage({
                         : `${left} ${left === 1 ? "thing needs" : "things need"} you`}
                 </p>
               </>
+            )}
+            {/* Reminders in this browser, in one click, until on or dismissed here (#497). */}
+            {todo && context?.settingsLoaded && (
+              <ReminderOffer key={group} group={group} time={suggestedReminder(context.standup)} />
             )}
             {!todo && asks.length > 0 && <AsksForYou feed={feed} asks={asks} refTeam={refTeam} />}
             {!todo && responsesForMe(feed, today).length > 0 && (
