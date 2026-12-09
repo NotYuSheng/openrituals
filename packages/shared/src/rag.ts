@@ -388,6 +388,14 @@ const standupField = {
   lateToLeads: z
     .boolean()
     .meta({ description: "Whether the team's leads are told who is late, once a day (#183)" }),
+  chatReminderAt: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .meta({
+      description:
+        "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook",
+    }),
   flagPostedLate: z.boolean().meta({
     description:
       "Whether an update posted after the deadline is marked late (#261). Off: once someone posts, they aren't flagged; before that they're still late",
@@ -460,6 +468,7 @@ export const StandupSettingsSchema = z
     postBy: standupField.postBy.default(null),
     postByFrom: standupField.postByFrom.default(null),
     lateToLeads: standupField.lateToLeads.default(false),
+    chatReminderAt: standupField.chatReminderAt.default(null),
     flagPostedLate: standupField.flagPostedLate.default(true),
     days: standupField.days.default(WEEKDAY_STANDUPS),
     time: standupField.time.default(null),

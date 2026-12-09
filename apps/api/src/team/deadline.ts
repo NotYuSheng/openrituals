@@ -156,3 +156,52 @@ export async function noteLateStandups(
   }
   return sent;
 }
+
+/** "Alex", "Alex and Sam", "Alex, Jordan and Sam". */
+export const namesList = (names: readonly string[]) =>
+  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/**
+ * At each team's chat reminder time (#93), posts one message to the team's chat naming who
+ * works that day and hasn't posted; nothing when nobody is missing. A lead turning it on is
+ * the team's say-so for this one message a day, so it isn't a draft. Once a team a day,
+ * claimed first; a failed post is given back and tried again within the window. Returns how
+ * many messages went out.
+ */
+export async function remindInChat(
+  store: AvailabilityStore,
+  now: Date,
+  post: (url: string, body: unknown) => Promise<void>,
+): Promise<number> {
+  let sent = 0;
+  for (const roster of await store.rosters()) {
+    let claimed: string | null = null;
+    try {
+      if (roster.updatedAt && now.getTime() - Date.parse(roster.updatedAt) > ROSTER_MAX_AGE_MS) {
+        continue;
+      }
+      const { standup, members } = readTeamSettings(
+        await store.getSettings(roster.groupId),
+      ).settings;
+      if (!standup.chatReminderAt || !standup.timeZone) continue;
+      const here = zonedNow(standup.timeZone, now);
+      const past = minutes(here.time) - minutes(standup.chatReminderAt);
+      if (past < 0 || past > DEADLINE_WINDOW_MINUTES) continue;
+      const url = await store.chatWebhook(roster.groupId);
+      if (!url) continue;
+      if (!(await store.claimChatReminder(roster.groupId, here.date))) continue;
+      claimed = here.date;
+      const late = await lateToday(store, roster, here.date, standup.days, members);
+      if (!late.length) continue;
+      const due = standup.postBy ? ` (due by ${standup.postBy})` : "";
+      await post(url, {
+        text: `Standup: still waiting on ${namesList(late.map((m) => m.name))}${due}.`,
+      });
+      sent += 1;
+    } catch (err) {
+      console.warn(`Chat reminder for ${roster.groupPath} failed:`, String(err));
+      if (claimed) await store.releaseChatReminder(roster.groupId, claimed).catch(() => undefined);
+    }
+  }
+  return sent;
+}

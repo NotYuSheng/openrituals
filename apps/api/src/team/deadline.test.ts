@@ -1,6 +1,6 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { noteLateStandups } from "./deadline.js";
+import { namesList, noteLateStandups, remindInChat } from "./deadline.js";
 import { pushAll } from "./notify.js";
 import { remindStandups } from "./push.js";
 import { MemoryAvailabilityStore } from "./store.js";
@@ -210,5 +210,85 @@ describe("standup deadlines (#183)", () => {
     await pushAll(store, push, added ? [added] : [], async () => "gone");
     expect(sends).toBe(0);
     expect(await store.getPush(1, 5, sub.endpoint)).toBeNull();
+  });
+});
+
+describe("the team chat's standup reminder (#93)", () => {
+  const chat = () => {
+    const posts: { url: string; body: unknown }[] = [];
+    return { posts, post: async (url: string, body: unknown) => void posts.push({ url, body }) };
+  };
+
+  it("names who works today and hasn't posted, once, at its time", async () => {
+    const store = await team({ chatReminderAt: "09:00", postBy: "09:30" });
+    await store.setChatWebhook(5, "https://chat.example/hook", 2);
+    const { posts, post } = chat();
+    expect(await remindInChat(store, new Date("2026-11-23T08:59:00Z"), post)).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), post)).toBe(1);
+    // Sam posted on Monday.
+    expect(posts).toEqual([
+      {
+        url: "https://chat.example/hook",
+        body: { text: "Standup: still waiting on Alex and Jordan (due by 09:30)." },
+      },
+    ]);
+    expect(await remindInChat(store, new Date("2026-11-23T09:10:00Z"), post)).toBe(0);
+  });
+
+  it("sends nothing when everyone has posted or is away, and never names someone off", async () => {
+    const store = await team({ chatReminderAt: "09:00" });
+    await store.setChatWebhook(5, "https://chat.example/hook", 2);
+    const { posts, post } = chat();
+    // Saturday isn't a standup day.
+    expect(await remindInChat(store, new Date("2026-11-28T09:01:00Z"), post)).toBe(0);
+    // Alex is off on Tuesday; Jordan and Sam post.
+    await store.createTimeOff("my-team", {
+      gitlabUserId: 1,
+      kind: "leave",
+      startDate: "2026-11-24",
+      endDate: "2026-11-24",
+      portion: "full",
+      reachable: false,
+      note: "",
+      createdBy: 1,
+    } as never);
+    for (const id of [2, 3]) {
+      await store.saveStandup(5, {
+        gitlabUserId: id,
+        date: "2026-11-24",
+        milestone: null,
+        tickets: [],
+        done: "a",
+        next: "b",
+        blockers: "",
+        notes: "",
+        rag: "green",
+        notWorking: false,
+      });
+    }
+    expect(await remindInChat(store, new Date("2026-11-24T09:01:00Z"), post)).toBe(0);
+    expect(posts).toEqual([]);
+  });
+
+  it("is off without a time or a webhook, and tries again when the post fails", async () => {
+    const off = await team({});
+    await off.setChatWebhook(5, "https://chat.example/hook", 2);
+    const { post } = chat();
+    expect(await remindInChat(off, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
+    const noHook = await team({ chatReminderAt: "09:00" });
+    expect(await remindInChat(noHook, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
+    const store = await team({ chatReminderAt: "09:00" });
+    await store.setChatWebhook(5, "https://chat.example/hook", 2);
+    const failing = async () => {
+      throw new Error("down");
+    };
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), failing)).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-23T09:02:00Z"), post)).toBe(1);
+  });
+
+  it("lists names in plain English", () => {
+    expect(namesList(["Alex"])).toBe("Alex");
+    expect(namesList(["Alex", "Sam"])).toBe("Alex and Sam");
+    expect(namesList(["Alex", "Jordan", "Sam"])).toBe("Alex, Jordan and Sam");
   });
 });
