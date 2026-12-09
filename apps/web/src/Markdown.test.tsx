@@ -39,7 +39,7 @@ describe("Markdown in standups (#179)", () => {
 
   it("keeps headings as bold lines, images as links, and single line breaks", () => {
     expect(html("# Big")).toBe(
-      '<div class="flex flex-col gap-1.5 break-words"><p class="font-semibold">Big</p></div>',
+      '<div class="flex flex-col gap-3 leading-relaxed break-words"><p class="font-semibold">Big</p></div>',
     );
     expect(html("![chart](https://example.com/c.png)")).toContain(
       '<a href="https://example.com/c.png"',

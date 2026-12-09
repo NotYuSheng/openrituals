@@ -167,7 +167,8 @@ export function Markdown({
   // Footnote ids are this block's own, so two updates on a page never jump into each other.
   const prefix = `${useId().replace(/:/g, "")}-`;
   return (
-    <div className={cn("flex flex-col gap-1.5 break-words", className)}>
+    // Room between paragraphs, lists and quotes (#509: 6px ran them together).
+    <div className={cn("flex flex-col gap-3 leading-relaxed break-words", className)}>
       <RefGroup.Provider value={ctx.groupPath}>
         <ReactMarkdown
           remarkPlugins={[
