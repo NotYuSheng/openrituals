@@ -23,6 +23,7 @@ import {
   type RefContext,
   readTeamSettings,
   rolesOf,
+  STANDUP_AHEAD_DAYS,
   type Standup,
   type StandupConversation,
   StandupDaysChangeSchema,
@@ -931,16 +932,18 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         );
         // Not working that day any more (time off since, other standup days): not posted.
         // Kept while the day lasts, in case that changes; dropped once it's over.
+        // Written for a day off (#513): posted all the same.
         const works =
           !already &&
-          (await standupDayFrom(
-            availability,
-            rosterTeam,
-            a.gitlabUserId,
-            a.date,
-            a.date,
-            standup.days,
-          )) === a.date;
+          (a.offDay ||
+            (await standupDayFrom(
+              availability,
+              rosterTeam,
+              a.gitlabUserId,
+              a.date,
+              a.date,
+              standup.days,
+            )) === a.date);
         if (!already && !works && a.date === today) continue;
         if (already || !works) {
           if (await stored(availability.store.takeAhead(a.groupId, a.gitlabUserId, a.date))) {
@@ -1012,6 +1015,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
             {
               ...taken,
               notWorking: false,
+              anyway: false,
               doneTickets: taken.doneTickets ?? null,
               nextTickets: taken.nextTickets ?? null,
               noTicket: taken.noTicket ?? [],
@@ -1539,6 +1543,7 @@ export function registerStandupRoutes(
         notes: a.notes,
         rag: a.rag,
         share: a.share,
+        offDay: a.offDay ?? false,
         updatedAt: a.updatedAt,
       });
       // The team as seen now, for the deadline run when nobody's signed in (#183).
@@ -1573,6 +1578,9 @@ export function registerStandupRoutes(
             ahead: aheads[0] ? shown(aheads[0]) : null,
             aheads: aheads.map(shown),
             aheadDays,
+            // The window the PUT allows (#514 review), so the page offers only those days.
+            aheadFrom: [addDays(aheadToday, 1), addDays(day, 1)].sort()[1] as string,
+            aheadUntil: addDays(aheadToday, AHEAD_DAYS),
           },
           days,
           people: team.members.map((m) => ({
@@ -2254,21 +2262,30 @@ export function registerStandupRoutes(
         // Today where it'll be posted: the team's time zone, else yours (#214).
         const today =
           todayIn(aheadZone(standup.timeZone, yours ? (tz ?? null) : null), now) ?? utcToday(now);
-        // Any day you work in the next two weeks (#253, #478).
-        const allowed = await aheadDaysFor(
-          availability,
-          team,
-          me.gitlabUserId,
-          today,
-          standup.days,
-        );
-        if (!allowed.includes(date)) {
+        // Any day in the next two weeks (#253, #513); one you don't work is kept as such, and
+        // posts on its day all the same.
+        if (date <= today || date > addDays(today, AHEAD_DAYS)) {
           return c.json(
             {
               error: "invalid_request",
-              message: allowed.length
-                ? `You can write ahead for the days you work in the next two weeks: ${allowed.map(longDate).join(", ")}`
-                : "You have no day you work in the next two weeks to write ahead for",
+              message: `You can write ahead for a day in the next two weeks, up to ${longDate(addDays(today, AHEAD_DAYS))}`,
+            },
+            400,
+          );
+        }
+        // A day you don't work only when asked (#514 review), or already written as such: a
+        // re-save after booking the day off doesn't quietly make it post.
+        const offDay = !(
+          await aheadDaysFor(availability, team, me.gitlabUserId, today, standup.days)
+        ).includes(date);
+        const was = (
+          await stored(availability.store.aheadsOf(team.group.id, me.gitlabUserId))
+        ).find((a) => a.date === date);
+        if (offDay && !input.anyway && !was?.offDay) {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: `${longDate(date)} isn't a day you work; write it anyway (anyway: true) to post it on that day all the same`,
             },
             400,
           );
@@ -2290,6 +2307,7 @@ export function registerStandupRoutes(
             notes: input.notes,
             rag: input.rag,
             share: input.share,
+            offDay,
             timeZone: yours ? (tz ?? null) : null,
             agent: session.via?.name ?? null,
             tokenId: session.via?.id ?? null,
@@ -2345,12 +2363,12 @@ function backfillFrom(yours: string | null, now: Date, days: number): string {
 /** What a team's days back (#452) allow, said when a day is further back than that. */
 function backfillRule(days: number): string {
   return days === 0
-    ? "This team posts standups for today only, or written ahead for the next days you work"
-    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for the next days you work`;
+    ? "This team posts standups for today only, or written ahead for the next two weeks"
+    : `Standups can be posted or changed up to ${days} ${days === 1 ? "day" : "days"} back, or written ahead for the next two weeks`;
 }
 
-/** How far ahead someone can write their standup (#214, #253): the days they work in this many. */
-const AHEAD_DAYS = 14;
+/** How far ahead someone can write their standup (#214, #253, #513): any day in this many. */
+const AHEAD_DAYS = STANDUP_AHEAD_DAYS;
 
 /** Where "today" is judged for writing and posting ahead (#214): the team's, else the author's. */
 const aheadZone = (team: string | null, author: string | null) => team ?? author ?? "UTC";

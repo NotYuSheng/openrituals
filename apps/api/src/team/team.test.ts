@@ -4041,11 +4041,36 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       const r = await as("sam").send("PUT", P(date), b);
       return [r.status, (await r.json()).message];
     };
-    const [code, why] = await refused("2026-11-28", body); // a Saturday
-    expect(code).toBe(400);
-    expect(why).toMatch(
-      /^You can write ahead for the days you work in the next two weeks: Tue 24 Nov, Wed 25 Nov/,
+    // A day off (#513): kept as such, to post all the same; past two weeks: refused.
+    // A Saturday: only when asked (#514 review).
+    expect((await as("sam").send("PUT", P("2026-11-28"), body)).status).toBe(400);
+    expect((await as("sam").send("PUT", P("2026-11-28"), { ...body, anyway: true })).status).toBe(
+      200,
     );
+    // Saved again without it, it stays one to post.
+    expect((await as("sam").send("PUT", P("2026-11-28"), body)).status).toBe(200);
+    const window = (await feed("sam", "2026-11-23")).me;
+    expect([window.aheadFrom, window.aheadUntil]).toEqual(["2026-11-24", "2026-12-07"]);
+    const off = (await feed("sam", "2026-11-23")).me.aheads.find(
+      (x: { date: string }) => x.date === "2026-11-28",
+    );
+    expect(off).toMatchObject({ offDay: true });
+    expect(
+      (await feed("sam", "2026-11-23")).me.aheads.find(
+        (x: { date: string }) => x.date === "2026-11-24",
+      ),
+    ).toMatchObject({ offDay: false });
+    expect(
+      (
+        await as("sam").send(
+          "DELETE",
+          "/api/v1/standups/mine?group=my-team&date=2026-11-28&ahead=true",
+        )
+      ).status,
+    ).toBe(204);
+    const [code, why] = await refused("2026-12-08", body);
+    expect(code).toBe(400);
+    expect(why).toMatch(/^You can write ahead for a day in the next two weeks, up to Mon 7 Dec/);
     expect((await refused("2026-11-02", body))[0]).toBe(400);
     expect((await refused("2026-11-24", { notWorking: true }))[0]).toBe(400);
 
@@ -4108,7 +4133,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
   });
 
   it("offers the days you work to write ahead for, even with no standup days of your own (#478)", async () => {
-    const { as } = await setup();
+    const { as, standups, sessions } = await setup();
     const D = "/api/v1/standups/days?group=my-team";
     const me = async () =>
       (await (await as("sam").get("/api/v1/standups?group=my-team&today=2026-11-23")).json())
@@ -4132,8 +4157,20 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(off.nextDay).toBe("2026-11-24");
     expect(off.aheadDays).toEqual(mwf.aheadDays);
     expect((await put("2026-11-24")).status).toBe(200);
-    // A weekend day isn't one they work.
+    // A weekend day isn't one they work: still allowed, kept as a day off (#513).
     expect((await put("2026-11-28")).status).toBe(400);
+    const weekend = await as("sam").send(
+      "PUT",
+      "/api/v1/standups/mine?group=my-team&date=2026-11-28",
+      { done: "a", next: "b", rag: "green", anyway: true },
+    );
+    expect(weekend.status).toBe(200);
+    // And posted on that day all the same.
+    await standups.publishAhead(new Date("2026-11-28T12:00:00Z"), { sessions });
+    const sat = await (
+      await as("alex").get("/api/v1/standups?group=my-team&today=2026-11-28")
+    ).json();
+    expect(sat.entries.map((e: { done: string }) => e.done)).toContain("a");
   });
 
   it("offers the days to write ahead for by the team's today, as saving judges them (#253)", async () => {

@@ -27,6 +27,7 @@ import {
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
+  STANDUP_AHEAD_DAYS,
   STANDUP_NOTES_MAX,
   type Standup,
   type StandupAhead,
@@ -670,10 +671,11 @@ export function TodayPage({
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
-  // As far as the arrows go: the last day you can write ahead for (#482), else today.
+  // As far as the arrows go (#513): two weeks ahead, whatever days you work, and any day
+  // already written for.
   const latest = [
-    today,
-    ...(feed?.me.aheadDays ?? []),
+    // As the team's today has it (#514 review), else from yours.
+    feed?.me.aheadUntil ?? addDays(today, STANDUP_AHEAD_DAYS),
     ...(feed?.me.aheads ?? []).map((a) => a.date),
   ]
     .sort()
@@ -1595,7 +1597,13 @@ function LaterDay({
   onDeleted: () => void;
 }) {
   const written = feed.me.aheads.find((a) => a.date === day) ?? null;
-  const works = feed.me.aheadDays.includes(day);
+  // A day you don't work can be written for all the same (#513), when asked.
+  const [anyway, setAnyway] = useState(false);
+  const works = feed.me.aheadDays.includes(day) || Boolean(written?.offDay) || anyway;
+  // Within the days the server takes (#514 review): the team's today, not only yours.
+  const writable =
+    (!feed.me.aheadFrom || day >= feed.me.aheadFrom) &&
+    (!feed.me.aheadUntil || day <= feed.me.aheadUntil);
   // Edit on its line: the form below opens.
   const [editAsk, setEditAsk] = useState(0);
   // Deleted: once the feed says it's gone, the form starts again, empty.
@@ -1621,10 +1629,19 @@ function LaterDay({
           }}
         />
       )}
-      {!works && !written && (
+      {!works && (
         <p className="rounded-xl border border-border bg-card px-4 py-3">
           {longDay(day)} isn't a day you work (time off, a holiday, a day off in your pattern, or
-          not one of the team's days), so there's no update to write for it.
+          not one of the team's days), so no update is due.{" "}
+          {writable && (
+            <Button
+              variant="link"
+              className="h-auto min-h-11 px-0 align-baseline"
+              onClick={() => setAnyway(true)}
+            >
+              {written ? "Post it anyway" : "Write one anyway"}
+            </Button>
+          )}
         </p>
       )}
       {works && (
@@ -1642,7 +1659,11 @@ function LaterDay({
           existing={
             written ? { ...written, gitlabUserId: myId, notWorking: false, editedAt: null } : null
           }
-          ahead={{ share: written?.share ?? null, next: day === feed.me.nextDay }}
+          ahead={{
+            share: written?.share ?? null,
+            next: day === feed.me.nextDay,
+            anyway: !feed.me.aheadDays.includes(day),
+          }}
           onPosted={onPosted}
           myDays={feed.me.standupDays}
           refTeam={refTeam}
@@ -1687,7 +1708,9 @@ function AheadLine({
         <AheadRow
           key={a.date}
           ahead={a}
-          standupDay={days.includes(a.date) || (a.date === today && todayIsStandupDay)}
+          standupDay={
+            days.includes(a.date) || Boolean(a.offDay) || (a.date === today && todayIsStandupDay)
+          }
           group={group}
           onEdit={() => onWrite(a.date)}
           onDeleted={onDeleted}
@@ -1899,7 +1922,12 @@ function StandupForm({
    * Written ahead for one of your standup days (#214, #253): `today` is that day; what it
    * shares is kept until it posts. `next`: it's your next standup day.
    */
-  ahead?: { share: { chat: boolean; comment: boolean } | null; next?: boolean } | null;
+  ahead?: {
+    share: { chat: boolean; comment: boolean } | null;
+    next?: boolean;
+    /** A day you don't work (#513): written to post all the same. */
+    anyway?: boolean;
+  } | null;
   /** Opens the form each time it changes (someone asked to edit or post). */
   openSignal?: number;
   /** Folded by its own Hide (Today then stops editing). */
@@ -1975,7 +2003,7 @@ function StandupForm({
           ? "Not one of your standup days; you can still post"
           : "Not posted"
         : off
-          ? "You're away today: no need to post"
+          ? `You're away ${ahead ? longDay(today) : "today"}: no need to post`
           : notToday
             ? "Not one of your standup days"
             : "Not posted yet";
@@ -2238,6 +2266,7 @@ function StandupForm({
             // Only while the team asks (#491 review): its boxes show only then.
             // Kept while the team asks, or when just asked in the dialog.
             noTicket: needTickets || asked ? noTicket : [],
+            ...(ahead?.anyway && { anyway: true }),
             done,
             next,
             blockers,
@@ -2400,7 +2429,11 @@ function StandupForm({
         )}
         {off && (
           <p className="rounded-lg bg-secondary px-3.5 py-3 text-ink-2 [&_a]:text-primary [&_a]:underline">
-            <strong className="font-semibold">You're away today:</strong> {off}, as set in{" "}
+            {/* Written ahead, it's that day, not today (#514 review). */}
+            <strong className="font-semibold">
+              You're away {ahead ? `on ${longDay(today)}` : "today"}:
+            </strong>{" "}
+            {off}, as set in{" "}
             <a
               href={pageHref("availability", group)}
               onClick={(e) => {

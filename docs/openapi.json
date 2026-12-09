@@ -9876,7 +9876,17 @@
                   "format": "date"
                 },
                 "default": [],
-                "description": "The days you work after today, within two weeks, which you can write ahead for (#253): your standup days or the team's (#478), less time off and holidays"
+                "description": "The days you work after today, within two weeks (#253): your standup days or the team's (#478), less time off and holidays. Any other day in the window can be written for with anyway (#513)"
+              },
+              "aheadFrom": {
+                "type": "string",
+                "format": "date",
+                "description": "The first day you can write ahead for, as the team's today has it (#513)"
+              },
+              "aheadUntil": {
+                "type": "string",
+                "format": "date",
+                "description": "The last day you can write ahead for, two weeks on (#513)"
               }
             },
             "required": [
@@ -10078,6 +10088,10 @@
               "chat",
               "comment"
             ]
+          },
+          "offDay": {
+            "type": "boolean",
+            "description": "Written for a day you don't work (#513): it posts on that day all the same"
           },
           "updatedAt": {
             "type": "string",
@@ -11085,6 +11099,11 @@
             "type": "boolean",
             "default": false,
             "description": "Not working today"
+          },
+          "anyway": {
+            "type": "boolean",
+            "default": false,
+            "description": "Written ahead for a day you don't work (#513): post it on that day all the same. Without it, such a day is refused"
           },
           "share": {
             "type": "object",

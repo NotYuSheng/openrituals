@@ -3525,6 +3525,7 @@ const aheadInput = (
   notes: a.notes,
   rag: a.rag,
   share: a.share,
+  offDay: a.offDay ?? false,
 });
 
 const fromAheadRow = (r: AheadRow): StoredAhead => ({
