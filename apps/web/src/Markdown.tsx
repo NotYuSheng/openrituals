@@ -128,7 +128,8 @@ const COMPONENTS: Components = {
   },
   img: ({ src, alt }) =>
     typeof src === "string" && isAttachmentLink(src) ? (
-      <AttachedImage src={src} alt={alt ?? ""} />
+      // Keyed by its source (#515 review): another file in its place loads afresh.
+      <AttachedImage key={src} src={src} alt={alt ?? ""} />
     ) : typeof src === "string" ? (
       <a href={src} target="_blank" rel="noreferrer noopener" className={link}>
         {alt || src}

@@ -70,7 +70,8 @@ const ConfigSchema = z
     S3_ACCESS_KEY_ID: z.string().min(1).optional(),
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     /** The largest file any team may allow, in MB; a team's own limit can only be lower. */
-    ATTACHMENT_MAX_MB: z.coerce.number().int().positive().max(1024).default(25),
+    // The API holds a file in memory while it stores it (#515 review): kept well under its memory.
+    ATTACHMENT_MAX_MB: z.coerce.number().int().positive().max(100).default(25),
     /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL if https. */
     VAPID_SUBJECT: z
       .string()

@@ -53,10 +53,20 @@ export class S3ObjectStore implements ObjectStore {
   #bucket() {
     this.#ready ??= (async () => {
       const head = await this.#send(this.#base, { method: "HEAD" });
-      // Keys allowed only object operations get 403 here (#515 review): the bucket is someone
-      // else's to make, so carry on; only a missing bucket (404) is made.
-      if (head.status !== 404) return;
-      const made = await this.#send(this.#base, { method: "PUT" });
+      // There, or keys allowed only object operations (403, #515 review): the bucket is someone
+      // else's to make, so carry on. Missing (404): made. Anything else: tried again next time.
+      if (head.ok || head.status === 403) return;
+      if (head.status !== 404) {
+        throw new Error(`Storage: can't reach bucket ${this.settings.bucket} (${head.status})`);
+      }
+      // Outside us-east-1, AWS needs the region said (#515 review).
+      const region = this.settings.region;
+      const made = await this.#send(this.#base, {
+        method: "PUT",
+        ...(region !== "us-east-1" && {
+          body: `<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>${region}</LocationConstraint></CreateBucketConfiguration>`,
+        }),
+      });
       // 409: made meanwhile, or already ours.
       if (!made.ok && made.status !== 409) {
         throw new Error(`Storage: can't use bucket ${this.settings.bucket} (${made.status})`);

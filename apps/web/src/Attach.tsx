@@ -17,14 +17,29 @@ import { fetchParsed } from "./api.js";
 /** Each team's attachment status, kept a minute, for the many forms on a page (#506). */
 const statusCache = new Map<string, { at: number; status: Promise<AttachmentStatus | null> }>();
 
-/** Forgets a team's kept status: after its settings change, or a file is uploaded or deleted. */
+const CHANGED = "openrituals:attachment-status";
+
+/**
+ * Forgets a team's kept status: after its settings change, or a file is uploaded or deleted.
+ * Forms already on the page read it again (#515 review), keeping what's typed in them.
+ */
 export function forgetAttachmentStatus(group: string) {
   statusCache.delete(group);
+  window.dispatchEvent(new CustomEvent(CHANGED, { detail: group }));
 }
 
 export function useAttachmentStatus(group: string) {
   const [status, setStatus] = useState<AttachmentStatus | null>(null);
+  const [changes, setChanges] = useState(0);
   useEffect(() => {
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === group) setChanges((n) => n + 1);
+    };
+    window.addEventListener(CHANGED, changed);
+    return () => window.removeEventListener(CHANGED, changed);
+  }, [group]);
+  useEffect(() => {
+    void changes;
     let live = true;
     const kept = statusCache.get(group);
     const entry =
@@ -44,7 +59,7 @@ export function useAttachmentStatus(group: string) {
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, changes]);
   return status;
 }
 
@@ -74,6 +89,7 @@ export function useAttach({
   text,
   onAttached,
   label = "Attach a file",
+  session,
 }: {
   group: string;
   /** The text the files go in, to count what it links already. */
@@ -81,14 +97,31 @@ export function useAttach({
   /** Adds the Markdown that links the file. */
   onAttached: (markdown: string) => void;
   label?: string;
+  /**
+   * What's being written (a reply, an edit of one message): when it changes, an upload still
+   * going is dropped (#515 review), not added to the next one.
+   */
+  session?: unknown;
 }): {
   button: ReactNode;
+  /** A file is still uploading: the form waits before sending (#515 review). */
+  busy: boolean;
   /** Files pasted or dropped: into `into` when given (that field), else as onAttached. */
   onFiles: ((files: File[], into?: (markdown: string) => void) => void) | undefined;
 } {
   const status = useAttachmentStatus(group);
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  // Files still uploading, counted against the files per item (#515 review).
+  const [pending, setPending] = useState(0);
+  const pendingNow = useRef(0);
+  const busy = pending > 0;
+  const generation = useRef(0);
+  useEffect(() => {
+    generation.current++;
+    pendingNow.current = 0;
+    setPending(0);
+    setMessage("");
+  }, [session]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const statusId = useId();
@@ -100,7 +133,7 @@ export function useAttach({
       if (!limits) return;
       setError(false);
       // Said before sending (#506): count, kind and size.
-      const room = limits.maxPerItem - linked;
+      const room = limits.maxPerItem - linked - pendingNow.current;
       if (files.length > room) {
         setError(true);
         setMessage(
@@ -126,7 +159,15 @@ export function useAttach({
           return;
         }
       }
-      setBusy(true);
+      const mine = generation.current;
+      const settle = (n: number) => {
+        if (generation.current !== mine) return;
+        pendingNow.current -= n;
+        setPending(pendingNow.current);
+      };
+      pendingNow.current += files.length;
+      setPending(pendingNow.current);
+      let left = files.length;
       try {
         for (const f of files) {
           // A pasted screenshot comes as image.png; name it so it's told apart.
@@ -142,23 +183,29 @@ export function useAttach({
                 );
           setMessage(`Uploading ${named.name}…`);
           const a = await uploadFile(group, named);
+          // That reply or edit was closed meanwhile: not added to the next one.
+          if (generation.current !== mine) return;
           into(a.markdown);
+          left--;
+          settle(1);
           setMessage(`Attached ${a.name}.`);
         }
         forgetAttachmentStatus(group);
       } catch (err) {
+        if (generation.current !== mine) return;
         setError(true);
         setMessage((err as Error).message);
       } finally {
-        setBusy(false);
+        settle(left);
       }
     },
     [group, limits, linked, onAttached],
   );
 
-  if (!status?.available || !limits) return { button: null, onFiles: undefined };
+  if (!status?.available || !limits) return { button: null, busy, onFiles: undefined };
   const kinds = limits.kinds.length ? limits.kinds : [...ATTACHMENT_KINDS];
   return {
+    busy,
     onFiles: (files, into) => void onFiles(files, into),
     button: (
       <span className="inline-flex flex-wrap items-center gap-2">

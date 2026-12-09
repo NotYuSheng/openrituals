@@ -2327,6 +2327,8 @@ function StandupForm({
       className="flex min-w-0 flex-col gap-5 rounded-xl border border-border bg-card p-5"
       onSubmit={(e) => {
         e.preventDefault();
+        // Not while a file is still uploading (#515 review): its link isn't in yet.
+        if (attach.busy) return;
         void post();
       }}
     >
@@ -2909,7 +2911,7 @@ function StandupForm({
                 type="submit"
                 size="lg"
                 className={ahead || existing ? "sm:ml-auto" : undefined}
-                disabled={busy || !rag}
+                disabled={busy || attach.busy || !rag}
               >
                 {ahead ? `Save for ${longDay(today)}` : existing ? "Update" : "Post update"}
               </Button>

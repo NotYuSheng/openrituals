@@ -233,21 +233,32 @@ export function registerAttachmentRoutes(
       const objectKey = `${team.group.id}/${id}`;
       await objects.put(objectKey, new Uint8Array(await file.arrayBuffer()), attachmentType(name));
       const at = now();
-      const kept = await stored(
-        availability.store.addAttachment({
-          id,
-          groupId: team.group.id,
-          uploaderId: session.gitlabUserId,
-          name,
-          contentType: attachmentType(name),
-          size: file.size,
-          objectKey,
-          expiresAt:
-            limits.keepDays > 0
-              ? new Date(at.getTime() + limits.keepDays * DAY).toISOString()
-              : null,
-        }),
-      );
+      // The bytes are stored first; if the row can't be, they go too (#515 review), as
+      // nothing else would ever find them.
+      let kept: StoredAttachment;
+      try {
+        kept = await stored(
+          availability.store.addAttachment({
+            id,
+            groupId: team.group.id,
+            uploaderId: session.gitlabUserId,
+            name,
+            contentType: attachmentType(name),
+            size: file.size,
+            objectKey,
+            createdAt: at.toISOString(),
+            expiresAt:
+              limits.keepDays > 0
+                ? new Date(at.getTime() + limits.keepDays * DAY).toISOString()
+                : null,
+          }),
+        );
+      } catch (err) {
+        await objects.delete(objectKey).catch((e) => {
+          console.error(`Attachment ${id}: its bytes are left in storage at ${objectKey}`, e);
+        });
+        throw err;
+      }
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `attachment ${id} uploaded (${sizeText(file.size)})`);
       return c.json(shown(kept), 201);
@@ -319,7 +330,11 @@ export function registerAttachmentRoutes(
           403,
         );
       }
-      if (!a.expiredAt) await deps.objects?.delete(a.objectKey);
+      if (!a.expiredAt) {
+        // Without storage the row stays (#515 review): it's how the bytes are found later.
+        if (!deps.objects) return c.json(OFF, 503);
+        await deps.objects.delete(a.objectKey);
+      }
       await stored(availability.store.removeAttachment(a.id));
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `attachment ${a.id} deleted`);
@@ -387,7 +402,13 @@ export function attachmentCount(
     ) {
       return next();
     }
-    const ids = attachmentIds(await c.req.text());
+    // The strings as decoded (#515 review): "\/" is a slash too.
+    let ids: string[];
+    try {
+      ids = attachmentIds(stringsIn(JSON.parse(await c.req.text())).join("\n"));
+    } catch {
+      return next();
+    }
     if (ids.length === 0) return next();
     try {
       const { team } = await availability.directory.team(session, group);
@@ -407,6 +428,18 @@ export function attachmentCount(
     return next();
   };
 }
+
+/** Every string in a JSON value. */
+function stringsIn(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (Array.isArray(v)) return v.flatMap(stringsIn);
+  if (v && typeof v === "object") return Object.values(v).flatMap(stringsIn);
+  return [];
+}
+
+/** Whether texts that make one item link more files than the team allows (#506). */
+export const tooManyFiles = (texts: readonly string[], maxPerItem: number) =>
+  attachmentIds(texts.join("\n")).length > maxPerItem;
 
 /**
  * Keeps files to what's used (#506), run by the worker: marks files linked from an item as
@@ -456,6 +489,16 @@ async function sweepOne(
     ? a.unlinkedAt && t - Date.parse(a.unlinkedAt) >= UNLINKED_MS
     : t - Date.parse(a.createdAt) >= PENDING_MS;
   if (gone) {
+    // Looked at again just before (#515 review): an item may have linked it since the sweep began.
+    const fresh = (await store.liveAttachments([a.id]))[0];
+    if (!fresh) return 0;
+    if (fresh.linked) {
+      await store.markAttachment(a.id, {
+        attachedAt: a.attachedAt ?? now.toISOString(),
+        unlinkedAt: null,
+      });
+      return 0;
+    }
     await objects.delete(a.objectKey);
     await store.removeAttachment(a.id);
     return 1;

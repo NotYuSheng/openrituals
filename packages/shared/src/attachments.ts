@@ -83,7 +83,10 @@ export function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
   const clean = base.replace(/[\u0000-\u001f\u007f"<>|*?:]/g, "").trim();
   const ext = extensionOf(clean);
-  const stem = clean.slice(0, clean.length - (ext ? ext.length + 1 : 0)).slice(0, 100);
+  // By code point (#515 review): an emoji's halves are never split.
+  const stem = Array.from(clean.slice(0, clean.length - (ext ? ext.length + 1 : 0)))
+    .slice(0, 100)
+    .join("");
   return `${stem || "file"}${ext ? `.${ext}` : ""}`;
 }
 
@@ -102,7 +105,8 @@ export const attachmentPath = (id: string, name: string) =>
   `/api/v1/attachments/${id}/${encodeName(name)}`;
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const LINK = new RegExp(`/api/v1/attachments/(${ID})(?=[/)\\s"']|$)`, "gi");
+// Only the app's own, relative links (#515 review): never one on another site.
+const LINK = new RegExp(`(?<=^|[\\s(<"'])/api/v1/attachments/(${ID})(?=[/)\\s"']|$)`, "gi");
 
 /** The attachment IDs a text links, each once, in order. */
 export function attachmentIds(text: string): string[] {
@@ -146,7 +150,7 @@ const attachmentField = {
     .number()
     .int()
     .min(1)
-    .max(1024)
+    .max(100)
     .meta({ description: "Largest file, in MB; never more than the instance allows" }),
   maxPerItem: z
     .number()

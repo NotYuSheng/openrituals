@@ -9922,6 +9922,51 @@ describe("attachments (#506)", () => {
     expect(three.status).toBe(400);
     expect((await three.json()).message).toBe("At most 2 files in one update, reply or message");
     expect((await post(links.slice(0, 2).join("\n"))).status).toBe(201);
+    // Slashes escaped in the JSON count the same (#515 review).
+    const escaped = await app.request("/api/v1/team-conversation/messages?group=my-team", {
+      method: "POST",
+      headers: { cookie: "or_session=sid-sam", "content-type": "application/json" },
+      body: JSON.stringify({ text: links.join("\n") }).replaceAll("/", "\\/"),
+    });
+    expect(escaped.status).toBe(400);
+    // Another site's links aren't the team's files, so they don't count.
+    const outside = links.map((l) => l.replace("](/api", "](https://elsewhere.example/api"));
+    expect((await post(outside.join("\n"))).status).toBe(201);
+
+    // An edit counts the whole update, fields left as they were included.
+    const T = "/api/v1/standups/mine/text?group=my-team&date=2026-11-23";
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: links.slice(0, 2).join(" "),
+      next: "Tests",
+      rag: "green",
+    });
+    const third = await as("sam").send("PATCH", T, { notes: links[2] });
+    expect(third.status).toBe(400);
+    expect((await as("sam").send("PATCH", T, { done: "Parser", notes: links[2] })).status).toBe(
+      200,
+    );
+
+    // An import: the limit is per item, not for the whole import.
+    const item = (date: string, done: string) => ({
+      person: "sam",
+      date,
+      done,
+      next: "More",
+      rag: "green",
+    });
+    const imp = (standups: unknown[]) =>
+      as("jordan").send("POST", "/api/v1/standups/import?group=my-team", {
+        standups,
+        dryRun: true,
+      });
+    const ok = await imp([
+      item("2026-11-16", links.slice(0, 2).join(" ")),
+      item("2026-11-17", links[2] as string),
+    ]);
+    expect(ok.status).toBe(200);
+    const crowded = await imp([item("2026-11-16", links.join(" "))]);
+    expect(crowded.status).toBe(400);
+    expect((await crowded.json()).message).toContain("sam's update for 2026-11-16");
   });
 
   it("keeps files an item links, removes the rest, and expires old ones", async () => {
@@ -9934,7 +9979,8 @@ describe("attachments (#506)", () => {
         text: `Look ${used.markdown}`,
       })
     ).json();
-    const start = Date.now();
+    // The API's own clock (setup's), so retention and these checks agree (#515 review).
+    const start = Date.parse("2026-11-23T09:00:00Z");
     const at = (ms: number) => new Date(start + ms);
     // Linked: attached; not linked, but not a day old: kept.
     expect(await sweepAttachments(store, objects, at(1000))).toBe(0);

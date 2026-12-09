@@ -291,6 +291,8 @@ function UpdateEditor({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        // Not while a file is still uploading (#515 review): its link isn't in yet.
+        if (attachText.busy) return;
         void save(() =>
           send(
             "PATCH",
@@ -330,7 +332,7 @@ function UpdateEditor({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-11" disabled={busy}>
+        <Button type="submit" size="sm" className="min-h-11" disabled={busy || attachText.busy}>
           Save changes
         </Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
@@ -373,7 +375,7 @@ function ReplyEditor({
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!text.trim()) return;
+        if (!text.trim() || attach.busy) return;
         void save(() =>
           send(
             "PATCH",
@@ -405,7 +407,12 @@ function ReplyEditor({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-11" disabled={busy || !text.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          className="min-h-11"
+          disabled={busy || attach.busy || !text.trim()}
+        >
           Save changes
         </Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
@@ -783,7 +790,7 @@ export function UpdateThread({
           className="flex min-w-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) return;
+            if (!text.trim() || attach.busy) return;
             // A comment answered that has gone since: the reply goes to the update instead.
             const to = answering?.id ?? null;
             void c.add("reply", text, null, to).then((ok) => {
@@ -893,7 +900,7 @@ export function UpdateThread({
               type="submit"
               size="sm"
               className="ml-auto min-h-11"
-              disabled={c.busy || !text.trim()}
+              disabled={c.busy || attach.busy || !text.trim()}
             >
               Comment
             </Button>

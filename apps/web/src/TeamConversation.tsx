@@ -275,6 +275,8 @@ export function TeamConversationPanel({
           className="flex flex-col gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
+            // Not while a file is still uploading (#515 review): its link isn't in yet.
+            if (attachNew.busy) return;
             if (draft.trim() && (await post(draft.trim(), null))) setDraft("");
           }}
         >
@@ -293,7 +295,11 @@ export function TeamConversationPanel({
             onFiles={attachNew.onFiles}
           />
           <div className="flex flex-wrap items-start gap-2">
-            <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
+            <Button
+              type="submit"
+              className="min-h-11"
+              disabled={busy || attachNew.busy || !draft.trim()}
+            >
               {busy ? "Posting…" : "Post to the team"}
             </Button>
             {attachNew.button}
@@ -344,6 +350,8 @@ function Message({
     group,
     text,
     onAttached: (md) => setText((t) => withLine(t, md)),
+    // A reply and an edit share the box: an upload for one never lands in the other.
+    session: mode,
   });
   const [status, setStatus] = useState("");
   const mine = m.author === me;
@@ -466,6 +474,7 @@ function Message({
             className="flex flex-col gap-2"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (attach.busy) return;
               if (await act(() => send("PATCH", `${base}${q}`, { text: text.trim() })))
                 setMode("read");
             }}
@@ -484,7 +493,11 @@ function Message({
               onFiles={attach.onFiles}
             />
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={busy || attach.busy || !text.trim()}
+              >
                 Save
               </Button>
               <Button
@@ -507,7 +520,7 @@ function Message({
             className="mt-3 flex flex-col gap-2 border-t border-muted pt-3"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!text.trim() || busy) return;
+              if (!text.trim() || busy || attach.busy) return;
               setBusy(true);
               const ok = await onReply(text.trim());
               setBusy(false);
@@ -529,7 +542,11 @@ function Message({
               onFiles={attach.onFiles}
             />
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={busy || attach.busy || !text.trim()}
+              >
                 Reply
               </Button>
               <Button

@@ -482,14 +482,17 @@ export interface AvailabilityStore {
   unreadNotifications(recipient: number): Promise<number>;
   /** Keeps a new attachment (#506). */
   addAttachment(
-    a: Omit<StoredAttachment, "createdAt" | "attachedAt" | "unlinkedAt" | "expiredAt">,
+    a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">,
   ): Promise<StoredAttachment>;
   /** An attachment, expired or not; null when there's none. */
   attachment(id: string): Promise<StoredAttachment | null>;
   /** A team's attachments that haven't expired, newest first. */
   attachmentsIn(groupId: number): Promise<StoredAttachment[]>;
   /** Every attachment that hasn't expired, with whether any update, reply, message or draft links it. */
-  liveAttachments(): Promise<(StoredAttachment & { linked: boolean })[]>;
+  liveAttachments(
+    /** Only these (to look again just before removing one). */
+    ids?: readonly string[],
+  ): Promise<(StoredAttachment & { linked: boolean })[]>;
   /** Changes an attachment's state. */
   markAttachment(
     id: string,
@@ -1575,14 +1578,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.map(fromNotificationRow);
   }
 
-  async addAttachment(
-    a: Omit<StoredAttachment, "createdAt" | "attachedAt" | "unlinkedAt" | "expiredAt">,
-  ) {
+  async addAttachment(a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">) {
     const [row] = await this.sql<AttachmentRow[]>`
       insert into attachments (id, group_id, uploader_id, name, content_type, size, object_key,
-        expires_at)
+        expires_at, created_at)
       values (${a.id}::uuid, ${a.groupId}, ${a.uploaderId}, ${a.name}, ${a.contentType}, ${a.size},
-        ${a.objectKey}, ${a.expiresAt}::timestamptz)
+        ${a.objectKey}, ${a.expiresAt}::timestamptz, ${a.createdAt}::timestamptz)
       returning *`;
     return fromAttachmentRow(row as AttachmentRow);
   }
@@ -1600,7 +1601,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.map(fromAttachmentRow);
   }
 
-  async liveAttachments() {
+  async liveAttachments(ids?: readonly string[]) {
     // Linked: any text of the team's that names it (#506): updates, written ahead, drafts,
     // replies and comments, and the team conversation.
     const rows = await this.sql<(AttachmentRow & { linked: boolean })[]>`
@@ -1616,7 +1617,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
         or exists (select 1 from team_messages m where m.group_id = a.group_id
           and m.text ilike '%' || a.id::text || '%')
       ) as linked
-      from attachments a where a.expired_at is null`;
+      from attachments a where a.expired_at is null
+        ${ids ? this.sql`and a.id = any(${ids as string[]}::uuid[])` : this.sql``}`;
     return rows.map((r) => ({ ...fromAttachmentRow(r), linked: r.linked }));
   }
 
@@ -2864,12 +2866,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     }
   }
   readonly #attachments = new Map<string, StoredAttachment>();
-  async addAttachment(
-    a: Omit<StoredAttachment, "createdAt" | "attachedAt" | "unlinkedAt" | "expiredAt">,
-  ) {
+  async addAttachment(a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">) {
     const kept: StoredAttachment = {
       ...a,
-      createdAt: new Date().toISOString(),
       attachedAt: null,
       unlinkedAt: null,
       expiredAt: null,
@@ -2887,7 +2886,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       .sort((x, y) => y.createdAt.localeCompare(x.createdAt))
       .map((a) => ({ ...a }));
   }
-  async liveAttachments() {
+  async liveAttachments(ids?: readonly string[]) {
     const texts = (groupId: number) => [
       ...[...this.#standups.values()]
         .filter((x) => x.groupId === groupId)
@@ -2902,7 +2901,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       ...this.#teamMessages.filter((x) => x.groupId === groupId).map((x) => x.text),
     ];
     return [...this.#attachments.values()]
-      .filter((a) => !a.expiredAt)
+      .filter((a) => !a.expiredAt && (!ids || ids.includes(a.id)))
       .map((a) => ({ ...a, linked: texts(a.groupId).some((t) => t.toLowerCase().includes(a.id)) }));
   }
   async markAttachment(

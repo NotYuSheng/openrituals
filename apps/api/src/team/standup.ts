@@ -58,6 +58,7 @@ import {
   updateMentions,
   weekdayIndex,
 } from "@openrituals/shared";
+import { tooManyFiles } from "../attachments.js";
 import type { AuditStore } from "../audit.js";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session, SessionStore } from "../auth/sessions.js";
@@ -1233,6 +1234,30 @@ export function registerStandupRoutes(
           403,
         );
       }
+      // Each item within the team's files per item (#515 review); the import as a whole isn't.
+      const { attachments } = await settingsOf(availability, team);
+      const crowded = [
+        ...body.standups.flatMap((s) => [
+          ...(tooManyFiles([s.done, s.next, s.blockers, s.notes ?? ""], attachments.maxPerItem)
+            ? [`${s.person}'s update for ${s.date}`]
+            : []),
+          ...s.replies
+            .filter((r) => tooManyFiles([r.text], attachments.maxPerItem))
+            .map(() => `a reply on ${s.person}'s update for ${s.date}`),
+        ]),
+        ...body.messages
+          .filter((m) => tooManyFiles([m.text], attachments.maxPerItem))
+          .map((m) => `team message ${m.key}`),
+      ];
+      if (crowded.length > 0) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: `At most ${attachments.maxPerItem} files in one update, reply or message: ${crowded.slice(0, 5).join("; ")}`,
+          },
+          400,
+        );
+      }
       const byName = new Map(team.everyone.map((m) => [m.username.toLowerCase(), m]));
       const unknown = new Set<string>();
       const who = (username: string) => {
@@ -1890,7 +1915,17 @@ export function registerStandupRoutes(
         notes: body.notes ?? before.notes,
       };
       // The same rules as posting (#157, #134).
-      const { standup } = await settingsOf(availability, team);
+      const { standup, attachments } = await settingsOf(availability, team);
+      // The whole update as it will be, fields left out included (#515 review).
+      if (tooManyFiles(Object.values(input), attachments.maxPerItem)) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: `At most ${attachments.maxPerItem} files in one update, reply or message`,
+          },
+          400,
+        );
+      }
       if (standup.requireDoneNext && (!input.done.trim() || !input.next.trim())) {
         return c.json(
           {

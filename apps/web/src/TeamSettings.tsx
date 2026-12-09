@@ -1558,7 +1558,7 @@ export function AttachmentsSection({ group, settings, editable, onSaved }: Secti
                 : "This instance sets its own cap too.",
               "maxFileMb",
               1,
-              instanceMax ?? 1024,
+              instanceMax ?? 100,
             )}
             {number("Files per update, reply or message", "Up to 20.", "maxPerItem", 1, 20)}
             {number(
@@ -1608,9 +1608,13 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
   const [status, setStatus] = useState<AttachmentStatus | null>(null);
   const [usage, setUsage] = useState<AttachmentUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Said beside what they're about, keeping the rest usable (#515 review).
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
+    setUsageError(null);
     const g = encodeURIComponent(group);
     fetchParsed(`/api/v1/attachments?group=${g}`, (v) => AttachmentStatusSchema.parse(v))
       .then((s) => live && setStatus(s))
@@ -1618,7 +1622,7 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
     if (lead) {
       fetchParsed(`/api/v1/attachments/usage?group=${g}`, (v) => AttachmentUsageSchema.parse(v))
         .then((u) => live && setUsage(u))
-        .catch(() => {});
+        .catch((err: Error) => live && setUsageError(err.message));
     }
     return () => {
       live = false;
@@ -1642,6 +1646,14 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
         You: {sizeText(used.mine)} of {limits.personMb} MB. The team: {sizeText(used.team)} of{" "}
         {limits.teamMb} MB.
       </p>
+      {lead && usageError && (
+        <p role="alert" className="text-sm text-warn-ink">
+          Space by person couldn't be loaded: {usageError}{" "}
+          <Button variant="link" className="min-h-11 px-0" onClick={() => setN((x) => x + 1)}>
+            Try again
+          </Button>
+        </p>
+      )}
       {lead && usage && usage.people.length > 0 && (
         <table className="mt-2 w-full max-w-md text-sm">
           <caption className="sr-only">Space used by each person</caption>
@@ -1664,6 +1676,11 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
         </table>
       )}
       <h4 className="mt-4 font-semibold">Your files</h4>
+      {deleteError && (
+        <p role="alert" className="text-sm text-warn-ink">
+          {deleteError}
+        </p>
+      )}
       {status.files.length === 0 ? (
         <p className="text-sm text-muted-foreground">None in this team.</p>
       ) : (
@@ -1689,6 +1706,7 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
                     )
                   )
                     return;
+                  setDeleteError(null);
                   try {
                     await send(
                       "DELETE",
@@ -1697,7 +1715,7 @@ function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
                     forgetAttachmentStatus(group);
                     setN((x) => x + 1);
                   } catch (err) {
-                    setError((err as Error).message);
+                    setDeleteError(`${f.name} wasn't deleted: ${(err as Error).message}`);
                   }
                 }}
               >
