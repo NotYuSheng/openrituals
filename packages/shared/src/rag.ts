@@ -458,6 +458,9 @@ const standupField = {
     description:
       "How many days back people can post or change their own standup (#452); 0: today only",
   }),
+  pinning: z.enum(["everyone", "leads"]).meta({
+    description: "Who can pin team conversation messages (#520): everyone, or leads only",
+  }),
   readReceipts: z.enum(["auto", "manual", "off"]).meta({
     description:
       "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing",
@@ -482,6 +485,7 @@ export const StandupSettingsSchema = z
     mode: standupField.mode.default("async"),
     ticketComments: standupField.ticketComments.default(true),
     readReceipts: standupField.readReceipts.default("auto"),
+    pinning: standupField.pinning.default("everyone"),
     backfillDays: standupField.backfillDays.default(14),
     reactions: standupField.reactions.default(DEFAULT_REACTIONS),
   })

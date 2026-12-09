@@ -263,6 +263,13 @@ includes the conversation, the agent tools `team_conversation` and `post_team_me
 write it, and the import takes `messages` (with keys, answers and reactions; back-dated, telling
 nobody).
 
+**Pinned messages** (#520): `PUT` and `DELETE …/messages/{id}/pin` pin a message or answer for
+the whole team, or unpin it. Who may is the team setting `standup.pinning` (`everyone`, the
+default, or `leads`); the conversation says whether you may (`canPin`). Pins carry across sprints:
+the conversation lists the team's `pinned` messages, newest pin first, whatever the sprint asked
+for, and each message carries `pinned` (by whom, when). At most 25 per team; deleting a message
+removes its pin. The agent tools `pin_team_message` and `unpin_team_message` do the same.
+
 **Importing standups** (#322). A team moving to OpenRituals can bring its standups along:
 `POST /api/v1/standups/import` (Maintainers and Owners) takes each standup for one of the team's
 people on its own day and time (`postedAt`, for lateness), with its text, RAG, sprint, and

@@ -358,6 +358,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     redPrompt: s.redPrompt,
     reactions: s.reactions.join(" "),
     readReceipts: s.readReceipts,
+    pinning: s.pinning,
     ticketComments: s.ticketComments,
     backfillDays: String(s.backfillDays),
   });
@@ -528,7 +529,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           )}
         </Field>
       </Group>
-      <Group title="Reactions, read receipts and tickets" folded>
+      <Group title="Reactions, read receipts, tickets and pins" folded>
         <Field label="Reaction emoji" hint="Separated by spaces. Empty turns reactions off.">
           {(id, hint) => (
             <Input
@@ -559,6 +560,19 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           checked={draft.ticketComments}
           onChange={(v) => set({ ticketComments: v })}
         />
+        <Field label="Who can pin team conversation messages">
+          {(id) => (
+            <select
+              id={id}
+              className={SELECT}
+              value={draft.pinning}
+              onChange={(e) => set({ pinning: e.target.value as typeof draft.pinning })}
+            >
+              <option value="everyone">Everyone in the team</option>
+              <option value="leads">Leads only</option>
+            </select>
+          )}
+        </Field>
       </Group>
     </SectionForm>
   );

@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   clip,
+  MAX_PINNED,
   TeamConversationSchema,
   type TeamMessage,
   TeamMessageEditSchema,
@@ -83,6 +84,28 @@ const reactRoute = createRoute({
   responses: { 200: json(TeamMessageSchema, "Its reactions now"), ...errors },
 });
 
+const pinRoute = createRoute({
+  method: "put",
+  path: "/api/v1/team-conversation/messages/{id}/pin",
+  tags: ["rituals"],
+  summary: "Pin a message for the whole team (#520); who may is the team's setting",
+  request: { params: idParam, query: groupQuery },
+  responses: { 200: json(TeamMessageSchema, "Pinned"), ...errors },
+});
+
+const unpinRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/team-conversation/messages/{id}/pin",
+  tags: ["rituals"],
+  summary: "Unpin a message for the whole team (#520)",
+  request: { params: idParam, query: groupQuery },
+  responses: { 200: json(TeamMessageSchema, "Unpinned"), ...errors },
+});
+
+/** Whether someone may pin, by the team's setting (#520). */
+const canPin = (pinning: "everyone" | "leads", me: Pick<Member, "lead">) =>
+  pinning === "everyone" || me.lead;
+
 const NOT_FOUND = {
   error: "not_found",
   message: "That message isn't in this team's conversation",
@@ -158,19 +181,26 @@ export function registerConversationRoutes(
     if (!session || !availability) return c.json(unauthenticated, 401);
     const q = c.req.valid("query");
     try {
-      const { team } = await availability.directory.team(session, q.group);
-      const [messages, settings] = await Promise.all([
+      const { team, me } = await availability.directory.team(session, q.group);
+      const [messages, pinned, settings] = await Promise.all([
         stored(availability.store.teamMessages(team.group.id, { milestone: q.milestone ?? null })),
+        stored(availability.store.pinnedTeamMessages(team.group.id)),
         settingsOf(availability, team),
       ]);
       const ids = new Set(
-        messages.flatMap((m) => [m.author, ...m.reactions.flatMap((r) => r.authors)]),
+        [...messages, ...pinned].flatMap((m) => [
+          m.author,
+          ...(m.pinned ? [m.pinned.by] : []),
+          ...m.reactions.flatMap((r) => r.authors),
+        ]),
       );
       return c.json(
         {
           group: team.group,
           milestone: q.milestone ?? null,
           messages,
+          pinned,
+          canPin: canPin(settings.standup.pinning, me),
           people: team.everyone
             .filter((m) => ids.has(m.gitlabUserId))
             .map((m) => ({
@@ -188,6 +218,58 @@ export function registerConversationRoutes(
       return c.json(f.body, f.status);
     }
   });
+
+  for (const [route, pin] of [
+    [pinRoute, true],
+    [unpinRoute, false],
+  ] as const) {
+    app.openapi(route, async (c) => {
+      const session = c.get("session");
+      const { availability } = deps;
+      if (!session || !availability) return c.json(unauthenticated, 401);
+      try {
+        const { team, me } = await availability.directory.team(
+          session,
+          c.req.valid("query").group,
+          {
+            fresh: true,
+          },
+        );
+        const { standup } = await settingsOf(availability, team);
+        if (!canPin(standup.pinning, me)) {
+          return c.json(
+            { error: "forbidden", message: "In this team, only leads pin messages" },
+            403,
+          );
+        }
+        const id = c.req.valid("param").id;
+        const done = await stored(
+          availability.store.pinTeamMessage(
+            team.group.id,
+            id,
+            pin ? me.gitlabUserId : null,
+            MAX_PINNED,
+          ),
+        );
+        if (done === "full") {
+          return c.json(
+            {
+              error: "invalid_request",
+              message: `The team has ${MAX_PINNED} pinned messages; unpin one first`,
+            },
+            400,
+          );
+        }
+        if (!done) return c.json(NOT_FOUND, 404);
+        c.set("auditGroup", team.group.path);
+        c.set("auditDetail", `message ${id} ${pin ? "pinned" : "unpinned"}`);
+        return c.json(done, 200);
+      } catch (err) {
+        const f = plainFail(err);
+        return c.json(f.body, f.status);
+      }
+    });
+  }
 
   app.openapi(postRoute, async (c) => {
     const session = c.get("session");

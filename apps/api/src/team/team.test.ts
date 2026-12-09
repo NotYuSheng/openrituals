@@ -2113,6 +2113,90 @@ describe("sharing standups", () => {
   });
 });
 
+describe("pinned messages (#520)", () => {
+  const C = "/api/v1/team-conversation?group=my-team";
+  const pin = (id: string) => `/api/v1/team-conversation/messages/${id}/pin?group=my-team`;
+
+  it("pins for the whole team across sprints, newest first, and unpins", async () => {
+    const { as } = await setup();
+    const post = async (text: string, milestone: string | null = null) =>
+      (
+        await (
+          await as("alex").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+            text,
+            milestone,
+          })
+        ).json()
+      ).id as string;
+    const files = await post("Files to review", "gid://gitlab/Milestone/1");
+    const demo = await post("How to run the demo", "gid://gitlab/Milestone/2");
+    const first = await as("sam").send("PUT", pin(files));
+    expect(first.status).toBe(200);
+    expect((await first.json()).pinned).toMatchObject({ by: 3 });
+    expect((await as("jordan").send("PUT", pin(demo))).status).toBe(200);
+    // Pinning again keeps the first pin.
+    const again = await (await as("alex").send("PUT", pin(files))).json();
+    expect(again.pinned.by).toBe(3);
+
+    // Seen from sprint 1: both pins, newest first, though the demo message is sprint 2's.
+    const convo = await (await as("alex").get(`${C}&milestone=gid://gitlab/Milestone/1`)).json();
+    expect(convo.canPin).toBe(true);
+    expect(convo.pinned.map((m: { id: string }) => m.id)).toEqual([demo, files]);
+    expect(convo.messages.map((m: { id: string }) => m.id)).toEqual([files]);
+    expect(convo.people.map((p: { username: string }) => p.username).sort()).toEqual([
+      "alex",
+      "jordan",
+      "sam",
+    ]);
+
+    const off = await as("alex").send("DELETE", pin(demo));
+    expect(off.status).toBe(200);
+    expect((await off.json()).pinned).toBeNull();
+    // A deleted message takes its pin with it.
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/team-conversation/messages/${files}?group=my-team`))
+        .status,
+    ).toBe(204);
+    expect((await (await as("alex").get(C)).json()).pinned).toEqual([]);
+    expect((await as("sam").send("PUT", pin("00000000-0000-4000-8000-000000000000"))).status).toBe(
+      404,
+    );
+    expect((await as("outsider").send("PUT", pin(demo))).status).toBe(403);
+  });
+
+  it("lets only leads pin when the team says so, and holds at most 25", async () => {
+    const { as } = await setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 26; i++) {
+      ids.push(
+        (
+          await (
+            await as("alex").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+              text: `Note ${i}`,
+            })
+          ).json()
+        ).id,
+      );
+    }
+    expect(
+      (
+        await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+          standup: { pinning: "leads" },
+        })
+      ).status,
+    ).toBe(200);
+    const refused = await as("sam").send("PUT", pin(ids[0] as string));
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).message).toBe("In this team, only leads pin messages");
+    expect((await (await as("sam").get(C)).json()).canPin).toBe(false);
+    for (const id of ids.slice(0, 25))
+      expect((await as("jordan").send("PUT", pin(id))).status).toBe(200);
+    const full = await as("jordan").send("PUT", pin(ids[25] as string));
+    expect(full.status).toBe(400);
+    expect((await full.json()).message).toContain("25 pinned messages");
+  });
+});
+
 describe("remind me (#518)", () => {
   const R = "/api/v1/reminders?group=my-team";
   const at = (iso: string) => ({ dueAt: iso });
@@ -3022,6 +3106,8 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
           createdAt: "2026-11-29T08:05:00Z",
           milestone: M,
           reactions: [{ author: "alex", emoji: "👍" }],
+          // Pinned as it was (#521 review).
+          pinned: { by: "sam", at: "2026-11-29T09:00:00Z" },
         },
         {
           key: "ans",
@@ -3041,6 +3127,8 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const imported = (await list(M)).filter((m) => m.text.startsWith("Mid") || m.text === "Thanks");
     expect(imported[0]?.reactions).toEqual([{ emoji: "👍", authors: [2] }]);
     expect(imported[1]?.replyTo).toBe(imported[0]?.id);
+    expect(imported[0]?.pinned).toEqual({ by: 3, at: "2026-11-29T09:00:00.000Z" });
+    expect(imported[1]?.pinned).toBeNull();
     // Answers before what they answer, in any order: still threaded, in its sprint; times in UTC.
     const out = await (
       await as("jordan").send("POST", `/api/v1/standups/import${q}`, {

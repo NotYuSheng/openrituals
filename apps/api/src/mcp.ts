@@ -97,6 +97,17 @@ export const MCP_TOOLS: ToolDef[] = [
     path: "/api/v1/team-conversation/messages",
     hint: "To the whole team (or, with replyTo, answering a message); @mentions are told.",
   },
+  {
+    name: "pin_team_message",
+    method: "put",
+    path: "/api/v1/team-conversation/messages/{id}/pin",
+    hint: "Pins it for the whole team; ask your person first.",
+  },
+  {
+    name: "unpin_team_message",
+    method: "delete",
+    path: "/api/v1/team-conversation/messages/{id}/pin",
+  },
   { name: "edit_my_standup", method: "patch", path: "/api/v1/standups/mine/text" },
   { name: "edit_standup_reply", method: "patch", path: "/api/v1/standups/responses/{id}" },
   { name: "save_sprint_plan", method: "put", path: "/api/v1/plans" },

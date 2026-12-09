@@ -998,6 +998,8 @@ const importUser = z
   .max(255)
   .meta({ description: "A GitLab username in the team" });
 const importKey = z.string().trim().min(1).max(100);
+/** At most this many pinned messages per team (#520). */
+export const MAX_PINNED = 25;
 
 export const StandupImportReplySchema = z
   .object({
@@ -1101,6 +1103,12 @@ export const TeamMessageImportSchema = z
       .array(StandupImportReactionSchema.omit({ on: true }))
       .max(100)
       .default([]),
+    pinned: z
+      .object({ by: importUser, at: z.iso.datetime({ offset: true }) })
+      .optional()
+      .meta({
+        description: `Pinned for the team (#520), by whom and when; past ${MAX_PINNED} pins, left unpinned`,
+      }),
   })
   .meta({ id: "TeamMessageImport" });
 
@@ -1192,8 +1200,17 @@ export const TeamMessageSchema = z
       .meta({ description: "Emoji reactions, each with who reacted" }),
     createdAt: z.iso.datetime({ offset: true }),
     editedAt: z.iso.datetime({ offset: true }).nullable(),
+    pinned: z
+      .object({
+        by: z.number().int().meta({ description: "Who pinned it (GitLab user ID)" }),
+        at: z.iso.datetime({ offset: true }),
+      })
+      .nullable()
+      .default(null)
+      .meta({ description: "Pinned for the whole team (#520); null when not" }),
   })
   .meta({ id: "TeamMessage" });
+
 export type TeamMessage = z.infer<typeof TeamMessageSchema>;
 
 export const TeamConversationSchema = z
@@ -1204,6 +1221,12 @@ export const TeamConversationSchema = z
       .nullable()
       .meta({ description: "The sprint asked for; null for every message" }),
     messages: z.array(TeamMessageSchema).meta({ description: "Oldest first" }),
+    pinned: z.array(TeamMessageSchema).default([]).meta({
+      description: "The team's pinned messages (#520), whatever the sprint; newest pin first",
+    }),
+    canPin: z.boolean().default(false).meta({
+      description: "Whether you may pin and unpin, by the team's setting",
+    }),
     people: z
       .array(
         z.object({

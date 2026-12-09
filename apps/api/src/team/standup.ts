@@ -1447,6 +1447,13 @@ export function registerStandupRoutes(
           replyTo: rootId && (haveMessage.has(rootId) || planned.has(rootId)) ? rootId : null,
           createdAt: m.createdAt,
           reactions,
+          // Pinned by someone in the team, or left unpinned (#521 review).
+          pinned: (() => {
+            if (!m.pinned) return null;
+            const by = who(m.pinned.by);
+            if (!by) result.left++;
+            return by ? { by: by.gitlabUserId, at: m.pinned.at } : null;
+          })(),
         });
         planned.add(id);
       }

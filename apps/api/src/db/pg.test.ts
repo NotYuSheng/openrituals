@@ -1562,6 +1562,53 @@ describe.skipIf(!url)("Postgres", () => {
     expect(fifth).toMatchObject({ sendBack: [], decisions: { "my-team/core#2": "move" } });
   });
 
+  it("pins team messages: first pin kept, newest first, at most so many, gone with the message (#520)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const G = 924;
+    const add = async (text: string) =>
+      (await store.addTeamMessage(G, { author: 2, milestone: null, text, replyTo: null }))?.id ??
+      "";
+    const a = await add("Files to review");
+    const b = await add("How to run the demo");
+    const c = await add("A third");
+    expect((await store.pinTeamMessage(G, a, 3, 2)) as { pinned: unknown }).toMatchObject({
+      pinned: { by: 3 },
+    });
+    // Pinning again keeps the first pin.
+    expect(((await store.pinTeamMessage(G, a, 4, 2)) as { pinned: { by: number } }).pinned.by).toBe(
+      3,
+    );
+    await store.pinTeamMessage(G, b, 4, 2);
+    expect((await store.pinnedTeamMessages(G)).map((m) => m.id)).toEqual([b, a]);
+    expect(await store.pinTeamMessage(G, c, 4, 2)).toBe("full");
+    expect(await store.pinTeamMessage(G, "00000000-0000-4000-8000-000000000000", 4, 2)).toBeNull();
+    expect(await store.pinTeamMessage(999, a, 4, 2)).toBeNull();
+    // Unpinned: room again.
+    expect(((await store.pinTeamMessage(G, b, null, 2)) as { pinned: unknown }).pinned).toBeNull();
+    expect(((await store.pinTeamMessage(G, c, 4, 2)) as { pinned: unknown }).pinned).not.toBeNull();
+    expect(await store.deleteTeamMessage(G, a)).toBeTruthy();
+    expect((await store.pinnedTeamMessages(G)).map((m) => m.id)).toEqual([c]);
+    // Imported pinned, as it was (#521 review); past the most, left unpinned.
+    const imp = (id: string, at: string) => ({
+      id,
+      author: 2,
+      milestone: null,
+      text: `Imported ${id.slice(-1)}`,
+      replyTo: null,
+      createdAt: "2026-11-29T08:00:00Z",
+      reactions: [],
+      pinned: { by: 4, at },
+    });
+    await store.importBatch(G, [], [], false, [
+      imp("6f1c2b9a-1d2e-5f00-8a00-0000000000a1", "2026-11-29T09:00:00Z"),
+    ]);
+    expect((await store.pinnedTeamMessages(G)).map((m) => m.pinned)).toContainEqual({
+      by: 4,
+      at: "2026-11-29T09:00:00.000Z",
+    });
+    expect((await store.pinnedTeamMessages(G)).length).toBe(2);
+  });
+
   it("keeps a team conversation: messages, answers, reactions, their notifications (#323)", async () => {
     const store = new PgAvailabilityStore(sql);
     const G = 923;

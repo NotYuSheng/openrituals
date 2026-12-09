@@ -4,7 +4,7 @@ import {
   TeamConversationSchema,
   type TeamMessage,
 } from "@openrituals/shared";
-import { Pencil, Reply, Trash2 } from "lucide-react";
+import { Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ import { useAttach, withLine } from "./Attach.js";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
+import { PinnedStrip } from "./Pinned.js";
 import { RemindMe } from "./Remind.js";
 import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
@@ -75,6 +76,9 @@ export function TeamConversationPanel({
     onAttached: (md) => setDraft((t) => withLine(t, md)),
   });
   const [busy, setBusy] = useState(false);
+  // A pinned message gone to (#520): scrolled to, focused and marked for a moment, once shown.
+  const [pinBusy, setPinBusy] = useState(false);
+  const [goal, setGoal] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
   const [target, setTarget] = useState(() =>
@@ -152,6 +156,17 @@ export function TeamConversationPanel({
     window.history.replaceState(window.history.state, "", url);
   }, [target, data]);
 
+  useEffect(() => {
+    if (!goal || !data) return;
+    const el = document.getElementById(`msg-${goal}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+    const t = setTimeout(() => setGoal(null), 2500);
+    return () => clearTimeout(t);
+  }, [goal, data]);
+
   const post = async (text: string, replyTo: string | null) => {
     setBusy(true);
     setStatus("");
@@ -196,6 +211,36 @@ export function TeamConversationPanel({
           Team conversation: {error}
         </p>
       )}
+      {data && (
+        <PinnedStrip
+          pinned={data.pinned}
+          personOf={person}
+          canPin={data.canPin}
+          busy={pinBusy}
+          onGo={(m) => {
+            // In another sprint (#521 review): that sprint's shown, straight from the pin.
+            // Always the pin's own sprint (#521 review), even while another is still loading.
+            if (m.milestone && m.milestone !== shown) setShown(m.milestone);
+            setGoal(m.id);
+          }}
+          onUnpin={async (m) => {
+            // Its own busy (#521 review): never "Posting…" on the box below.
+            setPinBusy(true);
+            setStatus("");
+            try {
+              await send(
+                "DELETE",
+                `/api/v1/team-conversation/messages/${m.id}/pin?group=${encodeURIComponent(group)}`,
+              );
+              load();
+            } catch (err) {
+              setStatus((err as Error).message);
+            } finally {
+              setPinBusy(false);
+            }
+          }}
+        />
+      )}
       {shown === milestone && milestone !== current && (
         <p className="text-sm text-muted-foreground">
           {title ?? "An earlier sprint"}'s conversation, from the day shown. You can answer and
@@ -232,10 +277,11 @@ export function TeamConversationPanel({
                 group={group}
                 me={me}
                 lead={lead}
-                marked={m.id === target}
+                marked={m.id === target || m.id === goal}
                 author={person(m.author)}
                 personOf={person}
                 reactions={data?.reactions ?? []}
+                canPin={data?.canPin ?? false}
                 ctx={ctx}
                 refTeam={refTeam}
                 onChanged={load}
@@ -253,10 +299,11 @@ export function TeamConversationPanel({
                         group={group}
                         me={me}
                         lead={lead}
-                        marked={a.id === target}
+                        marked={a.id === target || a.id === goal}
                         author={person(a.author)}
                         personOf={person}
                         reactions={data?.reactions ?? []}
+                        canPin={data?.canPin ?? false}
                         ctx={ctx}
                         refTeam={refTeam}
                         onChanged={load}
@@ -325,6 +372,7 @@ function Message({
   author,
   personOf,
   reactions,
+  canPin,
   ctx,
   refTeam,
   onChanged,
@@ -338,6 +386,7 @@ function Message({
   author: TeamConversation["people"][number] | undefined;
   personOf: (uid: number) => TeamConversation["people"][number] | undefined;
   reactions: readonly string[];
+  canPin: boolean;
   ctx: ReturnType<typeof refContext>;
   refTeam: RefTeam;
   onChanged: () => void;
@@ -429,6 +478,12 @@ function Message({
           <>
             <span title={new Date(m.createdAt).toLocaleString("en-GB")}>{when(m.createdAt)}</span>
             <Edited at={m.editedAt} />
+            {m.pinned && (
+              <span className="ml-2 inline-flex items-center gap-1 text-muted-foreground">
+                <Pin aria-hidden="true" className="size-3.5" />
+                Pinned
+              </span>
+            )}
           </>
         }
         actions={
@@ -436,6 +491,17 @@ function Message({
             <>
               {groups.length === 0 && reactionRow(true)}
               <RemindMe group={group} item={{ kind: "message", id: m.id }} what={what} />
+              {canPin && (
+                <IconAction
+                  icon={m.pinned ? PinOff : Pin}
+                  label={`${m.pinned ? "Unpin" : "Pin"} ${what} for the team`}
+                  hint={m.pinned ? "Unpin" : "Pin for the team"}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => send(m.pinned ? "DELETE" : "PUT", `${base}/pin${q}`))
+                  }
+                />
+              )}
               <IconAction
                 icon={Reply}
                 label={`Reply to ${what}`}
