@@ -2497,6 +2497,15 @@
             "default": "auto",
             "description": "Read receipts on updates (#171): auto records who saw an update when they open or view it; manual is a Seen button; off records nothing"
           },
+          "pinning": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "leads"
+            ],
+            "default": "everyone",
+            "description": "Who can pin team conversation messages (#520): everyone, or leads only"
+          },
           "backfillDays": {
             "type": "integer",
             "minimum": 0,
@@ -2555,6 +2564,7 @@
           "mode": "async",
           "ticketComments": true,
           "readReceipts": "auto",
+          "pinning": "everyone",
           "backfillDays": 14,
           "reactions": [
             "👍",
@@ -4251,6 +4261,14 @@
                 "minimum": 0,
                 "maximum": 90,
                 "description": "How many days back people can post or change their own standup (#452); 0: today only"
+              },
+              "pinning": {
+                "type": "string",
+                "enum": [
+                  "everyone",
+                  "leads"
+                ],
+                "description": "Who can pin team conversation messages (#520): everyone, or leads only"
               },
               "readReceipts": {
                 "type": "string",
@@ -10074,6 +10092,28 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "pinned": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "by": {
+                "type": "integer",
+                "description": "Who pinned it (GitLab user ID)"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "default": null,
+            "required": [
+              "by",
+              "at"
+            ],
+            "description": "Pinned for the whole team (#520); null when not"
           }
         },
         "required": [
@@ -11817,6 +11857,19 @@
               "$ref": "#/components/schemas/TeamMessage"
             },
             "description": "Oldest first"
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMessage"
+            },
+            "default": [],
+            "description": "The team's pinned messages (#520), whatever the sprint; newest pin first"
+          },
+          "canPin": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether you may pin and unpin, by the team's setting"
           },
           "people": {
             "type": "array",
@@ -27294,6 +27347,234 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamConversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team-conversation/messages/{id}/pin": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Pin a message for the whole team (#520); who may is the team's setting",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Message ID"
+            },
+            "required": true,
+            "description": "Message ID",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pinned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Unpin a message for the whole team (#520)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Message ID"
+            },
+            "required": true,
+            "description": "Message ID",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unpinned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMessage"
                 }
               }
             }

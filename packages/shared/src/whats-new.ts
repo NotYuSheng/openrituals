@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-10-pinned-messages",
+    date: "2026-12-10",
+    title: "Pin messages in the team conversation",
+    text: "Use the pin on a team conversation message to keep it at the top for everyone, across sprints: files to review, a decision, how to run the demo. Go to message takes you to it. Leads can let only leads pin, in Settings → Standups.",
+    area: "Team conversation, Settings",
+  },
+  {
     id: "2026-12-10-remind-me",
     date: "2026-12-10",
     title: "Remind me",
