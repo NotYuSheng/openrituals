@@ -666,7 +666,8 @@ export function TodayPage({
     extras.drafts +
     overdue.length +
     followUps;
-  // Still Today on a later day (#482 review): its heading, and no guide link (#197).
+  // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
+  // the Standup page's (#499).
   const todo = dashboard && day === today;
   // As far as the arrows go: the last day you can write ahead for (#482), else today.
   const latest = [
@@ -713,7 +714,8 @@ export function TodayPage({
           <ChevronLeft />
         </Button>
         <h2 id="today-h" className="text-2xl font-bold">
-          {todo ? "Today" : "Standup"} · {longDay(onDay)}
+          {/* A later day isn't today (#499): its heading says Standup, as on that page. */}
+          {todo && !later ? "Today" : "Standup"} · {longDay(onDay)}
         </h2>
         <Button
           variant="outline"
@@ -758,7 +760,7 @@ export function TodayPage({
         )}
       </div>
       {/* The Standup page links to its guide (#197); Today is a to-do list, not the ritual. */}
-      {!todo && <GuideLink ritual="standup" />}
+      {(!todo || later) && <GuideLink ritual="standup" />}
       {error && (
         <p role="alert" className="text-warn-ink">
           {error}
