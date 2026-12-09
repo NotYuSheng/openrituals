@@ -464,6 +464,10 @@ export interface AvailabilityStore {
   ): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
+  /** The newest What's new entry someone has seen (#511), or null. */
+  whatsNewSeen(gitlabUserId: number): Promise<{ id: string; date: string } | null>;
+  /** Records the newest What's new entry someone has seen. */
+  setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }): Promise<void>;
   /**
    * Withdraws an update's mention notifications from people it no longer mentions (an edit
    * took them out, or the day became not working).
@@ -1536,6 +1540,21 @@ export class PgAvailabilityStore implements AvailabilityStore {
       from notifications where recipient_id = ${recipient} ${after}
       order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
+  }
+
+  async whatsNewSeen(gitlabUserId: number) {
+    const [row] = await this.sql<{ entry_id: string; entry_date: string }[]>`
+      select entry_id, entry_date::text as entry_date from whats_new_seen
+      where gitlab_user_id = ${gitlabUserId}`;
+    return row ? { id: row.entry_id, date: row.entry_date } : null;
+  }
+
+  async setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }) {
+    await this.sql`
+      insert into whats_new_seen (gitlab_user_id, entry_id, entry_date)
+      values (${gitlabUserId}, ${entry.id}, ${entry.date}::date)
+      on conflict (gitlab_user_id) do update
+        set entry_id = excluded.entry_id, entry_date = excluded.entry_date, seen_at = now()`;
   }
 
   async unreadNotifications(recipient: number) {
@@ -2752,6 +2771,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
   }
+  readonly #whatsNew = new Map<number, { id: string; date: string }>();
+  async whatsNewSeen(gitlabUserId: number) {
+    return this.#whatsNew.get(gitlabUserId) ?? null;
+  }
+  async setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }) {
+    this.#whatsNew.set(gitlabUserId, entry);
+  }
+
   async unreadNotifications(recipient: number) {
     return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
   }

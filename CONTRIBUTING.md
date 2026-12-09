@@ -54,6 +54,14 @@ The PR description says what changed and why, how it was tested, and which issue
 closes (`Closes #17`). Before opening it, run `pnpm check`; after changing an API route or
 schema, run `pnpm openapi` and commit `docs/openapi.json`.
 
+## What's new
+
+A change people using the app would notice adds an entry at the top of `WHATS_NEW` in
+`packages/shared/src/whats-new.ts`: the date, a short title, a sentence or two in plain words
+saying what changed and where to find it, and the area of the app. Everyone sees the entries
+they haven't seen yet when they next open the app (#511). Don't change an entry's id once
+released.
+
 ## Code comments
 
 Explain _why_, not _what_: the constraint, the GitLab quirk, the bug a line prevents. Don't

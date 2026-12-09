@@ -32,6 +32,7 @@ import { SprintPanel } from "./SprintPanel.js";
 import { StandupUpdatePage } from "./StandupUpdate.js";
 import { TeamPage } from "./Team.js";
 import { TodayPage } from "./Today.js";
+import { WhatsNewPanel } from "./WhatsNew.js";
 
 type Load<T> =
   | { kind: "loading" }
@@ -379,6 +380,7 @@ export function App() {
             </main>
           </div>
           {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
+          {signedIn && <WhatsNewPanel />}
         </GitLabUrlContext.Provider>
       </DocsUrlContext.Provider>
     </AvatarPolicyContext.Provider>

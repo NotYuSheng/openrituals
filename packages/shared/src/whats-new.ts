@@ -1,0 +1,140 @@
+import { z } from "zod";
+
+/**
+ * What's new in OpenRituals (#511), as we go: each change people would notice adds an entry at
+ * the top, in plain words for the people using it. Ids never change once released.
+ */
+export interface WhatsNewEntry {
+  /** Unique and stable, e.g. "2026-12-09-longer-standups". */
+  id: string;
+  /** The day it reached the app, YYYY-MM-DD. */
+  date: string;
+  title: string;
+  /** A sentence or two: what changed and where to find it. */
+  text: string;
+  /** Where in the app: "Today", "Standup", "Settings"… */
+  area: string;
+}
+
+/** Newest first. */
+export const WHATS_NEW: readonly WhatsNewEntry[] = [
+  {
+    id: "2026-12-09-whats-new",
+    date: "2026-12-09",
+    title: "What's new",
+    text: "This panel: changes to the app since you were last here. Open it any time from the menu under your name, or from Notifications.",
+    area: "Everywhere",
+  },
+  {
+    id: "2026-12-09-refine",
+    date: "2026-12-09",
+    title: "Refine your replies and team messages",
+    text: "Replies, comments and team conversation messages have a Refine button that suggests a clearer version with the team's model. Nothing is posted until you post.",
+    area: "Standup, Team conversation",
+  },
+  {
+    id: "2026-12-09-spacing",
+    date: "2026-12-09",
+    title: "Easier to read",
+    text: "More space between paragraphs in updates, replies and the team conversation.",
+    area: "Standup, Team conversation",
+  },
+  {
+    id: "2026-12-09-longer-standups",
+    date: "2026-12-09",
+    title: "Longer standups and replies, with a count",
+    text: "Done, Doing next and Blockers take up to 10,000 characters, notes 20,000, and replies 5,000. Each field shows how much you've written and turns red at its limit.",
+    area: "Standup",
+  },
+  {
+    id: "2026-12-09-chat-reminder",
+    date: "2026-12-09",
+    title: "Standup reminder in the team chat",
+    text: "A lead can set a time for one message in the team's chat naming who hasn't posted yet (Settings → Standups).",
+    area: "Settings",
+  },
+  {
+    id: "2026-12-09-reminder-offer",
+    date: "2026-12-09",
+    title: "Reminders in your browser, in one click",
+    text: "Today offers a standup reminder in this browser, where the app is served over https. You can dismiss the offer.",
+    area: "Today",
+  },
+  {
+    id: "2026-12-09-conversation-on-today",
+    date: "2026-12-09",
+    title: "The team conversation is on Today",
+    text: "The team conversation now sits below Team today on your Today page too.",
+    area: "Today",
+  },
+  {
+    id: "2026-12-09-tickets-in-standups",
+    date: "2026-12-09",
+    title: "Name the ticket for your standup",
+    text: "Each update names the ticket for what got done and what's next. For work without one, like a meeting, posting asks and you can post it as not on a ticket.",
+    area: "Standup",
+  },
+  {
+    id: "2026-12-08-catch-up",
+    date: "2026-12-08",
+    title: "Pages keep up by themselves",
+    text: "An open page catches up with GitLab on its own, so a closed sprint or a new ticket shows without reloading.",
+    area: "Everywhere",
+  },
+  {
+    id: "2026-12-08-write-ahead",
+    date: "2026-12-08",
+    title: "Write your update for a later day",
+    text: "Use the arrows by the date to go to a later day you work and write its update ahead. It posts when that day starts.",
+    area: "Standup",
+  },
+];
+
+/** How far back someone new is shown: not the whole history. */
+export const WHATS_NEW_NEW_PERSON_DAYS = 14;
+
+export const WhatsNewEntrySchema = z
+  .object({
+    id: z.string(),
+    date: z.iso.date(),
+    title: z.string(),
+    text: z.string(),
+    area: z.string(),
+    seen: z.boolean().meta({ description: "You've seen it (marked with Got it)" }),
+  })
+  .meta({ id: "WhatsNewEntry" });
+
+export const WhatsNewSchema = z
+  .object({
+    entries: z.array(WhatsNewEntrySchema).meta({ description: "Newest first" }),
+    unseen: z.number().int().meta({ description: "How many you haven't seen" }),
+  })
+  .meta({ id: "WhatsNew" });
+export type WhatsNew = z.infer<typeof WhatsNewSchema>;
+
+export const WhatsNewSeenSchema = z
+  .object({
+    upTo: z.string().min(1).max(100).meta({ description: "The newest entry you've seen" }),
+  })
+  .meta({ id: "WhatsNewSeen" });
+
+/**
+ * Which entries are unseen (#511): those newer than the last one seen. Someone who has never
+ * marked any sees only the last days', from `today`.
+ */
+export function unseenEntries(
+  entries: readonly WhatsNewEntry[],
+  seen: { id: string; date: string } | null,
+  today: string,
+): Set<string> {
+  if (!seen) {
+    const from = new Date(`${today}T00:00:00Z`);
+    from.setUTCDate(from.getUTCDate() - WHATS_NEW_NEW_PERSON_DAYS);
+    const cut = from.toISOString().slice(0, 10);
+    return new Set(entries.filter((e) => e.date > cut).map((e) => e.id));
+  }
+  const at = entries.findIndex((e) => e.id === seen.id);
+  // The seen one was removed: by date instead.
+  const newer = at >= 0 ? entries.slice(0, at) : entries.filter((e) => e.date > seen.date);
+  return new Set(newer.map((e) => e.id));
+}

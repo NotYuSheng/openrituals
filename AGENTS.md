@@ -20,6 +20,8 @@ OpenRituals: open-source sprint rituals on top of GitLab. Read `README.md`,
   data goes through the drafts flow unless the token has `write:direct` and the team lets
   agents do that kind of write at once (Team settings → Agents, #128). A message a lead
   schedules for the team (the chat standup reminder, #93) is the team's own, not a draft.
+- **What's new.** A change users would notice adds an entry to `WHATS_NEW` in
+  `packages/shared/src/whats-new.ts` (see `CONTRIBUTING.md`).
 - **No real team data in fixtures.** Use the sample team (Alex, Sam, Jordan; projects
   `core`, `infra`, `app`, `docs`).
 - **Accessibility:** real buttons, links and labels; text contrast 4.5:1; touch targets

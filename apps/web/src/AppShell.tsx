@@ -69,6 +69,7 @@ import {
 } from "./nav.js";
 import { onSync, syncGroup } from "./sync.js";
 import { THEME_CHOICES, THEME_NAMES, type ThemeChoice, useThemeChoice } from "./theme.js";
+import { OPEN_WHATS_NEW } from "./WhatsNew.js";
 
 /**
  * The app shell (#69, on shadcn/ui since #78, sidebar since #88): a left sidebar with every
@@ -787,6 +788,13 @@ function AvatarMenu({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
+        {/* Changes to the app (#511), any time. */}
+        <DropdownMenuItem
+          className="min-h-11"
+          onSelect={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW))}
+        >
+          What's new
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={onSignOut}>
           <LogOut aria-hidden="true" />
           Sign out
