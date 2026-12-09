@@ -1,7 +1,9 @@
 import type { Sql } from "postgres";
+import { sweepAttachments } from "./attachments.js";
 import type { AuditStore } from "./audit.js";
 import type { SessionStore } from "./auth/sessions.js";
 import type { SprintService } from "./sprints/service.js";
+import type { ObjectStore } from "./storage.js";
 import { noteLateStandups, remindInChat } from "./team/deadline.js";
 import { postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, remindStandups } from "./team/push.js";
@@ -20,6 +22,8 @@ export interface JobDeps {
   checkMember: MemberCheck | undefined;
   syncIntervalMs: number;
   auditRetentionDays: number;
+  /** Attachments' bucket (#506): files nothing uses, or past retention, are removed. */
+  objects?: ObjectStore | undefined;
   /** Posts updates written ahead on their day (#214). */
   standups?: Pick<ReturnType<typeof standupService>, "publishAhead"> | undefined;
 }
@@ -129,6 +133,17 @@ export function startJobs(deps: JobDeps): () => Promise<void> {
       every("chat-reminders", 60_000, async () => {
         const n = await remindInChat(availability.store, new Date(), post);
         if (n) console.log(`Posted ${n} standup reminder(s) to team chats`);
+      }),
+    );
+  }
+  // Attachments (#506): keep the bucket to what's used, hourly.
+  if (deps.availability && deps.objects) {
+    const { store } = deps.availability;
+    const objects = deps.objects;
+    timers.push(
+      every("attachments", 60 * 60_000, async () => {
+        const n = await sweepAttachments(store, objects, new Date());
+        if (n) console.log(`Removed or expired ${n} attachment(s)`);
       }),
     );
   }

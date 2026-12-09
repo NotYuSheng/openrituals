@@ -10,6 +10,7 @@ import {
   client,
   config,
   isMigrated,
+  objects,
   push,
   sessions,
   sprints,
@@ -47,6 +48,8 @@ const app = createApp({
   outsideAvatars: config.outsideAvatars,
   llmAllowPrivate: config.llmAllowPrivate,
   docsUrl: config.docsUrl,
+  objects: objects ?? null,
+  attachmentMaxMb: config.attachmentMaxMb,
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
@@ -73,6 +76,7 @@ const stopJobs =
         syncIntervalMs: config.sync.intervalMs,
         auditRetentionDays: config.auditRetentionDays,
         standups,
+        objects,
       })
     : (console.log("Background jobs run in the worker (BACKGROUND_JOBS=worker)"), async () => {});
 

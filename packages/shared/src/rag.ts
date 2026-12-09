@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AttachmentSettingsSchema, attachmentField } from "./attachments.js";
 import { availableDays, patternsOf } from "./availability.js";
 import {
   type CapacityInput,
@@ -653,6 +654,8 @@ export const TeamSettingsSchema = z
     assist: AssistSettingsSchema.default(DEFAULT_ASSIST),
     prep: PrepSettingsSchema.default(DEFAULT_PREP),
     session: SessionSettingsSchema.default(DEFAULT_SESSION),
+    // File attachments (#506): used only when the instance has storage.
+    attachments: AttachmentSettingsSchema.default(AttachmentSettingsSchema.parse({})),
     setup: z
       .object({
         done: z.boolean().default(false).meta({
@@ -712,6 +715,7 @@ export const TeamSettingsChangeSchema = z
         ready: z.strictObject(readyField).partial().optional(),
       })
       .optional(),
+    attachments: z.strictObject(attachmentField).partial().optional(),
     // Finishing first-time setup (#299).
     setup: z.strictObject({ done: z.boolean() }).optional(),
   })
@@ -854,6 +858,13 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
     "session",
     dropped,
   );
+  const attachments = lenient(
+    AttachmentSettingsSchema,
+    AttachmentSettingsSchema.parse({}),
+    section("attachments"),
+    "attachments",
+    dropped,
+  );
   return {
     settings: {
       rag,
@@ -866,6 +877,7 @@ export function readTeamSettings(raw: unknown): { settings: TeamSettings; droppe
       assist,
       prep,
       session,
+      attachments,
       setup: { done: setupDone(raw) },
     },
     dropped,

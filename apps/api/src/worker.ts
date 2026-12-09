@@ -7,6 +7,7 @@ import {
   checkMember,
   config,
   isMigrated,
+  objects,
   push,
   sessions,
   sprints,
@@ -44,6 +45,7 @@ const stop = startJobs({
   syncIntervalMs: config.sync.intervalMs,
   auditRetentionDays: config.auditRetentionDays,
   standups,
+  objects,
 });
 console.log(`OpenRituals worker started: ${Object.keys(jobStatus).join(", ") || "no jobs"}`);
 

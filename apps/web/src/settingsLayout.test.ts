@@ -17,12 +17,13 @@ describe("settings sections (#258)", () => {
       "Health signals",
       "Assistance",
       "Agents",
+      "Attachments",
       "Time off & holidays",
       "Your standups",
       "GitLab & about",
     ]);
     expect(settingsMenu().map((m) => [m.heading, m.sections.length])).toEqual([
-      ["Team", 8],
+      ["Team", 9],
       ["You", 1],
       ["This instance", 1],
     ]);

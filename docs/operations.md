@@ -12,8 +12,10 @@ time (a Postgres advisory lock), so several workers are safe.
 
 ## Backups
 
-Back up the Postgres database (`pg_dump`); it's the only data OpenRituals keeps. Tickets,
-milestones and people live in GitLab.
+Back up the Postgres database (`pg_dump`) and, with attachments on (#506), the bucket that keeps
+their files: the compose stacks' `storage` volume, or your S3 provider's own backups or
+versioning. Back them up together; a file whose row is missing is never served, and a row whose
+file is missing shows as gone. Tickets, milestones and people live in GitLab.
 
 ## Upgrades
 
@@ -46,6 +48,6 @@ the workflow by hand with `push` unticked.
 ## Health and operations
 
 - `GET /healthz`: `200 {"status":"ok","database":"ok"}`, or `503` with `database:
-  "unreachable"` while Postgres is down or migrations haven't finished.
+"unreachable"` while Postgres is down or migrations haven't finished.
 - `GET /api/v1/meta`: version, GitLab URL, and whether sign-in is configured.
 - Logs go to stdout.

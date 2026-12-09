@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-09-attachments",
+    date: "2026-12-09",
+    title: "Attach files",
+    text: "Where your instance has file storage and your team has attachments on, attach screenshots, logs and documents to your standup, replies and comments, and the team conversation: Attach a file by the box, or paste or drop it in. Images show as pictures. Leads set the limits in Settings → Attachments.",
+    area: "Standup, Team conversation, Settings",
+  },
+  {
     id: "2026-12-09-any-day",
     date: "2026-12-09",
     title: "Go to any day, and post on a day off",

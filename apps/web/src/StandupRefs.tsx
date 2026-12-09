@@ -5,7 +5,16 @@ import {
   sharedProject,
   shortRef,
 } from "@openrituals/shared";
-import { Fragment, type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  Fragment,
+  type KeyboardEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { CharLimit } from "@/components/ui/char-limit";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -154,7 +163,10 @@ export function RefTextarea({
   maxLength = STANDUP_TEXT_MAX,
   people = [],
   compact = false,
+  onFiles,
 }: {
+  /** Files pasted or dropped in (#506): uploaded and linked, where attachments are on. */
+  onFiles?: ((files: File[]) => void) | undefined;
   /** Who @ suggests (#186); the team's people. */
   people?: readonly PersonChoice[];
   /** A shorter box, for a comment or reply. */
@@ -293,6 +305,23 @@ export function RefTextarea({
           aria-required={required || undefined}
           value={value}
           maxLength={maxLength}
+          {...(onFiles && {
+            onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
+              const files = [...e.clipboardData.files];
+              if (files.length === 0) return;
+              e.preventDefault();
+              onFiles(files);
+            },
+            onDragOver: (e: DragEvent<HTMLTextAreaElement>) => {
+              if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+            },
+            onDrop: (e: DragEvent<HTMLTextAreaElement>) => {
+              const files = [...e.dataTransfer.files];
+              if (files.length === 0) return;
+              e.preventDefault();
+              onFiles(files);
+            },
+          })}
           rows={compact ? 2 : 4}
           placeholder={placeholder}
           onChange={(e) => {

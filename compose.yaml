@@ -38,6 +38,13 @@ x-api-env: &api-env # Separate PG* variables so the password reaches Postgres un
   LLM_API_KEY: ${LLM_API_KEY:-}
   LLM_MODEL: ${LLM_MODEL:-}
   LLM_TIMEOUT: ${LLM_TIMEOUT:-120}
+  # File attachments (#506): the storage service below; any S3-compatible bucket works.
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:8333}
+  S3_BUCKET: ${S3_BUCKET:-openrituals}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openrituals}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-openrituals-dev-only-secret}
+  ATTACHMENT_MAX_MB: ${ATTACHMENT_MAX_MB:-25}
 
 services:
   postgres:
@@ -52,6 +59,34 @@ services:
       test: ["CMD-SHELL", "pg_isready -U openrituals"]
       interval: 5s
       retries: 20
+
+  # File attachments (#506): a small S3-compatible store (SeaweedFS, Apache-2.0), reached only
+  # by the API on the compose network; the bucket is made on first upload. Back up its volume
+  # with the database.
+  storage:
+    image: chrislusf/seaweedfs:4.57
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      # Each key escaped for JSON (a " or \ in it would break the file).
+      - >-
+        j() { printf '%s' "$$1" | sed 's/[\\"]/\\&/g'; } &&
+        printf '{"identities":[{"name":"openrituals","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$(j "$$S3_ACCESS_KEY_ID")" "$$(j "$$S3_SECRET_ACCESS_KEY")" > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+        -master.volumeSizeLimitMB=1024
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openrituals}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-openrituals-dev-only-secret}
+    volumes:
+      - storage:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -qE '^(200|403)$$'",
+        ]
+      interval: 5s
+      retries: 30
 
   api:
     build: { context: ., dockerfile: apps/api/Dockerfile }
@@ -82,3 +117,4 @@ services:
 
 volumes:
   pgdata:
+  storage:

@@ -1,7 +1,7 @@
 @startuml
 !include <C4/C4_Container>
 
-title OpenRituals — C4 Container Diagram v1.2.0
+title OpenRituals — C4 Container Diagram v1.3.0
 
 Person(member, "Team member", "Posts standups, adds time off, votes in retros, on desktop or phone")
 Person(lead, "Team lead", "Runs planning, health checks and the sprint session; sets team rules")
@@ -10,7 +10,8 @@ System_Boundary(system, "OpenRituals (Docker Compose / Helm)") {
   Container(web, "Web app (PWA)", "React, TypeScript, nginx", "Desktop and phone UI; installable, offline cache, push; uses only the public API")
   Container(api, "API service", "TypeScript, Node.js (Hono)", "REST + OpenAPI, and MCP tools at /mcp; GitLab sign-in, rituals, availability, calendar feeds, notifications, chat posts, and drafts carried out on approval")
   ContainerDb(db, "Database", "PostgreSQL", "Standups, retros, plans, availability, team settings, sessions, feeds, GitLab cache")
-  Container(worker, "Worker", "TypeScript, Node.js (same image as the API)", "Background jobs: GitLab sync refresh, standup reminders, deadline notices, cleanup; one run at a time per job")
+  Container(worker, "Worker", "TypeScript, Node.js (same image as the API)", "Background jobs: GitLab sync refresh, standup reminders, deadline notices, cleanup of data and files; one run at a time per job")
+  ContainerDb(storage, "File storage", "S3-compatible (SeaweedFS bundled)", "Files attached to standups, replies and the team conversation; private, reached only by the API")
 }
 
 System_Ext(gitlab, "GitLab (Free or paid)", "Source of truth for tickets, milestones and people; signs people in (OAuth 2.0 / OIDC)", $type="external system")
@@ -33,6 +34,8 @@ Rel(agent, api, "Calls the API and MCP tools", "HTTPS, MCP, person's token")
 Rel(worker, db, "Reads and writes the cache, reminders and notices; a lock per job", "SQL")
 Rel(worker, gitlab, "Refreshes recently viewed sprints, as the people who viewed them", "REST, GraphQL")
 Rel(worker, push, "Sends standup reminders and late notices", "Web Push")
+Rel(api, storage, "Stores and serves attached files", "S3 API")
+Rel(worker, storage, "Removes unused and expired files", "S3 API")
 
 SHOW_LEGEND()
 @enduml

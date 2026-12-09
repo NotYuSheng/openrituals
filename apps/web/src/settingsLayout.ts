@@ -10,6 +10,7 @@ export type SettingsSection =
   | "health"
   | "assistance"
   | "agents"
+  | "attachments"
   | "time-off"
   | "you"
   | "about";
@@ -65,6 +66,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionInfo[] = [
     name: "Agents",
     heading: "Team",
     blurb: "What agents with an API token may do, and your own tokens.",
+  },
+  {
+    id: "attachments",
+    name: "Attachments",
+    heading: "Team",
+    blurb: "Files on updates, replies and the team conversation: limits, kinds and space.",
   },
   {
     id: "time-off",

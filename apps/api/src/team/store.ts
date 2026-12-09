@@ -178,6 +178,22 @@ export class MissingReplyError extends Error {
   }
 }
 
+/** A file attached to a team (#506); its bytes are in the object store under objectKey. */
+export interface StoredAttachment {
+  id: string;
+  groupId: number;
+  uploaderId: number;
+  name: string;
+  contentType: string;
+  size: number;
+  objectKey: string;
+  createdAt: string;
+  attachedAt: string | null;
+  unlinkedAt: string | null;
+  expiresAt: string | null;
+  expiredAt: string | null;
+}
+
 /** An update written ahead (#214), as stored: whose, for which team, and where they were. */
 export interface StoredAhead extends StandupAhead {
   groupId: number;
@@ -464,6 +480,26 @@ export interface AvailabilityStore {
   ): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
+  /** Keeps a new attachment (#506). */
+  addAttachment(
+    a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">,
+  ): Promise<StoredAttachment>;
+  /** An attachment, expired or not; null when there's none. */
+  attachment(id: string): Promise<StoredAttachment | null>;
+  /** A team's attachments that haven't expired, newest first. */
+  attachmentsIn(groupId: number): Promise<StoredAttachment[]>;
+  /** Every attachment that hasn't expired, with whether any update, reply, message or draft links it. */
+  liveAttachments(
+    /** Only these (to look again just before removing one). */
+    ids?: readonly string[],
+  ): Promise<(StoredAttachment & { linked: boolean })[]>;
+  /** Changes an attachment's state. */
+  markAttachment(
+    id: string,
+    change: Partial<Pick<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">>,
+  ): Promise<void>;
+  /** Forgets an attachment altogether. */
+  removeAttachment(id: string): Promise<void>;
   /** The What's new entries someone has seen (#511). */
   whatsNewSeen(gitlabUserId: number): Promise<Set<string>>;
   /** Marks What's new entries seen; marking again changes nothing. */
@@ -1540,6 +1576,66 @@ export class PgAvailabilityStore implements AvailabilityStore {
       from notifications where recipient_id = ${recipient} ${after}
       order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
+  }
+
+  async addAttachment(a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">) {
+    const [row] = await this.sql<AttachmentRow[]>`
+      insert into attachments (id, group_id, uploader_id, name, content_type, size, object_key,
+        expires_at, created_at)
+      values (${a.id}::uuid, ${a.groupId}, ${a.uploaderId}, ${a.name}, ${a.contentType}, ${a.size},
+        ${a.objectKey}, ${a.expiresAt}::timestamptz, ${a.createdAt}::timestamptz)
+      returning *`;
+    return fromAttachmentRow(row as AttachmentRow);
+  }
+
+  async attachment(id: string) {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<AttachmentRow[]>`select * from attachments where id = ${id}::uuid`;
+    return row ? fromAttachmentRow(row) : null;
+  }
+
+  async attachmentsIn(groupId: number) {
+    const rows = await this.sql<AttachmentRow[]>`
+      select * from attachments where group_id = ${groupId} and expired_at is null
+      order by created_at desc`;
+    return rows.map(fromAttachmentRow);
+  }
+
+  async liveAttachments(ids?: readonly string[]) {
+    // Linked: any text of the team's that names it (#506): updates, written ahead, drafts,
+    // replies and comments, and the team conversation.
+    const rows = await this.sql<(AttachmentRow & { linked: boolean })[]>`
+      select a.*, (
+        exists (select 1 from standups s where s.group_id = a.group_id
+          and (s.done || ' ' || s.next || ' ' || s.blockers || ' ' || s.notes) ilike '%' || a.id::text || '%')
+        or exists (select 1 from standups_ahead x where x.group_id = a.group_id
+          and x.input::text ilike '%' || a.id::text || '%')
+        or exists (select 1 from standup_drafts d where d.group_id = a.group_id
+          and d.body::text ilike '%' || a.id::text || '%')
+        or exists (select 1 from standup_responses r where r.group_id = a.group_id
+          and r.text ilike '%' || a.id::text || '%')
+        or exists (select 1 from team_messages m where m.group_id = a.group_id
+          and m.text ilike '%' || a.id::text || '%')
+      ) as linked
+      from attachments a where a.expired_at is null
+        ${ids ? this.sql`and a.id = any(${ids as string[]}::uuid[])` : this.sql``}`;
+    return rows.map((r) => ({ ...fromAttachmentRow(r), linked: r.linked }));
+  }
+
+  async markAttachment(
+    id: string,
+    change: Partial<Pick<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">>,
+  ) {
+    await this.sql`
+      update attachments set
+        attached_at = case when ${"attachedAt" in change} then ${change.attachedAt ?? null}::timestamptz else attached_at end,
+        unlinked_at = case when ${"unlinkedAt" in change} then ${change.unlinkedAt ?? null}::timestamptz else unlinked_at end,
+        expired_at = case when ${"expiredAt" in change} then ${change.expiredAt ?? null}::timestamptz else expired_at end
+      where id = ${id}::uuid`;
+  }
+
+  async removeAttachment(id: string) {
+    await this.sql`delete from attachments where id = ${id}::uuid`;
   }
 
   async whatsNewSeen(gitlabUserId: number) {
@@ -2769,6 +2865,56 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
   }
+  readonly #attachments = new Map<string, StoredAttachment>();
+  async addAttachment(a: Omit<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">) {
+    const kept: StoredAttachment = {
+      ...a,
+      attachedAt: null,
+      unlinkedAt: null,
+      expiredAt: null,
+    };
+    this.#attachments.set(a.id, kept);
+    return { ...kept };
+  }
+  async attachment(id: string) {
+    const a = this.#attachments.get(id);
+    return a ? { ...a } : null;
+  }
+  async attachmentsIn(groupId: number) {
+    return [...this.#attachments.values()]
+      .filter((a) => a.groupId === groupId && !a.expiredAt)
+      .sort((x, y) => y.createdAt.localeCompare(x.createdAt))
+      .map((a) => ({ ...a }));
+  }
+  async liveAttachments(ids?: readonly string[]) {
+    const texts = (groupId: number) => [
+      ...[...this.#standups.values()]
+        .filter((x) => x.groupId === groupId)
+        .map((x) => `${x.done} ${x.next} ${x.blockers} ${x.notes}`),
+      ...[...this.#ahead.values()]
+        .filter((x) => x.groupId === groupId)
+        .map((x) => JSON.stringify(x)),
+      ...[...this.#standupDrafts.entries()]
+        .filter(([k]) => k.startsWith(`${groupId}\n`))
+        .map(([, v]) => JSON.stringify(v.body)),
+      ...this.#responses.filter((x) => x.groupId === groupId).map((x) => x.text),
+      ...this.#teamMessages.filter((x) => x.groupId === groupId).map((x) => x.text),
+    ];
+    return [...this.#attachments.values()]
+      .filter((a) => !a.expiredAt && (!ids || ids.includes(a.id)))
+      .map((a) => ({ ...a, linked: texts(a.groupId).some((t) => t.toLowerCase().includes(a.id)) }));
+  }
+  async markAttachment(
+    id: string,
+    change: Partial<Pick<StoredAttachment, "attachedAt" | "unlinkedAt" | "expiredAt">>,
+  ) {
+    const a = this.#attachments.get(id);
+    if (a) Object.assign(a, change);
+  }
+  async removeAttachment(id: string) {
+    this.#attachments.delete(id);
+  }
+
   readonly #whatsNew = new Map<number, Set<string>>();
   async whatsNewSeen(gitlabUserId: number) {
     return new Set(this.#whatsNew.get(gitlabUserId));
@@ -3538,4 +3684,34 @@ const fromAheadRow = (r: AheadRow): StoredAhead => ({
   agent: r.agent,
   tokenId: r.token_id,
   updatedAt: r.updated_at.toISOString(),
+});
+
+interface AttachmentRow {
+  id: string;
+  group_id: string;
+  uploader_id: string;
+  name: string;
+  content_type: string;
+  size: string;
+  object_key: string;
+  created_at: Date;
+  attached_at: Date | null;
+  unlinked_at: Date | null;
+  expires_at: Date | null;
+  expired_at: Date | null;
+}
+
+const fromAttachmentRow = (r: AttachmentRow): StoredAttachment => ({
+  id: r.id,
+  groupId: Number(r.group_id),
+  uploaderId: Number(r.uploader_id),
+  name: r.name,
+  contentType: r.content_type,
+  size: Number(r.size),
+  objectKey: r.object_key,
+  createdAt: r.created_at.toISOString(),
+  attachedAt: r.attached_at?.toISOString() ?? null,
+  unlinkedAt: r.unlinked_at?.toISOString() ?? null,
+  expiresAt: r.expires_at?.toISOString() ?? null,
+  expiredAt: r.expired_at?.toISOString() ?? null,
 });

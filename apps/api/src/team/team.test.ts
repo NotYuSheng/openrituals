@@ -2,6 +2,7 @@ import { LEGACY_TIME_OFF_TYPES, WHATS_NEW } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import type { Llm } from "../assist/llm.js";
+import { PENDING_MS, sweepAttachments, UNLINKED_MS } from "../attachments.js";
 import { Sealer, sha256 } from "../auth/crypto.js";
 import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { MemoryTokenStore } from "../auth/tokens.js";
@@ -10,6 +11,7 @@ import { GitLabError, GitLabOAuth } from "../gitlab/oauth.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
+import { MemoryObjectStore, type ObjectStore } from "../storage.js";
 import { membersFrom, TeamDirectory } from "./directory.js";
 import { MemoryDraftStore } from "./drafts.js";
 import { FetchIcsError } from "./fetch-ics.js";
@@ -322,7 +324,12 @@ const session = (who: Who): Session => ({
 });
 
 async function setup(
-  opts: { llm?: Llm; llmAllowPrivate?: boolean; requireTickets?: boolean } = {},
+  opts: {
+    llm?: Llm;
+    llmAllowPrivate?: boolean;
+    requireTickets?: boolean;
+    objects?: ObjectStore;
+  } = {},
 ) {
   const gl = fakeGitLab();
   const retroStore = new MemoryRetroStore();
@@ -500,6 +507,7 @@ async function setup(
   );
   const app = createApp({
     ...(opts.llm && { llm: opts.llm }),
+    ...(opts.objects && { objects: opts.objects, attachmentMaxMb: 25 }),
     // Restricted unless a test asks: the refusals are what most tests check.
     llmAllowPrivate: opts.llmAllowPrivate ?? false,
     version: "1",
@@ -9802,5 +9810,209 @@ describe("What's new (#511)", () => {
     expect((await list("alex")).unseen).toBe(first.unseen);
     // An unknown id alone is refused.
     expect((await mark(["nope"])).status).toBe(400);
+  });
+});
+
+describe("attachments (#506)", () => {
+  const upload = async (
+    app: Awaited<ReturnType<typeof setup>>["app"],
+    who: Who,
+    name: string,
+    bytes: number | string = "hello",
+    { length = true } = {},
+  ) => {
+    const form = new FormData();
+    const body = typeof bytes === "string" ? bytes : new Uint8Array(bytes);
+    form.append("file", new File([body], name));
+    // As a browser sends it: encoded, with its length.
+    const encoded = new Response(form);
+    const raw = new Uint8Array(await encoded.arrayBuffer());
+    return app.request("/api/v1/attachments?group=my-team", {
+      method: "POST",
+      headers: {
+        cookie: `or_session=sid-${who}`,
+        "content-type": encoded.headers.get("content-type") as string,
+        ...(length && { "content-length": String(raw.byteLength) }),
+      },
+      body: raw,
+    });
+  };
+
+  it("is off without storage, and says so", async () => {
+    const { app, as } = await setup();
+    const status = await (await as("sam").get("/api/v1/attachments?group=my-team")).json();
+    expect(status).toMatchObject({ available: false, storage: false });
+    expect((await upload(app, "sam", "a.png")).status).toBe(503);
+    // Without a stated length, nothing is read (#515 review).
+    expect((await upload(app, "sam", "a.png", "x", { length: false })).status).toBe(411);
+  });
+
+  it("uploads within the team's limits, serves files to the team only, and deletes them", async () => {
+    const objects = new MemoryObjectStore();
+    const { app, as } = await setup({ objects });
+    const status = await (await as("sam").get("/api/v1/attachments?group=my-team")).json();
+    expect(status).toMatchObject({
+      available: true,
+      limits: { maxFileMb: 10, maxPerItem: 5, personMb: 200, teamMb: 2048, keepDays: 180 },
+    });
+
+    // An image shows inline; a log downloads; the Markdown links each.
+    const img = await (await upload(app, "sam", "../shot.PNG", "png-bytes")).json();
+    expect(img).toMatchObject({ name: "shot.png", size: 9, attached: false });
+    expect(img.markdown).toBe(`![shot.png](/api/v1/attachments/${img.id}/shot.png)`);
+    const log = await (await upload(app, "sam", "run.log", "line")).json();
+    expect(log.markdown).toBe(`[run.log (4 B)](/api/v1/attachments/${log.id}/run.log)`);
+    const shot = await as("alex").get(img.url);
+    expect(shot.status).toBe(200);
+    expect(shot.headers.get("content-type")).toBe("image/png");
+    expect(shot.headers.get("content-disposition")).toMatch(/^inline/);
+    expect(shot.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await shot.text()).toBe("png-bytes");
+    const file = await as("alex").get(log.url);
+    expect(file.headers.get("content-type")).toBe("application/octet-stream");
+    expect(file.headers.get("content-disposition")).toMatch(/^attachment/);
+    // Not for someone outside the team.
+    expect((await as("outsider").get(img.url)).status).toBe(403);
+
+    // Refused: a kind the team doesn't take, SVG and HTML, and too large.
+    for (const name of ["x.exe", "x.svg", "x.html"]) {
+      expect((await upload(app, "sam", name)).status).toBe(400);
+    }
+    expect((await upload(app, "sam", "big.pdf", 11 * 1024 * 1024)).status).toBe(413);
+    // A team's own lower limits and kinds.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      attachments: { maxFileMb: 1, kinds: ["pdf"], personMb: 1 },
+    });
+    expect((await upload(app, "sam", "a.png")).status).toBe(400);
+    expect((await upload(app, "sam", "b.pdf", 2 * 1024 * 1024)).status).toBe(413);
+    expect((await upload(app, "sam", "c.pdf", 900 * 1024)).status).toBe(201);
+    const full = await upload(app, "sam", "d.pdf", 200 * 1024);
+    expect(full.status).toBe(400);
+    expect((await full.json()).message).toMatch(/Your files in this team would pass 1 MB/);
+
+    // Space, for leads by person.
+    expect((await as("sam").get("/api/v1/attachments/usage?group=my-team")).status).toBe(403);
+    const usage = await (await as("jordan").get("/api/v1/attachments/usage?group=my-team")).json();
+    expect(usage.people).toEqual([
+      { gitlabUserId: 3, name: "Sam", bytes: 900 * 1024 + 13, files: 3 },
+    ]);
+
+    // Deleting: not someone else's; your own, or any for a lead.
+    const del = (who: Who, id: string) =>
+      as(who).send("DELETE", `/api/v1/attachments/${id}?group=my-team`);
+    expect((await del("alex", img.id)).status).toBe(403);
+    expect((await del("sam", img.id)).status).toBe(204);
+    expect((await del("jordan", log.id)).status).toBe(204);
+    expect((await as("alex").get(img.url)).status).toBe(404);
+    expect(objects.objects.size).toBe(1);
+  });
+
+  it("refuses more files in one message than the team allows", async () => {
+    const objects = new MemoryObjectStore();
+    const { app, as } = await setup({ objects });
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      attachments: { maxPerItem: 2 },
+    });
+    const links: string[] = [];
+    for (const n of [1, 2, 3])
+      links.push((await (await upload(app, "sam", `${n}.txt`)).json()).markdown);
+    const post = (text: string) =>
+      as("sam").send("POST", "/api/v1/team-conversation/messages?group=my-team", { text });
+    const three = await post(links.join("\n"));
+    expect(three.status).toBe(400);
+    expect((await three.json()).message).toBe("At most 2 files in one update, reply or message");
+    expect((await post(links.slice(0, 2).join("\n"))).status).toBe(201);
+    // Slashes escaped in the JSON count the same (#515 review).
+    const escaped = await app.request("/api/v1/team-conversation/messages?group=my-team", {
+      method: "POST",
+      headers: { cookie: "or_session=sid-sam", "content-type": "application/json" },
+      body: JSON.stringify({ text: links.join("\n") }).replaceAll("/", "\\/"),
+    });
+    expect(escaped.status).toBe(400);
+    // Another site's links aren't the team's files, so they don't count.
+    const outside = links.map((l) => l.replace("](/api", "](https://elsewhere.example/api"));
+    expect((await post(outside.join("\n"))).status).toBe(201);
+
+    // An edit counts the whole update, fields left as they were included.
+    const T = "/api/v1/standups/mine/text?group=my-team&date=2026-11-23";
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: links.slice(0, 2).join(" "),
+      next: "Tests",
+      rag: "green",
+    });
+    const third = await as("sam").send("PATCH", T, { notes: links[2] });
+    expect(third.status).toBe(400);
+    expect((await as("sam").send("PATCH", T, { done: "Parser", notes: links[2] })).status).toBe(
+      200,
+    );
+
+    // An import: the limit is per item, not for the whole import.
+    const item = (date: string, done: string) => ({
+      person: "sam",
+      date,
+      done,
+      next: "More",
+      rag: "green",
+    });
+    const imp = (standups: unknown[]) =>
+      as("jordan").send("POST", "/api/v1/standups/import?group=my-team", {
+        standups,
+        dryRun: true,
+      });
+    const ok = await imp([
+      item("2026-11-16", links.slice(0, 2).join(" ")),
+      item("2026-11-17", links[2] as string),
+    ]);
+    expect(ok.status).toBe(200);
+    const crowded = await imp([item("2026-11-16", links.join(" "))]);
+    expect(crowded.status).toBe(400);
+    expect((await crowded.json()).message).toContain("sam's update for 2026-11-16");
+  });
+
+  it("keeps files an item links, removes the rest, and expires old ones", async () => {
+    const objects = new MemoryObjectStore();
+    const { app, as, store } = await setup({ objects });
+    const used = await (await upload(app, "sam", "used.png")).json();
+    const unused = await (await upload(app, "sam", "unused.png")).json();
+    const posted = await (
+      await as("sam").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+        text: `Look ${used.markdown}`,
+      })
+    ).json();
+    // The API's own clock (setup's), so retention and these checks agree (#515 review).
+    const start = Date.parse("2026-11-23T09:00:00Z");
+    const at = (ms: number) => new Date(start + ms);
+    // Linked: attached; not linked, but not a day old: kept.
+    expect(await sweepAttachments(store, objects, at(1000))).toBe(0);
+    expect((await store.attachment(used.id))?.attachedAt).not.toBeNull();
+    // A day on: the unused one goes.
+    expect(await sweepAttachments(store, objects, at(PENDING_MS + 1000))).toBe(1);
+    expect(await store.attachment(unused.id)).toBeNull();
+    expect(objects.objects.size).toBe(1);
+    // Its message deleted: removed after the grace period, not at once.
+    expect(
+      (
+        await as("sam").send(
+          "DELETE",
+          `/api/v1/team-conversation/messages/${posted.id}?group=my-team`,
+        )
+      ).status,
+    ).toBe(204);
+    expect(await sweepAttachments(store, objects, at(PENDING_MS + 2000))).toBe(0);
+    expect(await sweepAttachments(store, objects, at(PENDING_MS + 2000 + UNLINKED_MS))).toBe(1);
+    expect(objects.objects.size).toBe(0);
+
+    // Past the team's retention: the bytes go, and its link says so.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      attachments: { keepDays: 1 },
+    });
+    const old = await (await upload(app, "sam", "old.png")).json();
+    await as("sam").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+      text: old.markdown,
+    });
+    expect(await sweepAttachments(store, objects, at(2 * PENDING_MS + 1000))).toBe(1);
+    const gone = await as("alex").get(old.url);
+    expect(gone.status).toBe(410);
+    expect(objects.objects.size).toBe(0);
   });
 });

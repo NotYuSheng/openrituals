@@ -12,6 +12,7 @@ import {
 import { registerLlmConnectionRoutes } from "./assist/connection.js";
 import type { Llm } from "./assist/llm.js";
 import { registerAssistRoutes } from "./assist/routes.js";
+import { attachmentCount, registerAttachmentRoutes } from "./attachments.js";
 import { type AuditStore, auditWrites, MemoryAuditStore, registerAuditRoutes } from "./audit.js";
 import {
   type AuthDeps,
@@ -28,6 +29,7 @@ import { registerLlmsRoute } from "./llms.js";
 import { registerMcpRoute } from "./mcp.js";
 import { registerSprintRoutes } from "./sprints/routes.js";
 import type { SprintService } from "./sprints/service.js";
+import type { ObjectStore } from "./storage.js";
 import { registerCadenceRoutes } from "./team/cadence.js";
 import { registerCalendarRoutes } from "./team/calendar.js";
 import { registerCapacityRoutes } from "./team/capacity.js";
@@ -88,6 +90,10 @@ export interface AppDeps {
   llm?: Llm;
   /** Where every write is recorded (#32); in memory when not given. */
   audit?: AuditStore;
+  /** Where attachments' bytes are kept (#506); attachments are off without it. */
+  objects?: ObjectStore | null;
+  /** The largest file any team may allow, in MB (#506). */
+  attachmentMaxMb?: number;
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -288,6 +294,14 @@ export function createApp(deps: AppDeps) {
     now: deps.now ?? (() => new Date()),
   });
   for (const path of GITLAB_WRITE_PATHS) app.use(path, gitlabDrafts);
+  // Files per update, reply or message (#506), for every way of writing one.
+  app.use("/api/v1/*", attachmentCount(deps.availability ?? null));
+  registerAttachmentRoutes(app, {
+    availability: deps.availability ?? null,
+    objects: deps.objects ?? null,
+    maxMb: deps.attachmentMaxMb ?? 25,
+    ...(deps.now && { now: deps.now }),
+  });
   registerEditionRoutes(app, gitlab, deps.now);
   registerSprintRoutes(app, deps.sprints ?? null);
   registerAvailabilityRoutes(app, deps.availability ?? null);

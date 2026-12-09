@@ -11,11 +11,13 @@ import {
   zonedNow,
 } from "@openrituals/shared";
 import { Eye, EyeOff, HandHelping, Pencil, Reply, Trash2, X } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
+import { useAttach, withLine } from "./Attach.js";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
 import { IconAction } from "./IconAction.js";
@@ -271,8 +273,14 @@ function UpdateEditor({
   const [next, setNext] = useState(entry.next);
   const [blockers, setBlockers] = useState(entry.blockers);
   const [notes, setNotes] = useState(entry.notes);
+  // Files (#506): the button adds to Notes; pasted or dropped, to that field.
+  const attachText = useAttach({
+    group,
+    text: `${done} ${next} ${blockers} ${notes}`,
+    onAttached: (md) => setNotes((t) => withLine(t, md)),
+  });
   const { busy, error, save } = useSave(onSaved);
-  const fields: [string, string, (v: string) => void][] = [
+  const fields: [string, string, Dispatch<SetStateAction<string>>][] = [
     ["Done since last update", done, setDone],
     ["Doing next", next, setNext],
     [helpLabel(entry.rag), blockers, setBlockers],
@@ -283,6 +291,8 @@ function UpdateEditor({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        // Not while a file is still uploading (#515 review): its link isn't in yet.
+        if (attachText.busy) return;
         void save(() =>
           send(
             "PATCH",
@@ -308,6 +318,10 @@ function UpdateEditor({
               groupPath={group}
               // Notes take more than the three fields (#179).
               maxLength={i === 3 ? STANDUP_NOTES_MAX : STANDUP_TEXT_MAX}
+              onFiles={
+                attachText.onFiles &&
+                ((files) => attachText.onFiles?.(files, (md) => set((t) => withLine(t, md))))
+              }
             />
           </WritePreview>
         </div>
@@ -318,12 +332,13 @@ function UpdateEditor({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-11" disabled={busy}>
+        <Button type="submit" size="sm" className="min-h-11" disabled={busy || attachText.busy}>
           Save changes
         </Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
+        {attachText.button}
       </div>
     </form>
   );
@@ -349,13 +364,18 @@ function ReplyEditor({
 }) {
   const id = useId();
   const [text, setText] = useState(reply.text);
+  const attach = useAttach({
+    group,
+    text,
+    onAttached: (md) => setText((t) => withLine(t, md)),
+  });
   const { busy, error, save } = useSave(onSaved);
   return (
     <form
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!text.trim()) return;
+        if (!text.trim() || attach.busy) return;
         void save(() =>
           send(
             "PATCH",
@@ -378,6 +398,7 @@ function ReplyEditor({
           choices={choices}
           people={people}
           groupPath={group}
+          onFiles={attach.onFiles}
         />
       </WritePreview>
       {error && (
@@ -386,12 +407,18 @@ function ReplyEditor({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-11" disabled={busy || !text.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          className="min-h-11"
+          disabled={busy || attach.busy || !text.trim()}
+        >
           Save changes
         </Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
+        {attach.button}
         <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
       </div>
     </form>
@@ -433,6 +460,12 @@ export function UpdateThread({
     root.current?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(id)}"]`)?.focus();
   }, [editing]);
   const [text, setText] = useState("");
+  // Files on a comment (#506).
+  const attach = useAttach({
+    group,
+    text,
+    onAttached: (md) => setText((t) => withLine(t, md)),
+  });
   // The comment being answered (#206), shown above the box until sent or cancelled.
   // By id, so it reads the comment as it is now (edited, or gone).
   const [answeringId, setAnswering] = useState<string | null>(null);
@@ -757,7 +790,7 @@ export function UpdateThread({
           className="flex min-w-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) return;
+            if (!text.trim() || attach.busy) return;
             // A comment answered that has gone since: the reply goes to the update instead.
             const to = answering?.id ?? null;
             void c.add("reply", text, null, to).then((ok) => {
@@ -816,6 +849,7 @@ export function UpdateThread({
                 choices={choices}
                 people={people}
                 groupPath={group}
+                onFiles={attach.onFiles}
               />
             </div>
           </WritePreview>
@@ -825,6 +859,7 @@ export function UpdateThread({
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
+            {attach.button}
             {!c.mine && (c.asking || c.myHelp) && (
               <Button
                 type="button"
@@ -865,7 +900,7 @@ export function UpdateThread({
               type="submit"
               size="sm"
               className="ml-auto min-h-11"
-              disabled={c.busy || !text.trim()}
+              disabled={c.busy || attach.busy || !text.trim()}
             >
               Comment
             </Button>

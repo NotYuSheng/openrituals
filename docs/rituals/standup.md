@@ -72,6 +72,12 @@ whoever you answer is told too. Each sprint has its own conversation: go back to
 earlier sprint and the panel shows that sprint's, to read back, answer and react (#484). A new
 message goes to the current sprint's conversation: its form shows only there.
 
+A screenshot or a log helps? **Attach a file** by the box (#506), or paste or drop it in: an
+image shows as a picture that opens full size, anything else as a file to download. It works in
+updates, replies and comments, and the team conversation, where the instance has storage and the
+team allows it (Settings → Attachments says how large, how many and which kinds). Only the
+team's people can open them. Files are kept for the team's set time, then show as expired.
+
 ```{image} ../screenshots/guide-update.png
 :alt: Sam's update on its own page: the update, then Jordan's replies, offers of help and who has seen it
 ```

@@ -325,6 +325,219 @@
           "groups"
         ]
       },
+      "AttachmentStatus": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Storage is set and the team allows files"
+          },
+          "storage": {
+            "type": "boolean",
+            "description": "The instance has storage set"
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "description": "People can attach files (when storage is set)"
+              },
+              "maxFileMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 10,
+                "description": "Largest file, in MB; never more than the instance allows"
+              },
+              "maxPerItem": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5,
+                "description": "Files per update, reply or message"
+              },
+              "personMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "default": 200,
+                "description": "Space per person, in MB"
+              },
+              "teamMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000,
+                "default": 2048,
+                "description": "Space for the team, in MB"
+              },
+              "keepDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3650,
+                "default": 180,
+                "description": "Days files are kept, from upload; 0 keeps them"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "images",
+                    "pdf",
+                    "text",
+                    "data",
+                    "office",
+                    "archives"
+                  ]
+                },
+                "maxItems": 6,
+                "default": [
+                  "images",
+                  "pdf",
+                  "text",
+                  "data",
+                  "office",
+                  "archives"
+                ],
+                "description": "The kinds of file allowed"
+              }
+            },
+            "description": "The team's limits, the largest file capped by the instance's"
+          },
+          "instanceMaxFileMb": {
+            "type": "integer"
+          },
+          "used": {
+            "type": "object",
+            "properties": {
+              "mine": {
+                "type": "integer",
+                "description": "Bytes your files take in this team"
+              },
+              "team": {
+                "type": "integer",
+                "description": "Bytes the team's files take"
+              }
+            },
+            "required": [
+              "mine",
+              "team"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            },
+            "description": "Your files in this team, newest first"
+          }
+        },
+        "required": [
+          "available",
+          "storage",
+          "limits",
+          "instanceMaxFileMb",
+          "used",
+          "files"
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where it's served, relative to the app"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "The Markdown that links it, to put in a text"
+          },
+          "uploaderId": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attached": {
+            "type": "boolean",
+            "description": "An update, reply or message links it"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "url",
+          "markdown",
+          "uploaderId",
+          "createdAt",
+          "attached",
+          "expiresAt"
+        ]
+      },
+      "AttachmentUsage": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gitlabUserId": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Null for someone no longer in the team"
+                },
+                "bytes": {
+                  "type": "integer"
+                },
+                "files": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "gitlabUserId",
+                "name",
+                "bytes",
+                "files"
+              ]
+            }
+          },
+          "team": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "people",
+          "team"
+        ]
+      },
       "GitLabEdition": {
         "type": "object",
         "properties": {
@@ -1768,6 +1981,9 @@
           },
           "session": {
             "$ref": "#/components/schemas/SessionSettings"
+          },
+          "attachments": {
+            "$ref": "#/components/schemas/AttachmentSettings"
           },
           "setup": {
             "$ref": "#/components/schemas/SetupState"
@@ -3225,6 +3441,91 @@
           "priority"
         ]
       },
+      "AttachmentSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "People can attach files (when storage is set)"
+          },
+          "maxFileMb": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10,
+            "description": "Largest file, in MB; never more than the instance allows"
+          },
+          "maxPerItem": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5,
+            "description": "Files per update, reply or message"
+          },
+          "personMb": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "default": 200,
+            "description": "Space per person, in MB"
+          },
+          "teamMb": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "default": 2048,
+            "description": "Space for the team, in MB"
+          },
+          "keepDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "default": 180,
+            "description": "Days files are kept, from upload; 0 keeps them"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "images",
+                "pdf",
+                "text",
+                "data",
+                "office",
+                "archives"
+              ]
+            },
+            "maxItems": 6,
+            "default": [
+              "images",
+              "pdf",
+              "text",
+              "data",
+              "office",
+              "archives"
+            ],
+            "description": "The kinds of file allowed"
+          }
+        },
+        "default": {
+          "enabled": true,
+          "maxFileMb": 10,
+          "maxPerItem": 5,
+          "personMb": 200,
+          "teamMb": 2048,
+          "keepDays": 180,
+          "kinds": [
+            "images",
+            "pdf",
+            "text",
+            "data",
+            "office",
+            "archives"
+          ]
+        }
+      },
       "SetupState": {
         "type": "object",
         "properties": {
@@ -4148,6 +4449,62 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "attachments": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "People can attach files (when storage is set)"
+              },
+              "maxFileMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Largest file, in MB; never more than the instance allows"
+              },
+              "maxPerItem": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "Files per update, reply or message"
+              },
+              "personMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "Space per person, in MB"
+              },
+              "teamMb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000,
+                "description": "Space for the team, in MB"
+              },
+              "keepDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3650,
+                "description": "Days files are kept, from upload; 0 keeps them"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "images",
+                    "pdf",
+                    "text",
+                    "data",
+                    "office",
+                    "archives"
+                  ]
+                },
+                "maxItems": 6,
+                "description": "The kinds of file allowed"
               }
             },
             "additionalProperties": false
@@ -13077,6 +13434,573 @@
           },
           "502": {
             "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Whether you can attach files in a team, its limits, the space used and your files (#506)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attachments in this team",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Upload a file to attach (#506): link it from an update, reply or message with the Markdown it answers, within a day",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "The file"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/{id}/{name}": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "A file, for the team's people only (#506): images inline, everything else as a download",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Past the team's retention: said in plain text, as it's opened in a tab",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/{id}": {
+      "delete": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Delete a file: yours, or any in the team for a lead (#506)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/usage": {
+      "get": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "The space each person's files take in the team, for leads (#506)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Space used, by person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentUsage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
             "content": {
               "application/json": {
                 "schema": {
