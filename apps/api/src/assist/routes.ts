@@ -29,6 +29,8 @@ import {
   ProductGoalCheckInputSchema,
   ProductGoalCheckSchema,
   ProjectLabelsSchema,
+  RefineMessageInputSchema,
+  RefineMessageSchema,
   RefinementSchema,
   RetroCardRefineInputSchema,
   RetroCardRefineSchema,
@@ -154,6 +156,22 @@ const tidyRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: TidyInputSchema } } },
   },
   responses: { 200: json(TidySchema, "The tidied text, not saved"), ...failures },
+});
+
+const refineRoute = createRoute({
+  method: "post",
+  path: "/api/v1/assist/message/refine",
+  tags: ["rituals"],
+  summary:
+    "Suggest a clearer version of a reply, comment or team conversation message, keeping every reference and mention (#507, LLM)",
+  request: {
+    query: z.object({ group: groupParam }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: RefineMessageInputSchema } },
+    },
+  },
+  responses: { 200: json(RefineMessageSchema, "The refined text, not posted"), ...failures },
 });
 
 const retroNotesRoute = createRoute({
@@ -566,7 +584,7 @@ export function registerAssistRoutes(
   async function ready(
     c: Context<{ Variables: AuthVariables }>,
     group: string,
-    ritual: "planning" | "standups" | "retros" | "health",
+    ritual: "planning" | "standups" | "retros" | "health" | "messages",
   ) {
     const session = c.get("session");
     if (!session || !deps.availability) {
@@ -1100,6 +1118,43 @@ export function registerAssistRoutes(
               .slice(0, 4)
           : [];
       return c.json({ ...out, missing, sent }, 200);
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  app.openapi(refineRoute, async (c) => {
+    const { group } = c.req.valid("query");
+    const input = c.req.valid("json");
+    try {
+      const { llm, includeNames, people } = await ready(c, group, "messages");
+      const names = includeNames
+        ? { hide: (t: string) => t, show: (t: string) => t }
+        : aliasNames(people);
+      const what =
+        input.kind === "team"
+          ? "a message to the whole team"
+          : "a reply or comment on a teammate's standup update";
+      const sent = names.hide(input.text);
+      const answer = (await ask(
+        llm,
+        `You refine ${what} written by a developer. Make it clear, friendly and concise: fix typos and grammar, tighten wording, keep the person's voice, meaning and Markdown. NEVER add facts, tickets, people, dates or promises that aren't there. Keep every reference (#12, !34, core#5, my-team/core#5) and mention (@name) exactly as written. Answer with JSON only.`,
+        `${sent}\n\nReply as JSON: {"text":"…"}`,
+        "text",
+      )) as { text?: unknown };
+      if (typeof answer.text !== "string" || !answer.text.trim()) {
+        throw new AssistFailure(502, "model_failed", "The model gave no text; try again");
+      }
+      const text = names.show(answer.text.trim());
+      // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
+      if (!keepsTokens(input.text, text)) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model changed a reference or mention, so its suggestion was dropped; try again",
+        );
+      }
+      return c.json({ text, sent }, 200);
     } catch (err) {
       return fail(c, err);
     }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RagLevelSchema } from "./rag.js";
+import { STANDUP_TEXT_MAX, TEAM_MESSAGE_MAX } from "./standup.js";
 
 /**
  * LLM assistance for rituals (#145): a model the instance configures suggests and reviews;
@@ -12,6 +13,10 @@ export const AssistStatusSchema = z
     model: z.string().nullable(),
     planning: z.boolean().meta({ description: "The team turned it on for planning" }),
     standups: z.boolean().meta({ description: "The team turned it on for standups" }),
+    messages: z
+      .boolean()
+      .default(true)
+      .meta({ description: "Refine in replies and the team conversation (#507)" }),
     retros: z
       .boolean()
       .default(false)
@@ -180,9 +185,10 @@ export type ProductGoalCheck = z.infer<typeof ProductGoalCheckSchema>;
 
 export const TidyInputSchema = z
   .object({
-    done: z.string().max(2000).default(""),
-    next: z.string().max(2000).default(""),
-    blockers: z.string().max(2000).default(""),
+    // As long as the update's own parts (#504).
+    done: z.string().max(STANDUP_TEXT_MAX).default(""),
+    next: z.string().max(STANDUP_TEXT_MAX).default(""),
+    blockers: z.string().max(STANDUP_TEXT_MAX).default(""),
     rag: RagLevelSchema.nullable().default(null),
   })
   .meta({ id: "TidyInput" });
@@ -199,6 +205,22 @@ export const TidySchema = z
   })
   .meta({ id: "Tidy" });
 export type Tidy = z.infer<typeof TidySchema>;
+
+/** A reply, comment or team message to refine (#507). */
+export const RefineMessageInputSchema = z
+  .object({
+    text: z.string().trim().min(1).max(TEAM_MESSAGE_MAX),
+    kind: z
+      .enum(["reply", "team"])
+      .meta({ description: "A reply or comment on an update, or a team conversation message" }),
+  })
+  .meta({ id: "RefineMessageInput" });
+
+/** The refined text, not posted (#507). */
+export const RefineMessageSchema = z
+  .object({ text: z.string(), sent: Sent })
+  .meta({ id: "RefineMessage" });
+export type RefineMessage = z.infer<typeof RefineMessageSchema>;
 
 /**
  * The same references and mentions in both texts. GitLab usernames ignore case, and a mention

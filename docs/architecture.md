@@ -507,6 +507,9 @@ carry-over and capacity) and a **goal check** (one focus, an outcome, verifiable
 aligned with the tickets; with a clearer wording). The standup form has **Tidy up**: a
 clearer version side by side to use or discard, and for amber or red what the ask doesn't say
 yet; a suggestion that changes any reference (`#12`, `!34`) or mention (`@name`) is dropped.
+Replies and comments on updates, and team conversation messages, have **Refine** (#507,
+`assist.messages`, on by default, `POST /api/v1/assist/message/refine`): only the text is sent,
+and the same reference and mention check applies.
 The retro's write step has **Help me write my notes** (#237, `assist.retros`,
 `POST /api/v1/assist/retro/notes`): it sends only the caller's own sprint (their standups in the
 retro's sprint, and the tickets they're on with done, slipped, blocked or added) and answers

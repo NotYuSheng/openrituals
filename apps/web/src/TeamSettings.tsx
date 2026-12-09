@@ -1384,6 +1384,11 @@ export function AssistSection({ group, settings, editable, onSaved }: SectionPro
           onChange={(v) => set({ standups: v })}
         />
         <Check
+          label="Refine in replies, comments and the team conversation"
+          checked={draft.messages}
+          onChange={(v) => set({ messages: v })}
+        />
+        <Check
           label="Help me write my retro notes (each person's own sprint)"
           checked={draft.retros}
           onChange={(v) => set({ retros: v })}

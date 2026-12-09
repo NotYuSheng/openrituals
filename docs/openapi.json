@@ -2521,6 +2521,11 @@
             "default": false,
             "description": "Tidy up in the standup form"
           },
+          "messages": {
+            "type": "boolean",
+            "default": true,
+            "description": "Refine in replies and comments on updates and in the team conversation (#507): runs only when asked"
+          },
           "retros": {
             "type": "boolean",
             "default": false,
@@ -2540,6 +2545,7 @@
         "default": {
           "planning": false,
           "standups": false,
+          "messages": true,
           "retros": false,
           "health": true,
           "includeNames": false
@@ -4034,6 +4040,10 @@
               "standups": {
                 "type": "boolean",
                 "description": "Tidy up in the standup form"
+              },
+              "messages": {
+                "type": "boolean",
+                "description": "Refine in replies and comments on updates and in the team conversation (#507): runs only when asked"
               },
               "retros": {
                 "type": "boolean",
@@ -11766,6 +11776,11 @@
             "type": "boolean",
             "description": "The team turned it on for standups"
           },
+          "messages": {
+            "type": "boolean",
+            "default": true,
+            "description": "Refine in replies and the team conversation (#507)"
+          },
           "retros": {
             "type": "boolean",
             "default": false,
@@ -12197,17 +12212,17 @@
         "properties": {
           "done": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": ""
           },
           "next": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": ""
           },
           "blockers": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": ""
           },
           "rag": {
@@ -12224,6 +12239,44 @@
             ]
           }
         }
+      },
+      "RefineMessage": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "sent": {
+            "type": "string",
+            "description": "Exactly what was sent to the model, for the record"
+          }
+        },
+        "required": [
+          "text",
+          "sent"
+        ]
+      },
+      "RefineMessageInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reply",
+              "team"
+            ],
+            "description": "A reply or comment on an update, or a team conversation message"
+          }
+        },
+        "required": [
+          "text",
+          "kind"
+        ]
       },
       "RetroCardRefine": {
         "type": "object",
@@ -28316,6 +28369,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Tidy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or answered something unusable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assist/message/refine": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Suggest a clearer version of a reply, comment or team conversation message, keeping every reference and mention (#507, LLM)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineMessageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The refined text, not posted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefineMessage"
                 }
               }
             }

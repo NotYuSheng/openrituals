@@ -11,6 +11,8 @@ import {
   PRODUCT_GOAL_CRITERION_NAME,
   type ProductGoalCheck,
   ProductGoalCheckSchema,
+  type RefineMessage,
+  RefineMessageSchema,
   type Tidy,
   TidySchema,
 } from "@openrituals/shared";
@@ -564,5 +566,133 @@ export function ProductGoalCheck({
         )}
       </div>
     </div>
+  );
+}
+
+/** The team's assistance status, read once a minute at most per team, for many small forms. */
+const statusCache = new Map<string, { at: number; status: Promise<AssistStatus | null> }>();
+function useCachedAssist(group: string): AssistStatus | null {
+  const [status, setStatus] = useState<AssistStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    const kept = statusCache.get(group);
+    const entry =
+      kept && Date.now() - kept.at < 60_000
+        ? kept
+        : {
+            at: Date.now(),
+            status: fetchParsed(`/api/v1/assist?group=${encodeURIComponent(group)}`, (v) =>
+              AssistStatusSchema.parse(v),
+            ).catch(() => null),
+          };
+    statusCache.set(group, entry);
+    void entry.status.then((v) => live && setStatus(v));
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  return status;
+}
+
+/**
+ * Refine (#507): a clearer version of a reply, comment or team message, from the team's model.
+ * Advisory: "Use this" only puts it in the box; nothing is posted until the person posts.
+ * Shown only while the team has it on and a model is set.
+ */
+export function RefineText({
+  group,
+  kind,
+  text,
+  onUse,
+}: {
+  group: string;
+  kind: "reply" | "team";
+  text: string;
+  onUse: (text: string) => void;
+}) {
+  const id = useId();
+  const assist = useCachedAssist(group);
+  const [refined, setRefined] = useState<RefineMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A suggestion is for the words it was made from: typing on drops it.
+  useEffect(() => {
+    setRefined(null);
+    setError(null);
+  }, [text]);
+  if (!assist?.available || !assist.messages) return null;
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setRefined(
+        RefineMessageSchema.parse(
+          await send("POST", `/api/v1/assist/message/refine?group=${encodeURIComponent(group)}`, {
+            text,
+            kind,
+          }),
+        ),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        disabled={busy || !text.trim()}
+        onClick={() => void run()}
+      >
+        <Sparkles aria-hidden="true" />
+        {busy ? "Refining…" : "Refine"}
+      </Button>
+      <p aria-live="polite" className="sr-only">
+        {busy ? "Asking the model…" : refined ? "A refined version is ready below." : ""}
+      </p>
+      {error && (
+        <p role="alert" className="basis-full text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {refined && (
+        <section
+          aria-labelledby={`${id}-h`}
+          className="flex basis-full flex-col gap-2 rounded-lg border border-border bg-muted/50 p-3 text-sm"
+        >
+          <h4 id={`${id}-h`} className="font-semibold">
+            Suggested (nothing is posted until you post)
+          </h4>
+          <p className="whitespace-pre-line">{refined.text}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              onClick={() => {
+                onUse(refined.text);
+                setRefined(null);
+              }}
+            >
+              Use this
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setRefined(null)}
+            >
+              Keep mine
+            </Button>
+          </div>
+          <SentToModel sent={refined.sent} model={assist.model} />
+        </section>
+      )}
+    </>
   );
 }
