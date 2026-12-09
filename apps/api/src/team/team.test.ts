@@ -219,6 +219,19 @@ function fakeGitLab() {
         ? new Response("{}", { status: 404 })
         : Response.json({ name: decodeURIComponent(tmpl[2]), content });
     }
+    // A review asked for again (#516): system notes on !41.
+    const notes = /^\/api\/v4\/projects\/11\/merge_requests\/(\d+)\/notes$/.exec(url.pathname);
+    if (notes && (!init?.method || init.method === "GET")) {
+      const note = (body: string, at: string, system = true) => ({ system, body, created_at: at });
+      if (notes[1] === "41")
+        return Response.json([
+          note("requested review from @sam and removed approval", "2026-11-22T08:00:00Z"),
+          note("requested review from @samuel", "2026-11-22T09:00:00Z"),
+          note("requested review from @sam", "2026-11-22T10:00:00Z", false),
+          note("requested review from @alex and @sam", "2026-11-10T08:00:00Z"),
+        ]);
+      return Response.json([]);
+    }
     if (
       (!init?.method || init.method === "GET") &&
       /\/(issues|merge_requests)\/\d+\/notes$/.test(url.pathname)
@@ -246,8 +259,9 @@ function fakeGitLab() {
         { user: { id: 3 }, state, created_at: at },
       ];
       if (reviewers[1] === "40") return Response.json(sam("unreviewed", "2026-11-18T08:00:00Z"));
+      // First asked on the 10th; asked again yesterday (a note says so, below).
       if (reviewers[1] === "41")
-        return Response.json(sam("review_started", "2026-11-22T08:00:00Z"));
+        return Response.json(sam("review_started", "2026-11-10T08:00:00Z"));
       if (reviewers[1] === "42") return Response.json(sam("approved", "2026-11-17T08:00:00Z"));
     }
     if (url.pathname === "/api/v4/groups/5/merge_requests") {
@@ -263,6 +277,9 @@ function fakeGitLab() {
       // (asked yesterday, review started) and Alex's !42 (approved).
       if (url.searchParams.get("reviewer_id") === "3") {
         expect(url.searchParams.get("state")).toBe("opened");
+        // Oldest first, so the longest asked are never the ones cut.
+        expect(url.searchParams.get("order_by")).toBe("created_at");
+        expect(url.searchParams.get("sort")).toBe("asc");
         const by = (id: number, username: string, name: string) => ({ id, username, name });
         const rq = (iid: number, title: string, author: ReturnType<typeof by>, more = {}) => ({
           ...mr(iid, title, "opened"),
@@ -2122,6 +2139,8 @@ describe("review requests (#516)", () => {
       webUrl: `${GITLAB}/my-team/core/-/merge_requests/40`,
     });
     expect(body.items[1].draft).toBe(true);
+    // Asked again: the latest request (a system note naming Sam), not the first.
+    expect(body.items[1].requestedAt).toBe("2026-11-22T08:00:00.000Z");
     // Nobody asked Alex: an empty list. Outsiders are refused.
     expect(
       (await (await as("alex").get("/api/v1/reviews/mine?group=my-team")).json()).items,

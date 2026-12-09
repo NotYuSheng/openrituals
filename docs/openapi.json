@@ -7937,7 +7937,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When your review was asked for; null when GitLab didn't say"
+            "description": "When your review was last asked for (asking again counts); null when GitLab didn't say"
           },
           "state": {
             "type": "string",

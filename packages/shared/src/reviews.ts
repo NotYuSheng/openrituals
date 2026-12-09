@@ -12,6 +12,7 @@ export const REVIEW_STATES = [
   "approved",
   "unapproved",
 ] as const;
+/** A reviewer's state, as GitLab names it. */
 export const ReviewStateSchema = z.enum(REVIEW_STATES);
 export type ReviewState = z.infer<typeof ReviewStateSchema>;
 
@@ -33,6 +34,7 @@ export const REVIEW_STATE_NAMES: Record<ReviewState, string> = {
   unapproved: "Approval taken back",
 };
 
+/** A merge request someone is asked to review (#516). */
 export const ReviewRequestSchema = z
   .object({
     ref: z.string().meta({ description: "Full reference, e.g. my-team/core!34" }),
@@ -47,7 +49,8 @@ export const ReviewRequestSchema = z
       name: z.string(),
     }),
     requestedAt: z.iso.datetime({ offset: true }).nullable().meta({
-      description: "When your review was asked for; null when GitLab didn't say",
+      description:
+        "When your review was last asked for (asking again counts); null when GitLab didn't say",
     }),
     state: ReviewStateSchema.meta({ description: "Where you are with it" }),
     waitingOnYou: z.boolean().meta({
@@ -60,6 +63,7 @@ export const ReviewRequestSchema = z
   .meta({ id: "ReviewRequest" });
 export type ReviewRequest = z.infer<typeof ReviewRequestSchema>;
 
+/** Someone's review requests in a team's group (#516). */
 export const ReviewRequestsSchema = z
   .object({
     items: z.array(ReviewRequestSchema).meta({
@@ -82,10 +86,24 @@ export function reviewOrder(a: ReviewRequest, b: ReviewRequest): number {
   return b.updatedAt.localeCompare(a.updatedAt);
 }
 
-/** "asked today", "asked yesterday", "asked 3 days ago": whole days since it was asked. */
-export function askedText(requestedAt: string | null, now: Date): string | null {
+/** The calendar day of a moment in a time zone, as days since 1970. */
+function dayNumber(at: Date, timeZone?: string): number {
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+  return Date.parse(`${ymd}T00:00:00Z`) / 86_400_000;
+}
+
+/**
+ * "asked today", "asked yesterday", "asked 3 days ago": calendar days in the person's time
+ * zone (#517 review), as the rest of Today counts them.
+ */
+export function askedText(requestedAt: string | null, now: Date, timeZone?: string): string | null {
   if (!requestedAt) return null;
-  const days = Math.floor((now.getTime() - Date.parse(requestedAt)) / 86_400_000);
+  const days = dayNumber(now, timeZone) - dayNumber(new Date(requestedAt), timeZone);
   if (days <= 0) return "asked today";
   if (days === 1) return "asked yesterday";
   return `asked ${days} days ago`;
