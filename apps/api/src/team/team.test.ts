@@ -1,4 +1,4 @@
-import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
+import { LEGACY_TIME_OFF_TYPES, WHATS_NEW } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import type { Llm } from "../assist/llm.js";
@@ -9745,5 +9745,25 @@ describe("the next sprint in a session (#305)", () => {
       )
     ).json();
     expect(s2.upcoming).toBeNull();
+  });
+});
+
+describe("What's new (#511)", () => {
+  it("shows the newest entries to someone new, then only unseen ones, on every device", async () => {
+    const { as } = await setup();
+    const list = async (who: Who) => await (await as(who).get("/api/v1/whats-new")).json();
+    const first = await list("sam");
+    expect(first.entries.map((e: { id: string }) => e.id)).toEqual(WHATS_NEW.map((e) => e.id));
+    expect(first.unseen).toBeGreaterThan(0);
+    const all = first.entries.map((e: { id: string }) => e.id);
+
+    // Got it marks every entry: seen for Sam only, and again changes nothing.
+    const mark = (ids: string[]) => as("sam").send("POST", "/api/v1/whats-new/seen", { ids });
+    expect((await (await mark(all)).json()).unseen).toBe(0);
+    expect((await mark(all)).status).toBe(200);
+    expect((await list("sam")).unseen).toBe(0);
+    expect((await list("alex")).unseen).toBe(first.unseen);
+    // An unknown id alone is refused.
+    expect((await mark(["nope"])).status).toBe(400);
   });
 });

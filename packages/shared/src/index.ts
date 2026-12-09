@@ -105,3 +105,4 @@ export * from "./standup.js";
 export * from "./status.js";
 export * from "./tokens.js";
 export * from "./waiting.js";
+export * from "./whats-new.js";

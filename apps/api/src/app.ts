@@ -54,6 +54,7 @@ import { registerSessionRoutes } from "./team/session.js";
 import { registerStandupRoutes } from "./team/standup.js";
 import { registerTemplateRoutes } from "./team/templates.js";
 import { registerWaitingRoutes } from "./team/waiting.js";
+import { registerWhatsNewRoutes } from "./whats-new.js";
 
 export interface AppDeps {
   version: string;
@@ -314,6 +315,7 @@ export function createApp(deps: AppDeps) {
   );
   registerPushRoutes(app, { availability: deps.availability ?? null, push: deps.push ?? null });
   registerNotificationRoutes(app, { availability: deps.availability ?? null });
+  registerWhatsNewRoutes(app, { availability: deps.availability ?? null });
   registerRetroRoutes(
     app,
     {

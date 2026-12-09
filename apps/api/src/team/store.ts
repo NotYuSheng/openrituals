@@ -464,6 +464,10 @@ export interface AvailabilityStore {
   ): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
+  /** The What's new entries someone has seen (#511). */
+  whatsNewSeen(gitlabUserId: number): Promise<Set<string>>;
+  /** Marks What's new entries seen; marking again changes nothing. */
+  setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]): Promise<void>;
   /**
    * Withdraws an update's mention notifications from people it no longer mentions (an edit
    * took them out, or the day became not working).
@@ -1536,6 +1540,19 @@ export class PgAvailabilityStore implements AvailabilityStore {
       from notifications where recipient_id = ${recipient} ${after}
       order by date_trunc('milliseconds', created_at) desc, id desc limit ${limit}`;
     return rows.map(fromNotificationRow);
+  }
+
+  async whatsNewSeen(gitlabUserId: number) {
+    const rows = await this.sql<{ entry_id: string }[]>`
+      select entry_id from whats_new_seen where gitlab_user_id = ${gitlabUserId}`;
+    return new Set(rows.map((r) => r.entry_id));
+  }
+
+  async setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]) {
+    await this.sql`
+      insert into whats_new_seen (gitlab_user_id, entry_id)
+      select ${gitlabUserId}, unnest(${ids as string[]}::text[])
+      on conflict do nothing`;
   }
 
   async unreadNotifications(recipient: number) {
@@ -2752,6 +2769,16 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
   }
+  readonly #whatsNew = new Map<number, Set<string>>();
+  async whatsNewSeen(gitlabUserId: number) {
+    return new Set(this.#whatsNew.get(gitlabUserId));
+  }
+  async setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]) {
+    const had = this.#whatsNew.get(gitlabUserId) ?? new Set<string>();
+    for (const id of ids) had.add(id);
+    this.#whatsNew.set(gitlabUserId, had);
+  }
+
   async unreadNotifications(recipient: number) {
     return this.#notifications.filter((n) => n.recipient === recipient && !n.read).length;
   }

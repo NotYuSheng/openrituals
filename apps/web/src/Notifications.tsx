@@ -5,6 +5,7 @@ import {
   notificationSentence,
 } from "@openrituals/shared";
 import { Avatar } from "./Avatar.js";
+import { OPEN_WHATS_NEW, useWhatsNew, WhatsNewEntries } from "./WhatsNew.js";
 
 export { notificationSentence };
 
@@ -234,6 +235,31 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
       <p aria-live="polite" className="sr-only">
         {loaded}
       </p>
+      <WhatsNewSection />
+    </section>
+  );
+}
+
+/** The latest of What's new (#511), the unseen marked, with the whole list a click away. */
+function WhatsNewSection() {
+  const { list } = useWhatsNew();
+  if (!list || list.entries.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="whats-new-h"
+      className="mt-4 flex flex-col gap-3 border-t border-border pt-4"
+    >
+      <h3 id="whats-new-h" className="text-lg font-semibold">
+        What's new{list.unseen > 0 ? ` (${list.unseen} new)` : ""}
+      </h3>
+      <WhatsNewEntries entries={list.entries.slice(0, 3)} />
+      <Button
+        variant="outline"
+        className="min-h-11 self-start"
+        onClick={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW))}
+      >
+        See all changes
+      </Button>
     </section>
   );
 }
