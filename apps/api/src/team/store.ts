@@ -464,10 +464,10 @@ export interface AvailabilityStore {
   ): Promise<Notification[]>;
   /** How many of someone's notifications are unread. */
   unreadNotifications(recipient: number): Promise<number>;
-  /** The newest What's new entry someone has seen (#511), or null. */
-  whatsNewSeen(gitlabUserId: number): Promise<{ id: string; date: string } | null>;
-  /** Records the newest What's new entry someone has seen. */
-  setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }): Promise<void>;
+  /** The What's new entries someone has seen (#511). */
+  whatsNewSeen(gitlabUserId: number): Promise<Set<string>>;
+  /** Marks What's new entries seen; marking again changes nothing. */
+  setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]): Promise<void>;
   /**
    * Withdraws an update's mention notifications from people it no longer mentions (an edit
    * took them out, or the day became not working).
@@ -1543,18 +1543,16 @@ export class PgAvailabilityStore implements AvailabilityStore {
   }
 
   async whatsNewSeen(gitlabUserId: number) {
-    const [row] = await this.sql<{ entry_id: string; entry_date: string }[]>`
-      select entry_id, entry_date::text as entry_date from whats_new_seen
-      where gitlab_user_id = ${gitlabUserId}`;
-    return row ? { id: row.entry_id, date: row.entry_date } : null;
+    const rows = await this.sql<{ entry_id: string }[]>`
+      select entry_id from whats_new_seen where gitlab_user_id = ${gitlabUserId}`;
+    return new Set(rows.map((r) => r.entry_id));
   }
 
-  async setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }) {
+  async setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]) {
     await this.sql`
-      insert into whats_new_seen (gitlab_user_id, entry_id, entry_date)
-      values (${gitlabUserId}, ${entry.id}, ${entry.date}::date)
-      on conflict (gitlab_user_id) do update
-        set entry_id = excluded.entry_id, entry_date = excluded.entry_date, seen_at = now()`;
+      insert into whats_new_seen (gitlab_user_id, entry_id)
+      select ${gitlabUserId}, unnest(${ids as string[]}::text[])
+      on conflict do nothing`;
   }
 
   async unreadNotifications(recipient: number) {
@@ -2771,12 +2769,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       }
     }
   }
-  readonly #whatsNew = new Map<number, { id: string; date: string }>();
+  readonly #whatsNew = new Map<number, Set<string>>();
   async whatsNewSeen(gitlabUserId: number) {
-    return this.#whatsNew.get(gitlabUserId) ?? null;
+    return new Set(this.#whatsNew.get(gitlabUserId));
   }
-  async setWhatsNewSeen(gitlabUserId: number, entry: { id: string; date: string }) {
-    this.#whatsNew.set(gitlabUserId, entry);
+  async setWhatsNewSeen(gitlabUserId: number, ids: readonly string[]) {
+    const had = this.#whatsNew.get(gitlabUserId) ?? new Set<string>();
+    for (const id of ids) had.add(id);
+    this.#whatsNew.set(gitlabUserId, had);
   }
 
   async unreadNotifications(recipient: number) {

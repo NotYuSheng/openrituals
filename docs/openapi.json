@@ -7932,15 +7932,20 @@
       "WhatsNewSeen": {
         "type": "object",
         "properties": {
-          "upTo": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100,
-            "description": "The newest entry you've seen"
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "The entries you've seen, e.g. those the panel showed"
           }
         },
         "required": [
-          "upTo"
+          "ids"
         ]
       },
       "RetroList": {
@@ -21155,19 +21160,6 @@
           "rituals"
         ],
         "summary": "What's new in OpenRituals (#511), newest first, and which you haven't seen",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "description": "Your local date, for someone who has never marked any: the last 14 days"
-            },
-            "required": false,
-            "description": "Your local date, for someone who has never marked any: the last 14 days",
-            "name": "today",
-            "in": "query"
-          }
-        ],
         "responses": {
           "200": {
             "description": "The entries, each marked seen or not",
@@ -21257,7 +21249,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Mark What's new seen up to an entry, on every device (#511)",
+        "summary": "Mark What's new entries seen, on every device (#511)",
         "requestBody": {
           "required": true,
           "content": {

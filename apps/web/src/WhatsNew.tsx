@@ -16,16 +16,11 @@ export const OPEN_WHATS_NEW = "openrituals:whats-new";
 /** Fired when the list changes, so every view of it keeps up. */
 const CHANGED = "openrituals:whats-new-changed";
 
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
 /** What's new, and marking it seen up to the newest (#511). */
 export function useWhatsNew() {
   const [list, setList] = useState<WhatsNewList | null>(null);
   const load = useCallback(() => {
-    fetchParsed(`/api/v1/whats-new?today=${localToday()}`, (v) => WhatsNewSchema.parse(v))
+    fetchParsed("/api/v1/whats-new", (v) => WhatsNewSchema.parse(v))
       .then(setList)
       .catch(() => setList(null));
   }, []);
@@ -35,9 +30,10 @@ export function useWhatsNew() {
     return () => window.removeEventListener(CHANGED, load);
   }, [load]);
   const markSeen = useCallback(async () => {
-    const top = list?.entries[0];
-    if (!top) return;
-    setList(WhatsNewSchema.parse(await send("POST", "/api/v1/whats-new/seen", { upTo: top.id })));
+    // Every entry there is now, so older ones a new person wasn't shown don't turn up later.
+    if (!list || list.unseen === 0) return;
+    const ids = list.entries.map((e) => e.id);
+    setList(WhatsNewSchema.parse(await send("POST", "/api/v1/whats-new/seen", { ids })));
     window.dispatchEvent(new Event(CHANGED));
   }, [list]);
   return { list, markSeen };
@@ -81,40 +77,52 @@ export function WhatsNewEntries({ entries }: { entries: WhatsNewList["entries"] 
  */
 export function WhatsNewPanel() {
   const { list, markSeen } = useWhatsNew();
-  const [open, setOpen] = useState<"unseen" | "all" | null>(null);
+  const [open, setOpen] = useState(false);
+  // What it shows, kept while it closes (#512 review), so it doesn't change as it fades.
+  const [mode, setMode] = useState<"unseen" | "all">("unseen");
+  const show = (m: "unseen" | "all") => {
+    setMode(m);
+    setOpen(true);
+  };
   const [offered, setOffered] = useState(false);
   useEffect(() => {
     if (!offered && list && list.unseen > 0) {
       setOffered(true);
-      setOpen("unseen");
+      setMode("unseen");
+      setOpen(true);
     }
   }, [list, offered]);
   useEffect(() => {
-    const show = () => setOpen("all");
+    // After the menu it's chosen from has closed (#512 review), so focus isn't contested.
+    const show = () =>
+      window.setTimeout(() => {
+        setMode("all");
+        setOpen(true);
+      }, 0);
     window.addEventListener(OPEN_WHATS_NEW, show);
     return () => window.removeEventListener(OPEN_WHATS_NEW, show);
   }, []);
   if (!list) return null;
-  const shown = open === "unseen" ? list.entries.filter((e) => !e.seen) : list.entries;
+  const shown = mode === "unseen" ? list.entries.filter((e) => !e.seen) : list.entries;
   const close = () => {
-    setOpen(null);
+    setOpen(false);
     if (list.unseen > 0) void markSeen().catch(() => {});
   };
   return (
-    <Dialog open={open !== null} onOpenChange={(o) => !o && close()}>
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>What's new</DialogTitle>
           <DialogDescription>
-            {open === "unseen"
+            {mode === "unseen"
               ? `${shown.length} ${shown.length === 1 ? "change" : "changes"} since you were last here.`
               : "Changes to OpenRituals, newest first."}
           </DialogDescription>
         </DialogHeader>
         <WhatsNewEntries entries={shown} />
         <DialogFooter className="gap-2">
-          {open === "unseen" && list.entries.length > shown.length && (
-            <Button variant="outline" className="min-h-11" onClick={() => setOpen("all")}>
+          {mode === "unseen" && list.entries.length > shown.length && (
+            <Button variant="outline" className="min-h-11" onClick={() => show("all")}>
               See everything
             </Button>
           )}

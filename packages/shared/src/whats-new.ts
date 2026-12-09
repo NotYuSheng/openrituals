@@ -114,27 +114,30 @@ export type WhatsNew = z.infer<typeof WhatsNewSchema>;
 
 export const WhatsNewSeenSchema = z
   .object({
-    upTo: z.string().min(1).max(100).meta({ description: "The newest entry you've seen" }),
+    ids: z
+      .array(z.string().min(1).max(100))
+      .min(1)
+      .max(500)
+      .meta({ description: "The entries you've seen, e.g. those the panel showed" }),
   })
   .meta({ id: "WhatsNewSeen" });
 
 /**
- * Which entries are unseen (#511): those newer than the last one seen. Someone who has never
- * marked any sees only the last days', from `today`.
+ * Which entries are unseen (#511): those not marked seen. Someone who has marked none sees only
+ * the 14 days before the newest entry, not the whole history; from the newest entry rather than
+ * today, so an instance that upgrades late still shows them.
  */
 export function unseenEntries(
   entries: readonly WhatsNewEntry[],
-  seen: { id: string; date: string } | null,
-  today: string,
+  seen: ReadonlySet<string>,
 ): Set<string> {
-  if (!seen) {
-    const from = new Date(`${today}T00:00:00Z`);
+  if (seen.size === 0) {
+    const newest = entries.reduce((m, e) => (e.date > m ? e.date : m), "");
+    if (!newest) return new Set();
+    const from = new Date(`${newest}T00:00:00Z`);
     from.setUTCDate(from.getUTCDate() - WHATS_NEW_NEW_PERSON_DAYS);
     const cut = from.toISOString().slice(0, 10);
     return new Set(entries.filter((e) => e.date > cut).map((e) => e.id));
   }
-  const at = entries.findIndex((e) => e.id === seen.id);
-  // The seen one was removed: by date instead.
-  const newer = at >= 0 ? entries.slice(0, at) : entries.filter((e) => e.date > seen.date);
-  return new Set(newer.map((e) => e.id));
+  return new Set(entries.filter((e) => !seen.has(e.id)).map((e) => e.id));
 }

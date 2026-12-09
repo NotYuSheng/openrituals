@@ -258,7 +258,7 @@ function WhatsNewSection() {
         className="min-h-11 self-start"
         onClick={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW))}
       >
-        See everything new
+        See all changes
       </Button>
     </section>
   );

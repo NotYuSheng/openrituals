@@ -9749,34 +9749,21 @@ describe("the next sprint in a session (#305)", () => {
 });
 
 describe("What's new (#511)", () => {
-  it("shows the last days' entries to someone new, then only newer ones once seen, on every device", async () => {
+  it("shows the newest entries to someone new, then only unseen ones, on every device", async () => {
     const { as } = await setup();
-    const today = WHATS_NEW[0]?.date ?? "2026-12-09";
-    const first = await (await as("sam").get(`/api/v1/whats-new?today=${today}`)).json();
+    const list = async (who: Who) => await (await as(who).get("/api/v1/whats-new")).json();
+    const first = await list("sam");
     expect(first.entries.map((e: { id: string }) => e.id)).toEqual(WHATS_NEW.map((e) => e.id));
     expect(first.unseen).toBeGreaterThan(0);
-    // Not the whole history: an entry from long ago isn't unseen.
-    const later = await (await as("sam").get("/api/v1/whats-new?today=2099-01-01")).json();
-    expect(later.unseen).toBe(0);
+    const all = first.entries.map((e: { id: string }) => e.id);
 
-    // Got it, up to the newest: all seen, for Sam only.
-    const top = WHATS_NEW[0]?.id as string;
-    const seen = await as("sam").send("POST", "/api/v1/whats-new/seen", { upTo: top });
-    expect(seen.status).toBe(200);
-    expect((await seen.json()).unseen).toBe(0);
-    expect((await (await as("sam").get(`/api/v1/whats-new?today=${today}`)).json()).unseen).toBe(0);
-    expect((await (await as("alex").get(`/api/v1/whats-new?today=${today}`)).json()).unseen).toBe(
-      first.unseen,
-    );
-
-    // Marking an older one never moves back; an unknown id is refused.
-    const older = WHATS_NEW[WHATS_NEW.length - 1]?.id as string;
-    expect(
-      (await (await as("sam").send("POST", "/api/v1/whats-new/seen", { upTo: older })).json())
-        .unseen,
-    ).toBe(0);
-    expect((await as("sam").send("POST", "/api/v1/whats-new/seen", { upTo: "nope" })).status).toBe(
-      400,
-    );
+    // Got it marks every entry: seen for Sam only, and again changes nothing.
+    const mark = (ids: string[]) => as("sam").send("POST", "/api/v1/whats-new/seen", { ids });
+    expect((await (await mark(all)).json()).unseen).toBe(0);
+    expect((await mark(all)).status).toBe(200);
+    expect((await list("sam")).unseen).toBe(0);
+    expect((await list("alex")).unseen).toBe(first.unseen);
+    // An unknown id alone is refused.
+    expect((await mark(["nope"])).status).toBe(400);
   });
 });
