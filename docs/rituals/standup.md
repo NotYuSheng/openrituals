@@ -60,12 +60,12 @@ for the sprint.
 Then read the team's: **Team today** lists who's asking for help first, then who posted and who
 hasn't. Open an update to reply, react, or offer help.
 
-Something for the whole team rather than one person's update (start writing retros, a
-mid-sprint check)? Write it in the **Team conversation** on Rituals → Standup (#323). Everyone
-can answer and react; @mention someone and they're told, and whoever you answer is told too. Each sprint
-has its own conversation: go back to a day in an earlier sprint and the panel shows that sprint's,
-to read back, answer and react (#484). A new message goes to the current sprint's conversation:
-its form shows only there.
+Something for the whole team rather than one person's update (start writing retros, a mid-sprint
+check)? Write it in the **Team conversation**, below Team today on both Today and Rituals →
+Standup (#323, #495). Everyone can answer and react; @mention someone and they're told, and
+whoever you answer is told too. Each sprint has its own conversation: go back to a day in an
+earlier sprint and the panel shows that sprint's, to read back, answer and react (#484). A new
+message goes to the current sprint's conversation: its form shows only there.
 
 ```{image} ../screenshots/guide-update.png
 :alt: Sam's update on its own page: the update, then Jordan's replies, offers of help and who has seen it
