@@ -63,6 +63,10 @@ when a lead or the person asks; a lead can turn them off there too.
 - **Standups:** **Tidy up** in the form: a clearer version side by side to use or discard, and
   for amber or red what the ask doesn't say yet. A suggestion that changes any reference
   (`#12`, `!34`) or mention (`@name`) is dropped.
+- **Replies and the team conversation:** with the messages switch on (the default, #507),
+  replies and comments on updates and messages in the team conversation have **Refine**: a
+  clearer version below the box, with **Use this** or **Keep mine**. Only that text is sent, and
+  nothing is posted until you post. A suggestion that changes a reference or mention is dropped.
 - **Health:** with the health switch on (the default, #388), an amber or red person's card on Health has **Suggest
   what to do** (#384), for leads and for that person. Only that person's sprint is sent: why
   they're amber or red, what they reported, their capacity, and their open tickets with what

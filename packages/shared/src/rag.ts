@@ -587,6 +587,10 @@ const assistField = {
       "Sprint goal coach and check in Planning, and whether the goal was met at the Review (#419)",
   }),
   standups: z.boolean().meta({ description: "Tidy up in the standup form" }),
+  messages: z.boolean().meta({
+    description:
+      "Refine in replies and comments on updates and in the team conversation (#507): runs only when asked",
+  }),
   retros: z.boolean().meta({
     description: "Help a person draft their own retro notes from their sprint (#237)",
   }),
@@ -602,6 +606,8 @@ export const AssistSettingsSchema = z
   .object({
     planning: assistField.planning.default(false),
     standups: assistField.standups.default(false),
+    // On by default (#507), as Health is: it still needs a model, runs only when asked.
+    messages: assistField.messages.default(true),
     retros: assistField.retros.default(false),
     // On by default (#388): it still needs a model, runs only when asked, and hides names.
     health: assistField.health.default(true),

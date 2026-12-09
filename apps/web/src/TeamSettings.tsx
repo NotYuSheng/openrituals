@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ProductGoalCheck } from "./Assist.js";
+import { forgetAssistStatus, ProductGoalCheck } from "./Assist.js";
 import { fetchParsed } from "./api.js";
 import {
   Check,
@@ -1367,6 +1367,7 @@ export function AssistSection({ group, settings, editable, onSaved }: SectionPro
       onUndo={undo}
       onSave={async () => {
         onSaved(await patchSettings(group, { assist: draft }));
+        forgetAssistStatus(group);
       }}
     >
       <Group
@@ -1382,6 +1383,11 @@ export function AssistSection({ group, settings, editable, onSaved }: SectionPro
           label="Tidy up in the standup form"
           checked={draft.standups}
           onChange={(v) => set({ standups: v })}
+        />
+        <Check
+          label="Refine in replies, comments and the team conversation"
+          checked={draft.messages}
+          onChange={(v) => set({ messages: v })}
         />
         <Check
           label="Help me write my retro notes (each person's own sprint)"

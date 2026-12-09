@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { RefineText } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
 import { IconAction } from "./IconAction.js";
@@ -391,6 +392,7 @@ function ReplyEditor({
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
+        <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
       </div>
     </form>
   );
@@ -867,6 +869,8 @@ export function UpdateThread({
             >
               Comment
             </Button>
+            {/* After Comment (#508 review): its suggestion opens below the row's actions. */}
+            <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
           </div>
         </form>
       </section>

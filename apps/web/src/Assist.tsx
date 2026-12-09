@@ -11,13 +11,17 @@ import {
   PRODUCT_GOAL_CRITERION_NAME,
   type ProductGoalCheck,
   ProductGoalCheckSchema,
+  type RefContext,
+  type RefineMessage,
+  RefineMessageSchema,
   type Tidy,
   TidySchema,
 } from "@openrituals/shared";
 import { Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fetchParsed, send } from "./api.js";
+import { Markdown } from "./Markdown.js";
 
 /** Whether the team's assistance (#145) is available and on; null while loading or failed. */
 export function useAssist(group: string): AssistStatus | null {
@@ -564,5 +568,149 @@ export function ProductGoalCheck({
         )}
       </div>
     </div>
+  );
+}
+
+/** Forgets a team's kept assistance status, e.g. once its settings are saved (#508 review). */
+export function forgetAssistStatus(group: string) {
+  statusCache.delete(group);
+}
+
+/** The team's assistance status, read once a minute at most per team, for many small forms. */
+const statusCache = new Map<string, { at: number; status: Promise<AssistStatus | null> }>();
+function useCachedAssist(group: string): AssistStatus | null {
+  const [status, setStatus] = useState<AssistStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    const kept = statusCache.get(group);
+    const entry =
+      kept && Date.now() - kept.at < 60_000
+        ? kept
+        : {
+            at: Date.now(),
+            status: fetchParsed(`/api/v1/assist?group=${encodeURIComponent(group)}`, (v) =>
+              AssistStatusSchema.parse(v),
+            ).catch(() => {
+              // A failed read isn't kept (#508 review): the next form asks again.
+              statusCache.delete(group);
+              return null;
+            }),
+          };
+    statusCache.set(group, entry);
+    void entry.status.then((v) => live && setStatus(v));
+    return () => {
+      live = false;
+    };
+  }, [group]);
+  return status;
+}
+
+/**
+ * Refine (#507): a clearer version of a reply, comment or team message, from the team's model.
+ * Advisory: "Use this" only puts it in the box; nothing is posted until the person posts.
+ * Shown only while the team has it on and a model is set.
+ */
+export function RefineText({
+  group,
+  kind,
+  text,
+  ctx,
+  onUse,
+}: {
+  group: string;
+  kind: "reply" | "team";
+  text: string;
+  /** To show the suggestion as it will look, references linked. */
+  ctx: RefContext;
+  onUse: (text: string) => void;
+}) {
+  const id = useId();
+  const assist = useCachedAssist(group);
+  // The words in the box now: an answer for other words is dropped (#508 review), so a late
+  // one never replaces newer typing or a message already posted.
+  const current = useRef(text);
+  current.current = text;
+  const [refined, setRefined] = useState<RefineMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A suggestion is for the words it was made from: typing on drops it.
+  useEffect(() => {
+    setRefined(null);
+    setError(null);
+  }, [text]);
+  if (!assist?.available || !assist.messages) return null;
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    const asked = text;
+    try {
+      const answer = RefineMessageSchema.parse(
+        await send("POST", `/api/v1/assist/message/refine?group=${encodeURIComponent(group)}`, {
+          text: asked,
+          kind,
+        }),
+      );
+      if (current.current === asked) setRefined(answer);
+    } catch (err) {
+      if (current.current === asked) setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        disabled={busy || !text.trim()}
+        onClick={() => void run()}
+      >
+        <Sparkles aria-hidden="true" />
+        {busy ? "Refining…" : "Refine"}
+      </Button>
+      <p aria-live="polite" className="sr-only">
+        {busy ? "Asking the model…" : refined ? "A refined version is ready below." : ""}
+      </p>
+      {error && (
+        <p role="alert" className="basis-full text-sm text-warn-ink">
+          {error}
+        </p>
+      )}
+      {refined && (
+        <section
+          aria-labelledby={`${id}-h`}
+          className="flex basis-full flex-col gap-2 rounded-lg border border-border bg-muted/50 p-3 text-sm"
+        >
+          <h4 id={`${id}-h`} className="font-semibold">
+            Suggested (nothing is posted until you post)
+          </h4>
+          <Markdown text={refined.text} ctx={ctx} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              onClick={() => {
+                onUse(refined.text);
+                setRefined(null);
+              }}
+            >
+              Use this
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setRefined(null)}
+            >
+              Keep mine
+            </Button>
+          </div>
+          <SentToModel sent={refined.sent} model={assist.model} />
+        </section>
+      )}
+    </>
   );
 }

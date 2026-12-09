@@ -5175,8 +5175,10 @@ describe("ritual assistance (#145)", () => {
       problem: null,
       planning: false,
       standups: false,
+      // On by default, as Health is (#507): they run only when asked.
+      messages: true,
       retros: false,
-      // On by default (#388): the only helper that is.
+      // On by default (#388).
       health: true,
       includeNames: false,
     });
@@ -5552,6 +5554,33 @@ describe("ritual assistance (#145)", () => {
     // A model that fails: a clear error, nothing else.
     reply = "not json at all";
     expect((await tidy({ done: "x" })).status).toBe(502);
+  });
+
+  it("refines a reply or team message, keeping references and mentions (#507)", async () => {
+    let reply = '{"text":"Thanks, @sam: I\'ll review !34 today."}';
+    const { as } = await setup({ llm: fake(() => reply).llm });
+    const refine = (body: Record<string, unknown>) =>
+      as("alex").send("POST", "/api/v1/assist/message/refine?group=my-team", body);
+    // On by default.
+    const ok = await refine({ text: "thx @sam ill review !34 today", kind: "reply" });
+    expect(ok.status).toBe(200);
+    const body = await ok.json();
+    expect(body.text).toBe("Thanks, @sam: I'll review !34 today.");
+    // Names weren't sent (the default).
+    expect(body.sent).not.toContain("@sam");
+    // A changed reference: dropped.
+    reply = '{"text":"I\'ll review !35 today, @sam."}';
+    expect((await refine({ text: "ill review !34 @sam", kind: "team" })).status).toBe(502);
+    // A reply is shorter than a team message (#508 review): longer is refused, and a model's
+    // answer too long to post is dropped.
+    expect((await refine({ text: "x".repeat(5001), kind: "reply" })).status).toBe(400);
+    expect((await refine({ text: "x".repeat(5001), kind: "team" })).status).not.toBe(400);
+    reply = JSON.stringify({ text: "y".repeat(5001) });
+    expect((await refine({ text: "short", kind: "reply" })).status).toBe(502);
+    // Empty: refused; turned off: refused.
+    expect((await refine({ text: " ", kind: "team" })).status).toBe(400);
+    await on(as, { messages: false });
+    expect((await refine({ text: "hello", kind: "team" })).status).toBe(403);
   });
 
   it("suggests what to do for someone amber or red, for a lead or themselves (#384)", async () => {

@@ -8,6 +8,7 @@ import { Pencil, Reply, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { RefineText } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
@@ -283,9 +284,12 @@ export function TeamConversationPanel({
             maxLength={TEAM_MESSAGE_MAX}
             placeholder="A note for everyone: Markdown works, @name tells them"
           />
-          <Button type="submit" className="min-h-11 self-start" disabled={busy || !draft.trim()}>
-            {busy ? "Posting…" : "Post to the team"}
-          </Button>
+          <div className="flex flex-wrap items-start gap-2">
+            <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
+              {busy ? "Posting…" : "Post to the team"}
+            </Button>
+            <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
+          </div>
         </form>
       )}
       {/* Outside the form (#484 review): an answer's error on an earlier sprint is said too. */}
@@ -463,7 +467,7 @@ function Message({
               groupPath={group}
               maxLength={TEAM_MESSAGE_MAX}
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
                 Save
               </Button>
@@ -475,6 +479,7 @@ function Message({
               >
                 Cancel
               </Button>
+              <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>
         ) : (
@@ -505,7 +510,7 @@ function Message({
               maxLength={TEAM_MESSAGE_MAX}
               compact
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
                 Reply
               </Button>
@@ -517,6 +522,7 @@ function Message({
               >
                 Cancel
               </Button>
+              <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>
         )}
