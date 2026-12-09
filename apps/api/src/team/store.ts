@@ -1915,7 +1915,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async pinTeamMessage(groupId: number, id: string, by: number | null, max: number) {
     if (!UUID.test(id)) return null;
-    const result = await this.sql.begin(async (tx) => {
+    return this.sql.begin(async (tx) => {
+      // Read back in the transaction (#521 review): a delete just after can't turn a done pin
+      // into "no such message".
+      const read = async () => {
+        const [row] = await tx<TeamMessageRow[]>`
+          select ${this.sql.unsafe(TEAM_MESSAGE_COLUMNS)} from team_messages m
+          where m.group_id = ${groupId} and m.id = ${id}::uuid`;
+        return row ? fromTeamMessageRow(row) : null;
+      };
       // One pin change at a time per team, so the count holds.
       await tx`select pg_advisory_xact_lock(hashtext('pins'), ${groupId}::int)`;
       const [m] = await tx<{ pinned_at: Date | null }[]>`
@@ -1924,9 +1932,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
       if (by === null) {
         await tx`update team_messages set pinned_by = null, pinned_at = null
           where group_id = ${groupId} and id = ${id}::uuid`;
-        return "ok" as const;
+        return read();
       }
-      if (m.pinned_at) return "ok" as const;
+      if (m.pinned_at) return read();
       const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`
         select count(*)::int as n from team_messages
         where group_id = ${groupId} and pinned_at is not null`;
@@ -1934,10 +1942,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
       // The time it's pinned, after the lock (#521 review): not when the transaction began.
       await tx`update team_messages set pinned_by = ${by}, pinned_at = clock_timestamp()
         where group_id = ${groupId} and id = ${id}::uuid`;
-      return "ok" as const;
+      return read();
     });
-    if (result !== "ok") return result;
-    return this.teamMessage(groupId, id);
   }
 
   async addTeamMessage(
@@ -2275,6 +2281,11 @@ export class PgAvailabilityStore implements AvailabilityStore {
       };
       for (const st of standups) out.standups.push(await importStandupOn(q, groupId, st, replace));
       for (const r of responses) out.responses.push(await importResponseOn(q, groupId, r));
+      // The pins lock first, before any message is written (#521 review): never taken while
+      // holding a row another import is waiting on, so two imports can't deadlock.
+      if (messages.some((m) => m.pinned)) {
+        await q`select pg_advisory_xact_lock(hashtext('pins'), ${groupId}::int)`;
+      }
       // A message before what answers it; its reactions after it (#323).
       for (const m of messages) {
         const rows = await q`
@@ -2291,7 +2302,6 @@ export class PgAvailabilityStore implements AvailabilityStore {
             on conflict do nothing`;
         }
         if (m.pinned && rows.length > 0) {
-          await q`select pg_advisory_xact_lock(hashtext('pins'), ${groupId}::int)`;
           await q`
             update team_messages set pinned_by = ${m.pinned.by}, pinned_at = ${m.pinned.at}::timestamptz
             where id = ${m.id}::uuid and group_id = ${groupId}

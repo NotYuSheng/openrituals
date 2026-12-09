@@ -219,7 +219,8 @@ export function TeamConversationPanel({
           busy={pinBusy}
           onGo={(m) => {
             // In another sprint (#521 review): that sprint's shown, straight from the pin.
-            if (!data.messages.some((x) => x.id === m.id) && m.milestone) setShown(m.milestone);
+            // Always the pin's own sprint (#521 review), even while another is still loading.
+            if (m.milestone && m.milestone !== shown) setShown(m.milestone);
             setGoal(m.id);
           }}
           onUnpin={async (m) => {
