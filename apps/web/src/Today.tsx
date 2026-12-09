@@ -1088,6 +1088,8 @@ export function TodayPage({
             me={feed.me.gitlabUserId}
             lead={context.integrations?.editable ?? false}
             refTeam={refTeam}
+            page={page}
+            active={shown}
           />
         </div>
       )}

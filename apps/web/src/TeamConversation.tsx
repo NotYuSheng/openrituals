@@ -14,6 +14,7 @@ import { Markdown } from "./Markdown.js";
 import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import { Edited, ThreadCard } from "./StandupThread.js";
+import { useCatchUp } from "./sync.js";
 
 type RefTeam = Parameters<typeof refContext>[0] & {
   peopleChoices: readonly PersonChoice[];
@@ -42,8 +43,14 @@ export function TeamConversationPanel({
   me,
   lead,
   refTeam,
+  page,
+  active = true,
 }: {
   group: string;
+  /** The page it's on (Today or Standup, #495): a link's ?message= is read on each change. */
+  page?: string;
+  /** Whether its page is shown: only then does it catch up with others' messages (#495). */
+  active?: boolean;
   /** The sprint whose conversation is shown: the day's (#484). */
   milestone: string | null;
   /** The current sprint: new messages go there only (#484). */
@@ -79,6 +86,17 @@ export function TeamConversationPanel({
   // The sprint shown now: a reply for one shown before is dropped (#484 review).
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  // On Today and Standup it stays mounted (#495): a notification's link opening the page is
+  // read again, so the message is still scrolled to and marked.
+  const seenPage = useRef(page);
+  useEffect(() => {
+    if (seenPage.current === page) return;
+    seenPage.current = page;
+    const linked = new URLSearchParams(window.location.search).get("message");
+    if (!linked) return;
+    scrolled.current = false;
+    setTarget(linked);
+  }, [page]);
   const load = useCallback(() => {
     const q = new URLSearchParams({ group, ...(shown && { milestone: shown }) });
     fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
@@ -102,6 +120,17 @@ export function TeamConversationPanel({
       .catch((err: Error) => setError(err.message));
   }, [group, shown, target]);
   useEffect(load, [load]);
+  // Others' new messages (#495): read again when its page is shown and as open pages catch up.
+  const activeNow = useRef(active);
+  activeNow.current = active;
+  useCatchUp(() => {
+    if (activeNow.current) load();
+  });
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) load();
+    wasActive.current = active;
+  }, [active, load]);
   // Scrolled to once, and the link's request cleared, so later changes don't jump back.
   useEffect(() => {
     if (!target || !data || scrolled.current) return;
