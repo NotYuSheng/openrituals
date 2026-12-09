@@ -429,7 +429,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
           </Field>
           <Field
             label="Remind in the team chat at"
-            hint="One message in the team's chat naming who works that day and hasn't posted yet; none when everyone has. Needs the chat webhook below. Blank: none."
+            hint="One message in the team's chat naming who works that day and hasn't posted yet; none when everyone has. Needs the chat webhook below and the team's time zone (Team & people). Starts tomorrow if the time has passed today. Blank: none."
           >
             {(id, hint) => (
               <Input

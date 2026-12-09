@@ -2218,7 +2218,16 @@
             ],
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "default": null,
-            "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook"
+            "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
+          },
+          "chatReminderFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "The first day the chat reminder goes out (set by the server when chatReminderAt changes): today if its time hasn't passed yet, else tomorrow"
           },
           "flagPostedLate": {
             "type": "boolean",
@@ -2314,6 +2323,7 @@
           "postByFrom": null,
           "lateToLeads": false,
           "chatReminderAt": null,
+          "chatReminderFrom": null,
           "flagPostedLate": true,
           "days": [
             true,
@@ -3869,7 +3879,15 @@
                   "null"
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook"
+                "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
+              },
+              "chatReminderFrom": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The first day the chat reminder goes out (set by the server when chatReminderAt changes): today if its time hasn't passed yet, else tomorrow"
               },
               "flagPostedLate": {
                 "type": "boolean",

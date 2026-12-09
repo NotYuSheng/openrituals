@@ -394,8 +394,12 @@ const standupField = {
     .nullable()
     .meta({
       description:
-        "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook",
+        "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone",
     }),
+  chatReminderFrom: z.iso.date().nullable().meta({
+    description:
+      "The first day the chat reminder goes out (set by the server when chatReminderAt changes): today if its time hasn't passed yet, else tomorrow",
+  }),
   flagPostedLate: z.boolean().meta({
     description:
       "Whether an update posted after the deadline is marked late (#261). Off: once someone posts, they aren't flagged; before that they're still late",
@@ -469,6 +473,7 @@ export const StandupSettingsSchema = z
     postByFrom: standupField.postByFrom.default(null),
     lateToLeads: standupField.lateToLeads.default(false),
     chatReminderAt: standupField.chatReminderAt.default(null),
+    chatReminderFrom: standupField.chatReminderFrom.default(null),
     flagPostedLate: standupField.flagPostedLate.default(true),
     days: standupField.days.default(WEEKDAY_STANDUPS),
     time: standupField.time.default(null),
@@ -485,6 +490,10 @@ export const StandupSettingsSchema = z
   })
   .refine((s) => s.postBy === null || s.timeZone !== null, {
     message: "A deadline needs the team's time zone",
+    path: ["timeZone"],
+  })
+  .refine((s) => s.chatReminderAt === null || s.timeZone !== null, {
+    message: "A chat reminder needs the team's time zone",
     path: ["timeZone"],
   })
   .meta({ id: "StandupSettings" });

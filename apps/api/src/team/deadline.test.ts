@@ -270,7 +270,7 @@ describe("the team chat's standup reminder (#93)", () => {
     expect(posts).toEqual([]);
   });
 
-  it("is off without a time or a webhook, and tries again when the post fails", async () => {
+  it("is off without a time or a webhook, and isn't repeated after a failed post", async () => {
     const off = await team({});
     await off.setChatWebhook(5, "https://chat.example/hook", 2);
     const { post } = chat();
@@ -282,8 +282,14 @@ describe("the team chat's standup reminder (#93)", () => {
     const failing = async () => {
       throw new Error("down");
     };
+    // A failed post isn't repeated (#93 review): it may have reached the chat.
     expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), failing)).toBe(0);
-    expect(await remindInChat(store, new Date("2026-11-23T09:02:00Z"), post)).toBe(1);
+    expect(await remindInChat(store, new Date("2026-11-23T09:02:00Z"), post)).toBe(0);
+    // A reminder that starts tomorrow (set after its time) doesn't post today.
+    const later = await team({ chatReminderAt: "09:00", chatReminderFrom: "2026-11-24" });
+    await later.setChatWebhook(5, "https://chat.example/hook", 2);
+    expect(await remindInChat(later, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
+    expect(await remindInChat(later, new Date("2026-11-24T09:01:00Z"), post)).toBe(1);
   });
 
   it("lists names in plain English", () => {
