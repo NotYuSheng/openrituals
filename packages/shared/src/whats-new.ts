@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-10-remind-me",
+    date: "2026-12-10",
+    title: "Remind me",
+    text: "Use the bell on a standup update, a reply or a team message to be reminded about it later: in an hour, tomorrow morning, next Monday, or a time you pick. Only you see your reminders; they come back as a notification, and Notifications lists the upcoming ones.",
+    area: "Standup, Team conversation, Notifications",
+  },
+  {
     id: "2026-12-10-review-requests",
     date: "2026-12-10",
     title: "Merge requests to review, on Today",

@@ -16,6 +16,7 @@ import { membersFrom, TeamDirectory } from "./directory.js";
 import { MemoryDraftStore } from "./drafts.js";
 import { FetchIcsError } from "./fetch-ics.js";
 import { pushEndpointProblem, remindStandups } from "./push.js";
+import { sendReminders } from "./reminders.js";
 import { MemoryRetroBus } from "./retro-bus.js";
 import { MemoryRetroStore } from "./retro-store.js";
 import { standupService } from "./standup.js";
@@ -2109,6 +2110,124 @@ describe("sharing standups", () => {
         body: expect.stringContaining("- **Done:** Reviewed"),
       },
     ]);
+  });
+});
+
+describe("remind me (#518)", () => {
+  const R = "/api/v1/reminders?group=my-team";
+  const at = (iso: string) => ({ dueAt: iso });
+
+  it("sets reminders on an update, a reply and a message, lists them, and cancels them", async () => {
+    const { as } = await setup();
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "**Parser** retry",
+      next: "Load test",
+      rag: "green",
+    });
+    const reply = await (
+      await as("alex").send("POST", "/api/v1/standups/responses?group=my-team", {
+        owner: 3,
+        date: "2026-11-23",
+        kind: "reply",
+        text: "Can you review the [logs](https://example.com/x) by Friday?",
+      })
+    ).json();
+    const message = await (
+      await as("alex").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+        text: "Files to review for the demo",
+      })
+    ).json();
+    const set = (item: unknown, when = "2026-11-23T12:00:00Z") =>
+      as("jordan").send("POST", R, { item, ...at(when) });
+
+    const onUpdate = await set({ kind: "update", username: "sam", date: "2026-11-23" });
+    expect(onUpdate.status).toBe(201);
+    expect(await onUpdate.json()).toMatchObject({
+      kind: "update",
+      owner: { username: "sam", name: "Sam" },
+      excerpt: "Parser retry · Load test",
+      url: "/rituals/standup/update?group=my-team&person=sam&date=2026-11-23",
+    });
+    const onReply = await set({ kind: "response", id: reply.id }, "2026-11-24T09:00:00Z");
+    expect(onReply.status).toBe(201);
+    expect((await onReply.json()).excerpt).toBe("Can you review the logs by Friday?");
+    const onMessage = await set({ kind: "message", id: message.id }, "2026-11-23T10:00:00Z");
+    expect(onMessage.status).toBe(201);
+    expect(await onMessage.json()).toMatchObject({
+      kind: "message",
+      owner: { username: "alex" },
+      url: `/rituals/standup?group=my-team&message=${message.id}`,
+    });
+
+    // Only Jordan's, soonest first.
+    const mine = (await (await as("jordan").get("/api/v1/reminders")).json()).reminders;
+    expect(mine.map((r: { kind: string }) => r.kind)).toEqual(["message", "update", "response"]);
+    expect((await (await as("sam").get("/api/v1/reminders")).json()).reminders).toEqual([]);
+
+    // Refused: a time gone, too far ahead, nothing there, someone else's, an outsider.
+    expect((await set({ kind: "message", id: message.id }, "2026-11-23T08:00:00Z")).status).toBe(
+      400,
+    );
+    expect((await set({ kind: "message", id: message.id }, "2028-01-01T00:00:00Z")).status).toBe(
+      400,
+    );
+    expect((await set({ kind: "update", username: "alex", date: "2026-11-23" })).status).toBe(404);
+    expect(
+      (await set({ kind: "message", id: "00000000-0000-4000-8000-000000000000" })).status,
+    ).toBe(404);
+    expect(
+      (
+        await as("outsider").send("POST", R, {
+          item: { kind: "message", id: message.id },
+          ...at("2026-11-23T12:00:00Z"),
+        })
+      ).status,
+    ).toBe(403);
+    const first = mine[0].id;
+    expect((await as("sam").send("DELETE", `/api/v1/reminders/${first}`)).status).toBe(404);
+    expect((await as("jordan").send("DELETE", `/api/v1/reminders/${first}`)).status).toBe(204);
+    expect((await (await as("jordan").get("/api/v1/reminders")).json()).reminders).toHaveLength(2);
+  });
+
+  it("comes back as a notification when due, once, and not for an item deleted meanwhile", async () => {
+    const { as, store } = await setup();
+    const post = async (text: string) =>
+      (
+        await (
+          await as("alex").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+            text: `${text} @jordan`,
+          })
+        ).json()
+      ).id as string;
+    const kept = await post("Please review the files");
+    const gone = await post("Never mind this one");
+    for (const id of [kept, gone]) {
+      expect(
+        (
+          await as("jordan").send("POST", R, {
+            item: { kind: "message", id },
+            ...at("2026-11-23T10:00:00Z"),
+          })
+        ).status,
+      ).toBe(201);
+    }
+    expect(
+      (await as("alex").send("DELETE", `/api/v1/team-conversation/messages/${gone}?group=my-team`))
+        .status,
+    ).toBe(204);
+    // Not yet; then once.
+    expect(await sendReminders(store, new Date("2026-11-23T09:59:00Z"), null)).toBe(0);
+    expect(await sendReminders(store, new Date("2026-11-23T10:00:30Z"), null)).toBe(1);
+    expect(await sendReminders(store, new Date("2026-11-23T10:05:00Z"), null)).toBe(0);
+    const list = (await (await as("jordan").get("/api/v1/notifications")).json()).notifications;
+    // The reminder, beside the mention of the same message (never folded into it).
+    expect(list.map((n: { kind: string }) => n.kind)).toEqual(["reminder", "team_mention"]);
+    expect(list[0]).toMatchObject({
+      actor: { name: "OpenRituals" },
+      message: kept,
+      text: "Please review the files @jordan",
+    });
+    expect((await (await as("jordan").get("/api/v1/reminders")).json()).reminders).toEqual([]);
   });
 });
 

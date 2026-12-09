@@ -2,10 +2,10 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  byOpenRituals,
   DEFAULT_TEAM_SETTINGS,
   DraftsResponseSchema,
   describeDays,
-  fromOpenRituals,
   type HealthPerson,
   HealthResponseSchema,
   helpLabel,
@@ -1014,7 +1014,7 @@ export function TodayPage({
                     {unreadList.slice(0, 3).map((n) => (
                       <li key={n.id}>
                         <strong>{n.actor.name}</strong>
-                        {fromOpenRituals(n) ? ": " : " "}
+                        {byOpenRituals(n) ? ": " : " "}
                         {notificationSentence(n, myId)}
                       </li>
                     ))}
