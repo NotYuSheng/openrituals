@@ -32,8 +32,8 @@ and part-time days, and nobody has to sit through a meeting to read three lines.
      (core#12); load test ran").
    - _Doing next_: what you'll work on before the next update.
    - _Blockers_: anything in the way. Leave it empty if nothing is.
-   Each field shows how much you've written against its limit (2,000 characters; 5,000 for
-   notes, replies and comments), and turns red when you reach it (#504).
+     Each field shows how much you've written against its limit (2,000 characters; 5,000 for
+     notes, replies and comments), and turns red when you reach it (#504).
 4. **Say whether your due dates will hold:** green (they hold), amber (one may slip, or you're
    unsure), red (a commitment won't make it). Your tickets' own colour is shown next to it, so a
    difference is easy to spot.
