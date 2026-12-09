@@ -449,17 +449,7 @@ update). A browser can also take them as push notifications (Settings → Your s
 or Today's reminder banner, #497: "Also send my notifications to this browser"), per team and separately from the
 standup reminder; a subscription carries either or both (`activity`, `standupTime` null for no
 reminder). Each new notification is pushed once to the recipient's browsers that take them,
-worded as on the Notifications page and leading to the same place.
-
-**Remind me** (#518): the bell on an update, a reply or comment, or a team message offers in 1
-hour, in 3 hours, tomorrow morning, next Monday morning (09:00 in your own time) or a time you
-pick, up to a year ahead and 50 at once. Only you see your reminders: the item shows the bell
-with the time, and Notifications lists **Upcoming reminders** with Cancel
-(`GET/POST /api/v1/reminders`, `DELETE /api/v1/reminders/{id}`). Each minute the worker turns
-the due ones into notifications from OpenRituals ("a reminder about Sam's update", with the
-start of its text), pushed like any other and never folded into another about the same item;
-each is taken once, in one statement, and one whose item was deleted meanwhile is dropped. A
-reminder is personal, not an outward write, so a token with `write:drafts` can set one. The author sees
+worded as on the Notifications page and leading to the same place. The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page
@@ -479,6 +469,17 @@ the reported status, the status goes back to the update before it (or is cleared
 none); deleting an older one, or a status changed in Health since, is left alone. Chat posts and
 ticket comments already sent stay; drafts of them made by an agent can no longer be approved.
 The audit log records it ("standup <day> deleted").
+
+**Remind me** (#518): the bell on an update, a reply or comment, or a team message offers in 1
+hour, in 3 hours, tomorrow morning, next Monday morning (09:00 in your own time) or a time you
+pick, up to a year ahead and 50 at once. Only you see your reminders: the item shows the bell
+with the time, and Notifications lists **Upcoming reminders** with Cancel
+(`GET/POST /api/v1/reminders`, `DELETE /api/v1/reminders/{id}`). Each minute the worker turns
+the due ones into notifications from OpenRituals ("a reminder about Sam's update", with the
+start of its text), pushed like any other and never folded into another about the same item;
+each is taken once, in one statement, and one whose item was deleted meanwhile, or whose
+person has left the team, is dropped. A
+reminder is personal, not an outward write, so a token with `write:drafts` can set one.
 
 People can also write their update ahead (#214), for any of their standup days in the next two
 weeks (#253): a day after today that they work, one of the team's standup days or their own

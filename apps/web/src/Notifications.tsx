@@ -319,6 +319,7 @@ function UpcomingReminders() {
                   remindersChanged();
                 } catch (err) {
                   setError((err as Error).message);
+                  remindersChanged();
                 }
               }}
             >

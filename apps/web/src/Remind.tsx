@@ -32,20 +32,38 @@ export function remindersChanged() {
   window.dispatchEvent(new Event(CHANGED));
 }
 
-/** Your upcoming reminders, kept fresh across the page. */
+/** Forgets the reminders read, at sign-out (#519 review): never shown to the next person. */
+export function forgetReminders() {
+  kept = null;
+}
+
+/**
+ * Your upcoming reminders, kept fresh across the page: read again when the tab comes back, and
+ * one that has come due drops off at once (#519 review), as the worker sends it.
+ */
 export function useReminders(): Reminder[] | null {
   const [list, setList] = useState<Reminder[] | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     let live = true;
     const read = () => void load().then((v) => live && setList(v));
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      kept = null;
+      read();
+    };
     read();
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
     window.addEventListener(CHANGED, read);
+    document.addEventListener("visibilitychange", back);
     return () => {
       live = false;
+      clearInterval(tick);
       window.removeEventListener(CHANGED, read);
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
-  return list;
+  return list && list.filter((r) => Date.parse(r.dueAt) > now);
 }
 
 /** When a reminder comes: "today 15:00", "tomorrow 09:00", "Mon 1 Dec, 09:00". */
@@ -56,7 +74,9 @@ export function reminderWhen(at: string | Date, now = new Date()): string {
   const days = Math.round((day(d) - day(now)) / 86_400_000);
   if (days === 0) return `today ${time}`;
   if (days === 1) return `tomorrow ${time}`;
-  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+  // Up to a year ahead (#519 review): another year says so.
+  const date = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return `${date}${d.getFullYear() !== now.getFullYear() ? ` ${d.getFullYear()}` : ""}, ${time}`;
 }
 
 /** A datetime-local value for a moment, in local time. */
@@ -113,6 +133,8 @@ export function RemindMe({
       setOpen(false);
     } catch (err) {
       setError((err as Error).message);
+      // Sent meanwhile, say: show what's there now.
+      remindersChanged();
     } finally {
       setBusy(false);
     }

@@ -7,6 +7,11 @@ describe("remind me (#518)", () => {
     expect(reminderExcerpt("**Review** the [logs](https://x.example/a)\n\nby `Friday`")).toBe(
       "Review the logs by Friday",
     );
+    expect(reminderExcerpt("Fix core#12 in retry_backoff, *now*")).toBe(
+      "Fix core#12 in retry_backoff, now",
+    );
+    expect(reminderExcerpt("> quoted\n- item")).toBe("quoted item");
+    expect(reminderExcerpt("😀".repeat(140))).toBe("😀".repeat(140));
     const long = reminderExcerpt("word ".repeat(60));
     expect(long.length).toBeLessThanOrEqual(140);
     expect(long.endsWith("…")).toBe(true);

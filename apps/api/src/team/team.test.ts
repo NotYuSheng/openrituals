@@ -2229,6 +2229,38 @@ describe("remind me (#518)", () => {
     });
     expect((await (await as("jordan").get("/api/v1/reminders")).json()).reminders).toEqual([]);
   });
+
+  it("holds at most 50 each, and drops a reminder for someone who has left the team", async () => {
+    const { as, store } = await setup();
+    const id = (
+      await (
+        await as("alex").send("POST", "/api/v1/team-conversation/messages?group=my-team", {
+          text: "Review please",
+        })
+      ).json()
+    ).id as string;
+    const set = (minute: number) =>
+      as("jordan").send("POST", R, {
+        item: { kind: "message", id },
+        ...at(`2026-11-23T10:${String(minute).padStart(2, "0")}:00Z`),
+      });
+    for (let i = 0; i < 50; i++) expect((await set(i)).status).toBe(201);
+    const full = await set(55);
+    expect(full.status).toBe(400);
+    expect((await full.json()).message).toContain("50 reminders already");
+    // Jordan leaves: the team as last seen no longer has them, so nothing is sent.
+    await store.saveRoster({
+      groupId: 5,
+      groupPath: "my-team",
+      scope: "top:5",
+      members: [
+        { gitlabUserId: 2, username: "alex", name: "Alex", lead: false },
+        { gitlabUserId: 3, username: "sam", name: "Sam", lead: false },
+      ],
+    });
+    expect(await sendReminders(store, new Date("2026-11-23T11:00:00Z"), null)).toBe(0);
+    expect((await (await as("jordan").get("/api/v1/reminders")).json()).reminders).toEqual([]);
+  });
 });
 
 describe("review requests (#516)", () => {

@@ -104,9 +104,6 @@ export function registerReminderRoutes(
         return bad(`Reminders can be at most ${REMINDER_MAX_DAYS} days ahead`);
       }
       const store = availability.store;
-      if ((await stored(store.reminders(me.gitlabUserId))).length >= MAX_REMINDERS) {
-        return bad(`You have ${MAX_REMINDERS} reminders already; cancel some first`);
-      }
       const person = (id: number) => team.everyone.find((m) => m.gitlabUserId === id);
       // What it's about, found in this team, and the start of its text.
       let about: Pick<
@@ -158,14 +155,21 @@ export function registerReminderRoutes(
         };
       }
       const kept = await stored(
-        store.addReminder({
-          ...about,
-          gitlabUserId: me.gitlabUserId,
-          groupId: team.group.id,
-          groupPath: team.group.path,
-          dueAt: new Date(at).toISOString(),
-        }),
+        store.addReminder(
+          {
+            ...about,
+            gitlabUserId: me.gitlabUserId,
+            groupId: team.group.id,
+            groupPath: team.group.path,
+            dueAt: new Date(at).toISOString(),
+          },
+          MAX_REMINDERS,
+        ),
       );
+      if (kept === "full") {
+        return bad(`You have ${MAX_REMINDERS} reminders already; cancel some first`);
+      }
+      if (!kept) return missing(item.kind === "message" ? "message" : "reply");
       return c.json(shownReminder(kept), 201);
     } catch (err) {
       const f = plainFail(err);

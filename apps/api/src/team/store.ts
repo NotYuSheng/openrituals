@@ -529,15 +529,22 @@ export interface AvailabilityStore {
   ): Promise<(StoredAttachment & { linked: boolean })[]>;
   /** One reply, comment, reaction or help on a team's updates, or null (#518). */
   standupResponse(groupId: number, id: string): Promise<StandupResponse | null>;
-  /** Keeps a reminder (#518). */
-  addReminder(r: Omit<StoredReminder, "id" | "createdAt">): Promise<StoredReminder>;
+  /**
+   * Keeps a reminder (#518), unless the person has `max` already ("full") or its reply or
+   * message has just gone (null). Counted and added together, so parallel ones can't pass max.
+   */
+  addReminder(
+    r: Omit<StoredReminder, "id" | "createdAt">,
+    max: number,
+  ): Promise<StoredReminder | "full" | null>;
   /** Someone's upcoming reminders in every team, soonest first. */
   reminders(gitlabUserId: number): Promise<StoredReminder[]>;
   /** Removes one of someone's reminders; false if they have no such reminder. */
   deleteReminder(gitlabUserId: number, id: string): Promise<boolean>;
   /**
    * Takes the reminders due by `now` out, once each, and adds their notifications; one whose
-   * item has gone is dropped without one. Returns the notifications added.
+   * item has gone, or whose person has left the team, is dropped without one. Returns the
+   * notifications added.
    */
   fireReminders(now: Date): Promise<AddedNotification[]>;
   /** Changes an attachment's state. */
@@ -1703,15 +1710,28 @@ export class PgAvailabilityStore implements AvailabilityStore {
     };
   }
 
-  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">) {
-    const [row] = await this.sql<ReminderRow[]>`
-      insert into reminders (gitlab_user_id, group_id, group_path, owner_id, owner_username,
-        owner_name, date, response_id, message_id, excerpt, due_at)
-      values (${r.gitlabUserId}, ${r.groupId}, ${r.groupPath}, ${r.owner.gitlabUserId},
-        ${r.owner.username}, ${r.owner.name}, ${r.date}::date, ${r.responseId}::uuid,
-        ${r.messageId}::uuid, ${r.excerpt}, ${r.dueAt}::timestamptz)
-      returning *, date::text as date`;
-    return fromReminderRow(row as ReminderRow);
+  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">, max: number) {
+    try {
+      return await this.sql.begin(async (tx) => {
+        // One at a time per person, so the count holds (#519 review).
+        await tx`select pg_advisory_xact_lock(hashtext('reminders'), ${r.gitlabUserId}::int)`;
+        const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`
+          select count(*)::int as n from reminders where gitlab_user_id = ${r.gitlabUserId}`;
+        if (n >= max) return "full" as const;
+        const [row] = await tx<ReminderRow[]>`
+          insert into reminders (gitlab_user_id, group_id, group_path, owner_id, owner_username,
+            owner_name, date, response_id, message_id, excerpt, due_at)
+          values (${r.gitlabUserId}, ${r.groupId}, ${r.groupPath}, ${r.owner.gitlabUserId},
+            ${r.owner.username}, ${r.owner.name}, ${r.date}::date, ${r.responseId}::uuid,
+            ${r.messageId}::uuid, ${r.excerpt}, ${r.dueAt}::timestamptz)
+          returning *, date::text as date`;
+        return fromReminderRow(row as ReminderRow);
+      });
+    } catch (err) {
+      // Its reply or message deleted since it was found (#519 review).
+      if ((err as { code?: string }).code === "23503") return null;
+      throw err;
+    }
   }
 
   async reminders(gitlabUserId: number) {
@@ -1740,13 +1760,18 @@ export class PgAvailabilityStore implements AvailabilityStore {
         ${OPENRITUALS_ACTOR.name}, owner_id, owner_username, owner_name, date, response_id,
         message_id, response_id is not null, excerpt
       from due
-      where (response_id is not null
+      where ((response_id is not null
           and exists (select 1 from standup_responses x where x.id = due.response_id))
         or (message_id is not null
           and exists (select 1 from team_messages x where x.id = due.message_id))
         or (response_id is null and message_id is null
           and exists (select 1 from standups x where x.group_id = due.group_id
-            and x.gitlab_user_id = due.owner_id and x.date = due.date and not x.not_working))
+            and x.gitlab_user_id = due.owner_id and x.date = due.date and not x.not_working)))
+      -- Still in the team, as last seen (#519 review); a team never seen yet doesn't hold it up.
+      and (not exists (select 1 from team_rosters t where t.group_id = due.group_id)
+        or exists (select 1 from team_rosters t, jsonb_array_elements(t.members) m
+          where t.group_id = due.group_id
+            and (m->>'gitlabUserId')::bigint = due.gitlab_user_id))
       returning id, created_at, group_id, group_path, recipient_id, owner_id, owner_username,
         owner_name, date::text as date, response_id, message_id, text`;
     return rows.map(
@@ -3067,7 +3092,11 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return { ...rest };
   }
   readonly #reminders: StoredReminder[] = [];
-  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">) {
+  async addReminder(r: Omit<StoredReminder, "id" | "createdAt">, max: number) {
+    if (this.#reminders.filter((x) => x.gitlabUserId === r.gitlabUserId).length >= max)
+      return "full" as const;
+    if (r.responseId && !this.#responses.some((x) => x.id === r.responseId)) return null;
+    if (r.messageId && !this.#teamMessages.some((x) => x.id === r.messageId)) return null;
     const kept = { ...r, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
     this.#reminders.push(kept);
     return { ...kept };
@@ -3099,7 +3128,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
                 x.date === r.date &&
                 !x.notWorking,
             );
-    return this.addNotifications(due.filter(there).map(reminderNotification));
+    const inTeam = (r: StoredReminder) => {
+      const roster = this.#rosters.get(r.groupId);
+      return !roster || roster.members.some((m) => m.gitlabUserId === r.gitlabUserId);
+    };
+    return this.addNotifications(
+      due.filter((r) => there(r) && inTeam(r)).map(reminderNotification),
+    );
   }
   async markAttachment(
     id: string,

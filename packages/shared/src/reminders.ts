@@ -71,11 +71,17 @@ export function reminderExcerpt(text: string): string {
   const plain = text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`>#~]+/g, "")
+    // Markdown's marks only (#519 review): core#12 and retry_backoff stay as written.
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+)/gm, "")
+    .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
+    .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s).,!?:;]|$)/gm, "$1$2")
+    .replace(/`+([^`]*)`+/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
-  return plain.length > REMINDER_EXCERPT
-    ? `${Array.from(plain)
+  // By code point, counted and cut alike: an emoji is never split or miscounted.
+  const chars = Array.from(plain);
+  return chars.length > REMINDER_EXCERPT
+    ? `${chars
         .slice(0, REMINDER_EXCERPT - 1)
         .join("")
         .trimEnd()}…`
