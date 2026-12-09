@@ -5571,6 +5571,12 @@ describe("ritual assistance (#145)", () => {
     // A changed reference: dropped.
     reply = '{"text":"I\'ll review !35 today, @sam."}';
     expect((await refine({ text: "ill review !34 @sam", kind: "team" })).status).toBe(502);
+    // A reply is shorter than a team message (#508 review): longer is refused, and a model's
+    // answer too long to post is dropped.
+    expect((await refine({ text: "x".repeat(5001), kind: "reply" })).status).toBe(400);
+    expect((await refine({ text: "x".repeat(5001), kind: "team" })).status).not.toBe(400);
+    reply = JSON.stringify({ text: "y".repeat(5001) });
+    expect((await refine({ text: "short", kind: "reply" })).status).toBe(502);
     // Empty: refused; turned off: refused.
     expect((await refine({ text: " ", kind: "team" })).status).toBe(400);
     await on(as, { messages: false });

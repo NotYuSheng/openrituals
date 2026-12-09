@@ -37,6 +37,7 @@ import {
   RetroGroupsSchema,
   RetroNotesSchema,
   RetroStateSchema,
+  refineMax,
   SessionStateSchema,
   SprintResponseSchema,
   TidyInputSchema,
@@ -1146,6 +1147,14 @@ export function registerAssistRoutes(
         throw new AssistFailure(502, "model_failed", "The model gave no text; try again");
       }
       const text = names.show(answer.text.trim());
+      // Too long to post where it's for (#508 review): no suggestion.
+      if (text.length > refineMax(input.kind)) {
+        throw new AssistFailure(
+          502,
+          "model_failed",
+          "The model's version is longer than this message may be; try again",
+        );
+      }
       // Every reference and mention kept exactly, and nothing new: otherwise no suggestion.
       if (!keepsTokens(input.text, text)) {
         throw new AssistFailure(

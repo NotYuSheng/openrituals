@@ -288,7 +288,7 @@ export function TeamConversationPanel({
             <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
               {busy ? "Posting…" : "Post to the team"}
             </Button>
-            <RefineText group={group} kind="team" text={draft} onUse={setDraft} />
+            <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
           </div>
         </form>
       )}
@@ -479,7 +479,7 @@ function Message({
               >
                 Cancel
               </Button>
-              <RefineText group={group} kind="team" text={text} onUse={setText} />
+              <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>
         ) : (
@@ -522,7 +522,7 @@ function Message({
               >
                 Cancel
               </Button>
-              <RefineText group={group} kind="team" text={text} onUse={setText} />
+              <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>
         )}

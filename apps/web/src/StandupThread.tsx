@@ -392,7 +392,7 @@ function ReplyEditor({
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
-        <RefineText group={group} kind="reply" text={text} onUse={setText} />
+        <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
       </div>
     </form>
   );
@@ -861,7 +861,6 @@ export function UpdateThread({
                 )}
               </Button>
             )}
-            <RefineText group={group} kind="reply" text={text} onUse={setText} />
             <Button
               type="submit"
               size="sm"
@@ -870,6 +869,8 @@ export function UpdateThread({
             >
               Comment
             </Button>
+            {/* After Comment (#508 review): its suggestion opens below the row's actions. */}
+            <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
           </div>
         </form>
       </section>

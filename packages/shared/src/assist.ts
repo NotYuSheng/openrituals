@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { RagLevelSchema } from "./rag.js";
-import { STANDUP_TEXT_MAX, TEAM_MESSAGE_MAX } from "./standup.js";
+import { STANDUP_REPLY_MAX, STANDUP_TEXT_MAX, TEAM_MESSAGE_MAX } from "./standup.js";
 
 /**
  * LLM assistance for rituals (#145): a model the instance configures suggests and reviews;
@@ -214,7 +214,16 @@ export const RefineMessageInputSchema = z
       .enum(["reply", "team"])
       .meta({ description: "A reply or comment on an update, or a team conversation message" }),
   })
+  // As long as what it refines may be (#508 review): a reply is shorter than a team message.
+  .refine((r) => r.text.length <= refineMax(r.kind), {
+    message: `A reply is at most ${STANDUP_REPLY_MAX} characters`,
+    path: ["text"],
+  })
   .meta({ id: "RefineMessageInput" });
+
+/** The longest text a refine is for, and may answer with (#507). */
+export const refineMax = (kind: "reply" | "team") =>
+  kind === "reply" ? STANDUP_REPLY_MAX : TEAM_MESSAGE_MAX;
 
 /** The refined text, not posted (#507). */
 export const RefineMessageSchema = z

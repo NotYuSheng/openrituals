@@ -11,15 +11,17 @@ import {
   PRODUCT_GOAL_CRITERION_NAME,
   type ProductGoalCheck,
   ProductGoalCheckSchema,
+  type RefContext,
   type RefineMessage,
   RefineMessageSchema,
   type Tidy,
   TidySchema,
 } from "@openrituals/shared";
 import { Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fetchParsed, send } from "./api.js";
+import { Markdown } from "./Markdown.js";
 
 /** Whether the team's assistance (#145) is available and on; null while loading or failed. */
 export function useAssist(group: string): AssistStatus | null {
@@ -569,6 +571,11 @@ export function ProductGoalCheck({
   );
 }
 
+/** Forgets a team's kept assistance status, e.g. once its settings are saved (#508 review). */
+export function forgetAssistStatus(group: string) {
+  statusCache.delete(group);
+}
+
 /** The team's assistance status, read once a minute at most per team, for many small forms. */
 const statusCache = new Map<string, { at: number; status: Promise<AssistStatus | null> }>();
 function useCachedAssist(group: string): AssistStatus | null {
@@ -583,7 +590,11 @@ function useCachedAssist(group: string): AssistStatus | null {
             at: Date.now(),
             status: fetchParsed(`/api/v1/assist?group=${encodeURIComponent(group)}`, (v) =>
               AssistStatusSchema.parse(v),
-            ).catch(() => null),
+            ).catch(() => {
+              // A failed read isn't kept (#508 review): the next form asks again.
+              statusCache.delete(group);
+              return null;
+            }),
           };
     statusCache.set(group, entry);
     void entry.status.then((v) => live && setStatus(v));
@@ -603,15 +614,22 @@ export function RefineText({
   group,
   kind,
   text,
+  ctx,
   onUse,
 }: {
   group: string;
   kind: "reply" | "team";
   text: string;
+  /** To show the suggestion as it will look, references linked. */
+  ctx: RefContext;
   onUse: (text: string) => void;
 }) {
   const id = useId();
   const assist = useCachedAssist(group);
+  // The words in the box now: an answer for other words is dropped (#508 review), so a late
+  // one never replaces newer typing or a message already posted.
+  const current = useRef(text);
+  current.current = text;
   const [refined, setRefined] = useState<RefineMessage | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -624,17 +642,17 @@ export function RefineText({
   const run = async () => {
     setBusy(true);
     setError(null);
+    const asked = text;
     try {
-      setRefined(
-        RefineMessageSchema.parse(
-          await send("POST", `/api/v1/assist/message/refine?group=${encodeURIComponent(group)}`, {
-            text,
-            kind,
-          }),
-        ),
+      const answer = RefineMessageSchema.parse(
+        await send("POST", `/api/v1/assist/message/refine?group=${encodeURIComponent(group)}`, {
+          text: asked,
+          kind,
+        }),
       );
+      if (current.current === asked) setRefined(answer);
     } catch (err) {
-      setError((err as Error).message);
+      if (current.current === asked) setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -667,7 +685,7 @@ export function RefineText({
           <h4 id={`${id}-h`} className="font-semibold">
             Suggested (nothing is posted until you post)
           </h4>
-          <p className="whitespace-pre-line">{refined.text}</p>
+          <Markdown text={refined.text} ctx={ctx} />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
