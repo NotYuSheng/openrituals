@@ -3106,6 +3106,8 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
           createdAt: "2026-11-29T08:05:00Z",
           milestone: M,
           reactions: [{ author: "alex", emoji: "👍" }],
+          // Pinned as it was (#521 review).
+          pinned: { by: "sam", at: "2026-11-29T09:00:00Z" },
         },
         {
           key: "ans",
@@ -3125,6 +3127,8 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const imported = (await list(M)).filter((m) => m.text.startsWith("Mid") || m.text === "Thanks");
     expect(imported[0]?.reactions).toEqual([{ emoji: "👍", authors: [2] }]);
     expect(imported[1]?.replyTo).toBe(imported[0]?.id);
+    expect(imported[0]?.pinned).toEqual({ by: 3, at: "2026-11-29T09:00:00.000Z" });
+    expect(imported[1]?.pinned).toBeNull();
     // Answers before what they answer, in any order: still threaded, in its sprint; times in UTC.
     const out = await (
       await as("jordan").send("POST", `/api/v1/standups/import${q}`, {

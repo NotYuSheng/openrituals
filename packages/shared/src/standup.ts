@@ -998,6 +998,8 @@ const importUser = z
   .max(255)
   .meta({ description: "A GitLab username in the team" });
 const importKey = z.string().trim().min(1).max(100);
+/** At most this many pinned messages per team (#520). */
+export const MAX_PINNED = 25;
 
 export const StandupImportReplySchema = z
   .object({
@@ -1101,6 +1103,12 @@ export const TeamMessageImportSchema = z
       .array(StandupImportReactionSchema.omit({ on: true }))
       .max(100)
       .default([]),
+    pinned: z
+      .object({ by: importUser, at: z.iso.datetime({ offset: true }) })
+      .optional()
+      .meta({
+        description: `Pinned for the team (#520), by whom and when; past ${MAX_PINNED} pins, left unpinned`,
+      }),
   })
   .meta({ id: "TeamMessageImport" });
 
@@ -1203,8 +1211,6 @@ export const TeamMessageSchema = z
   })
   .meta({ id: "TeamMessage" });
 
-/** At most this many pinned messages per team (#520). */
-export const MAX_PINNED = 25;
 export type TeamMessage = z.infer<typeof TeamMessageSchema>;
 
 export const TeamConversationSchema = z

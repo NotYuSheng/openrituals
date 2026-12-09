@@ -76,6 +76,9 @@ export function TeamConversationPanel({
     onAttached: (md) => setDraft((t) => withLine(t, md)),
   });
   const [busy, setBusy] = useState(false);
+  // A pinned message gone to (#520): scrolled to, focused and marked for a moment, once shown.
+  const [pinBusy, setPinBusy] = useState(false);
+  const [goal, setGoal] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
   const [target, setTarget] = useState(() =>
@@ -153,6 +156,17 @@ export function TeamConversationPanel({
     window.history.replaceState(window.history.state, "", url);
   }, [target, data]);
 
+  useEffect(() => {
+    if (!goal || !data) return;
+    const el = document.getElementById(`msg-${goal}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+    const t = setTimeout(() => setGoal(null), 2500);
+    return () => clearTimeout(t);
+  }, [goal, data]);
+
   const post = async (text: string, replyTo: string | null) => {
     setBusy(true);
     setStatus("");
@@ -202,20 +216,15 @@ export function TeamConversationPanel({
           pinned={data.pinned}
           personOf={person}
           canPin={data.canPin}
-          busy={busy}
+          busy={pinBusy}
           onGo={(m) => {
-            // On this page: there at once. In another sprint: shown, as a linked message is.
-            const el = document.getElementById(`msg-${m.id}`);
-            if (el) {
-              el.scrollIntoView({ block: "center" });
-              el.querySelector<HTMLElement>("[tabindex], button")?.focus({ preventScroll: true });
-              return;
-            }
-            scrolled.current = false;
-            setTarget(m.id);
+            // In another sprint (#521 review): that sprint's shown, straight from the pin.
+            if (!data.messages.some((x) => x.id === m.id) && m.milestone) setShown(m.milestone);
+            setGoal(m.id);
           }}
           onUnpin={async (m) => {
-            setBusy(true);
+            // Its own busy (#521 review): never "Posting…" on the box below.
+            setPinBusy(true);
             setStatus("");
             try {
               await send(
@@ -226,7 +235,7 @@ export function TeamConversationPanel({
             } catch (err) {
               setStatus((err as Error).message);
             } finally {
-              setBusy(false);
+              setPinBusy(false);
             }
           }}
         />
@@ -267,7 +276,7 @@ export function TeamConversationPanel({
                 group={group}
                 me={me}
                 lead={lead}
-                marked={m.id === target}
+                marked={m.id === target || m.id === goal}
                 author={person(m.author)}
                 personOf={person}
                 reactions={data?.reactions ?? []}
@@ -289,7 +298,7 @@ export function TeamConversationPanel({
                         group={group}
                         me={me}
                         lead={lead}
-                        marked={a.id === target}
+                        marked={a.id === target || a.id === goal}
                         author={person(a.author)}
                         personOf={person}
                         reactions={data?.reactions ?? []}

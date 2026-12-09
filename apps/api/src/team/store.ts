@@ -9,6 +9,7 @@ import {
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
+  MAX_PINNED,
   type Notification,
   type NotificationKind,
   type PlanItemInput,
@@ -42,6 +43,8 @@ export interface ImportedMessage {
   replyTo: string | null;
   createdAt: string;
   reactions: { author: number; emoji: string; createdAt: string }[];
+  /** Pinned for the team (#520); left unpinned once the team has its most. */
+  pinned?: { by: number; at: string } | null;
 }
 
 /** An assignee's word on an estimate someone else set (#408). */
@@ -1928,7 +1931,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
         select count(*)::int as n from team_messages
         where group_id = ${groupId} and pinned_at is not null`;
       if (n >= max) return "full" as const;
-      await tx`update team_messages set pinned_by = ${by}, pinned_at = now()
+      // The time it's pinned, after the lock (#521 review): not when the transaction began.
+      await tx`update team_messages set pinned_by = ${by}, pinned_at = clock_timestamp()
         where group_id = ${groupId} and id = ${id}::uuid`;
       return "ok" as const;
     });
@@ -2285,6 +2289,14 @@ export class PgAvailabilityStore implements AvailabilityStore {
             insert into team_message_reactions (message_id, author_id, emoji, created_at)
             values (${m.id}::uuid, ${x.author}, ${x.emoji}, ${x.createdAt}::timestamptz)
             on conflict do nothing`;
+        }
+        if (m.pinned && rows.length > 0) {
+          await q`select pg_advisory_xact_lock(hashtext('pins'), ${groupId}::int)`;
+          await q`
+            update team_messages set pinned_by = ${m.pinned.by}, pinned_at = ${m.pinned.at}::timestamptz
+            where id = ${m.id}::uuid and group_id = ${groupId}
+              and (select count(*) from team_messages
+                where group_id = ${groupId} and pinned_at is not null) < ${MAX_PINNED}`;
         }
       }
       return out;
@@ -3616,7 +3628,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     for (const st of standups) out.standups.push(await this.importStandup(groupId, st, replace));
     for (const r of responses) out.responses.push(await this.importResponse(groupId, r));
     for (const m of messages) {
-      out.messages.push(Boolean(await this.addTeamMessage(groupId, m)));
+      const added = await this.addTeamMessage(groupId, m);
+      out.messages.push(Boolean(added));
+      const kept = this.#teamMessages.find((x) => x.id === m.id);
+      if (added && m.pinned && kept) {
+        const n = this.#teamMessages.filter((x) => x.groupId === groupId && x.pinned).length;
+        if (n < MAX_PINNED) kept.pinned = { ...m.pinned, at: new Date(m.pinned.at).toISOString() };
+      }
       for (const x of m.reactions) {
         await this.reactTeamMessage(groupId, m.id, x.author, x.emoji, true, x.createdAt);
       }

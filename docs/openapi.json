@@ -10478,6 +10478,26 @@
             },
             "maxItems": 100,
             "default": []
+          },
+          "pinned": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "A GitLab username in the team"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "by",
+              "at"
+            ],
+            "description": "Pinned for the team (#520), by whom and when; past 25 pins, left unpinned"
           }
         },
         "required": [
