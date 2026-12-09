@@ -11,6 +11,7 @@ import {
   zonedNow,
 } from "@openrituals/shared";
 import { Eye, EyeOff, HandHelping, Pencil, Reply, Trash2, X } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -279,7 +280,7 @@ function UpdateEditor({
     onAttached: (md) => setNotes((t) => withLine(t, md)),
   });
   const { busy, error, save } = useSave(onSaved);
-  const fields: [string, string, (v: string) => void][] = [
+  const fields: [string, string, Dispatch<SetStateAction<string>>][] = [
     ["Done since last update", done, setDone],
     ["Doing next", next, setNext],
     [helpLabel(entry.rag), blockers, setBlockers],
@@ -317,7 +318,7 @@ function UpdateEditor({
               maxLength={i === 3 ? STANDUP_NOTES_MAX : STANDUP_TEXT_MAX}
               onFiles={
                 attachText.onFiles &&
-                ((files) => attachText.onFiles?.(files, (md) => set(withLine(value, md))))
+                ((files) => attachText.onFiles?.(files, (md) => set((t) => withLine(t, md))))
               }
             />
           </WritePreview>

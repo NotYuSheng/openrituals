@@ -9814,19 +9814,27 @@ describe("What's new (#511)", () => {
 });
 
 describe("attachments (#506)", () => {
-  const upload = (
+  const upload = async (
     app: Awaited<ReturnType<typeof setup>>["app"],
     who: Who,
     name: string,
     bytes: number | string = "hello",
+    { length = true } = {},
   ) => {
     const form = new FormData();
     const body = typeof bytes === "string" ? bytes : new Uint8Array(bytes);
     form.append("file", new File([body], name));
+    // As a browser sends it: encoded, with its length.
+    const encoded = new Response(form);
+    const raw = new Uint8Array(await encoded.arrayBuffer());
     return app.request("/api/v1/attachments?group=my-team", {
       method: "POST",
-      headers: { cookie: `or_session=sid-${who}` },
-      body: form,
+      headers: {
+        cookie: `or_session=sid-${who}`,
+        "content-type": encoded.headers.get("content-type") as string,
+        ...(length && { "content-length": String(raw.byteLength) }),
+      },
+      body: raw,
     });
   };
 
@@ -9835,6 +9843,8 @@ describe("attachments (#506)", () => {
     const status = await (await as("sam").get("/api/v1/attachments?group=my-team")).json();
     expect(status).toMatchObject({ available: false, storage: false });
     expect((await upload(app, "sam", "a.png")).status).toBe(503);
+    // Without a stated length, nothing is read (#515 review).
+    expect((await upload(app, "sam", "a.png", "x", { length: false })).status).toBe(411);
   });
 
   it("uploads within the team's limits, serves files to the team only, and deletes them", async () => {

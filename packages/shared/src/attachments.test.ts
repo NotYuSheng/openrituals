@@ -7,6 +7,7 @@ import {
   cleanFileName,
   isAttachmentLink,
   isInlineImage,
+  withoutAttachmentLinks,
 } from "./attachments.js";
 
 const ID = "0b8f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -32,6 +33,15 @@ describe("attachments (#506)", () => {
     expect(cleanFileName(".png")).toBe("file.png");
   });
 
+  it("names attached files in text copied out of the app, and encodes awkward names", () => {
+    const md = attachmentMarkdown({ id: ID, name: "notes(1.txt" });
+    expect(md).toBe(`[notes(1.txt](/api/v1/attachments/${ID}/notes%281.txt)`);
+    expect(
+      withoutAttachmentLinks(`See ${md} and ![shot.png](/api/v1/attachments/${ID}/shot.png)`),
+    ).toBe("See notes(1.txt (attached in OpenRituals) and shot.png (attached in OpenRituals)");
+    expect(withoutAttachmentLinks("[x](https://example.com/a)")).toBe("[x](https://example.com/a)");
+  });
+
   it("finds the files a text links, each once, and links them as Markdown", () => {
     const md = attachmentMarkdown({ id: ID, name: "a [b].png" });
     expect(md).toBe(`![a b.png](/api/v1/attachments/${ID}/a%20%5Bb%5D.png)`);
@@ -40,7 +50,8 @@ describe("attachments (#506)", () => {
     ]);
     expect(attachmentIds("/api/v1/attachments/not-an-id/x")).toEqual([]);
     expect(isAttachmentLink(`/api/v1/attachments/${ID}/a.png`)).toBe(true);
-    expect(isAttachmentLink(`https://rituals.example/api/v1/attachments/${ID}/a.png`)).toBe(true);
+    // Only the app's own (relative) links: another site's never loads as a picture.
+    expect(isAttachmentLink(`https://tracker.example/api/v1/attachments/${ID}/a.png`)).toBe(false);
     expect(isAttachmentLink("https://example.com/a.png")).toBe(false);
   });
 });

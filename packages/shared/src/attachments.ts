@@ -81,16 +81,25 @@ export const acceptFor = (kinds: readonly AttachmentKind[]) =>
 /** A file name made safe to keep and show: no paths, no control characters, not too long. */
 export function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point
   const clean = base.replace(/[\u0000-\u001f\u007f"<>|*?:]/g, "").trim();
   const ext = extensionOf(clean);
   const stem = clean.slice(0, clean.length - (ext ? ext.length + 1 : 0)).slice(0, 100);
   return `${stem || "file"}${ext ? `.${ext}` : ""}`;
 }
 
+/**
+ * A name encoded for a URL path or an RFC 5987 filename*: encodeURIComponent leaves ( ) ' * and
+ * ! as they are, and a ( or ) would end a Markdown link early (#515 review).
+ */
+export const encodeName = (name: string) =>
+  encodeURIComponent(name).replace(
+    /[()'*!]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
 /** Where a file is served from, relative to the app. */
 export const attachmentPath = (id: string, name: string) =>
-  `/api/v1/attachments/${id}/${encodeURIComponent(name)}`;
+  `/api/v1/attachments/${id}/${encodeName(name)}`;
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const LINK = new RegExp(`/api/v1/attachments/(${ID})(?=[/)\\s"']|$)`, "gi");
@@ -102,7 +111,17 @@ export function attachmentIds(text: string): string[] {
 
 /** Whether a link is one of the app's attachments. */
 export const isAttachmentLink = (href: string) =>
-  new RegExp(`^(?:https?://[^/]+)?/api/v1/attachments/${ID}/`, "i").test(href);
+  new RegExp(`^/api/v1/attachments/${ID}/`, "i").test(href);
+
+/**
+ * A text as it's copied out of OpenRituals (a chat post, a GitLab comment, #515 review): a link
+ * to an attached file works only in the app, for the team, so it becomes the file's name.
+ */
+export const withoutAttachmentLinks = (text: string) =>
+  text.replace(
+    new RegExp(`!?\\[([^\\]]*)\\]\\(/api/v1/attachments/${ID}/[^)\\s]*\\)`, "gi"),
+    (_m, name: string) => `${name || "a file"} (attached in OpenRituals)`,
+  );
 
 /** The Markdown that links an uploaded file. */
 export const attachmentMarkdown = (a: { id: string; name: string }) =>

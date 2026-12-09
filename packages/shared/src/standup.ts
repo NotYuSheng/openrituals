@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withoutAttachmentLinks } from "./attachments.js";
 import {
   addDays,
   dayAvailability,
@@ -484,6 +485,14 @@ export function standupDigest(
 ): string {
   const name = chatSafe(who);
   if (s.notWorking) return `*${name}* · ${when}: not working today`;
+  // Attached files are the app's (#506): named, not linked.
+  s = {
+    ...s,
+    done: withoutAttachmentLinks(s.done),
+    next: withoutAttachmentLinks(s.next),
+    blockers: withoutAttachmentLinks(s.blockers),
+    ...(s.notes !== undefined && { notes: withoutAttachmentLinks(s.notes) }),
+  };
   // Slack-format links, <url|text>; everything else made safe for mrkdwn.
   const chat = (t: string) =>
     refs
@@ -518,6 +527,14 @@ export function standupComment(
   s: Pick<Standup, "done" | "next" | "blockers" | "rag"> & { notes?: string },
   when: string,
 ): string {
+  // Attached files are the app's (#506): named, not linked.
+  s = {
+    ...s,
+    done: withoutAttachmentLinks(s.done),
+    next: withoutAttachmentLinks(s.next),
+    blockers: withoutAttachmentLinks(s.blockers),
+    ...(s.notes !== undefined && { notes: withoutAttachmentLinks(s.notes) }),
+  };
   const lines = [`**Standup update**, ${when}`, ""];
   if (s.done) lines.push(`- **Done:** ${commentSafe(s.done)}`);
   if (s.next) lines.push(`- **Next:** ${commentSafe(s.next)}`);

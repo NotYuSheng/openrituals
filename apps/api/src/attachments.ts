@@ -10,6 +10,7 @@ import {
   attachmentPath,
   attachmentType,
   cleanFileName,
+  encodeName,
   isInlineImage,
   sizeText,
 } from "@openrituals/shared";
@@ -143,7 +144,16 @@ export function registerAttachmentRoutes(
   // Before the body is read: a file far over the instance's limit is refused at once.
   app.use("/api/v1/attachments", async (c, next) => {
     if (c.req.method !== "POST") return next();
-    const length = Number(c.req.header("content-length") ?? 0);
+    // Signed in, and a stated length (#515 review): nothing is read before both.
+    if (!c.get("session")) return c.json(unauthenticated, 401);
+    const stated = c.req.header("content-length");
+    if (!stated) {
+      return c.json(
+        { error: "length_required", message: "Send the upload with a Content-Length" },
+        411 as never,
+      );
+    }
+    const length = Number(stated);
     if (length > deps.maxMb * MB + MB) {
       return c.json(
         { error: "too_large", message: `Files can be at most ${deps.maxMb} MB here` },
@@ -164,7 +174,8 @@ export function registerAttachmentRoutes(
       const mine = all.filter((a) => a.uploaderId === session.gitlabUserId);
       return c.json(
         {
-          available: Boolean(deps.objects) && attachments.enabled,
+          // Not with no kind allowed (#515 review): every upload would be refused.
+          available: Boolean(deps.objects) && attachments.enabled && attachments.kinds.length > 0,
           storage: Boolean(deps.objects),
           limits: { ...attachments, maxFileMb: Math.min(attachments.maxFileMb, deps.maxMb) },
           instanceMaxFileMb: deps.maxMb,
@@ -272,7 +283,7 @@ export function registerAttachmentRoutes(
       const body = objects ? await objects.get(a.objectKey) : null;
       if (!body) return c.json(NOT_FOUND, 404);
       const inline = isInlineImage(a.name);
-      const disposition = `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.name)}`;
+      const disposition = `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeName(a.name)}`;
       return new Response(body, {
         status: 200,
         headers: {
@@ -282,7 +293,8 @@ export function registerAttachmentRoutes(
           "content-length": String(a.size),
           "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
-          "cache-control": "private, max-age=3600",
+          // Checked each time (#515 review): a deleted or expired file isn't kept in browsers.
+          "cache-control": "private, no-cache",
         },
       }) as never;
     } catch (err) {
@@ -369,7 +381,9 @@ export function attachmentCount(
       !session ||
       !group ||
       !["POST", "PUT", "PATCH"].includes(c.req.method) ||
-      !c.req.header("content-type")?.includes("application/json")
+      !c.req.header("content-type")?.includes("application/json") ||
+      // Many updates at once (#515 review): the limit is per item, checked as each is shown.
+      c.req.path === "/api/v1/standups/import"
     ) {
       return next();
     }
@@ -405,34 +419,49 @@ export async function sweepAttachments(
   objects: ObjectStore,
   now: Date,
 ): Promise<number> {
-  const t = now.getTime();
   let n = 0;
   for (const a of await store.liveAttachments()) {
-    if (a.expiresAt && Date.parse(a.expiresAt) <= t) {
-      await objects.delete(a.objectKey);
-      await store.markAttachment(a.id, { expiredAt: now.toISOString() });
-      n++;
-      continue;
-    }
-    if (a.linked) {
-      if (!a.attachedAt || a.unlinkedAt) {
-        await store.markAttachment(a.id, {
-          attachedAt: a.attachedAt ?? now.toISOString(),
-          unlinkedAt: null,
-        });
-      }
-      continue;
-    }
-    const gone = a.attachedAt
-      ? a.unlinkedAt && t - Date.parse(a.unlinkedAt) >= UNLINKED_MS
-      : t - Date.parse(a.createdAt) >= PENDING_MS;
-    if (gone) {
-      await objects.delete(a.objectKey);
-      await store.removeAttachment(a.id);
-      n++;
-    } else if (a.attachedAt && !a.unlinkedAt) {
-      await store.markAttachment(a.id, { unlinkedAt: now.toISOString() });
+    // One file failing (#515 review) doesn't stop the rest; it's tried again next run.
+    try {
+      n += await sweepOne(store, objects, a, now);
+    } catch (err) {
+      console.error(`Attachment ${a.id}: the sweep failed`, err);
     }
   }
   return n;
+}
+
+async function sweepOne(
+  store: AvailabilityStore,
+  objects: ObjectStore,
+  a: StoredAttachment & { linked: boolean },
+  now: Date,
+): Promise<number> {
+  const t = now.getTime();
+  if (a.expiresAt && Date.parse(a.expiresAt) <= t) {
+    await objects.delete(a.objectKey);
+    await store.markAttachment(a.id, { expiredAt: now.toISOString() });
+    return 1;
+  }
+  if (a.linked) {
+    if (!a.attachedAt || a.unlinkedAt) {
+      await store.markAttachment(a.id, {
+        attachedAt: a.attachedAt ?? now.toISOString(),
+        unlinkedAt: null,
+      });
+    }
+    return 0;
+  }
+  const gone = a.attachedAt
+    ? a.unlinkedAt && t - Date.parse(a.unlinkedAt) >= UNLINKED_MS
+    : t - Date.parse(a.createdAt) >= PENDING_MS;
+  if (gone) {
+    await objects.delete(a.objectKey);
+    await store.removeAttachment(a.id);
+    return 1;
+  }
+  if (a.attachedAt && !a.unlinkedAt) {
+    await store.markAttachment(a.id, { unlinkedAt: now.toISOString() });
+  }
+  return 0;
 }

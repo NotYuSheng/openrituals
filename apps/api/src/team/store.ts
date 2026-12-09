@@ -178,7 +178,6 @@ export class MissingReplyError extends Error {
   }
 }
 
-/** An update written ahead (#214), as stored: whose, for which team, and where they were. */
 /** A file attached to a team (#506); its bytes are in the object store under objectKey. */
 export interface StoredAttachment {
   id: string;
@@ -195,6 +194,7 @@ export interface StoredAttachment {
   expiredAt: string | null;
 }
 
+/** An update written ahead (#214), as stored: whose, for which team, and where they were. */
 export interface StoredAhead extends StandupAhead {
   groupId: number;
   groupPath: string;
@@ -1606,15 +1606,15 @@ export class PgAvailabilityStore implements AvailabilityStore {
     const rows = await this.sql<(AttachmentRow & { linked: boolean })[]>`
       select a.*, (
         exists (select 1 from standups s where s.group_id = a.group_id
-          and (s.done || ' ' || s.next || ' ' || s.blockers || ' ' || s.notes) like '%' || a.id::text || '%')
+          and (s.done || ' ' || s.next || ' ' || s.blockers || ' ' || s.notes) ilike '%' || a.id::text || '%')
         or exists (select 1 from standups_ahead x where x.group_id = a.group_id
-          and x.input::text like '%' || a.id::text || '%')
+          and x.input::text ilike '%' || a.id::text || '%')
         or exists (select 1 from standup_drafts d where d.group_id = a.group_id
-          and d.body::text like '%' || a.id::text || '%')
+          and d.body::text ilike '%' || a.id::text || '%')
         or exists (select 1 from standup_responses r where r.group_id = a.group_id
-          and r.text like '%' || a.id::text || '%')
+          and r.text ilike '%' || a.id::text || '%')
         or exists (select 1 from team_messages m where m.group_id = a.group_id
-          and m.text like '%' || a.id::text || '%')
+          and m.text ilike '%' || a.id::text || '%')
       ) as linked
       from attachments a where a.expired_at is null`;
     return rows.map((r) => ({ ...fromAttachmentRow(r), linked: r.linked }));
@@ -2903,7 +2903,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     ];
     return [...this.#attachments.values()]
       .filter((a) => !a.expiredAt)
-      .map((a) => ({ ...a, linked: texts(a.groupId).some((t) => t.includes(a.id)) }));
+      .map((a) => ({ ...a, linked: texts(a.groupId).some((t) => t.toLowerCase().includes(a.id)) }));
   }
   async markAttachment(
     id: string,

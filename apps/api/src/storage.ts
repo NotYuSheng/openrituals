@@ -53,7 +53,9 @@ export class S3ObjectStore implements ObjectStore {
   #bucket() {
     this.#ready ??= (async () => {
       const head = await this.#send(this.#base, { method: "HEAD" });
-      if (head.ok) return;
+      // Keys allowed only object operations get 403 here (#515 review): the bucket is someone
+      // else's to make, so carry on; only a missing bucket (404) is made.
+      if (head.status !== 404) return;
       const made = await this.#send(this.#base, { method: "PUT" });
       // 409: made meanwhile, or already ours.
       if (!made.ok && made.status !== 409) {
