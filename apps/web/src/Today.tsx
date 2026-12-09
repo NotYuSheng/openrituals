@@ -1077,20 +1077,18 @@ export function TodayPage({
           ) : (
             <p>Loading {longDay(day)}…</p>
           )}
-          {/* On Rituals → Standup: messages to the whole team (#323). */}
-          {!dashboard && (
-            // The sprint of the day shown (#484): an earlier one's conversation, read back.
-            <TeamConversationPanel
-              key={context.milestone?.id ?? "none"}
-              group={group}
-              milestone={convoSprint?.id ?? null}
-              current={context.milestone?.id ?? null}
-              title={convoSprint?.title ?? null}
-              me={feed.me.gitlabUserId}
-              lead={context.integrations?.editable ?? false}
-              refTeam={refTeam}
-            />
-          )}
+          {/* Messages to the whole team (#323), on Today and Rituals → Standup alike (#495).
+              The sprint of the day shown (#484): an earlier one's conversation, read back. */}
+          <TeamConversationPanel
+            key={context.milestone?.id ?? "none"}
+            group={group}
+            milestone={convoSprint?.id ?? null}
+            current={context.milestone?.id ?? null}
+            title={convoSprint?.title ?? null}
+            me={feed.me.gitlabUserId}
+            lead={context.integrations?.editable ?? false}
+            refTeam={refTeam}
+          />
         </div>
       )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're

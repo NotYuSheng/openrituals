@@ -250,7 +250,8 @@ the days before; from then on everyone counts, including someone who has never p
 `standup_history` agent tool reads it to give advice on a sprint. Health shows it as
 **Standups this sprint**.
 
-**Team conversation** (#323). Messages to the whole team, outside anyone's standup, per sprint:
+**Team conversation** (#323). Messages to the whole team, outside anyone's standup, per sprint,
+shown on Today and Rituals → Standup (#495):
 `GET /api/v1/team-conversation` (`milestone` for one sprint), `POST …/messages` (Markdown up to
 10000 characters, `replyTo` to answer; one level, so an answer to an answer answers the first),
 `PATCH` and `DELETE …/messages/{id}` (yours; a lead can delete any, and answers stay), and

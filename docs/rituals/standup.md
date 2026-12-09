@@ -61,7 +61,7 @@ Then read the team's: **Team today** lists who's asking for help first, then who
 hasn't. Open an update to reply, react, or offer help.
 
 Something for the whole team rather than one person's update (start writing retros, a
-mid-sprint check)? Write it in the **Team conversation** on Rituals → Standup (#323). Everyone
+mid-sprint check)? Write it in the **Team conversation**, below Team today on both Today and Rituals → Standup (#323, #495). Everyone
 can answer and react; @mention someone and they're told, and whoever you answer is told too. Each sprint
 has its own conversation: go back to a day in an earlier sprint and the panel shows that sprint's,
 to read back, answer and react (#484). A new message goes to the current sprint's conversation:
