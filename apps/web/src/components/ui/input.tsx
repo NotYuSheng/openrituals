@@ -1,18 +1,33 @@
 import * as React from "react";
-import { CharLimit, describedBy, lengthOf, NEAR_LIMIT } from "@/components/ui/char-limit";
+import {
+  CharLimit,
+  describedBy,
+  lengthOf,
+  NEAR_LIMIT,
+  SMALL_LIMIT,
+} from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 
 /** Inputs whose value is text a person types: only these count characters (#504). */
 const TEXT_TYPES = new Set([undefined, "text", "search", "url", "email", "tel"]);
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({
+  className,
+  type,
+  noCount = false,
+  ...props
+}: React.ComponentProps<"input"> & {
+  /** In a row of controls: no count below it, only the red border at the limit (#504). */
+  noCount?: boolean;
+}) {
   const countId = React.useId();
   // A limit with a controlled value: the count shows once near it, red at it (#504).
   const length = lengthOf(props.value);
   const max = props.maxLength;
-  const counted =
-    TEXT_TYPES.has(type) && max !== undefined && length !== null && length >= max * NEAR_LIMIT;
-  const full = counted && length >= max;
+  const limited =
+    TEXT_TYPES.has(type) && max !== undefined && max >= SMALL_LIMIT && length !== null;
+  const counted = limited && !noCount && length >= max * NEAR_LIMIT;
+  const full = limited && length >= max;
   return (
     <>
       <input

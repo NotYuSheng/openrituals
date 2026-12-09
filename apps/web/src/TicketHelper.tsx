@@ -184,9 +184,10 @@ export function TicketHelper({
             placeholder="A sentence or two: what happened, or what's needed"
             onChange={(e) => setNote(e.target.value)}
             className="rounded-md border border-input bg-card px-2 py-1.5 text-sm"
+            aria-describedby={`${id}-note-count`}
             data-full={note.length >= 2000 || undefined}
           />
-          <CharLimit length={note.length} max={2000} />
+          <CharLimit id={`${id}-note-count`} length={note.length} max={2000} />
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"

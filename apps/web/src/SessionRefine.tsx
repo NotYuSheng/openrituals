@@ -494,9 +494,10 @@ function RefineRow({
             className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
             value={text}
             onChange={(e) => setText(e.target.value)}
+            aria-describedby={`${id}-n-count`}
             data-full={text.length >= 5000 || undefined}
           />
-          <CharLimit length={text.length} max={5000} />
+          <CharLimit id={`${id}-n-count`} length={text.length} max={5000} />
           <Button
             type="submit"
             size="sm"

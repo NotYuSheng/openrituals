@@ -2,10 +2,13 @@ import { cn } from "@/lib/utils";
 
 /** From this share of the limit, a single-line field starts showing its count (#504). */
 export const NEAR_LIMIT = 0.8;
+/** Limits below this (a two-letter mark) are a format, not a length to watch: no count. */
+export const SMALL_LIMIT = 20;
 
 /**
  * A field's character count against its limit (#504): "120 / 2000", and red with words at
- * the limit, so it isn't only colour. Announced politely only once the limit is reached.
+ * the limit, so it isn't only colour. The visible count isn't live (it would talk on every
+ * key); a hidden region, live from the start, says once that the limit is reached.
  */
 export function CharLimit({
   id,
@@ -20,19 +23,23 @@ export function CharLimit({
 }) {
   const full = length >= max;
   return (
-    <p
-      id={id}
-      aria-live={full ? "polite" : "off"}
-      className={cn(
-        "mt-1 text-right text-xs tabular-nums",
-        full ? "font-semibold text-destructive" : "text-muted-foreground",
-        className,
-      )}
-    >
-      {full
-        ? `Limit reached: ${max.toLocaleString()} characters`
-        : `${length.toLocaleString()} / ${max.toLocaleString()}`}
-    </p>
+    <>
+      <p
+        id={id}
+        className={cn(
+          "mt-1 text-right text-xs tabular-nums",
+          full ? "font-semibold text-destructive" : "text-muted-foreground",
+          className,
+        )}
+      >
+        {full
+          ? `Limit reached: ${max.toLocaleString()} characters`
+          : `${length.toLocaleString()} / ${max.toLocaleString()}`}
+      </p>
+      <span aria-live="polite" className="sr-only">
+        {full ? `Limit reached: ${max.toLocaleString()} characters` : ""}
+      </span>
+    </>
   );
 }
 

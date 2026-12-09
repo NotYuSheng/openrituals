@@ -620,7 +620,7 @@ export function PlanView({ group }: { group: string }) {
               // While it saves: the answer replaces the goal, so nothing typed then is lost.
               readOnly={busy}
               placeholder="What this sprint is for, in a sentence"
-              aria-describedby="plan-goal-help plan-goal-note"
+              aria-describedby={`plan-goal-help plan-goal-note plan-goal-count`}
               className="field-sizing-content min-h-16 w-full resize-y rounded-md border border-input bg-card px-3 py-2 leading-snug"
               onChange={(e) => {
                 setGoal(e.target.value);
@@ -643,7 +643,7 @@ export function PlanView({ group }: { group: string }) {
               }}
               data-full={goal.length >= 1000 || undefined}
             />
-            <CharLimit length={goal.length} max={1000} />
+            <CharLimit id="plan-goal-count" length={goal.length} max={1000} />
             <p id="plan-goal-note" aria-live="polite" className="text-sm font-medium text-ink-2">
               {goalNote}
             </p>
@@ -1077,9 +1077,10 @@ export function PlanView({ group }: { group: string }) {
                   maxLength={500}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
+                  aria-describedby="plan-reason-count"
                   data-full={reason.length >= 500 || undefined}
                 />
-                <CharLimit length={reason.length} max={500} />
+                <CharLimit id="plan-reason-count" length={reason.length} max={500} />
               </div>
             )}
             {reviewing && (

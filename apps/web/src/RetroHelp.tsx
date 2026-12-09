@@ -157,9 +157,10 @@ function DraftRow({
         className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
         value={d.text}
         onChange={(e) => onChange(e.target.value)}
+        aria-describedby={`${id}-count`}
         data-full={d.text.length >= 500 || undefined}
       />
-      <CharLimit length={d.text.length} max={500} />
+      <CharLimit id={`${id}-count`} length={d.text.length} max={500} />
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"

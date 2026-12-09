@@ -1,5 +1,12 @@
-import { linkRefs, type RefContext, sharedProject, shortRef } from "@openrituals/shared";
+import {
+  linkRefs,
+  type RefContext,
+  STANDUP_TEXT_MAX,
+  sharedProject,
+  shortRef,
+} from "@openrituals/shared";
 import { Fragment, type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { CharLimit } from "@/components/ui/char-limit";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { RefTitleText } from "./RefTitle.js";
@@ -144,7 +151,7 @@ export function RefTextarea({
   groupPath,
   describedBy,
   required = false,
-  maxLength = 2000,
+  maxLength = STANDUP_TEXT_MAX,
   people = [],
   compact = false,
 }: {
@@ -271,64 +278,69 @@ export function RefTextarea({
   };
 
   return (
-    <div className="relative">
-      <Textarea
-        ref={box}
-        id={id}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open && chosen ? `${listId}-${active}` : undefined}
-        aria-describedby={describedBy}
-        aria-required={required || undefined}
-        value={value}
-        maxLength={maxLength}
-        rows={compact ? 2 : 4}
-        placeholder={placeholder}
-        onChange={(e) => {
-          onChange(e.target.value);
-          look(e.target);
-        }}
-        onKeyDown={onKeyDown}
-        onClick={(e) => look(e.currentTarget)}
-        // Caret moves by arrows, Home or End re-read what's being typed (or close the list).
-        onSelect={(e) => look(e.currentTarget)}
-        onBlur={() => setTyped(null)}
-        // The kit textarea grows with its text; start it tall enough to write a few lines.
-        className={cn("bg-card text-sm", compact ? "min-h-16" : "min-h-36")}
-      />
-      <ul
-        id={listId}
-        role="listbox"
-        aria-label={
-          typed?.kind === "mr" ? "Merge requests" : typed?.kind === "person" ? "People" : "Issues"
-        }
-        hidden={!open}
-        className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
-      >
-        {matches.map((c, i) => (
-          // A listbox option is chosen by pointer as well as by keys; focus stays in the field.
-          // biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled on the combobox
-          <li
-            key={c.key}
-            id={`${listId}-${i}`}
-            role="option"
-            aria-selected={chosen && i === active}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(c)}
-            className={cn(
-              "flex min-h-11 cursor-pointer flex-col justify-center rounded-sm px-2 py-1",
-              chosen && i === active && "bg-accent text-accent-foreground",
-            )}
-          >
-            <span className={c.mono ? "font-mono text-xs" : "text-sm font-semibold"}>
-              {c.label}
-            </span>
-            <span className="truncate text-[13px]">{c.detail}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <div className="relative">
+        <Textarea
+          noCount
+          ref={box}
+          id={id}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={open && chosen ? `${listId}-${active}` : undefined}
+          aria-describedby={[describedBy, `${id}-count`].filter(Boolean).join(" ")}
+          aria-required={required || undefined}
+          value={value}
+          maxLength={maxLength}
+          rows={compact ? 2 : 4}
+          placeholder={placeholder}
+          onChange={(e) => {
+            onChange(e.target.value);
+            look(e.target);
+          }}
+          onKeyDown={onKeyDown}
+          onClick={(e) => look(e.currentTarget)}
+          // Caret moves by arrows, Home or End re-read what's being typed (or close the list).
+          onSelect={(e) => look(e.currentTarget)}
+          onBlur={() => setTyped(null)}
+          // The kit textarea grows with its text; start it tall enough to write a few lines.
+          className={cn("bg-card text-sm", compact ? "min-h-16" : "min-h-36")}
+        />
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={
+            typed?.kind === "mr" ? "Merge requests" : typed?.kind === "person" ? "People" : "Issues"
+          }
+          hidden={!open}
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+        >
+          {matches.map((c, i) => (
+            // A listbox option is chosen by pointer as well as by keys; focus stays in the field.
+            // biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled on the combobox
+            <li
+              key={c.key}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={chosen && i === active}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(c)}
+              className={cn(
+                "flex min-h-11 cursor-pointer flex-col justify-center rounded-sm px-2 py-1",
+                chosen && i === active && "bg-accent text-accent-foreground",
+              )}
+            >
+              <span className={c.mono ? "font-mono text-xs" : "text-sm font-semibold"}>
+                {c.label}
+              </span>
+              <span className="truncate text-[13px]">{c.detail}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {/* Below the wrapper, so the suggestions open right under the field (#504 review). */}
+      <CharLimit id={`${id}-count`} length={value.length} max={maxLength} />
+    </>
   );
 }

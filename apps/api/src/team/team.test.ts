@@ -4476,7 +4476,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(
       (
         await as("sam").send("PATCH", `/api/v1/standups/mine/text?group=my-team&date=${day}`, {
-          notes: "x".repeat(5001),
+          notes: "x".repeat(20001),
         })
       ).status,
     ).toBe(400);

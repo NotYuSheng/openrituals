@@ -1,6 +1,8 @@
 import {
   helpLabel,
+  STANDUP_NOTES_MAX,
   STANDUP_REPLY_MAX,
+  STANDUP_TEXT_MAX,
   type StandupEntry,
   type StandupResponse,
   StandupSchema,
@@ -304,7 +306,7 @@ function UpdateEditor({
               people={people}
               groupPath={group}
               // Notes take more than the three fields (#179).
-              maxLength={i === 3 ? 5000 : 2000}
+              maxLength={i === 3 ? STANDUP_NOTES_MAX : STANDUP_TEXT_MAX}
             />
           </WritePreview>
         </div>

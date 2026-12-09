@@ -136,9 +136,10 @@ export function ReviewPanel({
               className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
+              aria-describedby={`${id}-fb-count`}
               data-full={feedback.length >= 5000 || undefined}
             />
-            <CharLimit length={feedback.length} max={5000} />
+            <CharLimit id={`${id}-fb-count`} length={feedback.length} max={5000} />
             <Label htmlFor={`${id}-proj`} className="text-xs">
               New ticket in
             </Label>

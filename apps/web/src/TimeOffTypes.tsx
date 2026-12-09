@@ -208,6 +208,7 @@ function TypesDialog({
                 <div className="flex min-w-0 flex-[1_1_160px] flex-col gap-1">
                   <Label htmlFor={`${id}-name-${r.key}`}>Name</Label>
                   <Input
+                    noCount
                     id={`${id}-name-${r.key}`}
                     required
                     maxLength={40}

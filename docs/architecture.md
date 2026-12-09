@@ -273,7 +273,7 @@ replies a `key` (and `replyTo`, `on` refer to keys) so importing again adds noth
 nothing. Each request (up to 500 standups) is all or nothing, so a failure leaves nothing half
 done; replies without a `key` still get an ID from where they are and what they say, so
 importing again adds nothing twice. Imported text follows the rules a post does (a RAG on a
-working day, one emoji per reaction, replies up to 1000 characters); replies and reactions by
+working day, one emoji per reaction, replies up to 5000 characters); replies and reactions by
 someone not in the team are left out (`left`). The import is in the audit log.
 
 ```json

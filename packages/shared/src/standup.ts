@@ -16,13 +16,18 @@ import { linkRefs, type RefContext } from "./refs.js";
  * and day. Days someone doesn't work (time off, holidays, their pattern) never count as missed.
  */
 
-const text = (description: string) => z.string().trim().max(2000).default("").meta({ description });
+/** How long done, next and blockers can be (#504; 2000 before). */
+export const STANDUP_TEXT_MAX = 10000;
+/** How long an update's notes can be (#504; 5000 before). */
+export const STANDUP_NOTES_MAX = 20000;
+const text = (description: string) =>
+  z.string().trim().max(STANDUP_TEXT_MAX).default("").meta({ description });
 /** The free-form section (#179): longer, since it's for anything else. */
 const notes = () =>
   z
     .string()
     .trim()
-    .max(5000)
+    .max(STANDUP_NOTES_MAX)
     .default("")
     .meta({ description: "Anything else, in Markdown (#179); optional" });
 
@@ -124,7 +129,7 @@ const changed = (description: string) =>
   z
     .string()
     .trim()
-    .max(2000)
+    .max(STANDUP_TEXT_MAX)
     .optional()
     .meta({ description: `${description}; left out: kept` });
 export const StandupTextEditSchema = z
@@ -135,17 +140,17 @@ export const StandupTextEditSchema = z
     notes: z
       .string()
       .trim()
-      .max(5000)
+      .max(STANDUP_NOTES_MAX)
       .optional()
       .meta({ description: "Anything else, in Markdown (#179); left out: kept" }),
   })
   .meta({ id: "StandupTextEdit" });
 export type StandupTextEdit = z.input<typeof StandupTextEditSchema>;
 
-/** Changing a reply's text (#178). */
 /** How long a reply or comment on an update can be (#504; 1000 before). */
 export const STANDUP_REPLY_MAX = 5000;
 
+/** Changing a reply's text (#178). */
 export const StandupReplyEditSchema = z
   .object({ text: z.string().trim().min(1, "A reply needs some text").max(STANDUP_REPLY_MAX) })
   .meta({ id: "StandupReplyEdit" });
