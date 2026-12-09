@@ -68,7 +68,9 @@ export type Reminders = z.infer<typeof RemindersSchema>;
 
 /** The start of a text, plain and on one line, to say what a reminder is about. */
 export function reminderExcerpt(text: string): string {
+  // Only the start is kept, so only the start is read (#519 review): bounded work.
   const plain = text
+    .slice(0, 1000)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     // Markdown's marks only (#519 review): core#12 and retry_backoff stay as written.
@@ -88,8 +90,9 @@ export function reminderExcerpt(text: string): string {
     : plain;
 }
 
-/** Whether a reminder is about this item. */
-export function reminderFor(r: Reminder, item: ReminderItem): boolean {
+/** Whether a reminder is about this item, in this team (#519 review: the same person and day can be in two). */
+export function reminderFor(r: Reminder, group: string, item: ReminderItem): boolean {
+  if (r.group.toLowerCase() !== group.toLowerCase()) return false;
   if (item.kind === "response") return r.responseId === item.id;
   if (item.kind === "message") return r.messageId === item.id;
   return (

@@ -280,7 +280,8 @@ const reminderAbout = (r: Reminder) =>
 function UpcomingReminders() {
   const reminders = useReminders();
   const [error, setError] = useState<string | null>(null);
-  if (!reminders || reminders.length === 0) return null;
+  // An error stays in view even when the list is empty or couldn't be read (#519 review).
+  if (!error && (!reminders || reminders.length === 0)) return null;
   return (
     <section aria-labelledby="reminders-h" className="flex flex-col gap-2">
       <h3 id="reminders-h" className="font-semibold">
@@ -292,7 +293,7 @@ function UpcomingReminders() {
         </p>
       )}
       <ul className="flex flex-col rounded-xl border border-border bg-card">
-        {reminders.map((r) => (
+        {(reminders ?? []).map((r) => (
           <li
             key={r.id}
             className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-muted px-4 py-2 last:border-0"

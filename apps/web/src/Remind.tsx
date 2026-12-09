@@ -18,11 +18,14 @@ const CHANGED = "openrituals:reminders";
 /** Your reminders (#518), read once for the page and again whenever one is set or cancelled. */
 let kept: Promise<Reminder[]> | null = null;
 
+/** Reads them, once for everyone asking; a failure rejects, and the next ask tries again. */
 function load(): Promise<Reminder[]> {
-  kept ??= fetchParsed("/api/v1/reminders", (v) => RemindersSchema.parse(v).reminders).catch(() => {
-    kept = null;
-    return [];
-  });
+  kept ??= fetchParsed("/api/v1/reminders", (v) => RemindersSchema.parse(v).reminders).catch(
+    (err: unknown) => {
+      kept = null;
+      throw err;
+    },
+  );
   return kept;
 }
 
@@ -46,7 +49,15 @@ export function useReminders(): Reminder[] | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     let live = true;
-    const read = () => void load().then((v) => live && setList(v));
+    // Only the latest read counts (#519 review); a failed one keeps what was shown, and the
+    // next (the tab coming back, a change) tries again.
+    let seq = 0;
+    const read = () => {
+      const n = ++seq;
+      load()
+        .then((v) => live && n === seq && setList(v))
+        .catch(() => undefined);
+    };
     const back = () => {
       if (document.visibilityState !== "visible") return;
       kept = null;
@@ -100,7 +111,7 @@ export function RemindMe({
   what: string;
 }) {
   const reminders = useReminders();
-  const mine = reminders?.find((r) => reminderFor(r, item)) ?? null;
+  const mine = reminders?.find((r) => reminderFor(r, group, item)) ?? null;
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);

@@ -2260,6 +2260,10 @@ describe("remind me (#518)", () => {
     });
     expect(await sendReminders(store, new Date("2026-11-23T11:00:00Z"), null)).toBe(0);
     expect((await (await as("jordan").get("/api/v1/reminders")).json()).reminders).toEqual([]);
+    // That team as seen before a new reminder: Jordan may have joined since, so it's sent.
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await set(58)).status).toBe(201);
+    expect(await sendReminders(store, new Date("2026-11-23T11:00:00Z"), null)).toBe(1);
   });
 });
 

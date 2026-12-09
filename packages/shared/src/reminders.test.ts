@@ -34,14 +34,18 @@ describe("remind me (#518)", () => {
   it("matches a reminder to its item", () => {
     const r = {
       kind: "update",
+      group: "my-team",
       owner: { username: "Sam", name: "Sam" },
       date: "2026-11-23",
       responseId: null,
       messageId: null,
     } as unknown as Reminder;
-    expect(reminderFor(r, { kind: "update", username: "sam", date: "2026-11-23" })).toBe(true);
-    expect(reminderFor(r, { kind: "update", username: "sam", date: "2026-11-24" })).toBe(false);
-    expect(reminderFor(r, { kind: "message", id: "x" })).toBe(false);
+    const sam = { kind: "update", username: "sam", date: "2026-11-23" } as const;
+    expect(reminderFor(r, "my-team", sam)).toBe(true);
+    // Sam's update in another team is another item.
+    expect(reminderFor(r, "other-team", sam)).toBe(false);
+    expect(reminderFor(r, "my-team", { ...sam, date: "2026-11-24" })).toBe(false);
+    expect(reminderFor(r, "my-team", { kind: "message", id: "x" })).toBe(false);
   });
 
   it("says what a reminder notification is about", () => {

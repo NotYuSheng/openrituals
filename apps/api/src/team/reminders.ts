@@ -96,7 +96,10 @@ export function registerReminderRoutes(
     const missing = (what: string) =>
       c.json({ error: "not_found", message: `No such ${what} in this team` }, 404);
     try {
-      const { team, me } = await availability.directory.team(session, c.req.valid("query").group);
+      // Membership as of now, as for any write (#519 review).
+      const { team, me } = await availability.directory.team(session, c.req.valid("query").group, {
+        fresh: true,
+      });
       const now = clock();
       const at = Date.parse(dueAt);
       if (at <= now.getTime()) return bad("Pick a time that hasn't passed");
@@ -126,7 +129,8 @@ export function registerReminderRoutes(
           responseId: null,
           messageId: null,
           excerpt: reminderExcerpt(
-            [update.done, update.next, update.blockers].filter(Boolean).join(" · "),
+            // Notes too (#519 review): a team may not ask for Done and Next.
+            [update.done, update.next, update.blockers, update.notes].filter(Boolean).join(" · "),
           ),
         };
       } else if (item.kind === "response") {

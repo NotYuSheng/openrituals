@@ -1767,8 +1767,10 @@ export class PgAvailabilityStore implements AvailabilityStore {
         or (response_id is null and message_id is null
           and exists (select 1 from standups x where x.group_id = due.group_id
             and x.gitlab_user_id = due.owner_id and x.date = due.date and not x.not_working)))
-      -- Still in the team, as last seen (#519 review); a team never seen yet doesn't hold it up.
-      and (not exists (select 1 from team_rosters t where t.group_id = due.group_id)
+      -- Still in the team, as last seen (#519 review). A team never seen yet, or seen only before
+      -- the reminder was set (they may have joined since), doesn't hold it up.
+      and (not exists (select 1 from team_rosters t where t.group_id = due.group_id
+          and t.updated_at > due.created_at)
         or exists (select 1 from team_rosters t, jsonb_array_elements(t.members) m
           where t.group_id = due.group_id
             and (m->>'gitlabUserId')::bigint = due.gitlab_user_id))
@@ -3130,7 +3132,11 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
             );
     const inTeam = (r: StoredReminder) => {
       const roster = this.#rosters.get(r.groupId);
-      return !roster || roster.members.some((m) => m.gitlabUserId === r.gitlabUserId);
+      return (
+        !roster ||
+        (roster.updatedAt ?? "") <= r.createdAt ||
+        roster.members.some((m) => m.gitlabUserId === r.gitlabUserId)
+      );
     };
     return this.addNotifications(
       due.filter((r) => there(r) && inTeam(r)).map(reminderNotification),
