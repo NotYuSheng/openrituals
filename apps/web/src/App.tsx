@@ -23,6 +23,7 @@ import { NOTIFICATIONS_CHANGED, NotificationsPage } from "./Notifications.js";
 import { mayLeave, type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
+import { forgetReminderOffers } from "./Reminders.js";
 import { RetroSection } from "./Retro.js";
 import { SessionSection } from "./Session.js";
 import { SettingsPage } from "./Settings.js";
@@ -191,6 +192,7 @@ export function App() {
     } finally {
       // Nothing of this person's stays on the device for the next one.
       await clearOfflineData();
+      forgetReminderOffers();
       loadMe();
     }
   };

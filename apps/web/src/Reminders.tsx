@@ -39,8 +39,11 @@ export function usePush(group: string) {
 
   const load = useCallback(async () => {
     if (!supported()) return;
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager.getSubscription();
+    // A locked-down browser can refuse the lookup (#497 review): taken as no subscription.
+    const sub = await navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.pushManager.getSubscription())
+      .catch(() => undefined);
     setEndpoint(sub?.endpoint ?? null);
     const s = await fetchParsed(
       `/api/v1/push?${q}${sub ? `&endpoint=${encodeURIComponent(sub.endpoint)}` : ""}`,
@@ -68,6 +71,8 @@ export function usePush(group: string) {
     setMessage("");
     try {
       if (!standupTime && !activity) {
+        // Turned off on purpose: Today doesn't offer it again here (#497 review).
+        hideOffer(group);
         if (endpoint) {
           setStatus(
             PushStatusSchema.parse(
@@ -237,33 +242,67 @@ export function ReminderSetting({ group }: { group: string }) {
   );
 }
 
-/** "HH:MM" less some minutes, not before midnight. */
-function minus(time: string, minutes: number): string {
+/** "HH:MM" less some minutes; null before midnight (the day before isn't that day's). */
+function minus(time: string, minutes: number): string | null {
   const [h = 0, m = 0] = time.split(":").map(Number);
-  const t = Math.max(0, h * 60 + m - minutes);
+  const t = h * 60 + m - minutes;
+  if (t < 0) return null;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** A time zone's offset from UTC now, in minutes: two names for one zone are the same. */
+function offsetOf(timeZone: string, now = new Date()): number | null {
+  try {
+    const at = new Date(now.toLocaleString("en-US", { timeZone }));
+    const utc = new Date(now.toLocaleString("en-US", { timeZone: "UTC" }));
+    return Math.round((at.getTime() - utc.getTime()) / 60000);
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The reminder's time when turned on from Today (#497): the team's usual standup time, else
- * half an hour before its posting deadline, else 09:30. The team's times are in its time
- * zone: used only when that's this browser's too (or the team has none).
+ * half an hour before its posting deadline (whichever is earlier when both are set, so it's
+ * never after the deadline), else 09:30. The team's times are in its time zone: used only
+ * when that's this browser's too (or the team has none).
  */
 export function suggestedReminder(
-  team: {
-    time: string | null;
-    postBy: string | null;
-    timeZone: string | null;
-  },
+  team: { time: string | null; postBy: string | null; timeZone: string | null },
   here = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): string {
-  if (team.timeZone && team.timeZone !== here) return "09:30";
-  if (team.time) return team.time;
-  if (team.postBy) return minus(team.postBy, 30);
+  if (team.timeZone && team.timeZone !== here) {
+    const a = offsetOf(team.timeZone);
+    if (a === null || a !== offsetOf(here)) return "09:30";
+  }
+  const before = team.postBy ? minus(team.postBy, 30) : null;
+  const options = [team.time, before].filter((t): t is string => Boolean(t));
+  if (options.length) return options.sort()[0] as string;
   return "09:30";
 }
 
-const hiddenKey = (group: string) => `openrituals:reminder-offer:${group}`;
+const HIDDEN_PREFIX = "openrituals:reminder-offer:";
+const hiddenKey = (group: string) => `${HIDDEN_PREFIX}${group}`;
+
+/** Today won't offer reminders for the team on this browser (#497). */
+function hideOffer(group: string) {
+  try {
+    localStorage.setItem(hiddenKey(group), "1");
+  } catch {
+    // Private mode: hidden for this visit only.
+  }
+}
+
+/** On sign-out (#497 review): the next person on this browser is offered them again. */
+export function forgetReminderOffers() {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith(HIDDEN_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch {
+    // Nothing kept.
+  }
+}
 
 /**
  * Today (#497): offers the standup reminder and notifications in this browser, in one click
@@ -292,11 +331,7 @@ export function ReminderOffer({ group, time }: { group: string; time: string }) 
     </>
   );
   const dismiss = () => {
-    try {
-      localStorage.setItem(hiddenKey(group), "1");
-    } catch {
-      // Private mode: hidden for this visit only.
-    }
+    hideOffer(group);
     setHidden(true);
     setAfter("dismissed");
   };

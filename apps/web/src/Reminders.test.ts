@@ -8,12 +8,20 @@ describe("the reminder's time offered on Today (#497)", () => {
       "10:00",
     );
     expect(suggestedReminder({ time: null, postBy: "11:00", timeZone: here }, here)).toBe("10:30");
-    expect(suggestedReminder({ time: null, postBy: "00:10", timeZone: null }, here)).toBe("00:00");
+    // Never after the deadline; one just after midnight has no half hour before it.
+    expect(suggestedReminder({ time: "10:00", postBy: "09:30", timeZone: here }, here)).toBe(
+      "09:00",
+    );
+    expect(suggestedReminder({ time: null, postBy: "00:10", timeZone: null }, here)).toBe("09:30");
     expect(suggestedReminder({ time: null, postBy: null, timeZone: null }, here)).toBe("09:30");
   });
   it("doesn't use the team's times when its time zone isn't this browser's", () => {
     expect(
       suggestedReminder({ time: "10:00", postBy: null, timeZone: "Europe/London" }, here),
     ).toBe("09:30");
+    // Two names for one zone are the same zone.
+    expect(
+      suggestedReminder({ time: "10:00", postBy: null, timeZone: "Asia/Calcutta" }, "Asia/Kolkata"),
+    ).toBe("10:00");
   });
 });
