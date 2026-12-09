@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
+import { useAttach, withLine } from "./Attach.js";
 import { fetchParsed, send } from "./api.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
@@ -66,6 +67,12 @@ export function TeamConversationPanel({
   const [data, setData] = useState<TeamConversation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // Files on a new message (#506).
+  const attachNew = useAttach({
+    group,
+    text: draft,
+    onAttached: (md) => setDraft((t) => withLine(t, md)),
+  });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
@@ -283,11 +290,13 @@ export function TeamConversationPanel({
             groupPath={group}
             maxLength={TEAM_MESSAGE_MAX}
             placeholder="A note for everyone: Markdown works, @name tells them"
+            onFiles={attachNew.onFiles}
           />
           <div className="flex flex-wrap items-start gap-2">
             <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
               {busy ? "Posting…" : "Post to the team"}
             </Button>
+            {attachNew.button}
             <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
           </div>
         </form>
@@ -330,6 +339,12 @@ function Message({
   const id = useId();
   const [mode, setMode] = useState<"read" | "reply" | "edit">("read");
   const [text, setText] = useState("");
+  // Files on an edit or a reply (#506): the box shown is the one they go in.
+  const attach = useAttach({
+    group,
+    text,
+    onAttached: (md) => setText((t) => withLine(t, md)),
+  });
   const [status, setStatus] = useState("");
   const mine = m.author === me;
   const base = `/api/v1/team-conversation/messages/${m.id}`;
@@ -466,6 +481,7 @@ function Message({
               people={refTeam.peopleChoices}
               groupPath={group}
               maxLength={TEAM_MESSAGE_MAX}
+              onFiles={attach.onFiles}
             />
             <div className="flex flex-wrap gap-2">
               <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
@@ -479,6 +495,7 @@ function Message({
               >
                 Cancel
               </Button>
+              {attach.button}
               <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>
@@ -509,6 +526,7 @@ function Message({
               groupPath={group}
               maxLength={TEAM_MESSAGE_MAX}
               compact
+              onFiles={attach.onFiles}
             />
             <div className="flex flex-wrap gap-2">
               <Button type="submit" className="min-h-11" disabled={busy || !text.trim()}>
@@ -522,6 +540,7 @@ function Message({
               >
                 Cancel
               </Button>
+              {attach.button}
               <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
             </div>
           </form>

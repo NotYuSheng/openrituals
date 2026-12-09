@@ -26,6 +26,14 @@ x-api-env: &api-env
   VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
   VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
   VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+  # File attachments (#506): off unless set. With the storage service below
+  # (COMPOSE_PROFILES=storage), S3_ENDPOINT is http://storage:8333; or any S3-compatible bucket.
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_BUCKET: ${S3_BUCKET:-openrituals}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  ATTACHMENT_MAX_MB: ${ATTACHMENT_MAX_MB:-25}
 
 services:
   postgres:
@@ -41,6 +49,34 @@ services:
       test: ["CMD-SHELL", "pg_isready -U openrituals"]
       interval: 5s
       retries: 20
+
+  # File attachments (#506): a small S3-compatible store (SeaweedFS, Apache-2.0), reached only
+  # by the API on the compose network; the bucket is made on first upload. Back up its volume
+  # with the database.
+  storage:
+    image: chrislusf/seaweedfs:4.57
+    restart: unless-stopped
+    profiles: [storage]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"openrituals","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+        -master.volumeSizeLimitMB=1024
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      - storage:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -qE '^(200|403)$$'",
+        ]
+      interval: 5s
+      retries: 30
 
   api:
     image: ghcr.io/notyusheng/openrituals-api:${OPENRITUALS_TAG:?set OPENRITUALS_TAG in .env}
@@ -72,3 +108,4 @@ services:
 
 volumes:
   pgdata:
+  storage:

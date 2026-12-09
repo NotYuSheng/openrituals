@@ -74,6 +74,7 @@ first in tab order.
 | Working patterns, time off, holidays                          | OpenRituals                         |
 | Team rules (RAG thresholds, review target, spike timebox)     | OpenRituals                         |
 | Drafts, tokens, audit log                                     | OpenRituals                         |
+| Attached files (#506)                                         | An S3-compatible bucket, private    |
 | Retro actions                                                 | GitLab issues (created on approval) |
 
 ## Teams and permissions
@@ -526,6 +527,25 @@ suggestion has **Group these** (the cards go under the first, as "Group with…"
 **Dismiss**; nothing is grouped until the lead presses.
 Each answer carries exactly what was sent. The routes read the plan through the public API as
 the caller, and are POSTs, so each use is in the audit log.
+
+### Attachments
+
+Files on updates, replies and comments, and the team conversation (#506) are kept in an
+S3-compatible bucket the instance sets (`S3_*`); without one, attachments are off and the API
+says so. The bucket stays private: browsers upload to `POST /api/v1/attachments`, which checks
+the team's limits (Settings → Attachments: size, kinds, space per person and team) and stores the
+file, and download from `GET /api/v1/attachments/{id}/{name}`, for the team's people only (checked
+against GitLab by the group's ID). Only images (PNG, JPEG, GIF, WebP) are served inline; anything
+else downloads (`Content-Disposition: attachment`, `nosniff`, a sandboxing CSP). A file's kind is
+judged by its name, never by what the browser says; SVG and HTML are never allowed.
+
+An upload answers the Markdown that links it, which the form puts in the text; that link is what
+attaches it. A write that links more files than the team allows in one update, reply or message
+is refused (counted over the body, so forms, the API and MCP alike). The worker's hourly sweep
+marks a file attached once any of the team's texts link it (updates, written ahead, drafts,
+replies, team messages); removes an upload nothing linked within a day, and a file whose item
+went or dropped its link, an hour after; and past the team's retention (from upload; 0 keeps
+them) deletes the bytes but keeps the row, so the link says the file expired (410).
 
 ## Planning
 

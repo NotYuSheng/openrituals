@@ -82,6 +82,7 @@ export const ErrorSchema = z
 export type ApiError = z.infer<typeof ErrorSchema>;
 
 export * from "./assist.js";
+export * from "./attachments.js";
 export * from "./audit.js";
 export * from "./availability.js";
 export * from "./cadence.js";

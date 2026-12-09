@@ -311,7 +311,8 @@ export function registerHealthRoutes(
           change.cadence ||
           change.assist ||
           change.prep ||
-          change.session) &&
+          change.session ||
+          change.attachments) &&
         session.via
       ) {
         return c.json(
@@ -372,6 +373,7 @@ export function registerHealthRoutes(
         cadence: { ...current.cadence, ...change.cadence },
         assist: { ...current.assist, ...change.assist },
         prep: { ...current.prep, ...change.prep },
+        attachments: { ...current.attachments, ...change.attachments },
         session: {
           ...current.session,
           ...change.session,

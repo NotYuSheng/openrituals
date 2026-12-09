@@ -41,7 +41,10 @@ api:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
-  # Extra environment variables, e.g. SYNC_INTERVAL_MINUTES
+  # Extra environment variables, e.g. SYNC_INTERVAL_MINUTES. File attachments (#506) need an
+  # S3-compatible bucket: S3_ENDPOINT, S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and
+  # S3_SECRET_ACCESS_KEY (from a Secret, with valueFrom), and optionally ATTACHMENT_MAX_MB. With an
+  # nginx ingress, allow uploads that size: nginx.ingress.kubernetes.io/proxy-body-size: "26m".
   extraEnv: []
 
 web:

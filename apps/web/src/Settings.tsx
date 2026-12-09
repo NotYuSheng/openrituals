@@ -33,6 +33,7 @@ import {
 import {
   AgentsSection,
   AssistSection,
+  AttachmentsSection,
   HealthSection,
   RitualsSection,
   SprintsSection,
@@ -362,6 +363,7 @@ export function SettingsPage({
                   <ApiTokensCard />
                 </>
               )}
+              {section === "attachments" && props && <AttachmentsSection {...props} />}
               {section === "time-off" && group && (
                 <TimeOffAndHolidays group={group} lead={settings?.editable ?? false} />
               )}

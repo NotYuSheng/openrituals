@@ -1,4 +1,5 @@
-import { linkRefs, type RefContext } from "@openrituals/shared";
+import { isAttachmentLink, linkRefs, type RefContext } from "@openrituals/shared";
+import { Paperclip } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -69,12 +70,48 @@ export const MARKDOWN_HINT =
 /** A heading sits closer to what it introduces than to what's above it (#509 review). */
 const HEADING = "-mb-1.5 font-semibold";
 
+/**
+ * An image attached here (#506): a thumbnail that opens full size. Only the app's own files show
+ * as images; one that's gone (expired, deleted) says so.
+ */
+function AttachedImage({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span className="inline-flex items-center gap-1 text-muted-foreground">
+        <Paperclip className="size-4" aria-hidden="true" />
+        {alt || "File"}: expired or deleted
+      </span>
+    );
+  }
+  return (
+    <a href={src} target="_blank" rel="noopener" className="inline-block">
+      <img
+        src={src}
+        alt={alt ? `${alt} (opens full size)` : "Attached image (opens full size)"}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="max-h-60 max-w-full rounded-md border border-border object-contain"
+      />
+    </a>
+  );
+}
+
 const COMPONENTS: Components = {
   // In-page links (footnotes) stay in the tab and keep their ids; others open a new tab.
   a: ({ href, children, node: _, ...rest }) => {
     if (href?.startsWith("#")) {
       return (
         <a href={href} {...rest} className={link}>
+          {children}
+        </a>
+      );
+    }
+    // A file attached here (#506): a paperclip and its name; it downloads.
+    if (href && isAttachmentLink(href)) {
+      return (
+        <a href={href} className={cn(link, "inline-flex items-center gap-1")}>
+          <Paperclip className="size-4 shrink-0" aria-hidden="true" />
           {children}
         </a>
       );
@@ -90,7 +127,9 @@ const COMPONENTS: Components = {
     );
   },
   img: ({ src, alt }) =>
-    typeof src === "string" ? (
+    typeof src === "string" && isAttachmentLink(src) ? (
+      <AttachedImage src={src} alt={alt ?? ""} />
+    ) : typeof src === "string" ? (
       <a href={src} target="_blank" rel="noreferrer noopener" className={link}>
         {alt || src}
       </a>

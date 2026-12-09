@@ -18,6 +18,7 @@ import { GitLabOAuth } from "./gitlab/oauth.js";
 import { type GitLabCache, MemoryGitLabCache, PgGitLabCache } from "./sprints/cache.js";
 import { GitLabSprintSource } from "./sprints/gitlab-source.js";
 import { DEFAULT_SYNC, SprintService } from "./sprints/service.js";
+import { type ObjectStore, S3ObjectStore } from "./storage.js";
 import { membersFrom, NotAMemberError, TeamDirectory } from "./team/directory.js";
 import { MemoryDraftStore, PgDraftStore } from "./team/drafts.js";
 import { fetchIcs, guardedLookup, postWebhook } from "./team/fetch-ics.js";
@@ -133,6 +134,13 @@ if (auth && sessions && config.gitlab.publicUrl) {
       postWebhook(url, body, { allowPrivate: config.chatWebhookAllowPrivate }),
   };
 }
+
+// File attachments (#506), when an S3-compatible bucket is set.
+export const objects: ObjectStore | undefined = config.storage
+  ? new S3ObjectStore(config.storage)
+  : undefined;
+if (!config.storage)
+  console.log("No S3 storage set (S3_ENDPOINT, S3_BUCKET…): attachments are off.");
 
 // Push reminders, when VAPID keys are set.
 export let push: PushSender | undefined;

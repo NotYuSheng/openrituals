@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
+import { useAttach, withLine } from "./Attach.js";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
 import { IconAction } from "./IconAction.js";
@@ -271,6 +272,12 @@ function UpdateEditor({
   const [next, setNext] = useState(entry.next);
   const [blockers, setBlockers] = useState(entry.blockers);
   const [notes, setNotes] = useState(entry.notes);
+  // Files (#506): the button adds to Notes; pasted or dropped, to that field.
+  const attachText = useAttach({
+    group,
+    text: `${done} ${next} ${blockers} ${notes}`,
+    onAttached: (md) => setNotes((t) => withLine(t, md)),
+  });
   const { busy, error, save } = useSave(onSaved);
   const fields: [string, string, (v: string) => void][] = [
     ["Done since last update", done, setDone],
@@ -308,6 +315,10 @@ function UpdateEditor({
               groupPath={group}
               // Notes take more than the three fields (#179).
               maxLength={i === 3 ? STANDUP_NOTES_MAX : STANDUP_TEXT_MAX}
+              onFiles={
+                attachText.onFiles &&
+                ((files) => attachText.onFiles?.(files, (md) => set(withLine(value, md))))
+              }
             />
           </WritePreview>
         </div>
@@ -324,6 +335,7 @@ function UpdateEditor({
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
+        {attachText.button}
       </div>
     </form>
   );
@@ -349,6 +361,11 @@ function ReplyEditor({
 }) {
   const id = useId();
   const [text, setText] = useState(reply.text);
+  const attach = useAttach({
+    group,
+    text,
+    onAttached: (md) => setText((t) => withLine(t, md)),
+  });
   const { busy, error, save } = useSave(onSaved);
   return (
     <form
@@ -378,6 +395,7 @@ function ReplyEditor({
           choices={choices}
           people={people}
           groupPath={group}
+          onFiles={attach.onFiles}
         />
       </WritePreview>
       {error && (
@@ -392,6 +410,7 @@ function ReplyEditor({
         <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onDone}>
           Cancel
         </Button>
+        {attach.button}
         <RefineText group={group} kind="reply" text={text} ctx={ctx} onUse={setText} />
       </div>
     </form>
@@ -433,6 +452,12 @@ export function UpdateThread({
     root.current?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(id)}"]`)?.focus();
   }, [editing]);
   const [text, setText] = useState("");
+  // Files on a comment (#506).
+  const attach = useAttach({
+    group,
+    text,
+    onAttached: (md) => setText((t) => withLine(t, md)),
+  });
   // The comment being answered (#206), shown above the box until sent or cancelled.
   // By id, so it reads the comment as it is now (edited, or gone).
   const [answeringId, setAnswering] = useState<string | null>(null);
@@ -816,6 +841,7 @@ export function UpdateThread({
                 choices={choices}
                 people={people}
                 groupPath={group}
+                onFiles={attach.onFiles}
               />
             </div>
           </WritePreview>
@@ -825,6 +851,7 @@ export function UpdateThread({
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
+            {attach.button}
             {!c.mine && (c.asking || c.myHelp) && (
               <Button
                 type="button"

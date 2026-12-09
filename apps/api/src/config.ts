@@ -60,6 +60,17 @@ const ConfigSchema = z
     /** Web Push keys (npx web-push generate-vapid-keys); reminders are off without them. */
     VAPID_PUBLIC_KEY: z.string().min(20).optional(),
     VAPID_PRIVATE_KEY: z.string().min(20).optional(),
+    /**
+     * File attachments (#506): an S3-compatible bucket, private; attachments are off without it.
+     * Path-style requests (http://host:port/bucket/key), which every S3-compatible service takes.
+     */
+    S3_ENDPOINT: z.url().optional(),
+    S3_BUCKET: z.string().min(3).optional(),
+    S3_REGION: z.string().min(1).default("us-east-1"),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    /** The largest file any team may allow, in MB; a team's own limit can only be lower. */
+    ATTACHMENT_MAX_MB: z.coerce.number().int().positive().max(1024).default(25),
     /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL if https. */
     VAPID_SUBJECT: z
       .string()
@@ -99,6 +110,17 @@ const ConfigSchema = z
               timeoutMs: env.LLM_TIMEOUT * 1000,
             }
           : null,
+      storage:
+        env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
+          ? {
+              endpoint: trim(env.S3_ENDPOINT) as string,
+              bucket: env.S3_BUCKET,
+              region: env.S3_REGION,
+              accessKeyId: env.S3_ACCESS_KEY_ID,
+              secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+            }
+          : null,
+      attachmentMaxMb: env.ATTACHMENT_MAX_MB,
       defaultGroup: env.DEFAULT_GROUP ?? null,
       outsideAvatars: env.OUTSIDE_AVATARS === "on" || env.OUTSIDE_AVATARS === "true",
       docsUrl: env.DOCS_URL,

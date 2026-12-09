@@ -87,6 +87,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { TidyUp, useAssist } from "./Assist.js";
+import { useAttach, withLine } from "./Attach.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
@@ -2037,6 +2038,13 @@ function StandupForm({
   const [next, setNext] = useState(existing?.next ?? "");
   const [blockers, setBlockers] = useState(existing?.blockers ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  // Files (#506): the button adds to Notes; pasted or dropped, to that field.
+  const attach = useAttach({
+    group,
+    text: `${done} ${next} ${blockers} ${notes}`,
+    onAttached: (md) => setNotes((t) => withLine(t, md)),
+    label: "Attach a file to Notes",
+  });
   // The team asks each update to name its tickets (#491): a part with none is asked about on
   // Post (#493), and posted as not on a ticket if the person says so.
   const needTickets = context.settingsLoaded && context.standup.requireTickets;
@@ -2502,6 +2510,10 @@ function StandupForm({
                 required={needDoneNext}
                 value={done}
                 onChange={setDone}
+                onFiles={
+                  attach.onFiles &&
+                  ((files) => attach.onFiles?.(files, (md) => setDone((t) => withLine(t, md))))
+                }
                 placeholder={STANDUP_HINTS.done}
                 choices={mentionable}
                 group={group}
@@ -2514,6 +2526,10 @@ function StandupForm({
                 required={needDoneNext}
                 value={next}
                 onChange={setNext}
+                onFiles={
+                  attach.onFiles &&
+                  ((files) => attach.onFiles?.(files, (md) => setNext((t) => withLine(t, md))))
+                }
                 placeholder={STANDUP_HINTS.next}
                 choices={mentionable}
                 group={group}
@@ -2526,6 +2542,10 @@ function StandupForm({
                 required={helpRequired}
                 value={blockers}
                 onChange={setBlockers}
+                onFiles={
+                  attach.onFiles &&
+                  ((files) => attach.onFiles?.(files, (md) => setBlockers((t) => withLine(t, md))))
+                }
                 placeholder={
                   rag === "amber"
                     ? context.standup.amberPrompt
@@ -2546,6 +2566,10 @@ function StandupForm({
               maxLength={STANDUP_NOTES_MAX}
               value={notes}
               onChange={setNotes}
+              onFiles={
+                attach.onFiles &&
+                ((files) => attach.onFiles?.(files, (md) => setNotes((t) => withLine(t, md))))
+              }
               placeholder="Anything else: a decision, links, a checklist for the team…"
               choices={mentionable}
               group={group}
@@ -2553,6 +2577,7 @@ function StandupForm({
               ctx={previewCtx}
               people={refTeam.peopleChoices}
             />
+            {attach.button}
             {assist?.available && assist.standups && (
               <TidyUp
                 group={group}
@@ -2919,7 +2944,10 @@ function Field({
   ctx,
   maxLength,
   people,
+  onFiles,
 }: {
+  /** Files pasted or dropped in (#506). */
+  onFiles?: ((files: File[]) => void) | undefined;
   /** Who @ suggests (#186). */
   people: readonly PersonChoice[];
   maxLength?: number;
@@ -2961,6 +2989,7 @@ function Field({
           required={required}
           people={people}
           {...(maxLength && { maxLength })}
+          onFiles={onFiles}
         />
       </WritePreview>
     </div>

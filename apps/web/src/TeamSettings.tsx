@@ -1,6 +1,12 @@
 import {
   AGENT_WRITE_MODES,
   type AgentWriteMode,
+  ATTACHMENT_KIND_NAMES,
+  ATTACHMENT_KINDS,
+  type AttachmentStatus,
+  AttachmentStatusSchema,
+  type AttachmentUsage,
+  AttachmentUsageSchema,
   DEFAULT_AMBER_PROMPT,
   DEFAULT_PREP_ITEMS,
   DEFAULT_READY,
@@ -20,6 +26,7 @@ import {
   type RitualDay,
   ROLE_NAMES,
   STATUS_NAMES,
+  sizeText,
   TEAM_ROLES,
   type TeamAccount,
   TeamAccountSchema,
@@ -32,8 +39,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { forgetAssistStatus, ProductGoalCheck } from "./Assist.js";
-import { fetchParsed } from "./api.js";
+import { forgetAttachmentStatus, useAttachmentStatus } from "./Attach.js";
+import { fetchParsed, send } from "./api.js";
 import {
+  CARD,
   Check,
   DayChecks,
   Field,
@@ -1481,5 +1490,223 @@ export function AgentsSection({ group, settings, editable, onSaved }: SectionPro
         </Field>
       </Group>
     </SectionForm>
+  );
+}
+
+/**
+ * Attachments (#506): the team's limits, for leads to change; the space used, by person, for
+ * leads; and your own files in the team, to delete.
+ */
+export function AttachmentsSection({ group, settings, editable, onSaved }: SectionProps) {
+  const { draft, set, dirty, undo } = useDraft(settings.attachments);
+  const status = useAttachmentStatus(group);
+  const instanceMax = status?.instanceMaxFileMb ?? null;
+  const number = (
+    label: string,
+    hint: string,
+    key: "maxFileMb" | "maxPerItem" | "personMb" | "teamMb" | "keepDays",
+    min: number,
+    max: number,
+  ) => (
+    <Field label={label} hint={hint}>
+      {(id, hintId) => (
+        <Input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          aria-describedby={hintId}
+          value={draft[key]}
+          onChange={(e) => set({ [key]: Math.round(Number(e.target.value)) })}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <>
+      {status && !status.storage && (
+        <p className="rounded-xl border border-border bg-card px-4 py-3">
+          File attachments need storage, which this instance doesn't have yet: whoever runs it sets
+          an S3-compatible bucket (see the configuration docs). These settings apply once it does.
+        </p>
+      )}
+      <SectionForm
+        title="Attachments"
+        editable={editable}
+        dirty={dirty}
+        onUndo={undo}
+        onSave={async () => {
+          onSaved(await patchSettings(group, { attachments: draft }));
+          forgetAttachmentStatus(group);
+        }}
+      >
+        <Group
+          title="Files"
+          hint="People attach files to standup updates, replies and comments, and the team conversation. Only the team's people can open them."
+        >
+          <Check
+            label="People can attach files"
+            checked={draft.enabled}
+            onChange={(v) => set({ enabled: v })}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {number(
+              "Largest file (MB)",
+              instanceMax
+                ? `This instance allows at most ${instanceMax} MB.`
+                : "This instance sets its own cap too.",
+              "maxFileMb",
+              1,
+              instanceMax ?? 1024,
+            )}
+            {number("Files per update, reply or message", "Up to 20.", "maxPerItem", 1, 20)}
+            {number(
+              "Space per person (MB)",
+              "All of one person's files in the team.",
+              "personMb",
+              1,
+              100_000,
+            )}
+            {number("Space for the team (MB)", "All the team's files.", "teamMb", 1, 1_000_000)}
+            {number(
+              "Keep files for (days)",
+              "From upload; then the file is deleted and its link says it expired. 0 keeps them. A change applies to files uploaded after it.",
+              "keepDays",
+              0,
+              3650,
+            )}
+          </div>
+        </Group>
+        <Group
+          title="Kinds of file"
+          hint="Others are refused. SVG and web pages never are allowed."
+        >
+          {ATTACHMENT_KINDS.map((k) => (
+            <Check
+              key={k}
+              label={ATTACHMENT_KIND_NAMES[k]}
+              checked={draft.kinds.includes(k)}
+              onChange={(v) =>
+                set({
+                  kinds: v
+                    ? ATTACHMENT_KINDS.filter((x) => x === k || draft.kinds.includes(x))
+                    : draft.kinds.filter((x) => x !== k),
+                })
+              }
+            />
+          ))}
+        </Group>
+      </SectionForm>
+      {status?.storage && <AttachmentSpace group={group} lead={editable} />}
+    </>
+  );
+}
+
+/** The space files take, and your own files to delete (#506). */
+function AttachmentSpace({ group, lead }: { group: string; lead: boolean }) {
+  const [status, setStatus] = useState<AttachmentStatus | null>(null);
+  const [usage, setUsage] = useState<AttachmentUsage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const g = encodeURIComponent(group);
+    fetchParsed(`/api/v1/attachments?group=${g}`, (v) => AttachmentStatusSchema.parse(v))
+      .then((s) => live && setStatus(s))
+      .catch((err: Error) => live && setError(err.message));
+    if (lead) {
+      fetchParsed(`/api/v1/attachments/usage?group=${g}`, (v) => AttachmentUsageSchema.parse(v))
+        .then((u) => live && setUsage(u))
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+  }, [group, lead, n]);
+  if (error) {
+    return (
+      <p role="alert" className="text-sm text-warn-ink">
+        {error}
+      </p>
+    );
+  }
+  if (!status) return <p className="text-muted-foreground">Loading files…</p>;
+  const { limits, used } = status;
+  return (
+    <section className={CARD} aria-labelledby={`${group}-files-h`}>
+      <h4 id={`${group}-files-h`} className="font-semibold">
+        Space used
+      </h4>
+      <p className="text-sm">
+        You: {sizeText(used.mine)} of {limits.personMb} MB. The team: {sizeText(used.team)} of{" "}
+        {limits.teamMb} MB.
+      </p>
+      {lead && usage && usage.people.length > 0 && (
+        <table className="mt-2 w-full max-w-md text-sm">
+          <caption className="sr-only">Space used by each person</caption>
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th className="py-1 font-normal">Person</th>
+              <th className="py-1 font-normal">Files</th>
+              <th className="py-1 font-normal">Space</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.people.map((p) => (
+              <tr key={p.gitlabUserId} className="border-t border-border">
+                <td className="py-1">{p.name ?? "Someone no longer in the team"}</td>
+                <td className="py-1">{p.files}</td>
+                <td className="py-1">{sizeText(p.bytes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <h4 className="mt-4 font-semibold">Your files</h4>
+      {status.files.length === 0 ? (
+        <p className="text-sm text-muted-foreground">None in this team.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {status.files.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-center gap-x-3 py-1 text-sm">
+              <a href={f.url} className="text-primary underline">
+                {f.name}
+              </a>
+              <span className="text-muted-foreground">
+                {sizeText(f.size)} · {f.attached ? "attached" : "not attached yet"}
+                {f.expiresAt && ` · kept until ${new Date(f.expiresAt).toLocaleDateString()}`}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto min-h-11"
+                aria-label={`Delete ${f.name}`}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      `Delete ${f.name}? Where it's attached, its link stops working.`,
+                    )
+                  )
+                    return;
+                  try {
+                    await send(
+                      "DELETE",
+                      `/api/v1/attachments/${f.id}?group=${encodeURIComponent(group)}`,
+                    );
+                    forgetAttachmentStatus(group);
+                    setN((x) => x + 1);
+                  } catch (err) {
+                    setError((err as Error).message);
+                  }
+                }}
+              >
+                Delete
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
