@@ -856,6 +856,8 @@ function Agenda({
               </Label>
               <Input
                 id={`ag-t-${a.id}`}
+                // In a row of controls: the red border at the limit only (#504 review).
+                noCount
                 className="min-w-0 flex-[1_1_140px]"
                 value={a.title}
                 maxLength={100}

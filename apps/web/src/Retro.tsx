@@ -57,6 +57,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit, NEAR_LIMIT } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
@@ -1187,7 +1188,10 @@ function NewCard({
               // A suggestion is for the words it was made from.
               startOver();
             }}
+            aria-describedby={`${id}-count`}
+            data-full={text.length >= 500 || undefined}
           />
+          <CharLimit id={`${id}-count`} length={text.length} max={500} />
         </CardWriter>
         {canRefine && (
           <IconAction
@@ -1282,7 +1286,10 @@ function MyCard({
               maxLength={500}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              aria-describedby={`edit-${card.id}-count`}
+              data-full={text.length >= 500 || undefined}
             />
+            <CharLimit id={`edit-${card.id}-count`} length={text.length} max={500} />
           </CardWriter>
           <button type="submit">Save</button>
         </form>
@@ -1906,12 +1913,20 @@ function Actions({
           }}
         >
           <label htmlFor={`${id}-new`}>Propose an action</label>
-          <input
-            id={`${id}-new`}
-            maxLength={250}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+          {/* The field and its count together, in the row (#504 review). */}
+          <span className="flex min-w-0 flex-col">
+            <input
+              id={`${id}-new`}
+              maxLength={250}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              aria-describedby={`${id}-new-count`}
+              data-full={text.length >= 250 || undefined}
+            />
+            {text.length >= 250 * NEAR_LIMIT && (
+              <CharLimit id={`${id}-new-count`} length={text.length} max={250} />
+            )}
+          </span>
           <ActionFields
             people={s.people}
             owner={owner}
@@ -2406,7 +2421,10 @@ function RefinableCard({
           maxLength={500}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          aria-describedby={`${id}-count`}
+          data-full={text.length >= 500 || undefined}
         />
+        <CharLimit id={`${id}-count`} length={text.length} max={500} />
       </CardWriter>
       <span className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         <button type="submit">Save</button>

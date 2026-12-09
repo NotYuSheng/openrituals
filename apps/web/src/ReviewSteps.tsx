@@ -8,6 +8,7 @@ import {
 import { Check, ChevronRight, User, Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit, NEAR_LIMIT } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 import { TicketExtras, useTicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
@@ -448,7 +449,12 @@ function Propose({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="min-h-11 rounded-md border border-input bg-card px-2"
+              aria-describedby={`${id}-title-count`}
+              data-full={title.length >= 255 || undefined}
             />
+            {title.length >= 255 * NEAR_LIMIT && (
+              <CharLimit id={`${id}-title-count`} length={title.length} max={255} />
+            )}
             <label htmlFor={`${id}-text`} className="text-xs font-semibold">
               What it's for
             </label>
@@ -459,7 +465,10 @@ function Propose({
               value={text}
               onChange={(e) => setText(e.target.value)}
               className="rounded-md border border-input bg-card px-2 py-1.5"
+              aria-describedby={`${id}-text-count`}
+              data-full={text.length >= 5000 || undefined}
             />
+            <CharLimit id={`${id}-text-count`} length={text.length} max={5000} />
             <label htmlFor={`${id}-proj`} className="text-xs font-semibold">
               Project
             </label>
@@ -713,7 +722,12 @@ function Recommend({
           if (choices.current?.contains(e.relatedTarget as Node | null)) return;
           if (said && reason.trim() !== said.reason) void save(said.decision);
         }}
+        aria-describedby={`${id}-why-count`}
+        data-full={reason.length >= 300 || undefined}
       />
+      {reason.length >= 300 * NEAR_LIMIT && (
+        <CharLimit id={`${id}-why-count`} length={reason.length} max={300} />
+      )}
       {!said && reason.trim() && (
         <p className="text-xs text-ink-2">Pick a recommendation above to save it.</p>
       )}

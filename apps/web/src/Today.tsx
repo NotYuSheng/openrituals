@@ -27,6 +27,7 @@ import {
   type RagLevel,
   type SprintItem,
   SprintResponseSchema,
+  STANDUP_NOTES_MAX,
   type Standup,
   type StandupAhead,
   StandupDraftSchema,
@@ -2509,7 +2510,7 @@ function StandupForm({
             {/* Anything beyond the three (#179): optional, full width. */}
             <Field
               label="Notes (optional)"
-              maxLength={5000}
+              maxLength={STANDUP_NOTES_MAX}
               value={notes}
               onChange={setNotes}
               placeholder="Anything else: a decision, links, a checklist for the team…"

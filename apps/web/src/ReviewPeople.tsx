@@ -10,6 +10,7 @@ import {
 import { ChevronDown, ChevronLeft, ChevronRight, Flag, MessageSquarePlus } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit } from "@/components/ui/char-limit";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
@@ -560,7 +561,10 @@ function Demo({
               className="rounded-md border border-input bg-card px-2.5 py-2"
               value={deviation}
               onChange={(e) => setDeviation(e.target.value)}
+              aria-describedby={`${id}-dev-count`}
+              data-full={deviation.length >= 1000 || undefined}
             />
+            <CharLimit id={`${id}-dev-count`} length={deviation.length} max={1000} />
             <div className="flex flex-wrap gap-2">
               <Button
                 type="submit"
@@ -596,7 +600,10 @@ function Demo({
               className="rounded-md border border-input bg-card px-2.5 py-2"
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
+              aria-describedby={`${id}-fb-count`}
+              data-full={feedback.length >= 5000 || undefined}
             />
+            <CharLimit id={`${id}-fb-count`} length={feedback.length} max={5000} />
             <div>
               <Button
                 size="sm"

@@ -9506,25 +9506,25 @@
           },
           "done": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What got done"
           },
           "next": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What's next"
           },
           "blockers": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "Blockers"
           },
           "notes": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 20000,
             "default": "",
             "description": "Anything else, in Markdown (#179); optional"
           },
@@ -9585,7 +9585,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1000
+            "maxLength": 5000
           },
           "createdAt": {
             "type": "string",
@@ -10364,7 +10364,7 @@
           },
           "text": {
             "type": "string",
-            "maxLength": 1000,
+            "maxLength": 5000,
             "default": ""
           },
           "on": {
@@ -10398,7 +10398,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1000
+            "maxLength": 5000
           }
         },
         "required": [
@@ -10410,22 +10410,22 @@
         "properties": {
           "done": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "description": "What got done; left out: kept"
           },
           "next": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "description": "What's next; left out: kept"
           },
           "blockers": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "description": "What's in the way, or what would help; left out: kept"
           },
           "notes": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 20000,
             "description": "Anything else, in Markdown (#179); left out: kept"
           }
         }
@@ -10565,25 +10565,25 @@
               },
               "done": {
                 "type": "string",
-                "maxLength": 2000,
+                "maxLength": 10000,
                 "default": "",
                 "description": "What got done, so far"
               },
               "next": {
                 "type": "string",
-                "maxLength": 2000,
+                "maxLength": 10000,
                 "default": "",
                 "description": "What's next, so far"
               },
               "blockers": {
                 "type": "string",
-                "maxLength": 2000,
+                "maxLength": 10000,
                 "default": "",
                 "description": "What's in the way, so far"
               },
               "notes": {
                 "type": "string",
-                "maxLength": 5000,
+                "maxLength": 20000,
                 "default": "",
                 "description": "Anything else, in Markdown (#179); optional"
               },
@@ -10667,25 +10667,25 @@
           },
           "done": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What got done, so far"
           },
           "next": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What's next, so far"
           },
           "blockers": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What's in the way, so far"
           },
           "notes": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 20000,
             "default": "",
             "description": "Anything else, in Markdown (#179); optional"
           },
@@ -10963,25 +10963,25 @@
           },
           "done": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What got done; required on a working day unless the team turned that off (#157)"
           },
           "next": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What's next; required on a working day unless the team turned that off (#157)"
           },
           "blockers": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 10000,
             "default": "",
             "description": "What's in the way"
           },
           "notes": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 20000,
             "default": "",
             "description": "Anything else, in Markdown (#179); optional"
           },

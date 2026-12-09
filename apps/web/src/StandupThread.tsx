@@ -1,5 +1,8 @@
 import {
   helpLabel,
+  STANDUP_NOTES_MAX,
+  STANDUP_REPLY_MAX,
+  STANDUP_TEXT_MAX,
   type StandupEntry,
   type StandupResponse,
   StandupSchema,
@@ -303,7 +306,7 @@ function UpdateEditor({
               people={people}
               groupPath={group}
               // Notes take more than the three fields (#179).
-              maxLength={i === 3 ? 5000 : 2000}
+              maxLength={i === 3 ? STANDUP_NOTES_MAX : STANDUP_TEXT_MAX}
             />
           </WritePreview>
         </div>
@@ -368,7 +371,7 @@ function ReplyEditor({
         <RefTextarea
           id={id}
           value={text}
-          maxLength={1000}
+          maxLength={STANDUP_REPLY_MAX}
           compact
           onChange={setText}
           choices={choices}
@@ -804,7 +807,7 @@ export function UpdateThread({
               <RefTextarea
                 id={`${id}-text`}
                 value={text}
-                maxLength={1000}
+                maxLength={STANDUP_REPLY_MAX}
                 compact
                 placeholder="Type # for an issue, ! for a merge request, @ for someone. Markdown works."
                 onChange={setText}

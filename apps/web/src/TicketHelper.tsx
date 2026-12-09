@@ -2,6 +2,7 @@ import { IssueDraftSchema, IssueTemplatesSchema } from "@openrituals/shared";
 import { Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharLimit } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
 import { SentToModel, useAssist } from "./Assist.js";
 import { fetchParsed, send } from "./api.js";
@@ -183,7 +184,10 @@ export function TicketHelper({
             placeholder="A sentence or two: what happened, or what's needed"
             onChange={(e) => setNote(e.target.value)}
             className="rounded-md border border-input bg-card px-2 py-1.5 text-sm"
+            aria-describedby={`${id}-note-count`}
+            data-full={note.length >= 2000 || undefined}
           />
+          <CharLimit id={`${id}-note-count`} length={note.length} max={2000} />
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"

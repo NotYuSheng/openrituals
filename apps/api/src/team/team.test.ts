@@ -2668,7 +2668,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         ],
       }),
       one({ reactions: [{ author: "jordan", emoji: "👍", on: "nope" }] }),
-      one({ replies: [{ author: "jordan", text: "x".repeat(1001) }] }),
+      one({ replies: [{ author: "jordan", text: "x".repeat(5001) }] }),
     ]) {
       expect((await as("jordan").send("POST", url, bad)).status).toBe(400);
     }
@@ -4476,7 +4476,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(
       (
         await as("sam").send("PATCH", `/api/v1/standups/mine/text?group=my-team&date=${day}`, {
-          notes: "x".repeat(5001),
+          notes: "x".repeat(20001),
         })
       ).status,
     ).toBe(400);
