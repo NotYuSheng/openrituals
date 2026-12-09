@@ -713,7 +713,8 @@ export function TodayPage({
           <ChevronLeft />
         </Button>
         <h2 id="today-h" className="text-2xl font-bold">
-          {todo ? "Today" : "Standup"} · {longDay(onDay)}
+          {/* A later day isn't today (#499): its heading says Standup, as on that page. */}
+          {todo && !later ? "Today" : "Standup"} · {longDay(onDay)}
         </h2>
         <Button
           variant="outline"
