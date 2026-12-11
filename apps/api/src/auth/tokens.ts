@@ -6,6 +6,7 @@ import {
   CreatedApiTokenSchema,
   ErrorSchema,
   effectiveScopes,
+  MAX_TOKEN_DAYS,
   MAX_TOKENS,
   TOKEN_SCOPES,
   type TokenScope,
@@ -29,7 +30,7 @@ export interface TokenStore {
   list(gitlabUserId: number, now: Date): Promise<StoredToken[]>;
   /** Creates a token unless the person already has `max` live ones (then null), atomically. */
   create(
-    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
+    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
   ): Promise<StoredToken | null>;
@@ -46,7 +47,7 @@ interface TokenRow {
   name: string;
   scopes: string[];
   created_at: Date;
-  expires_at: Date;
+  expires_at: Date | null;
   last_used_at: Date | null;
 }
 
@@ -56,7 +57,7 @@ const fromRow = (r: TokenRow): StoredToken => ({
   name: r.name,
   scopes: r.scopes.filter((s): s is TokenScope => (TOKEN_SCOPES as readonly string[]).includes(s)),
   createdAt: r.created_at.toISOString(),
-  expiresAt: r.expires_at.toISOString(),
+  expiresAt: r.expires_at?.toISOString() ?? null,
   lastUsedAt: r.last_used_at?.toISOString() ?? null,
 });
 
@@ -69,13 +70,13 @@ export class PgTokenStore implements TokenStore {
   async list(gitlabUserId: number, now: Date) {
     const rows = await this.sql<TokenRow[]>`
       select ${this.sql.unsafe(COLUMNS)} from api_tokens
-      where gitlab_user_id = ${gitlabUserId} and revoked_at is null and expires_at > ${now}
+      where gitlab_user_id = ${gitlabUserId} and revoked_at is null and (expires_at is null or expires_at > ${now})
       order by created_at desc`;
     return rows.map(fromRow);
   }
 
   async create(
-    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
+    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
   ) {
@@ -85,7 +86,7 @@ export class PgTokenStore implements TokenStore {
       await q`select pg_advisory_xact_lock(hashtext(${`openrituals:tokens:${t.gitlabUserId}`}))`;
       const [counted] = await q<{ n: number }[]>`
         select count(*)::int as n from api_tokens
-        where gitlab_user_id = ${t.gitlabUserId} and revoked_at is null and expires_at > now()`;
+        where gitlab_user_id = ${t.gitlabUserId} and revoked_at is null and (expires_at is null or expires_at > now())`;
       if ((counted?.n ?? 0) >= max) return null;
       const [row] = await q<TokenRow[]>`
         insert into api_tokens (gitlab_user_id, name, scopes, token_hash, expires_at)
@@ -98,7 +99,7 @@ export class PgTokenStore implements TokenStore {
   async find(tokenHash: string, now: Date) {
     const [row] = await this.sql<TokenRow[]>`
       select ${this.sql.unsafe(COLUMNS)} from api_tokens
-      where token_hash = ${tokenHash} and revoked_at is null and expires_at > ${now}`;
+      where token_hash = ${tokenHash} and revoked_at is null and (expires_at is null or expires_at > ${now})`;
     return row ? fromRow(row) : null;
   }
 
@@ -115,21 +116,22 @@ export class PgTokenStore implements TokenStore {
   }
 }
 
+/** Not expired: no expiry (#522), or one still ahead. */
+const live = (expiresAt: string | null, now: Date) =>
+  expiresAt === null || Date.parse(expiresAt) > now.getTime();
+
 /** In-memory store for tests and for running without a database. */
 export class MemoryTokenStore implements TokenStore {
   readonly #tokens = new Map<string, StoredToken & { hash: string; revoked: boolean }>();
 
   async list(gitlabUserId: number, now: Date) {
     return [...this.#tokens.values()]
-      .filter(
-        (t) =>
-          t.gitlabUserId === gitlabUserId && !t.revoked && Date.parse(t.expiresAt) > now.getTime(),
-      )
+      .filter((t) => t.gitlabUserId === gitlabUserId && !t.revoked && live(t.expiresAt, now))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(({ hash: _h, revoked: _r, ...t }) => t);
   }
   async create(
-    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date },
+    t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
   ) {
@@ -140,7 +142,7 @@ export class MemoryTokenStore implements TokenStore {
       name: t.name,
       scopes: t.scopes,
       createdAt: new Date().toISOString(),
-      expiresAt: t.expiresAt.toISOString(),
+      expiresAt: t.expiresAt?.toISOString() ?? null,
       lastUsedAt: null,
       hash: tokenHash,
       revoked: false,
@@ -151,7 +153,7 @@ export class MemoryTokenStore implements TokenStore {
   }
   async find(tokenHash: string, now: Date) {
     const t = [...this.#tokens.values()].find((x) => x.hash === tokenHash);
-    if (!t || t.revoked || Date.parse(t.expiresAt) <= now.getTime()) return null;
+    if (!t || t.revoked || !live(t.expiresAt, now)) return null;
     const { hash: _h, revoked: _r, ...out } = t;
     return out;
   }
@@ -299,6 +301,7 @@ const createTokenRoute = createRoute({
   responses: {
     201: json(CreatedApiTokenSchema, "Created"),
     ...errors,
+    400: json(ErrorSchema, "Bad input, or never expiring where the instance doesn't allow it"),
     409: json(ErrorSchema, `You already have ${MAX_TOKENS} tokens`),
   },
 });
@@ -321,6 +324,8 @@ export function registerTokenRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   tokens: TokenStore | null,
   clock: () => Date = () => new Date(),
+  /** Whether a token may never expire (#522): the instance's TOKENS_NEVER_EXPIRE. */
+  neverExpireAllowed = false,
 ) {
   /** A browser session, never a token: a token can't make or see others (no escalation). */
   const browser = (session: Session | null) =>
@@ -347,7 +352,13 @@ export function registerTokenRoutes(
         deny?.body ?? { error: "unauthenticated", message: "Sign in with GitLab first" },
         deny?.status ?? 401,
       );
-    return c.json({ tokens: (await tokens.list(session.gitlabUserId, clock())).map(present) }, 200);
+    return c.json(
+      {
+        tokens: (await tokens.list(session.gitlabUserId, clock())).map(present),
+        neverExpireAllowed,
+      },
+      200,
+    );
   });
 
   app.openapi(createTokenRoute, async (c) => {
@@ -359,7 +370,19 @@ export function registerTokenRoutes(
         deny?.status ?? 401,
       );
     const input = c.req.valid("json");
-    c.set("auditDetail", `${input.name} (${effectiveScopes(input.scopes).join(", ")})`);
+    if (input.expiresInDays === null && !neverExpireAllowed) {
+      return c.json(
+        {
+          error: "invalid_request",
+          message: `On this instance a token expires within ${MAX_TOKEN_DAYS} days`,
+        },
+        400,
+      );
+    }
+    c.set(
+      "auditDetail",
+      `${input.name} (${effectiveScopes(input.scopes).join(", ")}${input.expiresInDays === null ? "; never expires" : ""})`,
+    );
     const now = clock();
     const secret = `${TOKEN_PREFIX}${randomToken(32)}`;
     const created = await tokens.create(
@@ -367,7 +390,10 @@ export function registerTokenRoutes(
         gitlabUserId: session.gitlabUserId,
         name: input.name,
         scopes: effectiveScopes(input.scopes),
-        expiresAt: new Date(now.getTime() + input.expiresInDays * 86_400_000),
+        expiresAt:
+          input.expiresInDays === null
+            ? null
+            : new Date(now.getTime() + input.expiresInDays * 86_400_000),
       },
       sha256(secret),
       MAX_TOKENS,

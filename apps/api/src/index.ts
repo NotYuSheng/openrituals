@@ -50,6 +50,7 @@ const app = createApp({
   docsUrl: config.docsUrl,
   objects: objects ?? null,
   attachmentMaxMb: config.attachmentMaxMb,
+  tokensNeverExpire: config.tokensNeverExpire,
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

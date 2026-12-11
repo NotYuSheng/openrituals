@@ -53,8 +53,24 @@ const day = (iso: string) =>
  * Settings → API tokens (#30): personal tokens for agents and scripts. Each acts as you, never
  * with more than you can see in GitLab; it's shown once and can be revoked any time.
  */
+/** When a token can be set to expire; Never only where the instance allows it (#522). */
+export function expiryChoices(neverAllowed: boolean) {
+  return [
+    { value: "30", label: "30 days" },
+    { value: "90", label: "90 days" },
+    { value: "365", label: "1 year" },
+    ...(neverAllowed ? [{ value: "never", label: "Never" }] : []),
+  ];
+}
+
+/** "expires 1 Mar 2027", or "never expires" (#522). */
+export function expiryText(expiresAt: string | null) {
+  return expiresAt ? `expires ${day(expiresAt)}` : "never expires";
+}
+
 export function ApiTokensCard() {
   const [tokens, setTokens] = useState<ApiToken[] | null>(null);
+  const [neverAllowed, setNeverAllowed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState("");
@@ -63,7 +79,10 @@ export function ApiTokensCard() {
   const load = useCallback(() => {
     setError(null);
     fetchParsed("/api/v1/tokens", (v) => ApiTokensResponseSchema.parse(v))
-      .then((v) => setTokens(v.tokens))
+      .then((v) => {
+        setTokens(v.tokens);
+        setNeverAllowed(v.neverExpireAllowed);
+      })
       .catch((err: Error) => setError(err.message));
   }, []);
   useEffect(load, [load]);
@@ -119,7 +138,7 @@ export function ApiTokensCard() {
               <div className="flex min-w-0 flex-[1_1_200px] flex-col">
                 <span className="font-semibold break-words">{t.name}</span>
                 <span className="text-xs text-muted-foreground">
-                  {t.scopes.map((s) => SCOPE_NAME[s]).join(", ")} · expires {day(t.expiresAt)} ·{" "}
+                  {t.scopes.map((s) => SCOPE_NAME[s]).join(", ")} · {expiryText(t.expiresAt)} ·{" "}
                   {t.lastUsedAt ? `last used ${day(t.lastUsedAt)}` : "never used"}
                 </span>
               </div>
@@ -140,6 +159,7 @@ export function ApiTokensCard() {
       </Button>
       {creating && (
         <CreateTokenDialog
+          neverAllowed={neverAllowed}
           onClose={(made) => {
             setCreating(false);
             if (made) load();
@@ -151,7 +171,14 @@ export function ApiTokensCard() {
   );
 }
 
-function CreateTokenDialog({ onClose }: { onClose: (made: boolean) => void }) {
+function CreateTokenDialog({
+  neverAllowed,
+  onClose,
+}: {
+  /** Whether this instance offers Never (#522). */
+  neverAllowed: boolean;
+  onClose: (made: boolean) => void;
+}) {
   const id = useId();
   const [name, setName] = useState("");
   const [level, setLevel] = useState<TokenScope>("read");
@@ -169,7 +196,7 @@ function CreateTokenDialog({ onClose }: { onClose: (made: boolean) => void }) {
         await send("POST", "/api/v1/tokens", {
           name,
           scopes: [level],
-          expiresInDays: Number(days),
+          expiresInDays: days === "never" ? null : Number(days),
         }),
       );
       setSecret(made.token);
@@ -269,9 +296,11 @@ function CreateTokenDialog({ onClose }: { onClose: (made: boolean) => void }) {
                 value={days}
                 onChange={(e) => setDays(e.target.value)}
               >
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="365">1 year</option>
+                {expiryChoices(neverAllowed).map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
               </select>
             </div>
             {error && (

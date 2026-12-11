@@ -25,14 +25,22 @@ export const ApiTokenSchema = z
     name: z.string().meta({ example: "Claude Code on my laptop" }),
     scopes: z.array(TokenScopeSchema),
     createdAt: z.iso.datetime({ offset: true }),
-    expiresAt: z.iso.datetime({ offset: true }),
+    expiresAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .meta({ description: "null: never expires (#522), where the instance allows it" }),
     lastUsedAt: z.iso.datetime({ offset: true }).nullable(),
   })
   .meta({ id: "ApiToken" });
 export type ApiToken = z.infer<typeof ApiTokenSchema>;
 
 export const ApiTokensResponseSchema = z
-  .object({ tokens: z.array(ApiTokenSchema).meta({ description: "Live tokens, newest first" }) })
+  .object({
+    tokens: z.array(ApiTokenSchema).meta({ description: "Live tokens, newest first" }),
+    neverExpireAllowed: z.boolean().default(false).meta({
+      description: "Whether this instance lets a token never expire (#522): expiresInDays null",
+    }),
+  })
   .meta({ id: "ApiTokensResponse" });
 
 export const ApiTokenCreateSchema = z
@@ -43,7 +51,9 @@ export const ApiTokenCreateSchema = z
       .min(1)
       .refine((s) => new Set(s).size === s.length, "Each scope once")
       .meta({ description: "read is always included" }),
-    expiresInDays: z.number().int().min(1).max(MAX_TOKEN_DAYS).default(90),
+    expiresInDays: z.number().int().min(1).max(MAX_TOKEN_DAYS).nullable().default(90).meta({
+      description: "Days until it expires; null for never, where the instance allows it (#522)",
+    }),
   })
   .meta({ id: "ApiTokenCreate" });
 export type ApiTokenCreate = z.input<typeof ApiTokenCreateSchema>;

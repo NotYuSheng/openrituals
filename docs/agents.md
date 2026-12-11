@@ -7,7 +7,7 @@ OpenAPI spec, so it's always current). The full spec is at `/openapi.json`, brow
 
 ## Connecting
 
-1. In OpenRituals, open **Inbox → API tokens** and make a token with the least scope that works:
+1. In OpenRituals, open **Settings → Agents → API tokens** and make a token with the least scope that works:
    - `read`: read anything you can see.
    - `write:drafts`: change things inside OpenRituals (standups, time off, plans). Writes that
      reach people or GitLab become drafts for you to approve in the Inbox.
@@ -19,7 +19,8 @@ OpenAPI spec, so it's always current). The full spec is at `/openapi.json`, brow
    ```
 
 A token acts as you and never sees more than you can in GitLab. It stops working when it
-expires, when you revoke it, or when you have no sign-in left.
+expires, when you revoke it, or when you have no sign-in left. Tokens expire within 365 days,
+unless your instance sets `TOKENS_NEVER_EXPIRE=true`, which offers Never.
 
 ## MCP
 

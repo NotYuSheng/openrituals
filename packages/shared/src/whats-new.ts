@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-11-tokens-never-expire",
+    date: "2026-12-11",
+    title: "API tokens that never expire",
+    text: "Where your instance allows it, an API token for an agent can be set to never expire, in Settings → Agents → API tokens. It still never sees more than you can, and stops when you revoke it.",
+    area: "Settings",
+  },
+  {
     id: "2026-12-10-pinned-messages",
     date: "2026-12-10",
     title: "Pin messages in the team conversation",

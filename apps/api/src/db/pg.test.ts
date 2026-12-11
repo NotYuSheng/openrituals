@@ -575,6 +575,17 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await tokens.revoke(3, a.id, now)).toBe(true);
     expect(await tokens.revoke(3, a.id, now)).toBe(false);
     expect(await tokens.find("hash-a", now)).toBeNull();
+    // Never expiring (#522): listed and working however far ahead, until revoked.
+    const forever = await tokens.create(
+      { gitlabUserId: 5, name: "always", scopes: ["read"], expiresAt: null },
+      "hash-never",
+      20,
+    );
+    expect(forever?.expiresAt).toBeNull();
+    expect((await tokens.list(5, later(3650))).map((t) => t.name)).toEqual(["always"]);
+    expect((await tokens.find("hash-never", later(3650)))?.id).toBe(forever?.id);
+    expect(await tokens.revoke(5, forever?.id ?? "", now)).toBe(true);
+    expect(await tokens.find("hash-never", now)).toBeNull();
     // The cap holds even for requests at the same moment: person 7 may have 2.
     const mk = (i: number) =>
       tokens.create(

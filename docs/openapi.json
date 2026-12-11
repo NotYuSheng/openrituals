@@ -18,6 +18,11 @@
               "$ref": "#/components/schemas/ApiToken"
             },
             "description": "Live tokens, newest first"
+          },
+          "neverExpireAllowed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether this instance lets a token never expire (#522): expiresInDays null"
           }
         },
         "required": [
@@ -45,8 +50,12 @@
             "format": "date-time"
           },
           "expiresAt": {
-            "type": "string",
-            "format": "date-time"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "null: never expires (#522), where the instance allows it"
           },
           "lastUsedAt": {
             "type": [
@@ -110,8 +119,12 @@
             "format": "date-time"
           },
           "expiresAt": {
-            "type": "string",
-            "format": "date-time"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "null: never expires (#522), where the instance allows it"
           },
           "lastUsedAt": {
             "type": [
@@ -152,10 +165,14 @@
             "description": "read is always included"
           },
           "expiresInDays": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 365,
-            "default": 90
+            "default": 90,
+            "description": "Days until it expires; null for never, where the instance allows it (#522)"
           }
         },
         "required": [
@@ -13595,6 +13612,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CreatedApiToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input, or never expiring where the instance doesn't allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

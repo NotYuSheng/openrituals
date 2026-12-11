@@ -742,7 +742,7 @@ about drafts to approve come with the drafts flow (#31).
 - **Agents (#30):** a personal OpenRituals token, sent as `Authorization: Bearer or_pat_…`,
   made and revoked in Settings → API tokens (`/api/v1/tokens`, from a browser sign-in only, so
   a token can't make or see others). Only its hash is stored; it's shown once and expires in
-  1–365 days. It acts through its person's most recent sign-in, as calendar feeds do, so it
+  1–365 days, or never where the instance sets `TOKENS_NEVER_EXPIRE=true` (#522). It acts through its person's most recent sign-in, as calendar feeds do, so it
   never sees more than they can in GitLab and stops when they have no sign-in left. Scopes:
   `read` (only reads), `write:drafts` (changes inside OpenRituals), `write:direct` (also
   writes that reach GitLab or chat: comments, issues, plan and session changes, chat posts).
