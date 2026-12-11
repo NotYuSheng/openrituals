@@ -96,6 +96,8 @@ export interface AppDeps {
   objects?: ObjectStore | null;
   /** The largest file any team may allow, in MB (#506). */
   attachmentMaxMb?: number;
+  /** Whether API tokens may never expire (#522); off, each expires within 365 days. */
+  tokensNeverExpire?: boolean;
   /** The time, for date-relative answers such as calendar feeds; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -197,11 +199,12 @@ export function createApp(deps: AppDeps) {
             gitlabUrl: auth.oauth.config.url,
             ...(deps.fetch && { fetch: deps.fetch }),
             ...(auth.now && { now: auth.now }),
+            neverExpireAllowed: deps.tokensNeverExpire ?? false,
           })
         : undefined,
     ),
   );
-  registerTokenRoutes(app, auth?.tokens ?? null, auth?.now);
+  registerTokenRoutes(app, auth?.tokens ?? null, auth?.now, deps.tokensNeverExpire ?? false);
 
   app.openapi(healthRoute, async (c) => {
     let database: Health["database"] = "not_configured";

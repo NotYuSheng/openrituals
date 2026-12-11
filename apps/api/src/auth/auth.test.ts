@@ -5,7 +5,7 @@ import { GitLabOAuth } from "../gitlab/oauth.js";
 import { pkceChallenge, Sealer, sha256 } from "./crypto.js";
 import { safeReturnTo } from "./routes.js";
 import { MemorySessionStore, type Session } from "./sessions.js";
-import { MemoryTokenStore } from "./tokens.js";
+import { expiryOf, MemoryTokenStore, tokenResolver } from "./tokens.js";
 
 const SECRET = "test-secret-that-is-long-enough-123456";
 const GITLAB = "http://gitlab.internal:8929";
@@ -90,7 +90,7 @@ function fakeGitLab() {
   return { impl, calls, valid, state };
 }
 
-function setup(now = () => new Date("2026-12-01T09:00:00Z")) {
+function setup(now = () => new Date("2026-12-01T09:00:00Z"), tokensNeverExpire = false) {
   const gl = fakeGitLab();
   const sessions = new MemorySessionStore();
   const tokens = new MemoryTokenStore();
@@ -110,6 +110,7 @@ function setup(now = () => new Date("2026-12-01T09:00:00Z")) {
     version: "1.0.0",
     gitlabUrl: GITLAB_PUBLIC,
     fetch: gl.impl,
+    tokensNeverExpire,
     auth: {
       oauth,
       sessions,
@@ -317,6 +318,107 @@ describe("API tokens (#30)", () => {
     for (let i = 0; i < 20; i++)
       expect((await post({ name: `t${i}`, scopes: ["read"] })).status).toBe(201);
     expect((await post({ name: "one more", scopes: ["read"] })).status).toBe(409);
+  });
+
+  it("stops a never-expiring token a year on once the instance switches Never off (#523 review)", async () => {
+    // The same database, read by an instance that allows Never and then by one that doesn't.
+    let at = new Date("2026-12-01T09:00:00Z");
+    const on = setup(() => at, true);
+    const { session } = await signIn(on);
+    const cookie = { cookie: `or_session=${session}` };
+    const made = await (
+      await on.app.request("/api/v1/tokens", {
+        method: "POST",
+        headers: { ...cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Agent", scopes: ["read"], expiresInDays: null }),
+      })
+    ).json();
+    const off = createApp({
+      version: "1",
+      gitlabUrl: GITLAB_PUBLIC,
+      fetch: on.gl.impl,
+      tokensNeverExpire: false,
+      auth: {
+        oauth: on.oauth,
+        sessions: on.sessions,
+        sealer: on.sealer,
+        publicUrl: PUBLIC,
+        cookieSecure: false,
+        sessionTtlDays: 30,
+        now: () => at,
+        tokens: on.tokens,
+      },
+    });
+    const bearer = { authorization: `Bearer ${made.token}` };
+    expect((await off.request("/api/v1/me", { headers: bearer })).status).toBe(200);
+    const listed = await (await off.request("/api/v1/tokens", { headers: cookie })).json();
+    const year = Date.parse(made.createdAt) + 365 * 86_400_000;
+    expect(listed.tokens[0].expiresAt).toBe(new Date(year).toISOString());
+    // A year on, with a sign-in still there: refused where Never is off, fine where it's on.
+    const signedIn = {
+      latestForUser: async () => ({ gitlabUserId: 3, username: "sam" }),
+    } as unknown as Parameters<typeof tokenResolver>[0]["sessions"];
+    const resolve = (allowed: boolean) =>
+      tokenResolver({
+        tokens: on.tokens,
+        sessions: signedIn,
+        gitlabUrl: GITLAB,
+        now: () => new Date(year + 1000),
+        neverExpireAllowed: allowed,
+      })(`Bearer ${made.token}`);
+    expect(await resolve(false)).toBeNull();
+    expect(await resolve(true)).not.toBeNull();
+    // Still fine where Never is allowed (sign-ins permitting).
+    expect((await on.tokens.find(sha256(made.token), at))?.id).toBe(made.id);
+  });
+
+  it("makes a token that never expires only where the instance allows it (#522)", async () => {
+    const make = async (allowed: boolean) => {
+      const t = setup(undefined, allowed);
+      const { session } = await signIn(t);
+      const cookie = { cookie: `or_session=${session}` };
+      const res = await t.app.request("/api/v1/tokens", {
+        method: "POST",
+        headers: { ...cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Agent", scopes: ["write:direct"], expiresInDays: null }),
+      });
+      const list = await (await t.app.request("/api/v1/tokens", { headers: cookie })).json();
+      return { t, cookie, res, list };
+    };
+    // Off (the default): refused, and Never isn't offered.
+    const off = await make(false);
+    expect(off.res.status).toBe(400);
+    expect((await off.res.json()).message).toBe("On this instance a token expires within 365 days");
+    expect(off.list).toEqual({ tokens: [], neverExpireAllowed: false });
+
+    const on = await make(true);
+    expect(on.res.status).toBe(201);
+    const made = await on.res.json();
+    expect(made).toMatchObject({
+      expiresAt: null,
+      scopes: ["read", "write:drafts", "write:direct"],
+    });
+    expect(on.list.neverExpireAllowed).toBe(true);
+    expect(on.list.tokens[0].expiresAt).toBeNull();
+    const bearer = { authorization: `Bearer ${made.token}` };
+    expect((await on.t.app.request("/api/v1/me", { headers: bearer })).status).toBe(200);
+    // Live however far ahead (a sign-in is still needed to act, as for any token).
+    expect((await on.t.tokens.find(sha256(made.token), new Date("2036-01-01")))?.id).toBe(made.id);
+    // Switched off later (#523 review): it counts 365 days from when it was made.
+    expect(expiryOf(made, false)).toBe(
+      new Date(Date.parse(made.createdAt) + 365 * 86_400_000).toISOString(),
+    );
+    expect(expiryOf(made, true)).toBeNull();
+    // Revoked: stops at once.
+    expect(
+      (
+        await on.t.app.request(`/api/v1/tokens/${made.id}`, {
+          method: "DELETE",
+          headers: on.cookie,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await on.t.app.request("/api/v1/me", { headers: bearer })).status).toBe(401);
   });
 });
 

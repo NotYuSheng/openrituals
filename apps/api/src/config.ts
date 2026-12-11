@@ -72,6 +72,12 @@ const ConfigSchema = z
     /** The largest file any team may allow, in MB; a team's own limit can only be lower. */
     // The API holds a file in memory while it stores it (#515 review): kept well under its memory.
     ATTACHMENT_MAX_MB: z.coerce.number().int().positive().max(100).default(25),
+    /** Let API tokens never expire (#522): for instances happy for agents to keep access. */
+    TOKENS_NEVER_EXPIRE: z
+      .string()
+      .default("false")
+      .transform((v) => v.trim().toLowerCase())
+      .pipe(z.enum(["true", "false", "on", "off", "1", "0", "yes", "no"])),
     /** Contact for push services: a mailto: or https: URL. Defaults to PUBLIC_URL if https. */
     VAPID_SUBJECT: z
       .string()
@@ -122,6 +128,7 @@ const ConfigSchema = z
             }
           : null,
       attachmentMaxMb: env.ATTACHMENT_MAX_MB,
+      tokensNeverExpire: ["true", "on", "1", "yes"].includes(env.TOKENS_NEVER_EXPIRE),
       defaultGroup: env.DEFAULT_GROUP ?? null,
       outsideAvatars: env.OUTSIDE_AVATARS === "on" || env.OUTSIDE_AVATARS === "true",
       docsUrl: env.DOCS_URL,

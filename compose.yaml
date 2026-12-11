@@ -45,6 +45,7 @@ x-api-env: &api-env # Separate PG* variables so the password reaches Postgres un
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openrituals}
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-openrituals-dev-only-secret}
   ATTACHMENT_MAX_MB: ${ATTACHMENT_MAX_MB:-25}
+  TOKENS_NEVER_EXPIRE: ${TOKENS_NEVER_EXPIRE:-false}
 
 services:
   postgres:
