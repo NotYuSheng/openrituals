@@ -586,6 +586,17 @@ describe.skipIf(!url)("Postgres", () => {
     expect((await tokens.find("hash-never", later(3650)))?.id).toBe(forever?.id);
     expect(await tokens.revoke(5, forever?.id ?? "", now)).toBe(true);
     expect(await tokens.find("hash-never", now)).toBeNull();
+    // Never switched off (#523 review): one made without an expiry over a year ago doesn't count
+    // toward the cap (it no longer lists or works), so a new one can still be made.
+    await tokens.create(
+      { gitlabUserId: 6, name: "old", scopes: ["read"], expiresAt: null },
+      "hash-old",
+      1,
+    );
+    await sql`update api_tokens set created_at = now() - interval '400 days' where token_hash = 'hash-old'`;
+    const fresh = { gitlabUserId: 6, name: "new", scopes: ["read" as const], expiresAt: later(30) };
+    expect(await tokens.create(fresh, "hash-new-1", 1, true)).toBeNull();
+    expect(await tokens.create(fresh, "hash-new-2", 1, false)).not.toBeNull();
     // The cap holds even for requests at the same moment: person 7 may have 2.
     const mk = (i: number) =>
       tokens.create(

@@ -28,11 +28,15 @@ export interface StoredToken extends ApiToken {
 export interface TokenStore {
   /** The person's live tokens (not revoked, not expired), newest first. */
   list(gitlabUserId: number, now: Date): Promise<StoredToken[]>;
-  /** Creates a token unless the person already has `max` live ones (then null), atomically. */
+  /**
+   * Creates a token unless the person already has `max` live ones (then null), atomically. With
+   * Never off, a token made without an expiry counts only for its first year (#523 review).
+   */
   create(
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
+    neverExpireAllowed?: boolean,
   ): Promise<StoredToken | null>;
   /** A live token by its hash. */
   find(tokenHash: string, now: Date): Promise<StoredToken | null>;
@@ -79,6 +83,7 @@ export class PgTokenStore implements TokenStore {
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
+    neverExpireAllowed?: boolean,
   ) {
     // Counted and inserted under a per-person lock, so two at once can't pass the cap.
     return this.sql.begin(async (tx) => {
@@ -86,7 +91,9 @@ export class PgTokenStore implements TokenStore {
       await q`select pg_advisory_xact_lock(hashtext(${`openrituals:tokens:${t.gitlabUserId}`}))`;
       const [counted] = await q<{ n: number }[]>`
         select count(*)::int as n from api_tokens
-        where gitlab_user_id = ${t.gitlabUserId} and revoked_at is null and (expires_at is null or expires_at > now())`;
+        where gitlab_user_id = ${t.gitlabUserId} and revoked_at is null
+          and (expires_at > now() or (expires_at is null and (${neverExpireAllowed ?? true}
+            or created_at > now() - make_interval(days => ${MAX_TOKEN_DAYS}))))`;
       if ((counted?.n ?? 0) >= max) return null;
       const [row] = await q<TokenRow[]>`
         insert into api_tokens (gitlab_user_id, name, scopes, token_hash, expires_at)
@@ -147,8 +154,13 @@ export class MemoryTokenStore implements TokenStore {
     t: { gitlabUserId: number; name: string; scopes: TokenScope[]; expiresAt: Date | null },
     tokenHash: string,
     max: number,
+    neverExpireAllowed?: boolean,
   ) {
-    if ((await this.list(t.gitlabUserId, new Date())).length >= max) return null;
+    const now = new Date();
+    const counted = (await this.list(t.gitlabUserId, now)).filter((x) =>
+      live(expiryOf(x, neverExpireAllowed ?? true), now),
+    );
+    if (counted.length >= max) return null;
     const row = {
       id: crypto.randomUUID(),
       gitlabUserId: t.gitlabUserId,
@@ -416,6 +428,7 @@ export function registerTokenRoutes(
       },
       sha256(secret),
       MAX_TOKENS,
+      neverExpireAllowed,
     );
     if (!created) {
       return c.json(
