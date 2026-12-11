@@ -116,6 +116,19 @@ export class PgTokenStore implements TokenStore {
   }
 }
 
+/**
+ * When a token really expires (#523 review): one made without an expiry never does while the
+ * instance allows it; switched off since, it gets the longest allowed from when it was made.
+ */
+export const expiryOf = (
+  t: Pick<ApiToken, "expiresAt" | "createdAt">,
+  neverExpireAllowed: boolean,
+): string | null =>
+  t.expiresAt ??
+  (neverExpireAllowed
+    ? null
+    : new Date(Date.parse(t.createdAt) + MAX_TOKEN_DAYS * 86_400_000).toISOString());
+
 /** Not expired: no expiry (#522), or one still ahead. */
 const live = (expiresAt: string | null, now: Date) =>
   expiresAt === null || Date.parse(expiresAt) > now.getTime();
@@ -200,6 +213,8 @@ export function tokenResolver(deps: {
   gitlabUrl: string;
   fetch?: typeof fetch;
   now?: () => Date;
+  /** The instance's TOKENS_NEVER_EXPIRE (#522). */
+  neverExpireAllowed?: boolean;
 }) {
   const now = deps.now ?? (() => new Date());
   const fetchImpl = deps.fetch ?? fetch;
@@ -261,7 +276,7 @@ export function tokenResolver(deps: {
     const secret = m[1] as string;
     if (!secret.startsWith(TOKEN_PREFIX)) return GITLAB_PAT.test(secret) ? viaPat(secret) : null;
     const t = await deps.tokens.find(sha256(secret), now());
-    if (!t) return null;
+    if (!t || !live(expiryOf(t, deps.neverExpireAllowed ?? false), now())) return null;
     const signIn = await deps.sessions.latestForUser(t.gitlabUserId, now());
     if (!signIn) return null;
     if (!t.lastUsedAt || now().getTime() - Date.parse(t.lastUsedAt) > TOUCH_EVERY_MS) {
@@ -354,7 +369,11 @@ export function registerTokenRoutes(
       );
     return c.json(
       {
-        tokens: (await tokens.list(session.gitlabUserId, clock())).map(present),
+        // As they really expire (#523 review): Never switched off since gives them a date.
+        tokens: (await tokens.list(session.gitlabUserId, clock()))
+          .map((t) => ({ ...t, expiresAt: expiryOf(t, neverExpireAllowed) }))
+          .filter((t) => live(t.expiresAt, clock()))
+          .map(present),
         neverExpireAllowed,
       },
       200,

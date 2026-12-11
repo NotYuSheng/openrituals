@@ -199,6 +199,7 @@ export function createApp(deps: AppDeps) {
             gitlabUrl: auth.oauth.config.url,
             ...(deps.fetch && { fetch: deps.fetch }),
             ...(auth.now && { now: auth.now }),
+            neverExpireAllowed: deps.tokensNeverExpire ?? false,
           })
         : undefined,
     ),

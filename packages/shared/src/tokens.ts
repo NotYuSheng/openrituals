@@ -37,7 +37,7 @@ export type ApiToken = z.infer<typeof ApiTokenSchema>;
 export const ApiTokensResponseSchema = z
   .object({
     tokens: z.array(ApiTokenSchema).meta({ description: "Live tokens, newest first" }),
-    neverExpireAllowed: z.boolean().default(false).meta({
+    neverExpireAllowed: z.boolean().meta({
       description: "Whether this instance lets a token never expire (#522): expiresInDays null",
     }),
   })

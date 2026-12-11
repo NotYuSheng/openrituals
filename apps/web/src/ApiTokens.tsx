@@ -49,10 +49,6 @@ const SCOPE_NAME: Record<TokenScope, string> = {
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-/**
- * Settings → API tokens (#30): personal tokens for agents and scripts. Each acts as you, never
- * with more than you can see in GitLab; it's shown once and can be revoked any time.
- */
 /** When a token can be set to expire; Never only where the instance allows it (#522). */
 export function expiryChoices(neverAllowed: boolean) {
   return [
@@ -68,6 +64,10 @@ export function expiryText(expiresAt: string | null) {
   return expiresAt ? `expires ${day(expiresAt)}` : "never expires";
 }
 
+/**
+ * Settings → API tokens (#30): personal tokens for agents and scripts. Each acts as you, never
+ * with more than you can see in GitLab; it's shown once and can be revoked any time.
+ */
 export function ApiTokensCard() {
   const [tokens, setTokens] = useState<ApiToken[] | null>(null);
   const [neverAllowed, setNeverAllowed] = useState(false);

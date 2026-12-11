@@ -21,12 +21,12 @@
           },
           "neverExpireAllowed": {
             "type": "boolean",
-            "default": false,
             "description": "Whether this instance lets a token never expire (#522): expiresInDays null"
           }
         },
         "required": [
-          "tokens"
+          "tokens",
+          "neverExpireAllowed"
         ]
       },
       "ApiToken": {
