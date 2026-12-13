@@ -9,6 +9,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fetchParsed, send } from "./api.js";
+import { copyText } from "./copy.js";
 import { IconAction } from "./IconAction.js";
 import { moved, nextSummary, whatsNext } from "./whatsNext.js";
 
@@ -259,19 +260,14 @@ export function WhatsNext({
                     shortRef: (r) => shortRef(r, group),
                     order: view.order,
                   });
-                  // Over plain http (not localhost) there's no clipboard: say so, don't fail.
-                  if (!navigator.clipboard?.writeText) {
-                    setStatus("Couldn't copy: the clipboard needs a secure (https) address.");
-                    return;
-                  }
-                  navigator.clipboard
-                    .writeText(text)
-                    .then(() =>
-                      setStatus(
-                        "Copied: send it to stakeholders who couldn't come, for their say.",
-                      ),
-                    )
-                    .catch(() => setStatus("Couldn't copy; your browser blocked the clipboard."));
+                  // Over plain HTTP too (#527 review): copied by selecting where there's no clipboard.
+                  void copyText(text).then((ok) =>
+                    setStatus(
+                      ok
+                        ? "Copied: send it to stakeholders who couldn't come, for their say."
+                        : "Couldn't copy; your browser blocked the clipboard.",
+                    ),
+                  );
                 }}
               >
                 Copy what's next for stakeholders

@@ -58,7 +58,7 @@ import { changed } from "./settingsLayout.js";
 
 /** Agent write modes (#128), in words for leads. */
 export const AGENT_WRITE_MODE_NAME: Record<AgentWriteMode, string> = {
-  direct: "At once (tokens with write:direct)",
+  direct: "At once (if the agent's token allows it)",
   draft: "Wait for approval in the Inbox",
   off: "Not allowed",
 };
@@ -1461,7 +1461,8 @@ export function AgentsSection({ group, settings, editable, onSaved }: SectionPro
       <Group
         title="What agents may do"
         hint={
-          "\"At once\" needs a token with write:direct; other tokens' writes still wait in their person's Inbox."
+          // How rules and tokens combine (#526), in plain words.
+          "For the whole team, set by leads: for each kind of write to GitLab or chat, whether anyone's agent does it at once, waits for its person's approval in their Inbox, or can't. \"At once\" also needs that person's token to allow it (\"Also write to GitLab and chat\"). With a token that can only change things in OpenRituals it waits for approval; a read-only token can't write at all."
         }
       >
         <div className="grid gap-4 sm:grid-cols-2">

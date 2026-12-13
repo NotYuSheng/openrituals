@@ -51,6 +51,7 @@ import {
   weekSegments,
   withKind,
 } from "./calendarLayout.js";
+import { copyText } from "./copy.js";
 import { HolidaySummary } from "./HolidayCalendars.js";
 import { openPage, type Page, pageHref, useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
@@ -1188,12 +1189,12 @@ function Feeds({ group, onClose }: { group: string; onClose: () => void }) {
   };
 
   const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setStatus("Address copied. Add it in your calendar app as a subscription.");
-    } catch {
-      setStatus("Couldn't copy; select the address and copy it yourself.");
-    }
+    // Over plain HTTP too (#527 review).
+    setStatus(
+      (await copyText(url))
+        ? "Address copied. Add it in your calendar app as a subscription."
+        : "Couldn't copy; select the address and copy it yourself.",
+    );
   };
 
   return (

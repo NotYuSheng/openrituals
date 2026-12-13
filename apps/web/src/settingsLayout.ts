@@ -65,7 +65,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionInfo[] = [
     id: "agents",
     name: "Agents",
     heading: "Team",
-    blurb: "What agents with an API token may do, and your own tokens.",
+    blurb:
+      "Two parts: the team's agent rules, set by leads, and your own API tokens, the keys your agents use. An agent acts at once only when both allow it.",
   },
   {
     id: "attachments",
