@@ -17,7 +17,7 @@
     "openapi": "pnpm --filter @openrituals/shared build && pnpm --filter @openrituals/api exec tsx scripts/export-openapi.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
