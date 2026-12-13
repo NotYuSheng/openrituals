@@ -4,7 +4,8 @@ import { z } from "zod";
  * GitLab references in standup text (#112): `#12` and `!34`, `core#12`, `my-team/core!34`.
  * Resolved against the team's known projects so ordinary words aren't linked: a short
  * `name#12` links only when `name` is one of them, and a bare `#12` only when the person's
- * picked tickets all belong to one project. Code spans and URLs are left alone.
+ * picked tickets all belong to one project or, with none picked, when the text names exactly one
+ * project (#528). Code spans and URLs are left alone.
  */
 
 export interface RefContext {
@@ -18,6 +19,10 @@ export interface RefContext {
   defaultProject: string | null;
   /** Team members' usernames: `@name` links to them when it's one (#134). */
   people?: readonly string[];
+  /** The picked tickets are in several projects: a bare `#12` is unclear (#529 review). */
+  pickedManyProjects?: boolean;
+  /** Already worked out for the whole text by refContextFor (#528); used as given. */
+  textResolved?: boolean;
 }
 
 export interface GitLabRef {
@@ -49,12 +54,29 @@ const REF = /(?<![\w/&.-])((?:[\w.-]+\/)*[\w.-]+)?([#!])(\d+)(?![\w-])/g;
 const PROTECTED =
   /```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*\)|https?:\/\/\S+/g;
 
+// Code, left out of what names a message's project (#529 review): fenced and indented blocks
+// and `code`.
+const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+|`[^`\n]*`/g;
+// Markdown links whole, label included, inline (with or without a title) or by reference.
+const MD_LINK = /\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g;
+
 /** The project a picked-ticket list shares, if exactly one. */
 export function sharedProject(refs: readonly string[]): string | null {
   const projects = new Set(
     refs.map((r) => /^(.+?)[#!]\d+$/.exec(r)?.[1]).filter((p): p is string => Boolean(p)),
   );
   return projects.size === 1 ? ([...projects][0] as string) : null;
+}
+
+/**
+ * What picked tickets say a bare `#12` means (#528): their one project, or, picked in several,
+ * that it's unclear (so it isn't guessed from the text either).
+ */
+export function pickedProjects(
+  refs: readonly string[],
+): Pick<RefContext, "defaultProject" | "pickedManyProjects"> {
+  const one = sharedProject(refs);
+  return { defaultProject: one, pickedManyProjects: !one && refs.some((r) => /[#!]\d+$/.test(r)) };
 }
 
 /** The project a written path means, or null if it isn't one we know. */
@@ -75,6 +97,43 @@ function resolveProject(written: string | undefined, ctx: RefContext): string | 
   return matches.length === 1 ? (matches[0] as string) : null;
 }
 
+/**
+ * The context for one whole text (#528): a bare `#12` means the project the picked tickets share;
+ * with none picked, the one project the text itself names, by a reference outside code and URLs
+ * (`core!34`) or a link into it on the team's GitLab. Still unclear (two named, none named, or
+ * picked tickets in several projects), bare references stay plain text. Work it out once for the
+ * whole text: linkRefs then uses it as given for each piece.
+ */
+export function refContextFor(text: string, ctx: RefContext): RefContext {
+  if (ctx.defaultProject || ctx.textResolved || ctx.pickedManyProjects) {
+    return { ...ctx, textResolved: true };
+  }
+  // Each project once, in the spelling first written (#529 review).
+  const named = new Map<string, string>();
+  const add = (p: string | null) => {
+    if (p && !named.has(p.toLowerCase())) named.set(p.toLowerCase(), p);
+  };
+  // Outside code: written references outside links and URLs too; GitLab links anywhere else.
+  const outsideCode = text.replace(CODE, " ");
+  for (const m of outsideCode.replace(MD_LINK, " ").replace(PROTECTED, " ").matchAll(REF)) {
+    if (m[1]) add(resolveProject(m[1], ctx));
+  }
+  if (ctx.gitlabUrl) {
+    // http or https, whichever was pasted; issues, merge requests and work items.
+    const host = ctx.gitlabUrl
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const url = new RegExp(
+      `https?://${host}/((?:[\\w.-]+/)*[\\w.-]+)/-/(?:issues|merge_requests|work_items)/\\d+`,
+      "gi",
+    );
+    for (const m of outsideCode.matchAll(url)) add(resolveProject(m[1], ctx));
+  }
+  const only = named.size === 1 ? [...named.values()][0] : null;
+  return { ...ctx, ...(only && { defaultProject: only }), textResolved: true };
+}
+
 /** The URL of a reference in GitLab. */
 export function refUrl(
   gitlabUrl: string,
@@ -87,9 +146,10 @@ export function refUrl(
 }
 
 /** The text split into plain parts and resolved references, in order. */
-export function linkRefs(text: string, ctx: RefContext): RefSegment[] {
-  if (!ctx.gitlabUrl || !text) return [{ text }];
-  const gitlabUrl = ctx.gitlabUrl;
+export function linkRefs(text: string, given: RefContext): RefSegment[] {
+  if (!given.gitlabUrl || !text) return [{ text }];
+  const ctx = refContextFor(text, given);
+  const gitlabUrl = given.gitlabUrl;
   const out: RefSegment[] = [];
   const push = (t: string) => {
     if (!t) return;

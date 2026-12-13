@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { linkRefs, mentionsIn, type RefContext, sharedProject, shortRef } from "./refs.js";
+import {
+  linkRefs,
+  mentionsIn,
+  pickedProjects,
+  type RefContext,
+  refContextFor,
+  sharedProject,
+  shortRef,
+} from "./refs.js";
 import { standupDigest } from "./standup.js";
 
 const ctx: RefContext = {
@@ -138,5 +146,72 @@ describe("@mentions (#134)", () => {
       "*What would help:* Review from <https://gitlab.example.com/sam|@sam> by Tue",
     );
     expect(d).not.toContain("Blockers");
+  });
+});
+
+describe("bare references from the text (#528)", () => {
+  const none = { ...ctx, defaultProject: null };
+  it("mean the one project the text names, by a reference or a GitLab link", () => {
+    expect(links("On #44: app!59 is yours, !64 is my review of it", none)).toEqual([
+      "#44 → https://gitlab.example.com/my-team/app/-/issues/44",
+      "app!59 → https://gitlab.example.com/my-team/app/-/merge_requests/59",
+      "!64 → https://gitlab.example.com/my-team/app/-/merge_requests/64",
+    ]);
+    expect(
+      links("!59 is your MR: https://gitlab.example.com/my-team/infra/-/merge_requests/59", none),
+    ).toEqual(["!59 → https://gitlab.example.com/my-team/infra/-/merge_requests/59"]);
+    // http for an https GitLab, and work items, name it too.
+    expect(links("#4: http://gitlab.example.com/my-team/app/-/work_items/4", none)).toEqual([
+      "#4 → https://gitlab.example.com/my-team/app/-/issues/4",
+    ]);
+  });
+
+  it("keep the picked tickets first, and aren't guessed when those are in several projects", () => {
+    expect(links("!5, and app#1", ctx)[0]).toBe(
+      "!5 → https://gitlab.example.com/my-team/core/-/merge_requests/5",
+    );
+    const many = { ...none, ...pickedProjects(["my-team/core#1", "my-team/app#12"]) };
+    expect(many.pickedManyProjects).toBe(true);
+    expect(links("Reviewed core!5, then #12", many)).toEqual([
+      "core!5 → https://gitlab.example.com/my-team/core/-/merge_requests/5",
+    ]);
+  });
+
+  it("aren't guessed when two projects are named, or none, or only in code", () => {
+    expect(links("app#1 and infra#2; then #3", none)).toEqual([
+      "app#1 → https://gitlab.example.com/my-team/app/-/issues/1",
+      "infra#2 → https://gitlab.example.com/my-team/infra/-/issues/2",
+    ]);
+    expect(links("Just #3 and !4", none)).toEqual([]);
+    // One project in the team links nothing bare by itself: "step #2" stays a word.
+    expect(links("Step #2", { ...none, projects: ["my-team/docs"] })).toEqual([]);
+    // A link to some other GitLab names nothing.
+    expect(links("!4 https://elsewhere.example.org/my-team/app/-/merge_requests/4", none)).toEqual(
+      [],
+    );
+    // A reference in code names nothing either.
+    expect(links("see `core#9` and #3", none)).toEqual([]);
+    // Nor in a link's label (with a title, or by reference), nor a GitLab link inside code.
+    const bare3 = (text: string) => links(text, none).some((l) => l.startsWith("#3 "));
+    expect(bare3('[core#9](https://example.org "doc") and #3')).toBe(false);
+    expect(bare3("[core#9][doc] and #3")).toBe(false);
+    expect(bare3("`https://gitlab.example.com/my-team/core/-/issues/9` and #3")).toBe(false);
+    // A GitLab link as a Markdown link's target still names it.
+    expect(
+      links("#3 is [the bug](https://gitlab.example.com/my-team/core/-/issues/3)", none),
+    ).toEqual(["#3 → https://gitlab.example.com/my-team/core/-/issues/3"]);
+  });
+
+  it("is worked out once for the whole text, so a piece of it doesn't guess alone", () => {
+    const whole = refContextFor("app#1 is done.\n\ninfra#2, then #3", none);
+    expect(whole.defaultProject).toBeNull();
+    expect(links("infra#2, then #3", whole)).toEqual([
+      "infra#2 → https://gitlab.example.com/my-team/infra/-/issues/2",
+    ]);
+  });
+
+  it("keeps the project as first written", () => {
+    const one = refContextFor("my-team/NewThing!3 and #4", none);
+    expect(one.defaultProject).toBe("my-team/NewThing");
   });
 });
