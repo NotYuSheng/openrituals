@@ -1,4 +1,4 @@
-import { isAttachmentLink, linkRefs, type RefContext } from "@openrituals/shared";
+import { isAttachmentLink, linkRefs, type RefContext, refContextFor } from "@openrituals/shared";
 import { Paperclip } from "lucide-react";
 import {
   createContext,
@@ -225,7 +225,8 @@ export function Markdown({
             // Only ~~two~~ strikes through: people write "~2h" to mean about.
             [remarkGfm, { singleTilde: false }],
             remarkBreaks,
-            () => (tree) => linkRefsInTree(tree as MdNode, ctx),
+            // A bare #12 means the project the whole text names (#528), not just its piece.
+            () => (tree) => linkRefsInTree(tree as MdNode, refContextFor(text, ctx)),
           ]}
           remarkRehypeOptions={{ clobberPrefix: prefix }}
           components={COMPONENTS}

@@ -75,6 +75,38 @@ function resolveProject(written: string | undefined, ctx: RefContext): string | 
   return matches.length === 1 ? (matches[0] as string) : null;
 }
 
+/**
+ * The context for one text (#528): a bare `#12` means the project the picked tickets share; else
+ * the one project the text itself names (`core!34`, or a GitLab link into it); else the team's
+ * only project. Still unclear, it stays null and bare references stay plain text.
+ */
+export function refContextFor(text: string, ctx: RefContext): RefContext {
+  if (ctx.defaultProject) return ctx;
+  const named = new Set<string>();
+  for (const m of text.matchAll(REF)) {
+    const p = m[1] ? resolveProject(m[1], ctx) : null;
+    if (p) named.add(p.toLowerCase());
+  }
+  if (ctx.gitlabUrl) {
+    const base = ctx.gitlabUrl.replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const url = new RegExp(
+      `${base}/((?:[\\w.-]+/)*[\\w.-]+)/-/(?:issues|merge_requests)/\\d+`,
+      "gi",
+    );
+    for (const m of text.matchAll(url)) {
+      const p = resolveProject(m[1], ctx);
+      if (p) named.add(p.toLowerCase());
+    }
+  }
+  const only =
+    named.size === 1
+      ? (ctx.projects.find((p) => p.toLowerCase() === [...named][0]) ?? [...named][0])
+      : named.size === 0 && ctx.projects.length === 1
+        ? ctx.projects[0]
+        : null;
+  return only ? { ...ctx, defaultProject: only } : ctx;
+}
+
 /** The URL of a reference in GitLab. */
 export function refUrl(
   gitlabUrl: string,
@@ -87,9 +119,10 @@ export function refUrl(
 }
 
 /** The text split into plain parts and resolved references, in order. */
-export function linkRefs(text: string, ctx: RefContext): RefSegment[] {
-  if (!ctx.gitlabUrl || !text) return [{ text }];
-  const gitlabUrl = ctx.gitlabUrl;
+export function linkRefs(text: string, given: RefContext): RefSegment[] {
+  if (!given.gitlabUrl || !text) return [{ text }];
+  const ctx = refContextFor(text, given);
+  const gitlabUrl = given.gitlabUrl;
   const out: RefSegment[] = [];
   const push = (t: string) => {
     if (!t) return;

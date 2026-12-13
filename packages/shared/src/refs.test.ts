@@ -140,3 +140,38 @@ describe("@mentions (#134)", () => {
     expect(d).not.toContain("Blockers");
   });
 });
+
+describe("bare references from the text (#528)", () => {
+  const none = { ...ctx, defaultProject: null };
+  it("mean the one project the text names, by a reference or a GitLab link", () => {
+    expect(links("On #44: app!59 is yours, !64 is my review of it", none)).toEqual([
+      "#44 → https://gitlab.example.com/my-team/app/-/issues/44",
+      "app!59 → https://gitlab.example.com/my-team/app/-/merge_requests/59",
+      "!64 → https://gitlab.example.com/my-team/app/-/merge_requests/64",
+    ]);
+    expect(
+      links("!59 is your MR: https://gitlab.example.com/my-team/infra/-/merge_requests/59", none),
+    ).toEqual(["!59 → https://gitlab.example.com/my-team/infra/-/merge_requests/59"]);
+  });
+
+  it("mean the team's only project, and the picked tickets' project still comes first", () => {
+    expect(links("See !3", { ...none, projects: ["my-team/docs"] })).toEqual([
+      "!3 → https://gitlab.example.com/my-team/docs/-/merge_requests/3",
+    ]);
+    expect(links("!5, and app#1", ctx)[0]).toBe(
+      "!5 → https://gitlab.example.com/my-team/core/-/merge_requests/5",
+    );
+  });
+
+  it("aren't guessed when two projects are named, or none among several", () => {
+    expect(links("app#1 and infra#2; then #3", none)).toEqual([
+      "app#1 → https://gitlab.example.com/my-team/app/-/issues/1",
+      "infra#2 → https://gitlab.example.com/my-team/infra/-/issues/2",
+    ]);
+    expect(links("Just #3 and !4", none)).toEqual([]);
+    // A link to some other GitLab names nothing.
+    expect(links("!4 https://elsewhere.example.org/my-team/app/-/merge_requests/4", none)).toEqual(
+      [],
+    );
+  });
+});
