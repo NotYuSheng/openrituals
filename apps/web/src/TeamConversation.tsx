@@ -49,8 +49,11 @@ export function TeamConversationPanel({
   refTeam,
   page,
   active = true,
+  note = null,
 }: {
   group: string;
+  /** Said under the heading, e.g. that a later day is in another sprint (#531 review). */
+  note?: string | null;
   /** The page it's on (Today or Standup, #495): a link's ?message= is read on each change. */
   page?: string;
   /** Whether its page is shown: only then does it catch up with others' messages (#495). */
@@ -206,6 +209,7 @@ export function TeamConversationPanel({
           To the whole team, outside anyone's standup; @mention someone to tell them
         </span>
       </div>
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
       {error && (
         <p role="alert" className="text-warn-ink">
           Team conversation: {error}
