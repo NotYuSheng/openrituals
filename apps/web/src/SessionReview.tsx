@@ -5,6 +5,7 @@ import { CharLimit } from "@/components/ui/char-limit";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { copyText } from "./copy.js";
 import { TicketExtras, useTicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 
@@ -228,15 +229,14 @@ function CopySummary({ s }: { s: SessionState }) {
         className="min-h-11"
         onClick={() => {
           const text = sessionSummary({ ...s, hoursPerDay: 8 });
-          // Over plain http (not localhost) there's no clipboard: say so, don't fail.
-          if (!navigator.clipboard?.writeText) {
-            setSaid("Couldn't copy: the clipboard needs a secure (https) address.");
-            return;
-          }
-          navigator.clipboard
-            .writeText(text)
-            .then(() => setSaid("Summary copied: paste it for stakeholders who weren't there."))
-            .catch(() => setSaid("Couldn't copy; your browser blocked the clipboard."));
+          // Over plain HTTP too (#527 review): copied by selecting where there's no clipboard.
+          void copyText(text).then((ok) =>
+            setSaid(
+              ok
+                ? "Summary copied: paste it for stakeholders who weren't there."
+                : "Couldn't copy; your browser blocked the clipboard.",
+            ),
+          );
         }}
       >
         Copy the summary for stakeholders

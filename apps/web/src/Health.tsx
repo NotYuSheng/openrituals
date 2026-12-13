@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { useAssist } from "./Assist.js";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
+import { copyText } from "./copy.js";
 import { GuideLink } from "./GuideLink.js";
 import { HealthAdvice } from "./HealthAdvice.js";
 import {
@@ -405,12 +406,8 @@ export function HealthPage({ group, myId }: { group: string; myId: number }) {
 function CopySummary({ health }: { health: HealthResponse }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(healthSummary(health));
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
+    // Over plain HTTP too (#527 review).
+    setState((await copyText(healthSummary(health))) ? "copied" : "failed");
   };
   return (
     <div className="flex flex-col gap-1">

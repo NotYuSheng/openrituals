@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
+import { copyText } from "./copy.js";
 import {
   type Bar,
   buildRoadmap,
@@ -655,12 +656,12 @@ export function CopyMermaid({ text, filtered }: { text: string; filtered: boolea
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
+    // Over plain HTTP too (#527 review).
+    if (await copyText(text)) {
       setState("copied");
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setState("idle"), 2500);
-    } catch {
+    } else {
       setState("manual");
     }
   };

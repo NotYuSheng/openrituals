@@ -1462,7 +1462,7 @@ export function AgentsSection({ group, settings, editable, onSaved }: SectionPro
         title="What agents may do"
         hint={
           // How rules and tokens combine (#526), in plain words.
-          "For the whole team, set by leads: for each kind of write to GitLab or chat, whether anyone's agent does it at once, waits for its person's approval in their Inbox, or can't. \"At once\" also needs that person's token to allow it (\"Also write to GitLab and chat\"); with a lesser token it waits for approval."
+          "For the whole team, set by leads: for each kind of write to GitLab or chat, whether anyone's agent does it at once, waits for its person's approval in their Inbox, or can't. \"At once\" also needs that person's token to allow it (\"Also write to GitLab and chat\"). With a token that can only change things in OpenRituals it waits for approval; a read-only token can't write at all."
         }
       >
         <div className="grid gap-4 sm:grid-cols-2">

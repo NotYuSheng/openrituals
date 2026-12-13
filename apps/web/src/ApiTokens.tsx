@@ -19,34 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
-
-/**
- * Copies text (#526): with the clipboard where the browser allows it, else by selecting the field
- * and copying (plain HTTP on a hostname has no clipboard API). False when neither works.
- */
-export async function copyText(
-  text: string,
-  field: Pick<HTMLInputElement, "focus" | "select"> | null,
-  nav: { clipboard?: Pick<Clipboard, "writeText"> } = navigator,
-  doc: Pick<Document, "execCommand"> = document,
-): Promise<boolean> {
-  try {
-    if (nav.clipboard?.writeText) {
-      await nav.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Refused (no permission, not focused): try the field instead.
-  }
-  if (!field) return false;
-  field.focus();
-  field.select();
-  try {
-    return doc.execCommand("copy");
-  } catch {
-    return false;
-  }
-}
+import { copyText } from "./copy.js";
 
 /** What each level lets a token do, in words; read is always included. */
 const LEVELS: { value: TokenScope; name: string; detail: string }[] = [
@@ -274,8 +247,8 @@ function CreateTokenDialog({
             </div>
             {copied === "failed" && (
               <p role="alert" className="text-sm text-warn-ink">
-                Your browser didn't let us copy it. The token is selected: press Ctrl+C (⌘C on a
-                Mac) to copy it.
+                Your browser didn't let us copy it. Select the token in the box (on a phone, press
+                and hold it) and copy it before closing this.
               </p>
             )}
             <p className="text-sm text-muted-foreground">
