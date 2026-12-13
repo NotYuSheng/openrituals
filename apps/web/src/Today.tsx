@@ -1113,21 +1113,25 @@ export function TodayPage({
           ) : (
             <p>Loading {longDay(day)}…</p>
           )}
-          {/* Messages to the whole team (#323), on Today and Rituals → Standup alike (#495).
-              The sprint of the day shown (#484): an earlier one's conversation, read back. */}
-          <TeamConversationPanel
-            key={context.milestone?.id ?? "none"}
-            group={group}
-            milestone={convoSprint?.id ?? null}
-            current={context.milestone?.id ?? null}
-            title={convoSprint?.title ?? null}
-            me={feed.me.gitlabUserId}
-            lead={context.integrations?.editable ?? false}
-            refTeam={refTeam}
-            page={page}
-            active={shown}
-          />
         </div>
+      )}
+      {/* Messages to the whole team (#323), on Today and Rituals → Standup alike (#495). The
+          sprint of the day shown (#484): an earlier one's conversation, read back. Outside the
+          day's block (#530): a later day, working or not, shows it too, and it stays mounted
+          across days, so a half-written message isn't lost. */}
+      {context && feed && (
+        <TeamConversationPanel
+          key={context.milestone?.id ?? "none"}
+          group={group}
+          milestone={(later ? context.milestone?.id : convoSprint?.id) ?? null}
+          current={context.milestone?.id ?? null}
+          title={(later ? context.milestone?.title : convoSprint?.title) ?? null}
+          me={feed.me.gitlabUserId}
+          lead={context.integrations?.editable ?? false}
+          refTeam={refTeam}
+          page={page}
+          active={shown}
+        />
       )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're
           edited in Settings (#258); this says where. */}

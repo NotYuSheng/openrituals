@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-13-conversation-later-days",
+    date: "2026-12-13",
+    title: "The team conversation on later days",
+    text: "Going to a later day on Today, working or not, now keeps the team conversation below the day, and a message you're writing stays as you move between days.",
+    area: "Today",
+  },
+  {
     id: "2026-12-13-bare-refs",
     date: "2026-12-13",
     title: "#12 and !34 link in more places",
