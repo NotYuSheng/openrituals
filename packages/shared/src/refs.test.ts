@@ -191,6 +191,15 @@ describe("bare references from the text (#528)", () => {
     );
     // A reference in code names nothing either.
     expect(links("see `core#9` and #3", none)).toEqual([]);
+    // Nor in a link's label (with a title, or by reference), nor a GitLab link inside code.
+    const bare3 = (text: string) => links(text, none).some((l) => l.startsWith("#3 "));
+    expect(bare3('[core#9](https://example.org "doc") and #3')).toBe(false);
+    expect(bare3("[core#9][doc] and #3")).toBe(false);
+    expect(bare3("`https://gitlab.example.com/my-team/core/-/issues/9` and #3")).toBe(false);
+    // A GitLab link as a Markdown link's target still names it.
+    expect(
+      links("#3 is [the bug](https://gitlab.example.com/my-team/core/-/issues/3)", none),
+    ).toEqual(["#3 → https://gitlab.example.com/my-team/core/-/issues/3"]);
   });
 
   it("is worked out once for the whole text, so a piece of it doesn't guess alone", () => {

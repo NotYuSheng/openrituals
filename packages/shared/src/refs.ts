@@ -54,6 +54,12 @@ const REF = /(?<![\w/&.-])((?:[\w.-]+\/)*[\w.-]+)?([#!])(\d+)(?![\w-])/g;
 const PROTECTED =
   /```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*\)|https?:\/\/\S+/g;
 
+// Code, left out of what names a message's project (#529 review): fenced and indented blocks
+// and `code`.
+const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+|`[^`\n]*`/g;
+// Markdown links whole, label included, inline (with or without a title) or by reference.
+const MD_LINK = /\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g;
+
 /** The project a picked-ticket list shares, if exactly one. */
 export function sharedProject(refs: readonly string[]): string | null {
   const projects = new Set(
@@ -107,7 +113,9 @@ export function refContextFor(text: string, ctx: RefContext): RefContext {
   const add = (p: string | null) => {
     if (p && !named.has(p.toLowerCase())) named.set(p.toLowerCase(), p);
   };
-  for (const m of text.replace(PROTECTED, " ").matchAll(REF)) {
+  // Outside code: written references outside links and URLs too; GitLab links anywhere else.
+  const outsideCode = text.replace(CODE, " ");
+  for (const m of outsideCode.replace(MD_LINK, " ").replace(PROTECTED, " ").matchAll(REF)) {
     if (m[1]) add(resolveProject(m[1], ctx));
   }
   if (ctx.gitlabUrl) {
@@ -120,7 +128,7 @@ export function refContextFor(text: string, ctx: RefContext): RefContext {
       `https?://${host}/((?:[\\w.-]+/)*[\\w.-]+)/-/(?:issues|merge_requests|work_items)/\\d+`,
       "gi",
     );
-    for (const m of text.matchAll(url)) add(resolveProject(m[1], ctx));
+    for (const m of outsideCode.matchAll(url)) add(resolveProject(m[1], ctx));
   }
   const only = named.size === 1 ? [...named.values()][0] : null;
   return { ...ctx, ...(only && { defaultProject: only }), textResolved: true };
