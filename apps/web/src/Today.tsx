@@ -463,6 +463,7 @@ export function TodayPage({
     return () => window.removeEventListener(SETTINGS_CHANGED, changed);
   }, []);
   const contextGroup = useRef(group);
+  const contextUser = useRef(myId);
   useEffect(() => {
     if (settingsStamp) loadFeed();
   }, [settingsStamp, loadFeed]);
@@ -472,10 +473,13 @@ export function TodayPage({
     // A catch-up keeps everything shown (and every form) while it reads.
     const quiet = caughtUpSeen.current !== caughtUp && contextGroup.current === group;
     caughtUpSeen.current = caughtUp;
-    // Another team: nothing of the last one's may show. The same team again: keep it meanwhile.
-    if (contextGroup.current !== group || (!settingsStamp && !quiet)) setContext(null);
+    // Another team or person: nothing of the last one's may show. The same team again, a new day
+    // included (#531 review: past midnight), keeps it meanwhile, so a half-written team message
+    // isn't dropped.
+    if (contextGroup.current !== group || contextUser.current !== myId) setContext(null);
     if (contextGroup.current !== group) setSetupState("done");
     contextGroup.current = group;
+    contextUser.current = myId;
     setError(null);
     // What the form needs: the sprint, your tickets in it, what the tickets say, and who is
     // working today. Each part is optional; the form works without it.
@@ -1120,18 +1124,27 @@ export function TodayPage({
           day's block (#530): a later day, working or not, shows it too, and it stays mounted
           across days, so a half-written message isn't lost. */}
       {context && feed && (
-        <TeamConversationPanel
-          key={context.milestone?.id ?? "none"}
-          group={group}
-          milestone={(later ? context.milestone?.id : convoSprint?.id) ?? null}
-          current={context.milestone?.id ?? null}
-          title={(later ? context.milestone?.title : convoSprint?.title) ?? null}
-          me={feed.me.gitlabUserId}
-          lead={context.integrations?.editable ?? false}
-          refTeam={refTeam}
-          page={page}
-          active={shown}
-        />
+        // The gap the day's cards have between them (#531 review).
+        <div className="mt-2">
+          <TeamConversationPanel
+            key={context.milestone?.id ?? "none"}
+            group={group}
+            // On a later day, `day` is today's, so this is the current sprint's (#531 review).
+            milestone={convoSprint?.id ?? null}
+            current={context.milestone?.id ?? null}
+            title={convoSprint?.title ?? null}
+            note={
+              later && daySprint && daySprint.id !== context.milestone?.id
+                ? `${longDay(later)} is in ${daySprint.title}; this is the current sprint's conversation${context.milestone ? ` (${context.milestone.title})` : ""}.`
+                : null
+            }
+            me={feed.me.gitlabUserId}
+            lead={context.integrations?.editable ?? false}
+            refTeam={refTeam}
+            page={page}
+            active={shown}
+          />
+        </div>
       )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're
           edited in Settings (#258); this says where. */}
