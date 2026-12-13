@@ -4,6 +4,7 @@ import {
   CreatedApiTokenSchema,
   type TokenScope,
 } from "@openrituals/shared";
+import { Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,6 +19,34 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { fetchParsed, send } from "./api.js";
+
+/**
+ * Copies text (#526): with the clipboard where the browser allows it, else by selecting the field
+ * and copying (plain HTTP on a hostname has no clipboard API). False when neither works.
+ */
+export async function copyText(
+  text: string,
+  field: Pick<HTMLInputElement, "focus" | "select"> | null,
+  nav: { clipboard?: Pick<Clipboard, "writeText"> } = navigator,
+  doc: Pick<Document, "execCommand"> = document,
+): Promise<boolean> {
+  try {
+    if (nav.clipboard?.writeText) {
+      await nav.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Refused (no permission, not focused): try the field instead.
+  }
+  if (!field) return false;
+  field.focus();
+  field.select();
+  try {
+    return doc.execCommand("copy");
+  } catch {
+    return false;
+  }
+}
 
 /** What each level lets a token do, in words; read is always included. */
 const LEVELS: { value: TokenScope; name: string; detail: string }[] = [
@@ -109,12 +138,13 @@ export function ApiTokensCard() {
         API tokens
       </h3>
       <p className="text-[13px] text-muted-foreground">
-        For agents and scripts to use OpenRituals as you, through the{" "}
+        Your own keys, for agents and scripts to use OpenRituals as you through the{" "}
         <a href="/docs" className="text-primary underline">
           API
         </a>
-        . A token never sees more than you can in GitLab, and stops when you revoke it or have no
-        sign-in left.
+        . A token's level is the most its agent can do; the team's agent rules above can still make
+        a write wait for your approval, or not allow it. A token never sees more than you can in
+        GitLab, and stops when you revoke it or have no sign-in left.
       </p>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
@@ -186,7 +216,8 @@ function CreateTokenDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+  const secretField = useRef<HTMLInputElement>(null);
 
   const create = async () => {
     setBusy(true);
@@ -220,28 +251,40 @@ function CreateTokenDialog({
               </DialogDescription>
             </DialogHeader>
             <Label htmlFor={`${id}-secret`}>Token</Label>
-            <Input
-              id={`${id}-secret`}
-              readOnly
-              value={secret}
-              className="font-mono text-xs"
-              onFocus={(e) => e.target.select()}
-            />
+            {/* Copy right beside it (#526), not down by Done. */}
+            <div className="flex gap-2">
+              <Input
+                ref={secretField}
+                id={`${id}-secret`}
+                readOnly
+                value={secret}
+                className="min-h-11 font-mono text-xs"
+                onFocus={(e) => e.target.select()}
+              />
+              <Button
+                type="button"
+                className="min-h-11 shrink-0"
+                onClick={async () =>
+                  setCopied((await copyText(secret, secretField.current)) ? "copied" : "failed")
+                }
+              >
+                {copied === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                {copied === "copied" ? "Copied" : "Copy token"}
+              </Button>
+            </div>
+            {copied === "failed" && (
+              <p role="alert" className="text-sm text-warn-ink">
+                Your browser didn't let us copy it. The token is selected: press Ctrl+C (⌘C on a
+                Mac) to copy it.
+              </p>
+            )}
             <p className="text-sm text-muted-foreground">
               Send it as <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
             </p>
             <p aria-live="polite" className="sr-only">
-              {copied ? "Copied." : ""}
+              {copied === "copied" ? "Token copied." : ""}
             </p>
             <DialogFooter className="gap-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(secret).then(() => setCopied(true));
-                }}
-              >
-                {copied ? "Copied" : "Copy"}
-              </Button>
               <Button onClick={() => onClose(true)}>Done</Button>
             </DialogFooter>
           </>

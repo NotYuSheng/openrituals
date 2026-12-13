@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-13-copy-token",
+    date: "2026-12-13",
+    title: "Copy a new token in one click",
+    text: "A new API token now has a Copy token button right beside it. Settings → Agents also explains its two parts: the team's agent rules, set by leads, and your own tokens. An agent acts at once only when both allow it.",
+    area: "Settings",
+  },
+  {
     id: "2026-12-11-tokens-never-expire",
     date: "2026-12-11",
     title: "API tokens that never expire",
