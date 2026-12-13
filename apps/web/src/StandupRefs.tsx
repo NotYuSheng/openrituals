@@ -1,8 +1,8 @@
 import {
   linkRefs,
+  pickedProjects,
   type RefContext,
   STANDUP_TEXT_MAX,
-  sharedProject,
   shortRef,
 } from "@openrituals/shared";
 import {
@@ -58,7 +58,7 @@ export function refContext(
     gitlabUrl: gitlabBase(team.choices),
     projects: [...new Set([...team.projects, ...team.choices.map((c) => c.projectPath)])],
     groupPath: team.groupPath,
-    defaultProject: sharedProject(tickets),
+    ...pickedProjects(tickets),
     people: team.people ?? [],
   };
 }

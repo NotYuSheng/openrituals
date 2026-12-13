@@ -1,4 +1,4 @@
-import { type StandupEntry, StandupEntrySchema, sharedProject } from "@openrituals/shared";
+import { pickedProjects, type StandupEntry, StandupEntrySchema } from "@openrituals/shared";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
@@ -104,7 +104,7 @@ export const entryContext = (data: StandupEntry) => ({
   gitlabUrl: data.refs.gitlabUrl,
   projects: data.refs.projects,
   groupPath: data.group.path,
-  defaultProject: sharedProject(data.entry?.tickets ?? []),
+  ...pickedProjects(data.entry?.tickets ?? []),
   people: data.people.map((p) => p.username),
 });
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { linkRefs, mentionsIn, type RefContext, sharedProject, shortRef } from "./refs.js";
+import {
+  linkRefs,
+  mentionsIn,
+  pickedProjects,
+  type RefContext,
+  refContextFor,
+  sharedProject,
+  shortRef,
+} from "./refs.js";
 import { standupDigest } from "./standup.js";
 
 const ctx: RefContext = {
@@ -152,26 +160,49 @@ describe("bare references from the text (#528)", () => {
     expect(
       links("!59 is your MR: https://gitlab.example.com/my-team/infra/-/merge_requests/59", none),
     ).toEqual(["!59 → https://gitlab.example.com/my-team/infra/-/merge_requests/59"]);
+    // http for an https GitLab, and work items, name it too.
+    expect(links("#4: http://gitlab.example.com/my-team/app/-/work_items/4", none)).toEqual([
+      "#4 → https://gitlab.example.com/my-team/app/-/issues/4",
+    ]);
   });
 
-  it("mean the team's only project, and the picked tickets' project still comes first", () => {
-    expect(links("See !3", { ...none, projects: ["my-team/docs"] })).toEqual([
-      "!3 → https://gitlab.example.com/my-team/docs/-/merge_requests/3",
-    ]);
+  it("keep the picked tickets first, and aren't guessed when those are in several projects", () => {
     expect(links("!5, and app#1", ctx)[0]).toBe(
       "!5 → https://gitlab.example.com/my-team/core/-/merge_requests/5",
     );
+    const many = { ...none, ...pickedProjects(["my-team/core#1", "my-team/app#12"]) };
+    expect(many.pickedManyProjects).toBe(true);
+    expect(links("Reviewed core!5, then #12", many)).toEqual([
+      "core!5 → https://gitlab.example.com/my-team/core/-/merge_requests/5",
+    ]);
   });
 
-  it("aren't guessed when two projects are named, or none among several", () => {
+  it("aren't guessed when two projects are named, or none, or only in code", () => {
     expect(links("app#1 and infra#2; then #3", none)).toEqual([
       "app#1 → https://gitlab.example.com/my-team/app/-/issues/1",
       "infra#2 → https://gitlab.example.com/my-team/infra/-/issues/2",
     ]);
     expect(links("Just #3 and !4", none)).toEqual([]);
+    // One project in the team links nothing bare by itself: "step #2" stays a word.
+    expect(links("Step #2", { ...none, projects: ["my-team/docs"] })).toEqual([]);
     // A link to some other GitLab names nothing.
     expect(links("!4 https://elsewhere.example.org/my-team/app/-/merge_requests/4", none)).toEqual(
       [],
     );
+    // A reference in code names nothing either.
+    expect(links("see `core#9` and #3", none)).toEqual([]);
+  });
+
+  it("is worked out once for the whole text, so a piece of it doesn't guess alone", () => {
+    const whole = refContextFor("app#1 is done.\n\ninfra#2, then #3", none);
+    expect(whole.defaultProject).toBeNull();
+    expect(links("infra#2, then #3", whole)).toEqual([
+      "infra#2 → https://gitlab.example.com/my-team/infra/-/issues/2",
+    ]);
+  });
+
+  it("keeps the project as first written", () => {
+    const one = refContextFor("my-team/NewThing!3 and #4", none);
+    expect(one.defaultProject).toBe("my-team/NewThing");
   });
 });

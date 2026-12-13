@@ -91,4 +91,12 @@ describe("bare references named by the message (#528)", () => {
     expect(out).toContain('href="https://gitlab.example.com/my-team/app/-/issues/44"');
     expect(out).toContain('href="https://gitlab.example.com/my-team/app/-/merge_requests/64"');
   });
+
+  it("don't guess when the message names two projects, in different paragraphs", () => {
+    const team = { ...ctx, projects: ["my-team/core", "my-team/app"], defaultProject: null };
+    const out = renderToStaticMarkup(
+      <Markdown text={"core#1 is done.\n\n- app#2, then #3"} ctx={team} />,
+    );
+    expect(out).not.toContain("/issues/3");
+  });
 });

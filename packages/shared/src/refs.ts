@@ -4,7 +4,8 @@ import { z } from "zod";
  * GitLab references in standup text (#112): `#12` and `!34`, `core#12`, `my-team/core!34`.
  * Resolved against the team's known projects so ordinary words aren't linked: a short
  * `name#12` links only when `name` is one of them, and a bare `#12` only when the person's
- * picked tickets all belong to one project. Code spans and URLs are left alone.
+ * picked tickets all belong to one project or, with none picked, when the text names exactly one
+ * project (#528). Code spans and URLs are left alone.
  */
 
 export interface RefContext {
@@ -18,6 +19,10 @@ export interface RefContext {
   defaultProject: string | null;
   /** Team members' usernames: `@name` links to them when it's one (#134). */
   people?: readonly string[];
+  /** The picked tickets are in several projects: a bare `#12` is unclear (#529 review). */
+  pickedManyProjects?: boolean;
+  /** Already worked out for the whole text by refContextFor (#528); used as given. */
+  textResolved?: boolean;
 }
 
 export interface GitLabRef {
@@ -57,6 +62,17 @@ export function sharedProject(refs: readonly string[]): string | null {
   return projects.size === 1 ? ([...projects][0] as string) : null;
 }
 
+/**
+ * What picked tickets say a bare `#12` means (#528): their one project, or, picked in several,
+ * that it's unclear (so it isn't guessed from the text either).
+ */
+export function pickedProjects(
+  refs: readonly string[],
+): Pick<RefContext, "defaultProject" | "pickedManyProjects"> {
+  const one = sharedProject(refs);
+  return { defaultProject: one, pickedManyProjects: !one && refs.some((r) => /[#!]\d+$/.test(r)) };
+}
+
 /** The project a written path means, or null if it isn't one we know. */
 function resolveProject(written: string | undefined, ctx: RefContext): string | null {
   if (!written) return ctx.defaultProject;
@@ -76,35 +92,38 @@ function resolveProject(written: string | undefined, ctx: RefContext): string | 
 }
 
 /**
- * The context for one text (#528): a bare `#12` means the project the picked tickets share; else
- * the one project the text itself names (`core!34`, or a GitLab link into it); else the team's
- * only project. Still unclear, it stays null and bare references stay plain text.
+ * The context for one whole text (#528): a bare `#12` means the project the picked tickets share;
+ * with none picked, the one project the text itself names, by a reference outside code and URLs
+ * (`core!34`) or a link into it on the team's GitLab. Still unclear (two named, none named, or
+ * picked tickets in several projects), bare references stay plain text. Work it out once for the
+ * whole text: linkRefs then uses it as given for each piece.
  */
 export function refContextFor(text: string, ctx: RefContext): RefContext {
-  if (ctx.defaultProject) return ctx;
-  const named = new Set<string>();
-  for (const m of text.matchAll(REF)) {
-    const p = m[1] ? resolveProject(m[1], ctx) : null;
-    if (p) named.add(p.toLowerCase());
+  if (ctx.defaultProject || ctx.textResolved || ctx.pickedManyProjects) {
+    return { ...ctx, textResolved: true };
+  }
+  // Each project once, in the spelling first written (#529 review).
+  const named = new Map<string, string>();
+  const add = (p: string | null) => {
+    if (p && !named.has(p.toLowerCase())) named.set(p.toLowerCase(), p);
+  };
+  for (const m of text.replace(PROTECTED, " ").matchAll(REF)) {
+    if (m[1]) add(resolveProject(m[1], ctx));
   }
   if (ctx.gitlabUrl) {
-    const base = ctx.gitlabUrl.replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // http or https, whichever was pasted; issues, merge requests and work items.
+    const host = ctx.gitlabUrl
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const url = new RegExp(
-      `${base}/((?:[\\w.-]+/)*[\\w.-]+)/-/(?:issues|merge_requests)/\\d+`,
+      `https?://${host}/((?:[\\w.-]+/)*[\\w.-]+)/-/(?:issues|merge_requests|work_items)/\\d+`,
       "gi",
     );
-    for (const m of text.matchAll(url)) {
-      const p = resolveProject(m[1], ctx);
-      if (p) named.add(p.toLowerCase());
-    }
+    for (const m of text.matchAll(url)) add(resolveProject(m[1], ctx));
   }
-  const only =
-    named.size === 1
-      ? (ctx.projects.find((p) => p.toLowerCase() === [...named][0]) ?? [...named][0])
-      : named.size === 0 && ctx.projects.length === 1
-        ? ctx.projects[0]
-        : null;
-  return only ? { ...ctx, defaultProject: only } : ctx;
+  const only = named.size === 1 ? [...named.values()][0] : null;
+  return { ...ctx, ...(only && { defaultProject: only }), textResolved: true };
 }
 
 /** The URL of a reference in GitLab. */

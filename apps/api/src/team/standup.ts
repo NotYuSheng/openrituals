@@ -19,6 +19,7 @@ import {
   type Patterns,
   partsWithoutTicket,
   patternOn,
+  pickedProjects,
   RECORD_DAYS,
   type RefContext,
   readTeamSettings,
@@ -46,7 +47,6 @@ import {
   StandupSchema,
   StandupTextEditSchema,
   scopesCanWrite,
-  sharedProject,
   standupComment,
   standupDaysFor,
   standupDigest,
@@ -694,7 +694,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
       gitlabUrl: deps.gitlabUrl,
       projects: [...projects],
       groupPath: group.path,
-      defaultProject: sharedProject(tickets),
+      ...pickedProjects(tickets),
       people,
     };
   }

@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-13-bare-refs",
     date: "2026-12-13",
     title: "#12 and !34 link in more places",
-    text: "A bare #12 or !34 now links in team messages, replies and comments too: to the one project the same message names (core!34, or a GitLab link into it), or to your team's only project.",
+    text: "A bare #12 or !34 now links in team messages, replies and comments too: to the one project the same message names (core!34, or a GitLab link into it).",
     area: "Team conversation, Standup",
   },
   {
