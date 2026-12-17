@@ -58,6 +58,12 @@ const readUpTo = (key: string): string | null => {
   }
 };
 
+/** The message a link is to (?message=), when it's a whole ID: a cut-off one is no message. */
+const linkedMessage = () => {
+  const id = new URLSearchParams(window.location.search).get("message");
+  return id && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+};
+
 /**
  * The team conversation (#323): messages to the whole team, outside anyone's standup, for the
  * sprint. Answers sit under the message they answer; @mentions are told.
@@ -107,9 +113,7 @@ export function TeamConversationPanel({
   const [goal, setGoal] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
-  const [target, setTarget] = useState(() =>
-    new URLSearchParams(window.location.search).get("message"),
-  );
+  const [target, setTarget] = useState(linkedMessage);
   // The sprint shown: this one, or the linked message's.
   const [shown, setShown] = useState<string | null>(milestone);
   // The messages scroll in a box of their own (#538), opened at the newest.
@@ -120,13 +124,22 @@ export function TeamConversationPanel({
   const start = useRef<string | null>(null);
   const reach = useRef(target);
   const [olderBusy, setOlderBusy] = useState(false);
+  const olderAsked = useRef(0);
+  const olderButton = useRef<HTMLButtonElement>(null);
+  // The sprint shown now: a reply for one shown before is dropped (#484 review).
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   // Others' messages since you were last at the end, and since your last visit.
   const [seen, setSeen] = useState<string | null>(null);
   const [leftOff, setLeftOff] = useState<string | null>(null);
   /** Another sprint's conversation: from its newest, nothing of this one's kept. */
   const show = useCallback(
     (sprint: string | null) => {
+      // Already shown, from a link (#542 review): nothing would read it again.
+      if (sprint === shownNow.current) return;
       start.current = null;
+      olderAsked.current += 1;
+      setOlderBusy(false);
       restart();
       setData(null);
       setSeen(null);
@@ -144,11 +157,10 @@ export function TeamConversationPanel({
     show(milestone);
   }, [milestone, show]);
   const scrolled = useRef(false);
-  // The sprint shown now: a reply for one shown before is dropped (#484 review).
-  const shownNow = useRef(shown);
-  shownNow.current = shown;
   const asked = useRef(0);
   const load = useCallback(() => {
+    // After a write in a sprint since left (#542 review): the one shown has its own read.
+    if (shownNow.current !== shown) return;
     asked.current += 1;
     const n = asked.current;
     const from = start.current;
@@ -185,28 +197,34 @@ export function TeamConversationPanel({
   }, [group, shown, show]);
   useEffect(load, [load]);
   const loadOlder = async () => {
-    if (!start.current || olderBusy) return;
+    const before = start.current;
+    if (!before || olderBusy) return;
+    olderAsked.current += 1;
+    const n = olderAsked.current;
     setOlderBusy(true);
     try {
       const q = new URLSearchParams({
         group,
         limit: String(THREADS_A_PAGE),
-        before: start.current,
+        before,
         ...(shown && { milestone: shown }),
       });
       const v = await fetchParsed(`/api/v1/team-conversation?${q}`, (x) =>
         TeamConversationSchema.parse(x),
       );
-      if (shownNow.current !== shown) return;
-      start.current = v.start ?? start.current;
+      // Another sprint's, or a read since reached further back (#542 review): not next to what's shown.
+      if (n !== olderAsked.current || start.current !== before) return;
+      start.current = v.start ?? before;
       setData((now) => now && withOlder(now, v));
       // The button goes with the last page: the keyboard stays in the messages.
-      if (!v.hasOlder) box.current?.focus({ preventScroll: true });
+      if (!v.hasOlder && document.activeElement === olderButton.current) {
+        box.current?.focus({ preventScroll: true });
+      }
       setError(null);
     } catch (err) {
-      setError((err as Error).message);
+      if (n === olderAsked.current) setError((err as Error).message);
     } finally {
-      setOlderBusy(false);
+      if (n === olderAsked.current) setOlderBusy(false);
     }
   };
   // On Today and Standup it stays mounted (#495): a notification's link opening the page is
@@ -215,7 +233,7 @@ export function TeamConversationPanel({
   useEffect(() => {
     if (seenPage.current === page) return;
     seenPage.current = page;
-    const linked = new URLSearchParams(window.location.search).get("message");
+    const linked = linkedMessage();
     if (!linked) return;
     scrolled.current = false;
     reach.current = linked;
@@ -230,7 +248,11 @@ export function TeamConversationPanel({
   });
   const wasActive = useRef(active);
   useEffect(() => {
-    if (active && !wasActive.current) load();
+    if (active && !wasActive.current) {
+      // Back on the page is another visit: what's new is counted from here (#542 review).
+      setSeen(null);
+      load();
+    }
     wasActive.current = active;
   }, [active, load]);
   // Scrolled to once, and the link's request cleared, so later changes don't jump back.
@@ -369,6 +391,7 @@ export function TeamConversationPanel({
               // Another sprint is read by being shown.
               if (!elsewhere) load();
             }
+            setTarget(null);
             setGoal(m.id);
           }}
           onUnpin={async (m) => {
@@ -422,6 +445,7 @@ export function TeamConversationPanel({
         <section
           ref={box}
           aria-label="Messages"
+          data-scroll-panel
           tabIndex={0}
           onScroll={onScroll}
           className="max-h-[45dvh] sm:max-h-[min(36rem,60dvh)] overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
@@ -429,6 +453,7 @@ export function TeamConversationPanel({
           <div ref={list} className="flex flex-col gap-3 pb-6">
             {data?.hasOlder && (
               <Button
+                ref={olderButton}
                 type="button"
                 variant="outline"
                 className="min-h-11 self-center"
@@ -472,6 +497,7 @@ export function TeamConversationPanel({
                 const first = fresh[0];
                 if (first) {
                   setSeen(newest);
+                  setTarget(null);
                   setGoal(first.id);
                 } else {
                   toEnd();
@@ -561,7 +587,13 @@ function Answers({
 }) {
   const [open, setOpen] = useState(false);
   const { folded, shown } = foldAnswers(answers);
-  if (!open && wanted && folded.some((a) => a.id === wanted)) setOpen(true);
+  // Opened for it once, so it can be folded again (#542 review).
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const found = folded.some((a) => a.id === wanted) ? wanted : null;
+  if (found && found !== openedFor) {
+    setOpenedFor(found);
+    setOpen(true);
+  }
   if (answers.length === 0) return null;
   return (
     <div className="ml-6 flex flex-col gap-2 border-l-2 border-muted pl-3">
@@ -577,8 +609,12 @@ function Answers({
         </Button>
       )}
       <ol aria-label="Answers" className="flex flex-col gap-2">
-        {(open ? answers : shown).map((a) => (
-          <li key={a.id}>{children(a)}</li>
+        {/* Folded ones are only hidden, and not while one has a form open: what's typed in it stays
+            when others' answers fold it (#542 review). */}
+        {[...folded, ...shown].map((a, i) => (
+          <li key={a.id} className={cn(i < folded.length && !open && "hidden has-[form]:block")}>
+            {children(a)}
+          </li>
         ))}
       </ol>
     </div>

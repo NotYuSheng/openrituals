@@ -24,7 +24,8 @@ export function useMessageScroll(
     if (!el?.clientHeight) return;
     const top = el.getBoundingClientRect().top;
     const first = [...el.querySelectorAll<HTMLElement>("[id^='msg-']")].find(
-      (m) => m.getBoundingClientRect().bottom > top,
+      // A folded answer has no place.
+      (m) => m.getClientRects().length > 0 && m.getBoundingClientRect().bottom > top,
     );
     place.current = first
       ? { id: first.id, top: first.getBoundingClientRect().top - top, scroll: el.scrollTop }

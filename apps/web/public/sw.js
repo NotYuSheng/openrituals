@@ -84,19 +84,33 @@ async function pruneAssets(cache, html) {
   }
 }
 
+/**
+ * What a read is saved and found under. The team conversation's grows as it's read again (#542
+ * review), so each sprint has one copy, the latest; older pages and links aren't kept apart.
+ */
+function savedAs(req) {
+  const url = new URL(req.url);
+  if (url.pathname !== "/api/v1/team-conversation") return { key: req, save: true };
+  const part = url.searchParams.has("before");
+  const save = !part && !url.searchParams.has("message");
+  if (!part) for (const p of ["from", "message"]) url.searchParams.delete(p);
+  return { key: url.href, save };
+}
+
 async function apiRead(req) {
+  const { key, save } = savedAs(req);
   const cache = await caches.open(API);
   try {
     const res = await fetch(req);
-    if (res.ok) {
+    if (res.ok && save) {
       const copy = res.clone();
       const headers = new Headers(copy.headers);
       headers.set("X-OpenRituals-Saved", new Date().toISOString());
-      await cache.put(req, new Response(await copy.blob(), { status: copy.status, headers }));
+      await cache.put(key, new Response(await copy.blob(), { status: copy.status, headers }));
     }
     return res;
   } catch (err) {
-    const saved = await cache.match(req);
+    const saved = await cache.match(key);
     if (!saved) throw err;
     const headers = new Headers(saved.headers);
     headers.set("X-OpenRituals-Offline", saved.headers.get("X-OpenRituals-Saved") || "unknown");
