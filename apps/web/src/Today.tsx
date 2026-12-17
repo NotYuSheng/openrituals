@@ -1394,7 +1394,8 @@ export function unestimatedFor(
   me: Pick<HealthPerson, "reasons"> | null,
 ): SprintItem[] {
   const refs = new Set(me?.reasons.find((r) => r.rule === "unestimated")?.refs ?? []);
-  return items.filter((i) => refs.has(i.ref));
+  // Not one estimated since Health was last read (#536 review).
+  return items.filter((i) => refs.has(i.ref) && i.timeEstimate <= 0);
 }
 
 function UnestimatedCard({ items, group }: { items: readonly SprintItem[]; group: string }) {
@@ -2886,12 +2887,9 @@ function StandupForm({
                 <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
                   <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
-                    {context.suggestion.reasons.length
-                      ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
-                      : ""}
-                    .
-                    {context.suggestion.level !== "green" &&
+                    Your tickets suggest <strong>{RAG[suggested ?? "green"].name}</strong>
+                    {risks.length ? `: ${risks.map((r) => r.message).join("; ")}` : ""}.
+                    {suggested !== "green" &&
                       " Amber is welcome; it gives the team time to adjust."}
                   </span>
                 </p>

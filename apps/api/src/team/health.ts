@@ -199,9 +199,10 @@ export function registerHealthRoutes(
       });
       const settings = await settingsOf(availability, team);
       const reports = await stored(availability.store.reports(team.group.id, sprint.milestone.id));
-      // The time now, or the end of an earlier day asked for (#536 review).
+      // The time now, or the end of an earlier day asked for (#536 review). `today` is the
+      // caller's local date, up to a day behind UTC, so only a day before that is the past.
       const nowIso = clock().toISOString();
-      const now = today < nowIso.slice(0, 10) ? `${today}T23:59:59Z` : nowIso;
+      const now = today < addDays(nowIso.slice(0, 10), -1) ? `${today}T23:59:59Z` : nowIso;
       const health = sprintHealth({ ...input, now }, settings);
       return c.json(
         {

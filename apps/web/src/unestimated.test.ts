@@ -40,6 +40,9 @@ describe("Today's no-estimate to-do (#532)", () => {
       ],
     };
     expect(unestimatedFor(items, me).map((i) => i.iid)).toEqual([2, 3]);
+    // One estimated since Health was read isn't listed.
+    const estimated = items.map((i) => (i.iid === 3 ? { ...i, timeEstimate: 3600 } : i));
+    expect(unestimatedFor(estimated, me).map((i) => i.iid)).toEqual([2]);
   });
 
   it("lists nothing without Health, or when nothing is flagged", () => {
