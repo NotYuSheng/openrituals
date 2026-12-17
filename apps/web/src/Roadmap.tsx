@@ -1,4 +1,4 @@
-import type { Person, Sprint, TimeOffType } from "@openrituals/shared";
+import type { DueDateMeans, Person, Sprint, TimeOffType } from "@openrituals/shared";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -82,7 +82,12 @@ function LaneAvatar({ person }: { person: Person | null }) {
 
 function barMeta(bar: Bar): { text: string; late: boolean } {
   const { item } = bar;
-  const range = `${item.startDate ? shortDate(item.startDate) : "no start date"} → ${shortDate(item.dueDate as string)}`;
+  const started = item.startDate ? shortDate(item.startDate) : "no start date";
+  // Still going (#533): up to today, with no date it's due; its start alone while that's ahead.
+  const range =
+    bar.ongoing === "ahead"
+      ? `starts ${started}`
+      : `${started} → ${bar.ongoing ? "today" : shortDate(bar.to)}`;
   const outside =
     bar.offRange === "before"
       ? " · before this chart"
@@ -437,10 +442,12 @@ export function Roadmap({
               </span>
             ),
           )}
-          <span className="flex items-center gap-1.5">
-            <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
-            Past due date → today
-          </span>
+          {layout.dueDateMeans === "plan" && (
+            <span className="flex items-center gap-1.5">
+              <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
+              Past due date → today
+            </span>
+          )}
           {/* Time off in each type's look (#150): the types on the chart. */}
           {offByLane &&
             [
@@ -485,35 +492,42 @@ export function FilterChips({
   counts,
   filter,
   onChange,
+  dueDateMeans = "plan",
 }: {
   counts: Counts;
   filter: Filter;
+  /** Where it means finished (#533), nothing is overdue and only a start date can be missing. */
+  dueDateMeans?: DueDateMeans;
   onChange: (f: Filter) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Filter the roadmap">
-      {FILTERS.map((f) => {
-        const on = filter === f.id;
-        const late = f.id === "overdue" && counts.overdue > 0;
-        return (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(on ? "all" : f.id)}
-            className={cn(
-              "min-h-11 rounded-md border px-3 text-sm font-semibold",
-              on
-                ? "border-primary bg-accent text-accent-foreground"
-                : late
-                  ? "border-warn-line bg-warn-soft text-warn-ink"
-                  : "border-input bg-card text-ink-2",
-            )}
-          >
-            {f.label(counts[f.id])}
-          </button>
-        );
-      })}
+      {FILTERS.filter((f) => f.id !== "overdue" || dueDateMeans === "plan" || filter === f.id).map(
+        (f) => {
+          const on = filter === f.id;
+          const late = f.id === "overdue" && counts.overdue > 0;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(on ? "all" : f.id)}
+              className={cn(
+                "min-h-11 rounded-md border px-3 text-sm font-semibold",
+                on
+                  ? "border-primary bg-accent text-accent-foreground"
+                  : late
+                    ? "border-warn-line bg-warn-soft text-warn-ink"
+                    : "border-input bg-card text-ink-2",
+              )}
+            >
+              {f.id === "need_dates" && dueDateMeans === "finished"
+                ? `${counts.need_dates} need${counts.need_dates === 1 ? "s" : ""} a start date`
+                : f.label(counts[f.id])}
+            </button>
+          );
+        },
+      )}
     </div>
   );
 }
@@ -567,24 +581,46 @@ export function GroupByControl({
 export function Tray({
   items,
   closed = [],
+  notStartedYet = [],
+  dueDateMeans = "plan",
 }: {
   items: TrayItem[];
+  /** Open tickets nobody has started, where no date is missing yet (#533). */
+  notStartedYet?: TrayItem[];
+  dueDateMeans?: DueDateMeans;
   /** Closed tickets with no due date (#436), when closed tickets are shown. */
   closed?: TrayItem[];
 }) {
+  // Where the due date means finished (#533), a started ticket is placed by its start date alone.
+  const finished = dueDateMeans === "finished";
+  const needed = finished ? "start date" : "due date";
   return (
     <>
       <TrayGroup
         id="tray-h"
         title="Can't be placed on the timeline"
-        hint="These tickets are on the milestone but have no due date."
-        items={items.filter((t) => t.missing.includes("due date"))}
+        hint={
+          finished
+            ? "Being worked on, but GitLab doesn't say since when: set their start date."
+            : "These tickets are on the milestone but have no due date."
+        }
+        items={items.filter((t) => t.missing.includes(needed))}
       />
       <TrayGroup
         id="tray-more-h"
-        title="Missing a start date or assignee"
-        hint="On the timeline, but GitLab doesn't say when they start or who has them."
-        items={items.filter((t) => !t.missing.includes("due date"))}
+        title={finished ? "Missing an assignee" : "Missing a start date or assignee"}
+        hint={
+          finished
+            ? "GitLab doesn't say who has them."
+            : "On the timeline, but GitLab doesn't say when they start or who has them."
+        }
+        items={items.filter((t) => !t.missing.includes(needed))}
+      />
+      <TrayGroup
+        id="tray-waiting-h"
+        title="Not started yet"
+        hint="They join the timeline once they have a start date, set when work on them starts."
+        items={notStartedYet}
       />
       <TrayGroup
         id="tray-closed-h"
@@ -641,7 +677,9 @@ function TrayGroup({
             {missing.length > 0 ? (
               <span className="text-xs text-warn-ink">Missing: {missing.join(", ")}</span>
             ) : (
-              <span className="text-xs text-muted-foreground">Closed</span>
+              <span className="text-xs text-muted-foreground">
+                {item.state === "closed" ? "Closed" : "Not started"}
+              </span>
             )}
           </li>
         ))}
@@ -811,9 +849,10 @@ function EmptyNotes({
       )}
       {filter === "need_dates" && layout.unplacedCount > 0 && (
         <p className="relative px-4 py-3 text-muted-foreground">
-          {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no due
-          date and {layout.unplacedCount === 1 ? "is" : "are"} listed under "Can't be placed on the
-          timeline" below.
+          {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no{" "}
+          {layout.dueDateMeans === "finished" ? "start" : "due"} date and{" "}
+          {layout.unplacedCount === 1 ? "is" : "are"} listed under "Can't be placed on the timeline"
+          below.
         </p>
       )}
     </>

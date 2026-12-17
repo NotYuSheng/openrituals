@@ -19,7 +19,7 @@ import {
 } from "./prep.js";
 import { DEFAULT_READY, ReadySettingsSchema, readyField } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
-import { PersonSchema, type SprintItem } from "./sprints.js";
+import { DueDateMeansSchema, PersonSchema, plannedDue, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
   labelledStatuses,
@@ -123,6 +123,7 @@ const planningField = {
       "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
     example: "status::Blocked",
   }),
+  dueDateMeans: DueDateMeansSchema,
 };
 
 export const PlanningSettingsSchema = z
@@ -133,6 +134,7 @@ export const PlanningSettingsSchema = z
     backlogLabel: planningField.backlogLabel.default(null),
     unsortedLabels: planningField.unsortedLabels.default([]),
     blockedLabel: planningField.blockedLabel.default(null),
+    dueDateMeans: planningField.dueDateMeans.default("plan"),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
@@ -1042,7 +1044,12 @@ export function sprintHealth(
   const zone = teamSettings.standup?.timeZone ?? null;
   const quiet = (i: SprintItem) => quietDays(i, today, zone);
   const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
-  const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today && !waiting(i);
+  // Callers that judge tickets alone may leave the planning settings out, as above.
+  const dueOf = (i: SprintItem) => plannedDue(i, teamSettings.planning?.dueDateMeans);
+  const isOverdue = (i: SprintItem) => {
+    const due = dueOf(i);
+    return due !== null && due < today && !waiting(i);
+  };
   // No time estimate, once past the team's grace since it was created (#532). A ticket read
   // before creation times were kept waits for the next read (#536 review), so cached data
   // doesn't flag every unestimated ticket the moment this ships.
@@ -1065,8 +1072,8 @@ export function sprintHealth(
       if (!left || isOverdue(i) || waiting(i) || !i.assignees.length) continue;
       // Work is due by the ticket's date, or the sprint's end while the sprint runs. Once the
       // sprint is over, only tickets with their own (later) due date can still be judged.
-      if (sprintOver && !i.dueDate) continue;
-      const own = i.dueDate ?? range.to;
+      if (sprintOver && !dueOf(i)) continue;
+      const own = dueOf(i) ?? range.to;
       const due = !sprintOver && own > range.to ? range.to : own;
       // Work in the sprint starts at its start, unless the ticket is due before then.
       const from = today < range.from && due >= range.from ? range.from : today;

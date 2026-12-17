@@ -5,6 +5,7 @@ import {
   byOpenRituals,
   DEFAULT_TEAM_SETTINGS,
   DraftsResponseSchema,
+  type DueDateMeans,
   describeDays,
   type HealthPerson,
   HealthResponseSchema,
@@ -150,6 +151,8 @@ interface Context {
   /** The group's projects, which references resolve against. */
   projects: string[];
   suggestion: HealthPerson | null;
+  /** What the team's due dates mean (#533). */
+  dueDateMeans: DueDateMeans;
   availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
   /** The team's standup prompts (#134). */
@@ -548,6 +551,7 @@ export function TodayPage({
             availability: availability ?? was?.availability ?? null,
             integrations: integrations ?? was?.integrations ?? null,
             standup: settings?.standup ?? was?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
+            dueDateMeans: settings?.planning.dueDateMeans ?? was?.dueDateMeans ?? "plan",
             settingsLoaded: settings !== null || Boolean(was?.settingsLoaded),
             statusLabels:
               settings?.statusLabels ?? was?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
@@ -566,6 +570,7 @@ export function TodayPage({
             availability: null,
             integrations: null,
             standup: DEFAULT_TEAM_SETTINGS.standup,
+            dueDateMeans: "plan",
             settingsLoaded: false,
             statusLabels: DEFAULT_TEAM_SETTINGS.statusLabels,
           });
@@ -671,7 +676,11 @@ export function TodayPage({
       .map((i) => i.ref),
     ...waitingItems.map((i) => i.ref),
   ]);
-  const overdue = overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
+  // None where the due date is the day it was finished (#533).
+  const overdue =
+    context?.dueDateMeans === "finished"
+      ? []
+      : overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
   // Your open tickets Health finds with no estimate, past the team's grace (#532).
   const noEstimate = unestimatedFor(context?.items ?? [], context?.suggestion ?? null);
   // Waiting tickets count only once they need a follow-up (#273).

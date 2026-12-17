@@ -1,8 +1,11 @@
 import {
   DEFAULT_STATUS_LABELS,
+  type DueDateMeans,
+  isStarted,
   labelledStatuses,
   MAX_RANGE_DAYS,
   type Person,
+  plannedDue,
   type Sprint,
   type SprintItem,
   type StatusLabels,
@@ -30,6 +33,14 @@ export interface Day {
 export interface Bar {
   item: SprintItem;
   status: Status;
+  /** The days it spans: see `spanOf`. */
+  from: string;
+  to: string;
+  /**
+   * Open where the due date means finished (#533), so `to` isn't a date it's due: running (drawn
+   * up to today) or ahead (its start is still to come). Null: from start to due, or to finish.
+   */
+  ongoing: "running" | "ahead" | null;
   /** 1-based grid columns: the bar spans [startCol, endCol). */
   startCol: number;
   endCol: number;
@@ -148,11 +159,18 @@ export interface Roadmap {
   todayCol: number | null;
   sprintEndCol: number | null;
   lanes: Lane[];
-  /** Open tickets with no due date: not on the timeline, listed in the tray. */
+  /** Open tickets that need a date to be on the timeline, listed in the tray. */
   unplacedCount: number;
+  /**
+   * Where the due date means finished (#533): open tickets nobody has started, with no start date.
+   * Not on the timeline yet, and not a gap.
+   */
+  notStartedYet: TrayItem[];
   /** Tickets missing a start date, due date or assignee. */
   tray: TrayItem[];
   counts: Counts;
+  /** What the team's due dates mean (#533). */
+  dueDateMeans: DueDateMeans;
 }
 
 /** Open ticket with no status label (as the team maps them) at all. */
@@ -169,16 +187,59 @@ export const isNotStarted = (
   Boolean(i.startDate && i.startDate <= today) &&
   statusOf(i, map) === "not_started";
 
-/** Open and missing a start or due date. */
-const needsDates = (i: SprintItem) => i.state === "open" && (!i.startDate || !i.dueDate);
+/**
+ * Open and missing a date the team expects: a start or due date; or, where the due date means
+ * finished (#533), a start date once it's being worked on.
+ */
+const needsDates = (i: SprintItem, means: DueDateMeans, map: StatusLabels) =>
+  i.state === "open" &&
+  (means === "finished" ? !i.startDate && isStarted(i, map) : !i.startDate || !i.dueDate);
+
+/** The day a closed ticket was finished: its due date, else the day it was closed, here. */
+const finishedOn = (i: SprintItem): string | null => {
+  if (i.dueDate || !i.closedAt) return i.dueDate;
+  const d = new Date(i.closedAt);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/**
+ * The days a ticket spans on the timeline, or null when it can't be placed. Planned: start (else
+ * the sprint's, else the due date) to due. Where the due date means finished (#533): start to
+ * today while open (its start alone while that's ahead), and start to finish once closed.
+ */
+export function spanOf(
+  i: SprintItem,
+  sprintStart: string | null,
+  today: string,
+  means: DueDateMeans = "plan",
+): Pick<Bar, "from" | "to" | "ongoing"> | null {
+  if (means === "finished" && i.state === "open") {
+    if (!i.startDate) return null;
+    return i.startDate > today
+      ? { from: i.startDate, to: i.startDate, ongoing: "ahead" }
+      : { from: i.startDate, to: today, ongoing: "running" };
+  }
+  const to = means === "finished" ? finishedOn(i) : i.dueDate;
+  if (!to) return null;
+  // A closing day before the start (GitLab keeps its own dates in order): the closing day alone.
+  if (i.startDate) {
+    const late = means === "finished" && i.startDate > to;
+    return { from: late ? to : i.startDate, to, ongoing: null };
+  }
+  return { from: sprintStart && sprintStart <= to ? sprintStart : to, to, ongoing: null };
+}
 
 /** Open past its due date; a waiting ticket (#273) never is: its date waits on someone else. */
 export const isOverdue = (
   i: SprintItem,
   today: string,
   map: StatusLabels = DEFAULT_STATUS_LABELS,
-) =>
-  i.state === "open" && Boolean(i.dueDate && i.dueDate < today) && statusOf(i, map) !== "waiting";
+  /** Where the due date means finished (#533), nothing is overdue. */
+  means: DueDateMeans = "plan",
+) => {
+  const due = plannedDue(i, means);
+  return i.state === "open" && due !== null && due < today && statusOf(i, map) !== "waiting";
+};
 
 /**
  * A ticket's person: its first assignee who isn't an account the team says isn't a person
@@ -199,14 +260,18 @@ export const hiddenSet = (notPeople: readonly string[] = []) =>
 export function trayItems(
   items: SprintItem[],
   hidden: ReadonlySet<string> = new Set(),
+  means: DueDateMeans = "plan",
+  map: StatusLabels = DEFAULT_STATUS_LABELS,
 ): TrayItem[] {
+  // Nobody has started it: no date to miss yet (#533).
+  const startNotDue = (i: SprintItem) => means === "finished" && !isStarted(i, map);
   return items
     .filter((item) => item.state === "open")
     .map((item) => ({
       item,
       missing: [
-        ...(item.startDate ? [] : (["start date"] as const)),
-        ...(item.dueDate ? [] : (["due date"] as const)),
+        ...(item.startDate || startNotDue(item) ? [] : (["start date"] as const)),
+        ...(item.dueDate || means === "finished" ? [] : (["due date"] as const)),
         ...(personOf(item, hidden) ? [] : (["assignee"] as const)),
       ],
     }))
@@ -217,18 +282,31 @@ export function trayItems(
  * Closed tickets with no due date (#436), a start date or not: never on the timeline, and not a planning gap, so
  * listed apart when closed tickets are shown.
  */
-export function closedUndated(items: readonly SprintItem[]): TrayItem[] {
+export function closedUndated(
+  items: readonly SprintItem[],
+  means: DueDateMeans = "plan",
+): TrayItem[] {
+  // Where the due date means finished (#533), the closing day stands in for a missing one.
   return items
-    .filter((item) => item.state === "closed" && !item.dueDate)
+    .filter(
+      (item) =>
+        item.state === "closed" && !(means === "finished" ? finishedOn(item) : item.dueDate),
+    )
     .map((item) => ({ item, missing: [] }));
 }
 
-function matches(filter: Filter, i: SprintItem, today: string, map: StatusLabels): boolean {
+function matches(
+  filter: Filter,
+  i: SprintItem,
+  today: string,
+  map: StatusLabels,
+  means: DueDateMeans,
+): boolean {
   switch (filter) {
     case "overdue":
-      return isOverdue(i, today, map);
+      return isOverdue(i, today, map, means);
     case "need_dates":
-      return needsDates(i);
+      return needsDates(i, means, map);
     case "no_status":
       return hasNoStatus(i, map);
     case "not_started":
@@ -267,6 +345,8 @@ export function buildRoadmap(
     window?: { from: string; to: string } | null;
     /** Day or week columns (#140); auto: days up to DAILY_HEADER_DAYS, then weeks. */
     columns?: ColumnChoice;
+    /** What the team's due dates mean (#533): a plan, or the day it was finished. */
+    dueDateMeans?: DueDateMeans;
   } = {},
 ): Roadmap {
   const hidden = hiddenSet(options.notPeople);
@@ -274,30 +354,34 @@ export function buildRoadmap(
   const groupBy = options.groupBy ?? "person";
   const filter = options.filter ?? "all";
   // The date range uses every placed ticket so filtering doesn't make the chart jump.
-  const allPlaced = sprint.items.filter((i) => i.dueDate);
+  const means = options.dueDateMeans ?? "plan";
+  const span = (i: SprintItem) => spanOf(i, sprint.milestone.startDate, today, means);
+  const allPlaced = sprint.items.filter((i) => span(i) !== null);
   // Chips count what their filter can show on the timeline. "Need dates" also counts
   // tickets with no due date: those are listed in the tray, which the view points to.
   const counts: Counts = {
-    overdue: allPlaced.filter((i) => isOverdue(i, today, map)).length,
-    need_dates: sprint.items.filter(needsDates).length,
+    overdue: allPlaced.filter((i) => isOverdue(i, today, map, means)).length,
+    need_dates: sprint.items.filter((i) => needsDates(i, means, map)).length,
     no_status: allPlaced.filter((i) => hasNoStatus(i, map)).length,
     not_started: allPlaced.filter((i) => isNotStarted(i, today, map)).length,
   };
-  const tray = trayItems(sprint.items, hidden);
-  const placed = allPlaced.filter((i) => matches(filter, i, today, map));
-  const unplacedCount = sprint.items.filter((i) => !i.dueDate && i.state === "open").length;
-
-  /** Where a bar starts: its start date, else the sprint start, else its due date. */
-  const barStart = (i: SprintItem) => {
-    const due = i.dueDate as string;
-    if (i.startDate) return i.startDate;
-    const ms = sprint.milestone.startDate;
-    return ms && ms <= due ? ms : due;
-  };
+  const tray = trayItems(sprint.items, hidden, means, map);
+  const placed = allPlaced.filter((i) => matches(filter, i, today, map, means));
+  const unplaced = sprint.items.filter((i) => i.state === "open" && span(i) === null);
+  const waitsToStart = (i: SprintItem) => means === "finished" && !isStarted(i, map);
+  const unplacedCount = unplaced.filter((i) => !waitsToStart(i)).length;
+  // One with no assignee is in the tray already.
+  const inTray = new Set(tray.map((t) => t.item.ref));
+  const notStartedYet = unplaced
+    .filter((i) => waitsToStart(i) && !inTray.has(i.ref))
+    .map((item) => ({ item, missing: [] }));
 
   // Anchor: the milestone and today. Bars widen the range, but never so far that the
   // anchor drops out: an outlier gets clipped instead of moving the whole chart.
-  const dated = allPlaced.flatMap((i) => [barStart(i), i.dueDate as string]);
+  const dated = allPlaced.flatMap((i) => {
+    const s = span(i);
+    return s ? [s.from, s.to] : [];
+  });
   const anchorFrom = minDate([sprint.milestone.startDate ?? minDate(dated, today), today]);
   const anchorTo = maxDate([sprint.milestone.dueDate ?? maxDate(dated, today), today]);
   let from = options.window?.from ?? minDate([anchorFrom, ...dated]);
@@ -360,19 +444,23 @@ export function buildRoadmap(
 
   const lanes = new Map<string, Lane>();
   for (const item of placed) {
-    const due = item.dueDate as string;
+    const s = span(item);
+    if (!s) continue;
     const startEstimated = !item.startDate;
-    const rawStart = col(barStart(item));
-    const rawEnd = col(due) + 1;
+    const rawStart = col(s.from);
+    const rawEnd = col(s.to) + 1;
     const status = statusOf(item, map);
     const overdueDays =
-      status !== "done" && status !== "waiting" && due < today ? daysBetween(due, today) : 0;
+      means === "plan" && status !== "done" && status !== "waiting" && s.to < today
+        ? daysBetween(s.to, today)
+        : 0;
     const offRange = rawEnd <= 1 ? "before" : rawStart > n ? "after" : null;
     // Today past the range: the tail runs to the right edge.
     const tailEnd = todayCol !== null ? todayCol + 1 : today > to ? n + 1 : null;
     const bar: Bar = {
       item,
       status,
+      ...s,
       startCol: offRange === "before" ? 1 : offRange === "after" ? n : clamp(rawStart),
       endCol: offRange === "before" ? 2 : offRange === "after" ? n + 1 : clamp(rawEnd),
       startEstimated,
@@ -411,8 +499,10 @@ export function buildRoadmap(
     sprintEndCol,
     lanes: ordered,
     unplacedCount,
+    notStartedYet,
     tray,
     counts,
+    dueDateMeans: means,
   };
 }
 

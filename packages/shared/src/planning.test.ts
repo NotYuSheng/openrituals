@@ -111,6 +111,29 @@ describe("planChanges", () => {
 });
 
 describe("planning advice", () => {
+  it("wants only a start date, once started, where the due date means finished (#533)", () => {
+    const none = { assignees: ["sam"], startDate: null, dueDate: null };
+    const c = (dueDateMeans?: "plan" | "finished") =>
+      planChecks({
+        items: [
+          { ref: "core#1", ...none },
+          { ref: "core#2", ...none },
+          { ref: "core#3", ...none, startDate: "2026-12-01" },
+        ],
+        tickets: new Map([
+          ["core#1", t("core#1", { remaining: H })],
+          ["core#2", t("core#2", { remaining: H, started: true })],
+          ["core#3", t("core#3", { remaining: H, started: true })],
+        ]),
+        people: [{ username: "sam", name: "Sam", availableDays: 5 }],
+        limit: 0.8,
+        hoursPerDay: 8,
+        ...(dueDateMeans && { dueDateMeans }),
+      });
+    expect(c("finished")).toMatchObject({ undated: ["core#2"], dueDateMeans: "finished" });
+    expect(c()).toMatchObject({ undated: ["core#1", "core#2", "core#3"], dueDateMeans: "plan" });
+  });
+
   it("flags people without a drop-first ticket or a pattern, and spikes over the cap", () => {
     const spike = t("core#9", { title: "Spike: clustering", remaining: 7 * 8 * H });
     const all = new Map([...tickets, [spike.ref, spike]]);

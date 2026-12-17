@@ -32,6 +32,14 @@ describe("notUpToDate", () => {
     expect(why({ labels: ["doing"], dueDate: day })).toBeNull();
   });
 
+  it("never calls a ticket past due where the due date means finished (#533)", () => {
+    const finished = {
+      ...DEFAULT_TEAM_SETTINGS,
+      planning: { ...DEFAULT_TEAM_SETTINGS.planning, dueDateMeans: "finished" as const },
+    };
+    expect(why({ labels: ["doing"], dueDate: "2026-11-03" }, finished)).toBeNull();
+  });
+
   it("asks for logged time only once the work has started", () => {
     expect(why({ labels: ["doing"], timeEstimate: 3600 })).toBe("no time logged");
     expect(why({ state: "closed", timeEstimate: 3600 })).toBe("no time logged");

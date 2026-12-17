@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-17-due-date-means",
+    date: "2026-12-17",
+    title: "Due dates can mean the day a ticket was finished",
+    text: "For teams that don't plan due dates: choose it in Settings → Sprints. Open tickets then need no due date and are never overdue, and the Roadmap draws them from their start date to today.",
+    area: "Roadmap, Planning, Health",
+  },
+  {
     id: "2026-12-17-notifications-in-view",
     date: "2026-12-17",
     title: "Notifications always in view",

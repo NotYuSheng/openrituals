@@ -92,6 +92,15 @@ describe("buildCalendar", () => {
     ]);
   });
 
+  it("shows no due date for open tickets where it means finished (#533)", () => {
+    for (const ticketSpans of [true, false]) {
+      const events = buildCalendar({ ...base, ticketSpans, dueDateMeans: "finished" });
+      expect(events.filter((e) => e.ref).map((e) => [e.kind, e.start])).toEqual([
+        ["start", "2026-12-01"],
+      ]);
+    }
+  });
+
   it("says a time off's half day as its own field (#136)", () => {
     const off = buildCalendar(base).find((e) => e.kind === "time_off");
     expect(off).toMatchObject({ portion: "am" });

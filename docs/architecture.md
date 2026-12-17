@@ -178,6 +178,14 @@ estimate tickets made at planning (a ticket read before creation times were kept
 unfit only for the assignee who can't fit their share. Thresholds are per team
 (`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 
+**What the due date means** (#533, `planning.dueDateMeans`): `plan` (the default), when a ticket
+should be finished; or `finished`, the day it was, set once it's done. With `finished` no due date
+is ever read as a plan: nothing is overdue or past due, work is fitted into the sprint, and the
+calendar shows no due dates. An open ticket needs only a start date, and only once it's being worked
+on (an in-progress, review or done label, or time logged). The Roadmap and its Mermaid copy draw it
+from its start to today, and a closed one from its start to its due date, else the day it was
+closed. Open tickets not started yet are listed below the chart.
+
 **Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team
 maps in its settings (`statusLabels`; defaults cover `status::…`, `workflow::…` and plain
 words). GitLab Free has no scoped labels, so a ticket can carry two status labels; Health

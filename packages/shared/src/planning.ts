@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { PortionSchema, TimeOffKindSchema } from "./availability.js";
 import { GoalOutcomeSchema, GoalPartOutcomeSchema } from "./session.js";
-import { MilestoneSchema, PersonSchema, type SprintItem } from "./sprints.js";
+import {
+  type DueDateMeans,
+  DueDateMeansSchema,
+  MilestoneSchema,
+  PersonSchema,
+  type SprintItem,
+} from "./sprints.js";
 
 /**
  * Planning (#26): goal, capacity, pick tickets, assign and set dates, order them (the last are
@@ -179,6 +185,9 @@ export const PlanTicketSchema = z
     startDate: z.iso.date().nullable(),
     dueDate: z.iso.date().nullable(),
     remaining: z.number().int().meta({ description: "Estimate not yet spent, in seconds" }),
+    started: z.boolean().default(false).meta({
+      description: "Being worked on, by its status label or time logged (#533)",
+    }),
     ready: z
       .boolean()
       .default(false)
@@ -236,9 +245,10 @@ export const PlanChecksSchema = z
   .object({
     limit: z.number(),
     people: z.array(PlanLoadSchema),
-    undated: z
-      .array(z.string())
-      .meta({ description: "Planned tickets missing a start or due date" }),
+    undated: z.array(z.string()).meta({
+      description:
+        "Planned tickets missing a start or due date; where the due date means finished (#533), only those started with no start date",
+    }),
     unassigned: z.array(z.string()),
     unestimated: z.array(z.string()).meta({ description: "Planned tickets with no estimate left" }),
     noAvailability: z
@@ -249,6 +259,7 @@ export const PlanChecksSchema = z
     }),
     spikesOverCap: z.array(z.string()).meta({ description: "Spikes estimated over the cap" }),
     spikeCapDays: z.number().nullable(),
+    dueDateMeans: DueDateMeansSchema.default("plan"),
     ok: z.boolean().meta({
       description: "Nothing undated and nobody over the limit; otherwise closing needs a reason",
     }),
@@ -358,6 +369,7 @@ export function planTicket(
   carryOver = false,
   readyLabels: readonly string[] = [],
   sortLabels: SortLabels | null = null,
+  started = false,
 ): PlanTicket {
   const ready = new Set(readyLabels.map((l) => l.toLowerCase()));
   return {
@@ -373,6 +385,7 @@ export function planTicket(
     startDate: i.startDate,
     dueDate: i.dueDate,
     remaining: Math.max(0, i.timeEstimate - i.timeSpent),
+    started,
     ready: i.labels.some((l) => ready.has(l.toLowerCase())),
     // In the sprint, or carried over: sorted already, so the backlog unless blocked (#335).
     place: sortLabels
@@ -382,6 +395,19 @@ export function planTicket(
       : "backlog",
   };
 }
+
+/**
+ * Whether a planned ticket still needs dates: a start and a due date; or, where the due date says
+ * when it was finished (#533), only a start date, and only once it's being worked on.
+ */
+export const planNeedsDates = (
+  item: Pick<PlanItemInput, "startDate" | "dueDate">,
+  ticket: Pick<PlanTicket, "started"> | undefined,
+  means: DueDateMeans = "plan",
+): boolean =>
+  means === "finished"
+    ? Boolean(ticket?.started) && !item.startDate
+    : !item.startDate || !item.dueDate;
 
 /** Load per person, and what blocks closing the plan. */
 export function planChecks(input: {
@@ -399,6 +425,7 @@ export function planChecks(input: {
   limit: number;
   hoursPerDay: number;
   spikeCapDays?: number | null;
+  dueDateMeans?: DueDateMeans;
 }): PlanChecks {
   const days = (s: number) => s / (input.hoursPerDay * 3600);
   const planned = new Map<string, number>();
@@ -407,7 +434,7 @@ export function planChecks(input: {
   const unestimated: string[] = [];
   for (const item of input.items) {
     const t = input.tickets.get(item.ref);
-    if (!item.startDate || !item.dueDate) undated.push(item.ref);
+    if (planNeedsDates(item, t, input.dueDateMeans)) undated.push(item.ref);
     if (!item.assignees.length) unassigned.push(item.ref);
     if (!t?.remaining) unestimated.push(item.ref);
     // Shared equally, as capacity counts it.
@@ -466,6 +493,7 @@ export function planChecks(input: {
       .map((p) => p.username),
     spikesOverCap,
     spikeCapDays: cap,
+    dueDateMeans: input.dueDateMeans ?? "plan",
     ok: undated.length === 0 && !people.some((p) => p.over),
   };
 }

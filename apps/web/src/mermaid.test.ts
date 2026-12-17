@@ -118,3 +118,18 @@ describe("toMermaid and accounts that aren't people (#132)", () => {
     expect(out).not.toContain("Renovate");
   });
 });
+
+describe("toMermaid where the due date means finished (#533)", () => {
+  it("runs an open ticket to today, never critical for its date", () => {
+    const text = toMermaid(
+      sprint([item(1, { labels: ["status::In Progress"], dueDate: null })]),
+      "2026-11-20",
+      undefined,
+      undefined,
+      [],
+      "finished",
+    );
+    expect(text).toContain(":active, t1, 2026-11-12, 2026-11-21");
+    expect(text).not.toContain("crit");
+  });
+});

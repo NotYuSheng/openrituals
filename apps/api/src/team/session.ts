@@ -7,6 +7,7 @@ import {
   DEFAULT_AGENDA,
   type Decision,
   DraftSchema,
+  type DueDateMeans,
   delivery,
   EMPTY_REVIEW,
   EstimatesInputSchema,
@@ -445,6 +446,7 @@ const toTicket = (
   today: string,
   dayOf: (iso: string) => string,
   blocker: string | null = null,
+  dueDateMeans: DueDateMeans = "plan",
 ): SessionTicket => ({
   ref: i.ref,
   title: i.title,
@@ -456,8 +458,9 @@ const toTicket = (
   estimate: i.timeEstimate,
   spent: i.timeSpent,
   outcome: ticketOutcome(i, labels),
-  // Still waiting on someone else (#273): not past due, as on Health and the Roadmap.
-  pastDue: !isWaiting(i, labels) && wentPastDue(i, today, dayOf),
+  // Still waiting on someone else (#273): not past due, as on Health and the Roadmap. Nor where
+  // the due date is the day it was finished (#533).
+  pastDue: dueDateMeans === "plan" && !isWaiting(i, labels) && wentPastDue(i, today, dayOf),
   blocked: i.labels.some((l) => labels.blocked.some((b) => b.toLowerCase() === l.toLowerCase())),
   blocker,
 });
@@ -534,6 +537,7 @@ export function registerSessionRoutes(
         today,
         dayOf,
         blockers.get(i.ref) ?? null,
+        settings.planning.dueDateMeans,
       );
     const tickets: SessionTicket[] = sprint.items.map((i) =>
       ticket(i, plannedRefs ? plannedRefs.has(i.ref) : true, true),

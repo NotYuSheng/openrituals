@@ -3,10 +3,12 @@ import type { TeamMember, TimeOff } from "./availability.js";
 import { DEFAULT_PREP_ITEMS } from "./prep.js";
 import {
   DEFAULT_RAG,
+  DEFAULT_TEAM_SETTINGS,
   doesTheWork,
   RagSettingsSchema,
   readTeamSettings,
   sprintHealth,
+  type TeamSettings,
   worst,
 } from "./rag.js";
 import type { SprintItem } from "./sprints.js";
@@ -77,6 +79,7 @@ const health = (
     statusLabels?: Partial<StatusLabels>;
     today?: string;
     now?: string;
+    dueDateMeans?: "plan" | "finished";
   } = {},
 ) =>
   sprintHealth(
@@ -96,9 +99,27 @@ const health = (
         ...opts.settings,
       }),
       statusLabels: { ...DEFAULT_STATUS_LABELS, ...opts.statusLabels },
-    },
+      ...(opts.dueDateMeans && {
+        planning: { ...DEFAULT_TEAM_SETTINGS.planning, dueDateMeans: opts.dueDateMeans },
+      }),
+    } as TeamSettings,
   );
 const sam = (h: ReturnType<typeof health>) => h.people.find((p) => p.username === "sam");
+
+describe("where the due date means finished (#533)", () => {
+  // Due yesterday, 3 days left of it; the sprint has 5 working days left.
+  const late = () => ticket({ dueDate: "2026-11-20", timeEstimate: 3 * D });
+  it("calls nothing overdue, and fits the work into the sprint, not before the date", () => {
+    expect(health([late()]).tickets[0]?.reasons.map((r) => r.rule)).toEqual(["overdue"]);
+    expect(health([late()], { dueDateMeans: "finished" }).tickets).toEqual([]);
+    const big = { ...late(), timeEstimate: 6 * D };
+    const h = health([big], { dueDateMeans: "finished" });
+    expect(h.tickets[0]?.reasons.map((r) => r.rule)).toEqual(["unfit"]);
+  });
+  it("is a plan unless the team says", () => {
+    expect(DEFAULT_TEAM_SETTINGS.planning.dueDateMeans).toBe("plan");
+  });
+});
 
 describe("unestimated tickets (#532)", () => {
   const on = { settings: { amberUnestimatedHours: 4 } };

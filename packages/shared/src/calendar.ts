@@ -8,7 +8,7 @@ import {
   TimeOffTypeSchema,
   timeOffType,
 } from "./availability.js";
-import type { Sprint } from "./sprints.js";
+import { type DueDateMeans, plannedDue, type Sprint } from "./sprints.js";
 
 /**
  * Calendar (#22): sprint dates, rituals (#361), ticket starts and due dates, time off and
@@ -187,6 +187,8 @@ export interface CalendarInput {
    * bar; otherwise (calendar feeds) a "start" and a "due" event.
    */
   ticketSpans?: boolean;
+  /** Where the due date means finished (#533), an open ticket's is no date to show. */
+  dueDateMeans?: DueDateMeans;
   /**
    * The team's retros, sprint sessions and refinement meetings (#361), each on its day, for the
    * sprint it belongs to; with a link to its page when there is one.
@@ -226,19 +228,20 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
     }
     for (const i of s.items) {
       if (i.state !== "open") continue;
+      const due = plannedDue(i, input.dueDateMeans);
       const who = i.assignees.filter((a) => mine(a.username));
       if (input.username && !who.length) continue;
       const person =
         who.length === 1 && who[0] ? { username: who[0].username, name: who[0].name } : null;
       const names = i.assignees.map((a) => a.name).join(", ");
       const suffix = names ? ` (${names})` : "";
-      if (input.ticketSpans && i.startDate && i.dueDate && i.startDate <= i.dueDate) {
-        if (overlaps(i.startDate, i.dueDate, from, to)) {
+      if (input.ticketSpans && i.startDate && due && i.startDate <= due) {
+        if (overlaps(i.startDate, due, from, to)) {
           events.push({
             id: `ticket:${i.ref}`,
             kind: "ticket",
             start: i.startDate,
-            end: i.dueDate,
+            end: due,
             title: `${i.title}${suffix}`,
             person,
             ref: i.ref,
@@ -261,12 +264,12 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
           timeOffType: null,
         });
       }
-      if (i.dueDate && i.dueDate >= from && i.dueDate <= to) {
+      if (due && due >= from && due <= to) {
         events.push({
           id: `due:${i.ref}`,
           kind: "due",
-          start: i.dueDate,
-          end: i.dueDate,
+          start: due,
+          end: due,
           title: `Due: ${i.title}${suffix}`,
           person,
           ref: i.ref,

@@ -29,6 +29,7 @@ import {
   ProductGoalCheckInputSchema,
   ProductGoalCheckSchema,
   ProjectLabelsSchema,
+  plannedDue,
   RefineMessageInputSchema,
   RefineMessageSchema,
   RefinementSchema,
@@ -1382,7 +1383,7 @@ export function registerAssistRoutes(
                 const state = f
                   ? `${f.level}; ${f.reasons.map((r) => names.hide(r.message)).join("; ")}`
                   : "fine on its own";
-                return `- ${t.ref} ${names.hide(t.title)}: ${state}; due ${t.dueDate ?? "none"}; ${days(t.remaining)} days of estimate left${t.shared > 0 ? `; shared with ${t.shared} other${t.shared > 1 ? "s" : ""}` : ""}.`;
+                return `- ${t.ref} ${names.hide(t.title)}: ${state}; due ${plannedDue(t, h.settings.planning.dueDateMeans) ?? "none"}; ${days(t.remaining)} days of estimate left${t.shared > 0 ? `; shared with ${t.shared} other${t.shared > 1 ? "s" : ""}` : ""}.`;
               }),
             ].join("\n")
           : "No open tickets of theirs could be read.",

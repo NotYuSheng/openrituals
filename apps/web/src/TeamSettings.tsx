@@ -13,6 +13,7 @@ import {
   DEFAULT_RED_PROMPT,
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
+  type DueDateMeans,
   PREP_LINKS,
   PREP_WHO,
   PREP_WHO_NAMES,
@@ -590,6 +591,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     backlogLabel: p.backlogLabel ?? "",
     unsortedLabels: p.unsortedLabels.join(", "),
     blockedLabel: p.blockedLabel ?? "",
+    dueDateMeans: p.dueDateMeans,
     readyLabels: ready.labels.join(", "),
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
@@ -619,6 +621,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               backlogLabel: draft.backlogLabel.trim() || null,
               unsortedLabels: splitLabels(draft.unsortedLabels),
               blockedLabel: draft.blockedLabel.trim() || null,
+              dueDateMeans: draft.dueDateMeans,
             },
             session: {
               ready: {
@@ -734,6 +737,25 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
             )}
           </Field>
         </div>
+      </Group>
+      <Group title="Ticket dates">
+        <Field
+          label="The due date means"
+          hint="The day it was finished: open tickets need no due date and are never overdue. The Roadmap draws them from their start date to today, and only a ticket being worked on needs a start date."
+        >
+          {(id, hint) => (
+            <select
+              id={id}
+              aria-describedby={hint}
+              className={SELECT}
+              value={draft.dueDateMeans}
+              onChange={(e) => set({ dueDateMeans: e.target.value as DueDateMeans })}
+            >
+              <option value="plan">When it should be finished (a plan)</option>
+              <option value="finished">The day it was finished</option>
+            </select>
+          )}
+        </Field>
       </Group>
       <Group
         title="Sorting into the backlog"

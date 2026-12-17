@@ -11,6 +11,7 @@ import {
   type GoalPartOutcome,
   goalPartRecord,
   HOURS_PER_DAY,
+  isStarted,
   type LastSprint,
   PlanInputSchema,
   type PlanItemInput,
@@ -209,7 +210,17 @@ async function loadPlanning(
   const sortLabels = sortLabelsOf(settings);
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels, sortLabels));
+    tickets.set(
+      i.ref,
+      planTicket(
+        i,
+        inSprint,
+        carried.refs.has(i.ref),
+        readyLabels,
+        sortLabels,
+        isStarted(i, settings.statusLabels),
+      ),
+    );
   for (const i of sprint.items) if (i.state === "open") add(i, true);
   // Tickets left open in the previous sprint can be planned too (they're carry-overs).
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
@@ -321,6 +332,7 @@ async function loadPlanning(
     limit: settings.planning.loadLimit,
     hoursPerDay: HOURS_PER_DAY,
     spikeCapDays: settings.planning.spikeCapDays,
+    dueDateMeans: settings.planning.dueDateMeans,
   });
   return {
     team,

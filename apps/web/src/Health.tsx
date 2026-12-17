@@ -2,6 +2,7 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  type DueDateMeans,
   daysBetween,
   type HealthPerson,
   type HealthResponse,
@@ -819,8 +820,16 @@ export const orList = (xs: string[]) =>
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 /** The amber rules as the server applies them, in the team's thresholds. */
-export const amberRules = (r: HealthResponse["settings"]["rag"]) => [
-  `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
+export const amberRules = (
+  r: HealthResponse["settings"]["rag"],
+  /** Where it means finished (#533), nothing is past due. */
+  means: DueDateMeans = "plan",
+) => [
+  ...(means === "finished"
+    ? []
+    : [
+        `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
+      ]),
   `the work left is over ${pct(r.amberLoad)} of the days left`,
   ...(r.amberWaitingDays > 0
     ? [
@@ -854,6 +863,7 @@ function Rules({
   group: string | null;
 }) {
   const r = health.settings.rag;
+  const means = health.settings.planning.dueDateMeans;
   return (
     <section
       aria-labelledby="rules-h"
@@ -879,7 +889,7 @@ function Rules({
           <strong className="text-ok">Green</strong>: none of the below.
         </span>
         <span>
-          <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r))}.
+          <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r, means))}.
         </span>
         <span>
           <strong className="text-destructive">Red</strong>: {orList(redRules(r))}.

@@ -3,6 +3,7 @@ import {
   followUpDue,
   followUpText,
   type PrepCheck,
+  plannedDue,
   quietDays,
   READY_CHECK_NAMES,
   type ReadyCheck,
@@ -79,7 +80,8 @@ const left = (items: PrepCheck["items"], what: (n: number) => string, none: stri
 export function notUpToDate(
   i: SprintItem,
   day: string,
-  settings: Pick<TeamSettings, "statusLabels" | "rag" | "standup">,
+  settings: Pick<TeamSettings, "statusLabels" | "rag" | "standup"> &
+    Partial<Pick<TeamSettings, "planning">>,
 ): string | null {
   const status = ticketStatus(i, settings.statusLabels).status;
   if (i.state === "open" && status === "waiting") {
@@ -88,7 +90,8 @@ export function notUpToDate(
       ? `waiting, ${followUpText(quiet ?? 0).replace(/^No/, "no")}`
       : null;
   }
-  if (i.state === "open" && i.dueDate && i.dueDate < day) {
+  const due = plannedDue(i, settings.planning?.dueDateMeans);
+  if (i.state === "open" && due && due < day) {
     return "open past its due date: done, moved or dropped?";
   }
   if (i.state === "open" && status === "not_started")

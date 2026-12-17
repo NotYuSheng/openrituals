@@ -11,6 +11,7 @@ import {
   MAX_CALENDAR_DAYS,
   type Milestone,
   type RitualKind,
+  readTeamSettings,
   type Sprint,
   type TeamEvent,
   TeamEventInputSchema,
@@ -288,13 +289,14 @@ async function loadEvents(
   const scope = await scopeOf(availability, team);
   const ids = team.members.map((m) => m.gitlabUserId);
   const { paths, own } = await teamHolidays(availability, team);
-  const [[timeOff, holidays, types, teamEvents], rituals] = await Promise.all([
+  const [[timeOff, holidays, types, teamEvents, saved], rituals] = await Promise.all([
     stored(
       Promise.all([
         availability.store.timeOff(scope, ids, q.from, q.to),
         availability.store.holidays(paths, own, q.from, q.to),
         availability.store.timeOffTypes(scope),
         availability.store.teamEvents(team.group.id, q.from, q.to),
+        availability.store.getSettings(team.group.id),
       ]),
     ),
     // The rituals are a help: without them, the rest of the Calendar still shows.
@@ -318,6 +320,7 @@ async function loadEvents(
     to: q.to,
     username: q.username,
     ticketSpans: q.ticketSpans ?? false,
+    dueDateMeans: readTeamSettings(saved).settings.planning.dueDateMeans,
     rituals: rituals.map((r) => ({ ...r, url: link(r) })),
   });
   return { events, teamEvents };
