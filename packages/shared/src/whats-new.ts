@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-17-conversation-panel",
+    date: "2026-12-17",
+    title: "The team conversation in a panel",
+    text: "Messages now scroll in their own panel, opened at the newest, with the box to write in right below. Older messages load when you ask, long threads fold, and a button takes you to new messages.",
+    area: "Today, Standup",
+  },
+  {
     id: "2026-12-17-due-date-means",
     date: "2026-12-17",
     title: "Due dates can mean the day a ticket was finished",

@@ -8,6 +8,7 @@ import {
   TeamMessageInputSchema,
   TeamMessageSchema,
   TeamReactionInputSchema,
+  threadPage,
   updateMentions,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
@@ -21,6 +22,12 @@ import type { NewNotification } from "./store.js";
 const groupQuery = z.object({ group: groupParam });
 const idParam = z.object({ id: z.uuid().toLowerCase().meta({ description: "Message ID" }) });
 
+/** A page's `start` (#538). */
+const cursor = z
+  .string()
+  .max(100)
+  .regex(/^\d{4}-\d\d-\d\dT[\d:.]+Z~[\w-]+$/, "Not a page's `start`");
+
 const listRoute = createRoute({
   method: "get",
   path: "/api/v1/team-conversation",
@@ -31,6 +38,20 @@ const listRoute = createRoute({
       group: groupParam,
       milestone: z.string().min(1).max(200).optional().meta({
         description: "A sprint's messages, and those in no sprint; without, every message",
+      }),
+      limit: z.coerce.number().int().min(1).max(100).optional().meta({
+        description:
+          "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them",
+      }),
+      before: cursor.optional().meta({
+        description: "The ones before a page: its `start`",
+      }),
+      from: cursor.optional().meta({
+        description: "Reach back at least to this `start`, whatever the limit",
+      }),
+      message: z.uuid().toLowerCase().optional().meta({
+        description:
+          "Reach back at least to this message, whatever the limit, in the sprint it was written in",
       }),
     }),
   },
@@ -182,8 +203,21 @@ export function registerConversationRoutes(
     const q = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, q.group);
-      const [messages, pinned, settings] = await Promise.all([
-        stored(availability.store.teamMessages(team.group.id, { milestone: q.milestone ?? null })),
+      const { store } = availability;
+      const linked = q.message ? await stored(store.teamMessage(team.group.id, q.message)) : null;
+      const milestone = linked?.milestone ?? q.milestone ?? null;
+      const readPage = async () => {
+        const page = threadPage(await store.teamThreads(team.group.id, milestone), {
+          limit: q.limit,
+          before: q.before,
+          from: q.from,
+          thread: linked ? (linked.replyTo ?? linked.id) : undefined,
+        });
+        const messages = await store.teamMessages(team.group.id, { threads: page.ids });
+        return { start: page.start, hasOlder: page.hasOlder, messages };
+      };
+      const [{ start, hasOlder, messages }, pinned, settings] = await Promise.all([
+        stored(readPage()),
         stored(availability.store.pinnedTeamMessages(team.group.id)),
         settingsOf(availability, team),
       ]);
@@ -197,8 +231,10 @@ export function registerConversationRoutes(
       return c.json(
         {
           group: team.group,
-          milestone: q.milestone ?? null,
+          milestone,
           messages,
+          start,
+          hasOlder,
           pinned,
           canPin: canPin(settings.standup.pinning, me),
           people: team.everyone

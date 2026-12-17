@@ -1680,6 +1680,15 @@ describe.skipIf(!url)("Postgres", () => {
     expect(
       (await store.teamMessages(G, { from: "2026-11-29", to: "2026-11-29" })).map((x) => x.text),
     ).toEqual(["Old"]);
+    // Threads, and the messages in some of them (#538).
+    expect((await store.teamThreads(G, "m1")).map((t) => t.id)).toEqual([fixed.id, id]);
+    expect((await store.teamThreads(G, "m2")).map((t) => t.id)).toEqual([fixed.id]);
+    expect((await store.teamThreads(G, null)).map((t) => t.id)).toEqual([fixed.id, id]);
+    expect((await store.teamMessages(G, { threads: [id] })).map((x) => x.text)).toEqual([
+      "Retros, @sam",
+      "On it",
+    ]);
+    expect(await store.teamMessages(G, { threads: [] })).toEqual([]);
     // Dates in UTC, whatever the session's time zone: 01:00 in Singapore on the 30th is the 29th.
     await store.addTeamMessage(G, {
       author: 4,

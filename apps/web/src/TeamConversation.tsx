@@ -4,13 +4,20 @@ import {
   TeamConversationSchema,
   type TeamMessage,
 } from "@openrituals/shared";
-import { Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowDown, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
 import { useAttach, withLine } from "./Attach.js";
 import { fetchParsed, send } from "./api.js";
+import {
+  foldAnswers,
+  newestOf,
+  othersSince,
+  THREADS_A_PAGE,
+  withOlder,
+} from "./conversationLayout.js";
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
 import { PinnedStrip } from "./Pinned.js";
@@ -19,6 +26,7 @@ import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import { Edited, ThreadCard } from "./StandupThread.js";
 import { useCatchUp } from "./sync.js";
+import { useMessageScroll } from "./useMessageScroll.js";
 
 type RefTeam = Parameters<typeof refContext>[0] & {
   peopleChoices: readonly PersonChoice[];
@@ -34,6 +42,21 @@ const when = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+/** "Mon 23 Nov" in your time. */
+const dayOf = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+/** Up to when you've read a sprint's conversation, on this device (#538). */
+const readKey = (group: string, me: number, sprint: string | null) =>
+  `openrituals:conversation-read:${group}:${me}:${sprint ?? ""}`;
+const readUpTo = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
 
 /**
  * The team conversation (#323): messages to the whole team, outside anyone's standup, for the
@@ -89,19 +112,103 @@ export function TeamConversationPanel({
   );
   // The sprint shown: this one, or the linked message's.
   const [shown, setShown] = useState<string | null>(milestone);
+  // The messages scroll in a box of their own (#538), opened at the newest.
+  const box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { atEnd, onScroll, toEnd, restart, reveal } = useMessageScroll(box, list, data);
+  // Where what's loaded starts, and the message to reach back to, for the next read.
+  const start = useRef<string | null>(null);
+  const reach = useRef(target);
+  const [olderBusy, setOlderBusy] = useState(false);
+  // Others' messages since you were last at the end, and since your last visit.
+  const [seen, setSeen] = useState<string | null>(null);
+  const [leftOff, setLeftOff] = useState<string | null>(null);
+  /** Another sprint's conversation: from its newest, nothing of this one's kept. */
+  const show = useCallback(
+    (sprint: string | null) => {
+      start.current = null;
+      restart();
+      setData(null);
+      setSeen(null);
+      setShown(sprint);
+    },
+    [restart],
+  );
   // Another day's sprint (#484): its messages, without remounting, so a draft below is kept.
   const was = useRef(milestone);
   useEffect(() => {
     if (was.current === milestone) return;
     was.current = milestone;
+    reach.current = null;
     setTarget(null);
-    setData(null);
-    setShown(milestone);
-  }, [milestone]);
+    show(milestone);
+  }, [milestone, show]);
   const scrolled = useRef(false);
   // The sprint shown now: a reply for one shown before is dropped (#484 review).
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  const asked = useRef(0);
+  const load = useCallback(() => {
+    asked.current += 1;
+    const n = asked.current;
+    const from = start.current;
+    const message = reach.current;
+    const q = new URLSearchParams({
+      group,
+      limit: String(THREADS_A_PAGE),
+      ...(shown && { milestone: shown }),
+      ...(from && { from }),
+      ...(message && { message }),
+    });
+    fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
+      .then((v) => {
+        if (shownNow.current !== shown || n !== asked.current) return;
+        // Older ones came while this was read: read again, from there.
+        if (start.current !== from) {
+          load();
+          return;
+        }
+        reach.current = null;
+        setError(null);
+        // A linked message from another sprint: that sprint's conversation instead.
+        if (message && v.milestone && v.milestone !== shown) {
+          show(v.milestone);
+          reach.current = message;
+          return;
+        }
+        start.current = v.start;
+        setData(v);
+      })
+      .catch((err: Error) => {
+        if (n === asked.current) setError(err.message);
+      });
+  }, [group, shown, show]);
+  useEffect(load, [load]);
+  const loadOlder = async () => {
+    if (!start.current || olderBusy) return;
+    setOlderBusy(true);
+    try {
+      const q = new URLSearchParams({
+        group,
+        limit: String(THREADS_A_PAGE),
+        before: start.current,
+        ...(shown && { milestone: shown }),
+      });
+      const v = await fetchParsed(`/api/v1/team-conversation?${q}`, (x) =>
+        TeamConversationSchema.parse(x),
+      );
+      if (shownNow.current !== shown) return;
+      start.current = v.start ?? start.current;
+      setData((now) => now && withOlder(now, v));
+      // The button goes with the last page: the keyboard stays in the messages.
+      if (!v.hasOlder) box.current?.focus({ preventScroll: true });
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setOlderBusy(false);
+    }
+  };
   // On Today and Standup it stays mounted (#495): a notification's link opening the page is
   // read again, so the message is still scrolled to and marked.
   const seenPage = useRef(page);
@@ -111,31 +218,10 @@ export function TeamConversationPanel({
     const linked = new URLSearchParams(window.location.search).get("message");
     if (!linked) return;
     scrolled.current = false;
+    reach.current = linked;
     setTarget(linked);
-  }, [page]);
-  const load = useCallback(() => {
-    const q = new URLSearchParams({ group, ...(shown && { milestone: shown }) });
-    fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
-      .then(async (v) => {
-        if (shownNow.current !== shown) return;
-        // A linked message from another sprint: show that sprint's conversation instead.
-        if (target && !scrolled.current && !v.messages.some((m) => m.id === target)) {
-          const all = await fetchParsed(
-            `/api/v1/team-conversation?${new URLSearchParams({ group })}`,
-            (x) => TeamConversationSchema.parse(x),
-          );
-          const found = all.messages.find((m) => m.id === target);
-          if (found?.milestone && found.milestone !== shown) {
-            setShown(found.milestone);
-            return;
-          }
-        }
-        setData(v);
-        setError(null);
-      })
-      .catch((err: Error) => setError(err.message));
-  }, [group, shown, target]);
-  useEffect(load, [load]);
+    load();
+  }, [page, load]);
   // Others' new messages (#495): read again when its page is shown and as open pages catch up.
   const activeNow = useRef(active);
   activeNow.current = active;
@@ -150,25 +236,56 @@ export function TeamConversationPanel({
   // Scrolled to once, and the link's request cleared, so later changes don't jump back.
   useEffect(() => {
     if (!target || !data || scrolled.current) return;
-    const el = document.getElementById(`msg-${target}`);
-    if (!el) return;
-    el.scrollIntoView({ block: "center" });
+    if (!reveal(target)) return;
     scrolled.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete("message");
     window.history.replaceState(window.history.state, "", url);
-  }, [target, data]);
+  }, [target, data, reveal]);
 
+  // What's new to you (#538): all of it counts as seen on opening, then what's below the end.
+  const newest = useMemo(() => newestOf(data?.messages ?? []), [data]);
+  const key = readKey(group, me, shown);
   useEffect(() => {
-    if (!goal || !data) return;
-    const el = document.getElementById(`msg-${goal}`);
+    if (!data || seen !== null) return;
+    setLeftOff(readUpTo(key));
+    setSeen(newest ?? "");
+  }, [data, seen, newest, key]);
+  useEffect(() => {
+    if (seen !== null && atEnd && newest && newest > seen) setSeen(newest);
+  }, [atEnd, newest, seen]);
+  // Read once its end has been on screen, not just loaded further down the page.
+  useEffect(() => {
+    const end = box.current;
+    if (!end || !atEnd || !newest || seen === null) return;
+    const inView = new IntersectionObserver(
+      ([e]) => {
+        if (!e?.isIntersecting) return;
+        try {
+          localStorage.setItem(key, newest);
+        } catch {
+          // Storage full or off: the "New" line just shows again.
+        }
+      },
+      { threshold: 0.6 },
+    );
+    inView.observe(end);
+    return () => inView.disconnect();
+  }, [atEnd, newest, seen, key]);
+  const fresh = atEnd ? [] : othersSince(data?.messages ?? [], seen, me);
+
+  // Gone to once: loading older ones, or others' arriving, while it's marked doesn't jump back.
+  const gone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!goal) gone.current = null;
+    if (!goal || !data || gone.current === goal) return;
+    const el = reveal(goal);
     if (!el) return;
-    el.scrollIntoView({ block: "center" });
+    gone.current = goal;
     if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
     el.focus({ preventScroll: true });
-    const t = setTimeout(() => setGoal(null), 2500);
-    return () => clearTimeout(t);
-  }, [goal, data]);
+    setTimeout(() => setGoal((g) => (g === goal ? null : g)), 2500);
+  }, [goal, data, reveal]);
 
   const post = async (text: string, replyTo: string | null) => {
     setBusy(true);
@@ -179,6 +296,8 @@ export function TeamConversationPanel({
         milestone: shown,
         replyTo,
       });
+      // Your own message to the team is shown, wherever you'd scrolled to.
+      if (!replyTo) toEnd();
       load();
       return true;
     } catch (err) {
@@ -195,6 +314,25 @@ export function TeamConversationPanel({
   const answers = (m: TeamMessage) => (data?.messages ?? []).filter((x) => x.replyTo === m.id);
   const person = (uid: number) => data?.people.find((p) => p.gitlabUserId === uid);
   const ctx = refContext(refTeam, []);
+  // The first thread someone else started since your last visit: the line goes above it.
+  const firstNew = othersSince(top, leftOff, me)[0];
+  const message = (m: TeamMessage) => (
+    <Message
+      m={m}
+      group={group}
+      me={me}
+      lead={lead}
+      marked={m.id === target || m.id === goal}
+      author={person(m.author)}
+      personOf={person}
+      reactions={data?.reactions ?? []}
+      canPin={data?.canPin ?? false}
+      ctx={ctx}
+      refTeam={refTeam}
+      onChanged={load}
+      onReply={(text) => post(text, m.id)}
+    />
+  );
 
   return (
     <section
@@ -224,7 +362,13 @@ export function TeamConversationPanel({
           onGo={(m) => {
             // In another sprint (#521 review): that sprint's shown, straight from the pin.
             // Always the pin's own sprint (#521 review), even while another is still loading.
-            if (m.milestone && m.milestone !== shown) setShown(m.milestone);
+            const elsewhere = m.milestone && m.milestone !== shown;
+            if (elsewhere) show(m.milestone);
+            if (elsewhere || !data.messages.some((x) => x.id === m.id)) {
+              reach.current = m.id;
+              // Another sprint is read by being shown.
+              if (!elsewhere) load();
+            }
             setGoal(m.id);
           }}
           onUnpin={async (m) => {
@@ -259,8 +403,9 @@ export function TeamConversationPanel({
             variant="outline"
             className="min-h-11"
             onClick={() => {
+              reach.current = null;
               setTarget(null);
-              setShown(milestone);
+              show(milestone);
             }}
           >
             Back to this sprint
@@ -272,55 +417,76 @@ export function TeamConversationPanel({
           {shown === current ? "Nothing yet this sprint." : "Nothing was written in this sprint."}
         </p>
       )}
-      {top.length > 0 && (
-        <ol className="flex flex-col gap-3">
-          {top.map((m) => (
-            <li key={m.id} className="flex flex-col gap-2">
-              <Message
-                m={m}
-                group={group}
-                me={me}
-                lead={lead}
-                marked={m.id === target || m.id === goal}
-                author={person(m.author)}
-                personOf={person}
-                reactions={data?.reactions ?? []}
-                canPin={data?.canPin ?? false}
-                ctx={ctx}
-                refTeam={refTeam}
-                onChanged={load}
-                onReply={(text) => post(text, m.id)}
-              />
-              {answers(m).length > 0 && (
-                <ol
-                  aria-label="Answers"
-                  className="ml-6 flex flex-col gap-2 border-l-2 border-muted pl-3"
-                >
-                  {answers(m).map((a) => (
-                    <li key={a.id}>
-                      <Message
-                        m={a}
-                        group={group}
-                        me={me}
-                        lead={lead}
-                        marked={a.id === target || a.id === goal}
-                        author={person(a.author)}
-                        personOf={person}
-                        reactions={data?.reactions ?? []}
-                        canPin={data?.canPin ?? false}
-                        ctx={ctx}
-                        refTeam={refTeam}
-                        onChanged={load}
-                        onReply={(text) => post(text, a.id)}
-                      />
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
+      <div className={cn("relative", top.length === 0 && "hidden")}>
+        {/* Focusable, so the keyboard can scroll it. Its place is kept by useMessageScroll. */}
+        <section
+          ref={box}
+          aria-label="Messages"
+          tabIndex={0}
+          onScroll={onScroll}
+          className="max-h-[45dvh] sm:max-h-[min(36rem,60dvh)] overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <div ref={list} className="flex flex-col gap-3 pb-6">
+            {data?.hasOlder && (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 self-center"
+                // Not disabled while it reads: that would drop the keyboard's place.
+                aria-disabled={olderBusy}
+                onClick={() => void loadOlder()}
+              >
+                {olderBusy ? "Loading…" : "Show older messages"}
+              </Button>
+            )}
+            <ol className="flex flex-col gap-3">
+              {top.map((m, i) => {
+                const before = top[i - 1];
+                const newDay = !before || dayOf(before.createdAt) !== dayOf(m.createdAt);
+                return (
+                  <li key={m.id} className="flex flex-col gap-2">
+                    {newDay && <Divider>{dayOf(m.createdAt)}</Divider>}
+                    {m.id === firstNew?.id && (
+                      <Divider strong>New since you were last here</Divider>
+                    )}
+                    {message(m)}
+                    <Answers answers={answers(m)} wanted={goal ?? target}>
+                      {message}
+                    </Answers>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </section>
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+        >
+          {!atEnd && (
+            <Button
+              type="button"
+              className="pointer-events-auto min-h-11 rounded-full shadow-md"
+              variant={fresh.length ? "default" : "outline"}
+              onClick={() => {
+                const first = fresh[0];
+                if (first) {
+                  setSeen(newest);
+                  setGoal(first.id);
+                } else {
+                  toEnd();
+                  box.current?.focus({ preventScroll: true });
+                }
+              }}
+            >
+              <ArrowDown aria-hidden="true" />
+              {fresh.length
+                ? `${fresh.length} new message${fresh.length === 1 ? "" : "s"}`
+                : "Latest"}
+            </Button>
+          )}
+        </div>
+      </div>
       {/* New messages are the current sprint's (#484); an earlier one is answered, not added to. */}
       {shown === current && (
         <form
@@ -364,6 +530,58 @@ export function TeamConversationPanel({
         {status}
       </p>
     </section>
+  );
+}
+
+function Divider({ children, strong }: { children: string; strong?: boolean }) {
+  return (
+    <p
+      className={cn(
+        "flex items-center gap-3 text-xs font-semibold before:h-px before:flex-1 after:h-px after:flex-1",
+        strong
+          ? "text-primary before:bg-primary after:bg-primary"
+          : "text-muted-foreground before:bg-border after:bg-border",
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** The answers to a message (#538): a long thread's earlier ones are opened on demand. */
+function Answers({
+  answers,
+  wanted,
+  children,
+}: {
+  answers: readonly TeamMessage[];
+  /** A message linked or gone to: shown even when it would be folded. */
+  wanted: string | null;
+  children: (m: TeamMessage) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { folded, shown } = foldAnswers(answers);
+  if (!open && wanted && folded.some((a) => a.id === wanted)) setOpen(true);
+  if (answers.length === 0) return null;
+  return (
+    <div className="ml-6 flex flex-col gap-2 border-l-2 border-muted pl-3">
+      {folded.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 self-start px-2 text-primary"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide" : "Show"} {folded.length} earlier answers
+        </Button>
+      )}
+      <ol aria-label="Answers" className="flex flex-col gap-2">
+        {(open ? answers : shown).map((a) => (
+          <li key={a.id}>{children(a)}</li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -433,8 +651,14 @@ function Message({
   const was = useRef(mode);
   useEffect(() => {
     const el = card.current;
-    if (mode === "edit") requestAnimationFrame(() => el?.querySelector("textarea")?.focus());
-    else if (was.current === "edit") {
+    // Within the messages' own scrolling (#538), so the whole form shows, not just its first line.
+    if (mode !== "read" && was.current !== mode) {
+      requestAnimationFrame(() => {
+        el?.querySelector("form")?.scrollIntoView({ block: "nearest" });
+        el?.querySelector("textarea")?.focus({ preventScroll: true });
+      });
+    }
+    if (mode === "read" && was.current === "edit") {
       requestAnimationFrame(() =>
         el?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(m.id)}"]`)?.focus(),
       );

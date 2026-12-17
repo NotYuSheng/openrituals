@@ -1216,11 +1216,16 @@ export type TeamMessage = z.infer<typeof TeamMessageSchema>;
 export const TeamConversationSchema = z
   .object({
     group: z.object({ id: z.number().int(), path: z.string(), name: z.string() }),
-    milestone: z
-      .string()
-      .nullable()
-      .meta({ description: "The sprint asked for; null for every message" }),
+    milestone: z.string().nullable().meta({
+      description:
+        "The sprint asked for, or the one the message asked for was written in; null for every message",
+    }),
     messages: z.array(TeamMessageSchema).meta({ description: "Oldest first" }),
+    start: z.string().nullable().default(null).meta({
+      description:
+        "Where this page starts (#538): `before` it for the ones before, `from` it to read the page again",
+    }),
+    hasOlder: z.boolean().default(false).meta({ description: "Whether there are messages before" }),
     pinned: z.array(TeamMessageSchema).default([]).meta({
       description: "The team's pinned messages (#520), whatever the sprint; newest pin first",
     }),

@@ -48,7 +48,7 @@ export const MCP_TOOLS: ToolDef[] = [
     name: "team_conversation",
     method: "get",
     path: "/api/v1/team-conversation",
-    hint: "Messages to the whole team, outside anyone's standup (a lead's notes, mid-sprint checks), with replies and reactions.",
+    hint: "Messages to the whole team, outside anyone's standup (a lead's notes, mid-sprint checks), with replies and reactions. Ask for a limit; `start` as `before` gives the ones before.",
   },
   { name: "my_merge_requests", method: "get", path: "/api/v1/standups/references" },
   {

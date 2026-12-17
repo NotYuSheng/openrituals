@@ -3019,6 +3019,56 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
   });
 
+  it("gives the team conversation a page at a time, reaching back to a linked message (#538)", async () => {
+    const { as, store } = await setup();
+    const M = "gid://gitlab/Milestone/1";
+    const ids: string[] = [];
+    for (let i = 1; i <= 5; i++) {
+      const added = await store.addTeamMessage(5, {
+        author: 2,
+        milestone: M,
+        text: `Note ${i}`,
+        replyTo: null,
+        createdAt: `2026-11-2${i}T09:00:00.000Z`,
+      });
+      ids.push(added?.id ?? "");
+    }
+    const answer = await store.addTeamMessage(5, {
+      author: 3,
+      milestone: M,
+      text: "Answer to 2",
+      replyTo: ids[1] ?? null,
+      createdAt: "2026-11-27T09:00:00.000Z",
+    });
+    const read = async (q: Record<string, string>) => {
+      const res = await as("sam").get(
+        `/api/v1/team-conversation?${new URLSearchParams({ group: "my-team", ...q })}`,
+      );
+      const body = await res.json();
+      return {
+        status: res.status,
+        milestone: body.milestone,
+        texts: body.messages?.map((m: { text: string }) => m.text),
+        start: body.start as string,
+        hasOlder: body.hasOlder,
+      };
+    };
+    const first = await read({ milestone: M, limit: "2" });
+    expect(first).toMatchObject({ texts: ["Note 4", "Note 5"], hasOlder: true });
+    // The ones before, each with its answers.
+    const older = await read({ milestone: M, limit: "2", before: first.start });
+    expect(older).toMatchObject({ texts: ["Note 2", "Note 3", "Answer to 2"], hasOlder: true });
+    expect((await read({ milestone: M, limit: "2", from: older.start })).texts).toHaveLength(5);
+    // An answer reaches back to its thread, in its own sprint whichever was asked for.
+    expect(
+      await read({ milestone: "gid://gitlab/Milestone/9", limit: "1", message: answer?.id ?? "" }),
+    ).toMatchObject({ milestone: M, hasOlder: true, texts: expect.arrayContaining(["Note 2"]) });
+    // Neither, as before: everything. A cursor that isn't one is refused.
+    expect(await read({ milestone: M })).toMatchObject({ hasOlder: false });
+    expect((await read({ milestone: M })).texts).toHaveLength(6);
+    expect((await read({ before: "yesterday" })).status).toBe(400);
+  });
+
   it("keeps a team conversation: messages, answers, mentions, reactions (#323)", async () => {
     const { as, store } = await setup();
     const q = "?group=my-team";
