@@ -488,14 +488,19 @@ export function Sidebar({
   }, []);
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex">
+      {/* On a very short screen (a phone held sideways) the fixed parts leave the list no room, so
+          there the whole sidebar scrolls instead (#540 review). */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex [@media(max-height:32rem)]:overflow-y-auto">
         <div className="flex flex-col gap-3 px-3 pt-3 pb-2">
           <div className="px-1">
             <Brand page={page} group={group} go={go} />
           </div>
           <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
-        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+        <nav
+          aria-label="Main"
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-2 [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible"
+        >
           <NavList page={page} group={group} go={go} agenda={agenda} retroWay={retroWay} />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
