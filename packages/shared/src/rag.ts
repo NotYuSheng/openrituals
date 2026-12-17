@@ -1044,13 +1044,15 @@ export function sprintHealth(
   const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
   const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today && !waiting(i);
   // No time estimate, once past the team's grace since it was created (#532). A ticket read
-  // before creation times were kept counts as old enough.
+  // before creation times were kept waits for the next read (#536 review), so cached data
+  // doesn't flag every unestimated ticket the moment this ships.
   const nowMs = input.now ? Date.parse(input.now) : Date.now();
   const unestimated = (i: SprintItem) =>
     settings.amberUnestimatedHours !== null &&
     i.state === "open" &&
     i.timeEstimate <= 0 &&
-    (!i.createdAt || nowMs - Date.parse(i.createdAt) >= settings.amberUnestimatedHours * 3_600_000);
+    Boolean(i.createdAt) &&
+    nowMs - Date.parse(i.createdAt ?? "") >= settings.amberUnestimatedHours * 3_600_000;
 
   // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
   // days they have from today until the ticket is due (or the sprint ends)? Overdue tickets

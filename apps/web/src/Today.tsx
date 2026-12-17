@@ -50,6 +50,7 @@ import {
   type Waiting,
   WaitingSchema,
   weekdayIndex,
+  worst,
 } from "@openrituals/shared";
 import {
   CalendarClock,
@@ -1387,7 +1388,6 @@ export function PrepCard({
   );
 }
 
-/** Your overdue tickets (#265): a row each, most overdue first, linked to GitLab. */
 /** Your open tickets Health says have gone unestimated too long (#532), in the sprint's order. */
 export function unestimatedFor(
   items: readonly SprintItem[],
@@ -1443,6 +1443,7 @@ function UnestimatedCard({ items, group }: { items: readonly SprintItem[]; group
   );
 }
 
+/** Your overdue tickets (#265): a row each, most overdue first, linked to GitLab. */
 function OverdueCard({
   items,
   group,
@@ -2109,7 +2110,10 @@ function StandupForm({
           : notToday
             ? "Not one of your standup days"
             : "Not posted yet";
-  const suggested = context.suggestion?.level ?? null;
+  // A missing estimate is a to-do, not a risk to the sprint (#536 review): it doesn't colour
+  // the suggested level or fill the at-risk quick picks.
+  const risks = context.suggestion?.reasons.filter((r) => r.rule !== "unestimated") ?? [];
+  const suggested = context.suggestion ? worst(risks.map((r) => r.level)) : null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   // Each picked ticket's tags as you set them (#404); otherwise where your text names it.
   const [tagSet, setTagSet] = useState<Record<string, { done: boolean; next: boolean }>>(() =>
@@ -2217,9 +2221,7 @@ function StandupForm({
   const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
   const gitlabUrl = useContext(GitLabUrlContext);
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
-  const atRisk = [
-    ...new Set(past ? [] : (context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])),
-  ]
+  const atRisk = [...new Set(past ? [] : risks.flatMap((r) => r.refs))]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 

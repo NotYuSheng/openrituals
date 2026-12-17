@@ -523,7 +523,7 @@ export function registerRetroRoutes(
             const status = (i: Pick<SprintItem, "state" | "labels">) =>
               STATUS_NAMES[ticketStatus(i, settings.statusLabels).status];
             // Each fact with the tickets behind it (#284), for clients from before #459.
-            const health = sprintHealth(input, settings);
+            const health = sprintHealth({ ...input, now: clock().toISOString() }, settings);
             const factDetails = sprintFactDetails(
               { ...health, hoursPerDay: 8 },
               input.sprint.items,

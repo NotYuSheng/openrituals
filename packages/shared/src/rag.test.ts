@@ -116,7 +116,7 @@ describe("unestimated tickets (#532)", () => {
     expect(h.team.reasons.map((r) => r.rule)).toEqual(["unestimated"]);
   });
 
-  it("never flags estimated or closed tickets; one with no creation time counts as old", () => {
+  it("never flags estimated or closed tickets, nor one read before creation times were kept", () => {
     const h = health(
       [
         ticket({ timeEstimate: D, createdAt: "2026-11-01T00:00:00Z" }),
@@ -125,8 +125,7 @@ describe("unestimated tickets (#532)", () => {
       ],
       on,
     );
-    expect(h.tickets).toHaveLength(1);
-    expect(h.tickets[0]?.ref).toBe(`my-team/core#${iid}`);
+    expect(h.tickets).toHaveLength(0);
   });
 
   it("flags at once with 0, and never when the team turns it off", () => {

@@ -174,7 +174,7 @@ Green means none apply. A waiting ticket (#273: the next step is with someone ou
 is never overdue or unfit, since its dates wait on someone else; it only asks for a follow-up
 once it goes quiet. An unestimated ticket (#532) counts as no work, so Health would otherwise
 look better than it is; the grace from its creation in GitLab (`createdAt`) leaves time to
-estimate tickets made at planning, and the assignee sees the list as a to-do on Today. Overdue tickets aren't also called unfit, and a shared ticket counts as
+estimate tickets made at planning (a ticket read before creation times were kept waits for the next read), and the assignee sees the list as a to-do on Today. Overdue tickets aren't also called unfit, and a shared ticket counts as
 unfit only for the assignee who can't fit their share. Thresholds are per team
 (`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 
