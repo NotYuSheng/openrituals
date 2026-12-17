@@ -182,9 +182,10 @@ unfit only for the assignee who can't fit their share. Thresholds are per team
 should be finished; or `finished`, the day it was, set once it's done. With `finished` no due date
 is ever read as a plan: nothing is overdue or past due, work is fitted into the sprint, and the
 calendar shows no due dates. An open ticket needs only a start date, and only once it's being worked
-on (an in-progress, review or done label, or time logged). The Roadmap and its Mermaid copy draw it
+on (an in-progress, review, waiting or done label, or time logged). The Roadmap and its Mermaid copy draw it
 from its start to today, and a closed one from its start to its due date, else the day it was
-closed. Open tickets not started yet are listed below the chart.
+closed. Open tickets not started yet are listed below the chart. Planning shows no due date and
+leaves GitLab's as it is. A retro action's due date is still a deadline, also on the issue it's filed as.
 
 **Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team
 maps in its settings (`statusLabels`; defaults cover `status::…`, `workflow::…` and plain
