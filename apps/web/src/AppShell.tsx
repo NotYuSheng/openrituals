@@ -193,15 +193,24 @@ function PendingBadge({
   );
 }
 
-/** Every page in one list: Today, then Sprint, Rituals and Team with their pages, then Inbox. */
-function NavList({
+/** A sidebar link's look; the current page has an accent fill, bold text and a bar, not colour alone. */
+const navLink = (on: boolean) =>
+  cn(
+    "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
+    on &&
+      "bg-accent font-semibold text-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary hover:bg-accent",
+  );
+
+/**
+ * Notifications and Inbox with their counts, in the sidebar's fixed part: at the end of the
+ * scrolling list, what's waiting was below the fold.
+ */
+export function AlertLinks({
   page,
   group,
   go,
   pending,
   unread,
-  agenda,
-  retroWay,
 }: {
   page: Page;
   group: string;
@@ -210,6 +219,43 @@ function NavList({
   pending: number;
   /** Unread notifications (#173). */
   unread: number;
+}) {
+  const link = (p: Page, badge: ReactNode) => {
+    const Icon = PAGE_ICON[p];
+    return (
+      <li>
+        <PageLink to={p} group={group} go={go} current={page === p} className={navLink(page === p)}>
+          <Icon className="size-[18px] flex-none" aria-hidden="true" />
+          {PAGE_NAME[p]}
+          {badge}
+        </PageLink>
+      </li>
+    );
+  };
+  return (
+    <nav aria-label="Waiting for you">
+      <ul className="flex flex-col gap-0.5">
+        {link(
+          "notifications",
+          unread > 0 && <PendingBadge n={unread} what={["unread", "unread"]} />,
+        )}
+        {link("inbox", pending > 0 && <PendingBadge n={pending} />)}
+      </ul>
+    </nav>
+  );
+}
+
+/** Every page in one list: Today, then Sprint, Rituals and Team with their pages. */
+function NavList({
+  page,
+  group,
+  go,
+  agenda,
+  retroWay,
+}: {
+  page: Page;
+  group: string;
+  go: Go;
   /** The team's session agenda (part ids), for how Rituals is grouped (#293); null until known. */
   agenda: readonly string[] | null;
   /** How the team's retros go (#374, #345), for the retro's place and steps in Rituals. */
@@ -247,13 +293,7 @@ function NavList({
           current={on}
           marked={first}
           {...(params && { params })}
-          className={cn(
-            "relative flex min-h-11 items-center gap-3 rounded-md px-3 text-ink-2 no-underline hover:bg-muted",
-            // The current page: accent fill, bold text and a bar, not colour alone.
-            on &&
-              first &&
-              "bg-accent font-semibold text-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary hover:bg-accent",
-          )}
+          className={navLink(on && first)}
         >
           <Icon className="size-[18px] flex-none" aria-hidden="true" />
           {hint ? (
@@ -264,10 +304,6 @@ function NavList({
             </span>
           ) : (
             PAGE_NAME[p]
-          )}
-          {p === "inbox" && pending > 0 && <PendingBadge n={pending} />}
-          {p === "notifications" && unread > 0 && (
-            <PendingBadge n={unread} what={["unread", "unread"]} />
           )}
         </PageLink>
       </li>
@@ -319,10 +355,6 @@ function NavList({
           )}
         </div>
       ))}
-      <ul className="flex flex-col gap-0.5">
-        {item("notifications")}
-        {item("inbox")}
-      </ul>
     </div>
   );
 }
@@ -456,27 +488,25 @@ export function Sidebar({
   }, []);
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex">
+      {/* On a very short screen (a phone held sideways) the fixed parts leave the list no room, so
+          there the whole sidebar scrolls instead (#540 review). */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card md:flex [@media(max-height:32rem)]:overflow-y-auto">
         <div className="flex flex-col gap-3 px-3 pt-3 pb-2">
           <div className="px-1">
             <Brand page={page} group={group} go={go} />
           </div>
           <TeamSwitcher group={group} onChange={onGroup} wide />
         </div>
-        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          <NavList
-            page={page}
-            group={group}
-            go={go}
-            pending={pending}
-            unread={unread}
-            agenda={agenda}
-            retroWay={retroWay}
-          />
+        <nav
+          aria-label="Main"
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-2 [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible"
+        >
+          <NavList page={page} group={group} go={go} agenda={agenda} retroWay={retroWay} />
         </nav>
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <SyncStatus group={group} />
           <AvatarMenu me={me} onSignOut={onSignOut} wide />
+          <AlertLinks page={page} group={group} go={go} pending={pending} unread={unread} />
         </div>
       </aside>
       <header className="sticky top-0 z-30 border-b border-border bg-card md:hidden">
@@ -503,18 +533,14 @@ export function Sidebar({
                 className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
                 onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
               >
-                <NavList
-                  page={page}
-                  group={group}
-                  go={go}
-                  pending={pending}
-                  unread={unread}
-                  agenda={agenda}
-                  retroWay={retroWay}
-                />
+                <NavList page={page} group={group} go={go} agenda={agenda} retroWay={retroWay} />
               </nav>
-              <div className="border-t border-border p-3">
+              <div
+                className="flex flex-col gap-2 border-t border-border p-3"
+                onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
+              >
                 <SyncStatus group={group} />
+                <AlertLinks page={page} group={group} go={go} pending={pending} unread={unread} />
               </div>
             </SheetContent>
           </Sheet>

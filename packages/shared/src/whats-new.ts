@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-17-notifications-in-view",
+    date: "2026-12-17",
+    title: "Notifications always in view",
+    text: "Notifications and Inbox, with their counts, now stay in view at the bottom of the sidebar, below your profile, instead of at the end of the page list.",
+    area: "Notifications",
+  },
+  {
     id: "2026-12-17-unestimated",
     date: "2026-12-17",
     title: "Tickets with no estimate are flagged",
