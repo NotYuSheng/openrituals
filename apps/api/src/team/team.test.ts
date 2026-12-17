@@ -2333,6 +2333,8 @@ describe("remind me (#518)", () => {
     expect(full.status).toBe(400);
     expect((await full.json()).message).toContain("50 reminders already");
     // Jordan leaves: the team as last seen no longer has them, so nothing is sent.
+    // Seen after the last reminder, not in the same millisecond (that counts as before it).
+    await new Promise((r) => setTimeout(r, 5));
     await store.saveRoster({
       groupId: 5,
       groupPath: "my-team",
