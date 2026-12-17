@@ -442,7 +442,9 @@ function TeamLine({ health }: { health: HealthResponse }) {
       <span>
         {health.team.reasons.length
           ? health.team.reasons.map((r) => r.message).join("; ")
-          : "Nothing past due, and the work fits the days left."}
+          : health.settings.planning.dueDateMeans === "finished"
+            ? "Nothing flagged, and the work fits the days left."
+            : "Nothing past due, and the work fits the days left."}
       </span>
       {health.truncated && (
         <span className="text-muted-foreground">
@@ -847,9 +849,15 @@ export const amberRules = (
   "a ticket has more than one status label",
 ];
 
-export const redRules = (r: HealthResponse["settings"]["rag"]) => [
+export const redRules = (r: HealthResponse["settings"]["rag"], means: DueDateMeans = "plan") => [
   `the work left is over ${pct(r.redLoad)} of the days left`,
-  ...(r.redUnfit ? ["a ticket can't be finished before it's due"] : []),
+  ...(r.redUnfit
+    ? [
+        means === "finished"
+          ? "a ticket can't be finished before the sprint ends"
+          : "a ticket can't be finished before it's due",
+      ]
+    : []),
   ...(r.redBlocked ? ["a ticket is blocked"] : []),
 ];
 
@@ -892,7 +900,7 @@ function Rules({
           <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r, means))}.
         </span>
         <span>
-          <strong className="text-destructive">Red</strong>: {orList(redRules(r))}.
+          <strong className="text-destructive">Red</strong>: {orList(redRules(r, means))}.
         </span>
       </div>
     </section>

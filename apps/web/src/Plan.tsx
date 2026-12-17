@@ -284,7 +284,9 @@ export function PlanView({ group }: { group: string }) {
       dueDateMeans: data.checks.dueDateMeans,
     });
   const sortLabels = data?.sortLabels ?? null;
-  const changes = data ? planChanges(items, tickets, sorting, sortLabels) : [];
+  const changes = data
+    ? planChanges(items, tickets, sorting, sortLabels, data.checks.dueDateMeans)
+    : [];
   const dirty =
     data !== null &&
     (goal !== data.goal ||
@@ -1419,8 +1421,6 @@ function PlannedCard({
 }) {
   const id = useId();
   const undated = planNeedsDates(item, ticket, dueDateMeans);
-  // One already there (set in GitLab) still shows, so it can be seen and cleared.
-  const showDue = dueDateMeans === "plan" || item.dueDate !== null;
   // Not draggable while the pointer is over a field inside, so dates can be clicked into and
   // selected (#319; Firefox won't otherwise).
   const [grab, setGrab] = useState(true);
@@ -1553,9 +1553,9 @@ function PlannedCard({
             onChange={(e) => onChange({ startDate: e.target.value || null })}
           />
         </div>
-        {showDue && (
+        {dueDateMeans === "plan" && (
           <div className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3">
-            <label htmlFor={`${id}-due`}>{dueDateMeans === "finished" ? "Finished" : "Due"}</label>
+            <label htmlFor={`${id}-due`}>Due</label>
             <input
               id={`${id}-due`}
               type="date"

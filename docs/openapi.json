@@ -5748,6 +5748,9 @@
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
           },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
+          },
           "tickets": {
             "type": "array",
             "items": {
@@ -6475,6 +6478,9 @@
           "readyLabel": {
             "type": "string",
             "description": "The label marking a ticket ready adds"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           },
           "priorities": {
             "type": "array",
@@ -12143,6 +12149,9 @@
             },
             "default": [],
             "description": "The team's own events in the range, with notes, for the app"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           }
         },
         "required": [
@@ -18140,6 +18149,9 @@
                     "delivery": {
                       "$ref": "#/components/schemas/Delivery"
                     },
+                    "dueDateMeans": {
+                      "$ref": "#/components/schemas/DueDateMeans"
+                    },
                     "tickets": {
                       "type": "array",
                       "items": {
@@ -18817,6 +18829,9 @@
                     },
                     "delivery": {
                       "$ref": "#/components/schemas/Delivery"
+                    },
+                    "dueDateMeans": {
+                      "$ref": "#/components/schemas/DueDateMeans"
                     },
                     "tickets": {
                       "type": "array",

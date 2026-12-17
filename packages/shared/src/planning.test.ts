@@ -108,6 +108,21 @@ describe("planChanges", () => {
       ["core#2", "remove", "this sprint", "backlog"],
     ]);
   });
+
+  it("leaves GitLab's due date alone where it means finished (#533)", () => {
+    const now = new Map([
+      ["core#1", t("core#1", { startDate: "2026-12-01", dueDate: "2026-12-04" })],
+    ]);
+    // Planned before the ticket was finished, so the plan has no due date.
+    const plan = (startDate: string) => [
+      { ref: "core#1", assignees: ["sam"], startDate, dueDate: null },
+    ];
+    expect(planChanges(plan("2026-12-01"), now, [], null, "finished")).toEqual([]);
+    expect(
+      planChanges(plan("2026-12-02"), now, [], null, "finished").map((c) => [c.kind, c.to]),
+    ).toEqual([["dates", "2026-12-02 → 2026-12-04"]]);
+    expect(planChanges(plan("2026-12-01"), now).map((c) => c.kind)).toEqual(["dates"]);
+  });
 });
 
 describe("planning advice", () => {

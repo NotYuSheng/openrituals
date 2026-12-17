@@ -578,6 +578,7 @@ export function registerSessionRoutes(
       decisions,
       delivery: delivery(tickets, basis),
       tickets,
+      dueDateMeans: settings.planning.dueDateMeans,
       unfinished,
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
@@ -1499,6 +1500,7 @@ export function registerSessionRoutes(
       truncated,
       backlogNote,
       readyLabel: ready.labels[0] ?? "ready",
+      dueDateMeans: settings.planning.dueDateMeans,
       // What editing and creating offer (#349); each read on its own, none blocks the list.
       ...(await refineChoices(session, team, ready)),
       people: team.members.map((p) => ({ username: p.username, name: p.name })),

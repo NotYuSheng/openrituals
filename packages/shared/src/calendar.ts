@@ -8,7 +8,7 @@ import {
   TimeOffTypeSchema,
   timeOffType,
 } from "./availability.js";
-import { type DueDateMeans, plannedDue, type Sprint } from "./sprints.js";
+import { type DueDateMeans, DueDateMeansSchema, plannedDue, type Sprint } from "./sprints.js";
 
 /**
  * Calendar (#22): sprint dates, rituals (#361), ticket starts and due dates, time off and
@@ -137,6 +137,7 @@ export const CalendarResponseSchema = z
       .array(TeamEventSchema)
       .default([])
       .meta({ description: "The team's own events in the range, with notes, for the app" }),
+    dueDateMeans: DueDateMeansSchema.default("plan"),
   })
   .meta({ id: "CalendarResponse" });
 export type CalendarResponse = z.infer<typeof CalendarResponseSchema>;

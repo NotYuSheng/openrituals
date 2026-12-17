@@ -1371,12 +1371,14 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
         </div>
       </Group>
       <Group title="Amber" hint="Someone's tickets look at risk.">
-        {num(
-          "Tickets past their due date",
-          "amberOverdueTickets",
-          "Amber once this many of someone's tickets are past due.",
-          true,
-        )}
+        {/* Nothing is past due where the due date is the day it was finished (#533). */}
+        {settings.planning.dueDateMeans === "plan" &&
+          num(
+            "Tickets past their due date",
+            "amberOverdueTickets",
+            "Amber once this many of someone's tickets are past due.",
+            true,
+          )}
         {num(
           "Work left compared with days left (×)",
           "amberLoad",
@@ -1410,7 +1412,11 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
           "Red when someone's work left is more than this many times their days left.",
         )}
         <Check
-          label="Red when a ticket can't be finished before it's due"
+          label={
+            settings.planning.dueDateMeans === "finished"
+              ? "Red when a ticket can't be finished before the sprint ends"
+              : "Red when a ticket can't be finished before it's due"
+          }
           checked={draft.redUnfit}
           onChange={(v) => set({ redUnfit: v })}
         />

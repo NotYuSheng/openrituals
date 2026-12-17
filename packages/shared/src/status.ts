@@ -80,13 +80,6 @@ export function labelledStatuses(item: Pick<SprintItem, "labels">, map: StatusLa
  * status label is a conflict; it shows as the most urgent of them (blocked, then waiting, review,
  * in progress, done) so it isn't lost.
  */
-/** Being worked on or past it (#533): time logged, or labelled in progress, in review or done. */
-export const isStarted = (
-  item: Pick<SprintItem, "labels" | "state" | "timeSpent">,
-  map: StatusLabels,
-): boolean =>
-  item.timeSpent > 0 || ["in_progress", "review", "done"].includes(ticketStatus(item, map).status);
-
 export function ticketStatus(
   item: Pick<SprintItem, "labels" | "state">,
   map: StatusLabels,
@@ -97,3 +90,15 @@ export function ticketStatus(
   const status = urgent.find((s) => found.includes(s)) ?? "not_started";
   return { status, conflict: found.length > 1 ? found : [] };
 }
+
+/**
+ * Being worked on, or past it (#533): time logged, or any label for in progress, in review, waiting
+ * on someone or done, whatever else it carries. Blocked alone doesn't say it was started.
+ */
+export const isStarted = (
+  item: Pick<SprintItem, "labels" | "state" | "timeSpent">,
+  map: StatusLabels,
+): boolean =>
+  item.state === "closed" ||
+  item.timeSpent > 0 ||
+  labelledStatuses(item, map).some((s) => s !== "blocked");

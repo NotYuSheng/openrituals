@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PersonSchema, type SprintItem } from "./sprints.js";
+import { DueDateMeansSchema, PersonSchema, type SprintItem } from "./sprints.js";
 import { type StatusLabels, ticketStatus } from "./status.js";
 
 /**
@@ -464,6 +464,7 @@ export const SessionStateSchema = z
       .default([])
       .meta({ description: "The team's people, for follow-up owners" }),
     delivery: DeliverySchema,
+    dueDateMeans: DueDateMeansSchema.default("plan"),
     tickets: z.array(SessionTicketSchema),
     unfinished: z.array(z.string()).meta({
       description: "Open tickets in the milestone (done ones can be decided on too: sent back)",

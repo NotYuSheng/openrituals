@@ -1045,7 +1045,8 @@ export function sprintHealth(
   const quiet = (i: SprintItem) => quietDays(i, today, zone);
   const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
   // Callers that judge tickets alone may leave the planning settings out, as above.
-  const dueOf = (i: SprintItem) => plannedDue(i, teamSettings.planning?.dueDateMeans);
+  const means = teamSettings.planning?.dueDateMeans ?? "plan";
+  const dueOf = (i: SprintItem) => plannedDue(i, means);
   const isOverdue = (i: SprintItem) => {
     const due = dueOf(i);
     return due !== null && due < today && !waiting(i);
@@ -1134,7 +1135,7 @@ export function sprintHealth(
       reasons.push({
         rule: "unfit",
         level: "red",
-        message: `${plural(unfit.length, "ticket")} can't be finished before ${unfit.length === 1 ? "it's" : "they're"} due`,
+        message: `${plural(unfit.length, "ticket")} can't be finished before ${means === "finished" ? "the sprint ends" : `${unfit.length === 1 ? "it's" : "they're"} due`}`,
         refs: unfit.map((i) => i.ref),
       });
     }
@@ -1206,7 +1207,7 @@ export function sprintHealth(
       reasons.push({
         rule: "unfit",
         level: "red",
-        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before it's due`,
+        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before ${means === "finished" ? "the sprint ends" : "it's due"}`,
         refs: [i.ref],
       });
     }
@@ -1253,7 +1254,9 @@ export function sprintHealth(
     });
   }
   tickets.sort(
-    (a, b) => RANK[b.level] - RANK[a.level] || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"),
+    (a, b) =>
+      RANK[b.level] - RANK[a.level] ||
+      (plannedDue(a, means) ?? "9").localeCompare(plannedDue(b, means) ?? "9"),
   );
 
   return { ...capacity, people, team, tickets };

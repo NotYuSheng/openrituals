@@ -999,10 +999,21 @@ export function CalendarView({
           </Dialog>
 
           <div className="flex flex-wrap gap-4 text-xs text-ink-2">
-            <Legend style="ticket" sample="core#5 …" text="Ticket, start to due date" />
-            <Legend style="start" sample="▸ starts" text="Planned start (no due date)" />
-            <Legend style="due" sample="due" text="Due (no start date)" />
-            <Legend style="late" sample="due · open" text="Due date passed, ticket still open" />
+            {/* Only starts where the due date is the day it was finished (#533). */}
+            {data?.dueDateMeans === "finished" ? (
+              <Legend style="start" sample="▸ starts" text="Ticket's start date" />
+            ) : (
+              <>
+                <Legend style="ticket" sample="core#5 …" text="Ticket, start to due date" />
+                <Legend style="start" sample="▸ starts" text="Planned start (no due date)" />
+                <Legend style="due" sample="due" text="Due (no start date)" />
+                <Legend
+                  style="late"
+                  sample="due · open"
+                  text="Due date passed, ticket still open"
+                />
+              </>
+            )}
             {/* Time off takes its type's look, so only the month's types are listed. */}
             {offTypes.map((t) => (
               <span

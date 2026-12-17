@@ -25,6 +25,7 @@ import {
   type PrepLink,
   PrepSchema,
   partsWithoutTicket,
+  plannedDue,
   type RagLevel,
   type ReviewRequests,
   ReviewRequestsSchema,
@@ -2218,7 +2219,7 @@ function StandupForm({
         : status === "done"
           ? 2
           : 1;
-      return [at, item.dueDate ?? "~"];
+      return [at, plannedDue(item, context.dueDateMeans) ?? "~"];
     },
   });
   const mentionable = refChoices(context, myUsername);
@@ -2714,8 +2715,9 @@ function StandupForm({
               <legend className="mb-2 font-semibold">
                 Your tickets{" "}
                 <span className="font-normal text-muted-foreground">
-                  (what you're on first, then what to pick up next, soonest due: tap the ones this
-                  update is about, and mark each Last update, Doing next or both)
+                  (what you're on first, then what to pick up next
+                  {context.dueDateMeans === "plan" && ", soonest due"}: tap the ones this update is
+                  about, and mark each Last update, Doing next or both)
                 </span>
               </legend>
               {/* Only worth a filter once there's more than a screenful to pick from. */}
@@ -2866,7 +2868,11 @@ function StandupForm({
               </div>
             </fieldset>
             <fieldset className="flex flex-col gap-2.5">
-              <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
+              <legend className="mb-2 font-semibold">
+                {context.dueDateMeans === "finished"
+                  ? "Will your tickets be done this sprint?"
+                  : "Will your due dates hold?"}
+              </legend>
               <RadioGroup
                 value={rag ?? ""}
                 onValueChange={(v) => setRag(v as RagLevel)}
@@ -2886,7 +2892,9 @@ function StandupForm({
                       <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
                       {l === suggested && <span className="sr-only"> (suggested)</span>}
                       <span className="hidden text-xs text-muted-foreground sm:block">
-                        {RAG[l].hint}
+                        {l === "green" && context.dueDateMeans === "finished"
+                          ? "They'll be done"
+                          : RAG[l].hint}
                       </span>
                     </span>
                   </Label>

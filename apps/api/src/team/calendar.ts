@@ -309,6 +309,7 @@ async function loadEvents(
     deps.publicUrl
       ? `${deps.publicUrl}${RITUAL_PATH[r.ritual]}?${new URLSearchParams({ group, ...ritualParams(r) })}`
       : null;
+  const { dueDateMeans } = readTeamSettings(saved).settings.planning;
   const events = buildCalendar({
     sprints: sprintList,
     people: team.members,
@@ -320,10 +321,10 @@ async function loadEvents(
     to: q.to,
     username: q.username,
     ticketSpans: q.ticketSpans ?? false,
-    dueDateMeans: readTeamSettings(saved).settings.planning.dueDateMeans,
+    dueDateMeans,
     rituals: rituals.map((r) => ({ ...r, url: link(r) })),
   });
-  return { events, teamEvents };
+  return { events, teamEvents, dueDateMeans };
 }
 
 /** A stored event as a person sees it: its author's name, and whether they may change it. */
@@ -369,7 +370,7 @@ export function registerCalendarRoutes(
     }
     try {
       const { team, me } = await availability.directory.team(session, group);
-      const { events, teamEvents } = await loadEvents(
+      const { events, teamEvents, dueDateMeans } = await loadEvents(
         { availability, sprints, retros, publicUrl },
         session,
         team,
@@ -392,6 +393,7 @@ export function registerCalendarRoutes(
           to,
           events,
           teamEvents: teamEvents.map((e) => presentTeamEvent(e, team, me)),
+          dueDateMeans,
         },
         200,
       );

@@ -342,7 +342,7 @@ async function loadPlanning(
     items,
     saved,
     checks,
-    changes: planChanges(items, tickets, sorting, sortLabels),
+    changes: planChanges(items, tickets, sorting, sortLabels, settings.planning.dueDateMeans),
     sorting,
     sortLabels,
     backlogTruncated: backlog.truncated,
@@ -640,7 +640,10 @@ async function writePlan(
       change.assigneeIds = ids as string[];
     }
     if (item && kinds.has("dates")) {
-      change.dates = { startDate: item.startDate, dueDate: item.dueDate };
+      // Where the due date is the day it was finished (#533), GitLab's own is kept: an old plan
+      // must not clear or change it.
+      const dueDate = p.checks.dueDateMeans === "finished" ? t.dueDate : item.dueDate;
+      change.dates = { startDate: item.startDate, dueDate };
     }
     try {
       if (Object.keys(change).length && t.workItemId) {

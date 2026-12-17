@@ -511,6 +511,8 @@ export function planChanges(
   tickets: ReadonlyMap<string, PlanTicket>,
   sorting: readonly PlanSort[] = [],
   labels: SortLabels | null = null,
+  /** Where it means finished (#533), a plan leaves due dates as GitLab has them. */
+  dueDateMeans: DueDateMeans = "plan",
 ): PlanChange[] {
   const changes: PlanChange[] = [];
   const planned = new Set(items.map((i) => i.ref));
@@ -539,13 +541,14 @@ export function planChanges(
     if (current !== next) {
       changes.push({ ref: t.ref, title: t.title, kind: "assignee", from: current, to: next });
     }
-    if (t.startDate !== item.startDate || t.dueDate !== item.dueDate) {
+    const due = dueDateMeans === "finished" ? t.dueDate : item.dueDate;
+    if (t.startDate !== item.startDate || t.dueDate !== due) {
       changes.push({
         ref: t.ref,
         title: t.title,
         kind: "dates",
         from: span(t.startDate, t.dueDate),
-        to: span(item.startDate, item.dueDate),
+        to: span(item.startDate, due),
       });
     }
   }
