@@ -1270,10 +1270,17 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
     redUnfit: r.redUnfit,
     redBlocked: r.redBlocked,
     amberWaitingDays: String(r.amberWaitingDays),
+    flagUnestimated: r.amberUnestimatedHours !== null,
+    amberUnestimatedHours: String(r.amberUnestimatedHours ?? 4),
   });
   const num = (
     label: string,
-    key: "amberOverdueTickets" | "amberLoad" | "redLoad" | "amberWaitingDays",
+    key:
+      | "amberOverdueTickets"
+      | "amberLoad"
+      | "redLoad"
+      | "amberWaitingDays"
+      | "amberUnestimatedHours",
     hint: string,
     whole = false,
     range: [number, number] = whole ? [1, 100] : [0.1, 10],
@@ -1314,6 +1321,9 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
               redUnfit: draft.redUnfit,
               redBlocked: draft.redBlocked,
               amberWaitingDays: Number(draft.amberWaitingDays),
+              amberUnestimatedHours: draft.flagUnestimated
+                ? Number(draft.amberUnestimatedHours)
+                : null,
             },
           }),
         );
@@ -1357,6 +1367,19 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
           true,
           [0, 90],
         )}
+        <Check
+          label="Amber when a ticket has no time estimate"
+          checked={draft.flagUnestimated}
+          onChange={(v) => set({ flagUnestimated: v })}
+        />
+        {draft.flagUnestimated &&
+          num(
+            "Hours a new ticket can go without an estimate",
+            "amberUnestimatedHours",
+            "Counted from when the ticket was created in GitLab; after that it's amber here and on its person's Today. 0: at once.",
+            true,
+            [0, 168],
+          )}
       </Group>
       <Group title="Red" hint="Someone's sprint needs help now.">
         {num(

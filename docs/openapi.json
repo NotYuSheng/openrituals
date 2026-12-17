@@ -867,6 +867,14 @@
             ],
             "format": "date-time"
           },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was created in GitLab, for how long it may go unestimated (#532; absent in data cached before it)"
+          },
           "updatedAt": {
             "type": [
               "string",
@@ -2047,6 +2055,16 @@
             "maximum": 90,
             "default": 5,
             "description": "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)"
+          },
+          "amberUnestimatedHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 168,
+            "default": 4,
+            "description": "Amber when an open ticket has had no time estimate for this many hours since it was created; 0 at once, null for never (#532)"
           }
         },
         "default": {
@@ -2055,7 +2073,8 @@
           "redLoad": 1.5,
           "redUnfit": true,
           "redBlocked": true,
-          "amberWaitingDays": 5
+          "amberWaitingDays": 5,
+          "amberUnestimatedHours": 4
         }
       },
       "StatusLabels": {
@@ -3610,6 +3629,7 @@
           "unfit",
           "blocked",
           "waiting",
+          "unestimated",
           "status_conflict"
         ]
       },
@@ -3951,6 +3971,15 @@
                 "minimum": 0,
                 "maximum": 90,
                 "description": "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)"
+              },
+              "amberUnestimatedHours": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 168,
+                "description": "Amber when an open ticket has had no time estimate for this many hours since it was created; 0 at once, null for never (#532)"
               }
             },
             "additionalProperties": false
@@ -7845,6 +7874,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was created in GitLab, for how long it may go unestimated (#532; absent in data cached before it)"
           },
           "updatedAt": {
             "type": [

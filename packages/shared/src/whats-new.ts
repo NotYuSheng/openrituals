@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-17-unestimated",
+    date: "2026-12-17",
+    title: "Tickets with no estimate are flagged",
+    text: "A ticket in the sprint with no time estimate is flagged on Health a few hours after it's created (4 by default), and its assignee sees it as a to-do on Today. Leads can change the hours, or turn it off, in Settings → Health signals.",
+    area: "Health, Today",
+  },
+  {
     id: "2026-12-13-conversation-later-days",
     date: "2026-12-13",
     title: "The team conversation on later days",

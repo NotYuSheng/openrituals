@@ -161,17 +161,20 @@ isn't working and why (pattern, holiday or time off).
 `GET /api/v1/health` adds what the tickets say to the capacity numbers, per person, for the
 team, and per open ticket, each with its reasons:
 
-| Rule         | Level       | When                                                                                                           |
-| ------------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| `overdue`    | amber       | At least `amberOverdueTickets` open tickets are past their due date                                            |
-| `overloaded` | amber / red | Remaining work is over `amberLoad` / `redLoad` times the days left                                             |
-| `unfit`      | red         | A ticket's remaining estimate can't fit in its assignee's days before it's due (time off and holidays counted) |
-| `blocked`    | red         | A ticket has one of `blockedLabels`                                                                            |
-| `waiting`    | amber       | A ticket labelled Waiting has had no change in GitLab for `amberWaitingDays` (5; 0 for never)                  |
+| Rule          | Level       | When                                                                                                            |
+| ------------- | ----------- | --------------------------------------------------------------------------------------------------------------- |
+| `overdue`     | amber       | At least `amberOverdueTickets` open tickets are past their due date                                             |
+| `overloaded`  | amber / red | Remaining work is over `amberLoad` / `redLoad` times the days left                                              |
+| `unfit`       | red         | A ticket's remaining estimate can't fit in its assignee's days before it's due (time off and holidays counted)  |
+| `blocked`     | red         | A ticket has one of `blockedLabels`                                                                             |
+| `waiting`     | amber       | A ticket labelled Waiting has had no change in GitLab for `amberWaitingDays` (5; 0 for never)                   |
+| `unestimated` | amber       | An open ticket has no time estimate `amberUnestimatedHours` after it was created (4; 0 at once, null for never) |
 
 Green means none apply. A waiting ticket (#273: the next step is with someone outside the team)
 is never overdue or unfit, since its dates wait on someone else; it only asks for a follow-up
-once it goes quiet. Overdue tickets aren't also called unfit, and a shared ticket counts as
+once it goes quiet. An unestimated ticket (#532) counts as no work, so Health would otherwise
+look better than it is; the grace from its creation in GitLab (`createdAt`) leaves time to
+estimate tickets made at planning, and the assignee sees the list as a to-do on Today. Overdue tickets aren't also called unfit, and a shared ticket counts as
 unfit only for the assignee who can't fit their share. Thresholds are per team
 (`GET`/`PATCH /api/v1/team-settings`, leads only; a change names only the fields it changes), stored by GitLab group ID.
 

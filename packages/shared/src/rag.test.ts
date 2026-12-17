@@ -76,6 +76,7 @@ const health = (
     settings?: Partial<typeof DEFAULT_RAG>;
     statusLabels?: Partial<StatusLabels>;
     today?: string;
+    now?: string;
   } = {},
 ) =>
   sprintHealth(
@@ -85,13 +86,59 @@ const health = (
       timeOff: opts.timeOff ?? [],
       holidays: new Set(),
       today: opts.today ?? "2026-11-23",
+      now: opts.now ?? "2026-11-23T12:00:00Z",
     },
     {
-      rag: RagSettingsSchema.parse({ ...DEFAULT_RAG, ...opts.settings }),
+      // Off unless a test is about it (#532): most tickets here are unestimated on purpose.
+      rag: RagSettingsSchema.parse({
+        ...DEFAULT_RAG,
+        amberUnestimatedHours: null,
+        ...opts.settings,
+      }),
       statusLabels: { ...DEFAULT_STATUS_LABELS, ...opts.statusLabels },
     },
   );
 const sam = (h: ReturnType<typeof health>) => h.people.find((p) => p.username === "sam");
+
+describe("unestimated tickets (#532)", () => {
+  const on = { settings: { amberUnestimatedHours: 4 } };
+  it("are amber once older than the team's grace, not before", () => {
+    const fresh = ticket({ createdAt: "2026-11-23T09:00:00Z" });
+    const old = ticket({ createdAt: "2026-11-23T07:59:00Z" });
+    const h = health([fresh, old], on);
+    expect(h.tickets.map((t) => [t.ref, t.reasons.map((r) => r.rule)])).toEqual([
+      [old.ref, ["unestimated"]],
+    ]);
+    expect(h.tickets[0]?.fix).toBe("Estimate it: /estimate in GitLab, e.g. /estimate 1d");
+    const reason = sam(h)?.reasons.find((r) => r.rule === "unestimated");
+    expect(reason).toMatchObject({ level: "amber", message: "1 ticket with no estimate" });
+    expect(reason?.refs).toEqual([old.ref]);
+    expect(h.team.reasons.map((r) => r.rule)).toEqual(["unestimated"]);
+  });
+
+  it("never flags estimated or closed tickets; one with no creation time counts as old", () => {
+    const h = health(
+      [
+        ticket({ timeEstimate: D, createdAt: "2026-11-01T00:00:00Z" }),
+        ticket({ state: "closed", createdAt: "2026-11-01T00:00:00Z" }),
+        ticket({}),
+      ],
+      on,
+    );
+    expect(h.tickets).toHaveLength(1);
+    expect(h.tickets[0]?.ref).toBe(`my-team/core#${iid}`);
+  });
+
+  it("flags at once with 0, and never when the team turns it off", () => {
+    const now = ticket({ createdAt: "2026-11-23T12:00:00Z" });
+    expect(health([now], { settings: { amberUnestimatedHours: 0 } }).tickets).toHaveLength(1);
+    expect(health([now], { settings: { amberUnestimatedHours: null } }).tickets).toHaveLength(0);
+  });
+
+  it("is on by default, after 4 hours", () => {
+    expect(DEFAULT_RAG.amberUnestimatedHours).toBe(4);
+  });
+});
 
 describe("sprintHealth", () => {
   it("is green when nothing is past due and estimates fit the days left", () => {

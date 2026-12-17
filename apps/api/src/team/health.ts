@@ -199,7 +199,7 @@ export function registerHealthRoutes(
       });
       const settings = await settingsOf(availability, team);
       const reports = await stored(availability.store.reports(team.group.id, sprint.milestone.id));
-      const health = sprintHealth(input, settings);
+      const health = sprintHealth({ ...input, now: clock().toISOString() }, settings);
       return c.json(
         {
           group,

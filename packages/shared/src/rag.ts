@@ -69,6 +69,10 @@ const ragField = {
     description:
       "Amber when a waiting ticket (statusLabels.waiting) has had no change in GitLab for this many days; 0 for never (#273)",
   }),
+  amberUnestimatedHours: z.number().int().min(0).max(168).nullable().meta({
+    description:
+      "Amber when an open ticket has had no time estimate for this many hours since it was created; 0 at once, null for never (#532)",
+  }),
 };
 
 /** The fields with defaults, without the cross-field check. */
@@ -79,6 +83,7 @@ const RagFields = z.object({
   redUnfit: ragField.redUnfit.default(true),
   redBlocked: ragField.redBlocked.default(true),
   amberWaitingDays: ragField.amberWaitingDays.default(5),
+  amberUnestimatedHours: ragField.amberUnestimatedHours.default(4),
 });
 
 export const RagSettingsSchema = RagFields.refine((s) => s.redLoad >= s.amberLoad, {
@@ -909,6 +914,7 @@ export const RAG_RULES = [
   "unfit",
   "blocked",
   "waiting",
+  "unestimated",
   "status_conflict",
 ] as const;
 export const RagRuleSchema = z.enum(RAG_RULES).meta({ id: "RagRule" });
@@ -964,6 +970,7 @@ const FIX_ORDER: RagRule[] = [
   "unfit",
   "overdue",
   "waiting",
+  "unestimated",
   "status_conflict",
   "overloaded",
 ];
@@ -977,6 +984,7 @@ export const FIX: Record<RagRule, string> = {
   overdue: "Agree a new due date, or finish and close it",
   waiting: "Follow up with whoever it's waiting on, and note the answer on the ticket",
   overloaded: "Move work to someone with days left, or out of the sprint",
+  unestimated: "Estimate it: /estimate in GitLab, e.g. /estimate 1d",
   status_conflict: "Keep one status label on it",
 };
 
@@ -1035,6 +1043,14 @@ export function sprintHealth(
   const quiet = (i: SprintItem) => quietDays(i, today, zone);
   const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
   const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today && !waiting(i);
+  // No time estimate, once past the team's grace since it was created (#532). A ticket read
+  // before creation times were kept counts as old enough.
+  const nowMs = input.now ? Date.parse(input.now) : Date.now();
+  const unestimated = (i: SprintItem) =>
+    settings.amberUnestimatedHours !== null &&
+    i.state === "open" &&
+    i.timeEstimate <= 0 &&
+    (!i.createdAt || nowMs - Date.parse(i.createdAt) >= settings.amberUnestimatedHours * 3_600_000);
 
   // Per ticket and assignee: does the assignee's share of the remaining estimate fit in the
   // days they have from today until the ticket is due (or the sprint ends)? Overdue tickets
@@ -1131,6 +1147,15 @@ export function sprintHealth(
         refs: quietOnes.map((i) => i.ref),
       });
     }
+    const noEstimate = items.filter(unestimated);
+    if (noEstimate.length) {
+      reasons.push({
+        rule: "unestimated",
+        level: "amber",
+        message: `${plural(noEstimate.length, "ticket")} with no estimate`,
+        refs: noEstimate.map((i) => i.ref),
+      });
+    }
     const clashing = items.filter(
       (i) => ticketStatus(i, teamSettings.statusLabels).conflict.length > 0,
     );
@@ -1184,6 +1209,14 @@ export function sprintHealth(
         rule: "waiting",
         level: "amber",
         message: followUpText(quiet(i) ?? 0),
+        refs: [i.ref],
+      });
+    }
+    if (unestimated(i)) {
+      reasons.push({
+        rule: "unestimated",
+        level: "amber",
+        message: "No time estimate",
         refs: [i.ref],
       });
     }
