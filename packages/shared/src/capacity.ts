@@ -102,6 +102,8 @@ export interface CapacityInput {
    * team keeps capacity to developers): listed with their work, without days.
    */
   notCounted?: readonly string[];
+  /** The time now (ISO), for how long a ticket has gone unestimated (#532); else the clock. */
+  now?: string;
 }
 
 /**

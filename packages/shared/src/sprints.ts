@@ -84,6 +84,10 @@ export const SprintItemSchema = z
     timeEstimate: z.number().int().meta({ description: "Seconds (GitLab: 1d = 8h)" }),
     timeSpent: z.number().int().meta({ description: "Seconds" }),
     closedAt: z.iso.datetime({ offset: true }).nullable(),
+    createdAt: z.iso.datetime({ offset: true }).nullable().optional().meta({
+      description:
+        "When it was created in GitLab, for how long it may go unestimated (#532; absent in data cached before it)",
+    }),
     updatedAt: z.iso.datetime({ offset: true }).nullable().optional().meta({
       description:
         "When it last changed in GitLab, for how long a waiting ticket has been quiet (#273; absent in data cached before it)",

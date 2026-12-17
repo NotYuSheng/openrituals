@@ -50,6 +50,7 @@ import {
   type Waiting,
   WaitingSchema,
   weekdayIndex,
+  worst,
 } from "@openrituals/shared";
 import {
   CalendarClock,
@@ -671,6 +672,8 @@ export function TodayPage({
     ...waitingItems.map((i) => i.ref),
   ]);
   const overdue = overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
+  // Your open tickets Health finds with no estimate, past the team's grace (#532).
+  const noEstimate = unestimatedFor(context?.items ?? [], context?.suggestion ?? null);
   // Waiting tickets count only once they need a follow-up (#273).
   const followUps = waitingItems.filter((i) => i.followUp).length;
   // Each merge request waiting on your review is one thing to do (#516).
@@ -693,6 +696,7 @@ export function TodayPage({
     unreadCount +
     extras.drafts +
     overdue.length +
+    noEstimate.length +
     followUps +
     toReview;
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
@@ -1072,6 +1076,7 @@ export function TodayPage({
             {todo && overdue.length > 0 && (
               <OverdueCard items={overdue} group={group} today={today} />
             )}
+            {todo && noEstimate.length > 0 && <UnestimatedCard items={noEstimate} group={group} />}
             {todo && reviewItems.length > 0 && extras.reviews && (
               <ReviewsCard reviews={extras.reviews} group={group} />
             )}
@@ -1379,6 +1384,62 @@ export function PrepCard({
           {error}
         </p>
       )}
+    </section>
+  );
+}
+
+/** Your open tickets Health says have gone unestimated too long (#532), in the sprint's order. */
+export function unestimatedFor(
+  items: readonly SprintItem[],
+  me: Pick<HealthPerson, "reasons"> | null,
+): SprintItem[] {
+  const refs = new Set(me?.reasons.find((r) => r.rule === "unestimated")?.refs ?? []);
+  // Not one estimated since Health was last read (#536 review).
+  return items.filter((i) => refs.has(i.ref) && i.timeEstimate <= 0);
+}
+
+function UnestimatedCard({ items, group }: { items: readonly SprintItem[]; group: string }) {
+  const id = useId();
+  const one = items.length === 1;
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-soft text-amber-ink"
+        >
+          <Hourglass className="size-5" />
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <h3 id={id} className="font-bold">
+            {items.length} of your tickets {one ? "has" : "have"} no estimate
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Estimate {one ? "it" : "each"} in GitLab: write <code>/estimate 1d</code> (or 4h, 2d) in
+            a comment, or set the time estimate.
+          </p>
+        </div>
+      </div>
+      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+        {items.map((i) => (
+          <li key={i.ref}>
+            <a
+              href={i.webUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-foreground no-underline hover:bg-muted"
+            >
+              <span className="font-mono text-xs text-ink-2">{shortRef(i.ref, group)}</span>
+              <span className="min-w-0 flex-1 basis-40">{i.title}</span>
+              <span className="sr-only">(opens GitLab in a new tab)</span>
+              <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            </a>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -2050,7 +2111,10 @@ function StandupForm({
           : notToday
             ? "Not one of your standup days"
             : "Not posted yet";
-  const suggested = context.suggestion?.level ?? null;
+  // A missing estimate is a to-do, not a risk to the sprint (#536 review): it doesn't colour
+  // the suggested level or fill the at-risk quick picks.
+  const risks = context.suggestion?.reasons.filter((r) => r.rule !== "unestimated") ?? [];
+  const suggested = context.suggestion ? worst(risks.map((r) => r.level)) : null;
   const [tickets, setTickets] = useState<string[]>(existing?.tickets ?? []);
   // Each picked ticket's tags as you set them (#404); otherwise where your text names it.
   const [tagSet, setTagSet] = useState<Record<string, { done: boolean; next: boolean }>>(() =>
@@ -2158,9 +2222,7 @@ function StandupForm({
   const needDoneNext = context.settingsLoaded && context.standup.requireDoneNext;
   const gitlabUrl = useContext(GitLabUrlContext);
   // Tickets behind the suggestion, not yet in the text: quick picks for what's at risk.
-  const atRisk = [
-    ...new Set(past ? [] : (context.suggestion?.reasons.flatMap((r) => r.refs) ?? [])),
-  ]
+  const atRisk = [...new Set(past ? [] : risks.flatMap((r) => r.refs))]
     .filter((ref) => !writesRef(blockers, shortRef(ref, group)))
     .slice(0, 5);
 
@@ -2825,12 +2887,9 @@ function StandupForm({
                 <p className="flex items-start gap-2 rounded-[10px] bg-secondary px-3.5 py-3 text-sm text-ink-2">
                   <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Your tickets suggest <strong>{RAG[context.suggestion.level].name}</strong>
-                    {context.suggestion.reasons.length
-                      ? `: ${context.suggestion.reasons.map((r) => r.message).join("; ")}`
-                      : ""}
-                    .
-                    {context.suggestion.level !== "green" &&
+                    Your tickets suggest <strong>{RAG[suggested ?? "green"].name}</strong>
+                    {risks.length ? `: ${risks.map((r) => r.message).join("; ")}` : ""}.
+                    {suggested !== "green" &&
                       " Amber is welcome; it gives the team time to adjust."}
                   </span>
                 </p>

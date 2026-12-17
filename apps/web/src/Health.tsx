@@ -123,6 +123,7 @@ const TAG: Record<RagRule, { text: string; tone: string }> = {
   unfit: { text: "Won't fit", tone: "bg-warn-soft text-warn-ink" },
   overdue: { text: "Overdue", tone: "bg-warn-soft text-warn-ink" },
   waiting: { text: "Follow up", tone: "bg-amber-soft text-amber-ink" },
+  unestimated: { text: "No estimate", tone: "bg-accent text-accent-foreground" },
   status_conflict: { text: "Two statuses", tone: "bg-accent text-accent-foreground" },
   overloaded: { text: "Overloaded", tone: "bg-muted text-ink-2" },
 };
@@ -132,6 +133,7 @@ const ORDER = [
   "unfit",
   "overdue",
   "waiting",
+  "unestimated",
   "status_conflict",
   "overloaded",
 ] as const satisfies readonly RagRule[];
@@ -820,6 +822,19 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 export const amberRules = (r: HealthResponse["settings"]["rag"]) => [
   `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
   `the work left is over ${pct(r.amberLoad)} of the days left`,
+  ...(r.amberWaitingDays > 0
+    ? [
+        `a waiting ticket has had no change for ${r.amberWaitingDays} day${r.amberWaitingDays === 1 ? "" : "s"}`,
+      ]
+    : []),
+  // #532: a ticket with no estimate, once past the team's grace.
+  ...(r.amberUnestimatedHours === null
+    ? []
+    : [
+        r.amberUnestimatedHours === 0
+          ? "a ticket has no estimate"
+          : `a ticket has no estimate ${r.amberUnestimatedHours} hour${r.amberUnestimatedHours === 1 ? "" : "s"} after it's created`,
+      ]),
   "a ticket has more than one status label",
 ];
 

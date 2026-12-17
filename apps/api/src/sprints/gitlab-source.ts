@@ -28,7 +28,7 @@ const MILESTONES = `query Milestones($group: ID!, $after: String) {
 
 /** A work item's fields, the same in every query; updatedAt for how long it's been quiet (#273). */
 const ITEM = `
-  id iid title state webUrl closedAt updatedAt
+  id iid title state webUrl closedAt createdAt updatedAt
   namespace { fullPath }
   workItemType { name }
   widgets {
@@ -128,6 +128,7 @@ interface WorkItemNode {
   state: string;
   webUrl: string;
   closedAt: string | null;
+  createdAt?: string | null;
   updatedAt?: string | null;
   namespace: { fullPath: string } | null;
   workItemType: { name: string } | null;
@@ -476,6 +477,7 @@ export class GitLabSprintSource {
       timeEstimate: time?.timeEstimate ?? 0,
       timeSpent: time?.totalTimeSpent ?? 0,
       closedAt: n.closedAt,
+      ...(n.createdAt !== undefined && { createdAt: n.createdAt }),
       ...(n.updatedAt !== undefined && { updatedAt: n.updatedAt }),
     };
   }
