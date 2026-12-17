@@ -11953,7 +11953,7 @@
               "string",
               "null"
             ],
-            "description": "The sprint asked for; null for every message"
+            "description": "The sprint asked for, or the one the message asked for was written in; null for every message"
           },
           "messages": {
             "type": "array",
@@ -11961,6 +11961,19 @@
               "$ref": "#/components/schemas/TeamMessage"
             },
             "description": "Oldest first"
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Where this page starts (#538): `before` it for the ones before, `from` it to read the page again"
+          },
+          "hasOlder": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether there are messages before"
           },
           "pinned": {
             "type": "array",
@@ -27460,6 +27473,53 @@
             "required": false,
             "description": "A sprint's messages, and those in no sprint; without, every message",
             "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them"
+            },
+            "required": false,
+            "description": "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z~[\\w-]+$",
+              "description": "The ones before a page: its `start`"
+            },
+            "required": false,
+            "description": "The ones before a page: its `start`",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z~[\\w-]+$",
+              "description": "Reach back at least to this `start`, whatever the limit"
+            },
+            "required": false,
+            "description": "Reach back at least to this `start`, whatever the limit",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Reach back at least to this message, whatever the limit, in the sprint it was written in"
+            },
+            "required": false,
+            "description": "Reach back at least to this message, whatever the limit, in the sprint it was written in",
+            "name": "message",
             "in": "query"
           }
         ],

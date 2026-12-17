@@ -275,6 +275,12 @@ includes the conversation, the agent tools `team_conversation` and `post_team_me
 write it, and the import takes `messages` (with keys, answers and reactions; back-dated, telling
 nobody).
 
+**The conversation's panel** (#538). `GET /api/v1/team-conversation` gives whole threads, newest last:
+`limit` how many, `before` (a page's `start`) the ones before it, `from` to read again all that's
+loaded, `message` to reach back to a linked one in its own sprint. Without any, it gives everything.
+The page scrolls in a panel of its own that keeps the reader's place as messages arrive
+(`useMessageScroll`). Up to where you've read is kept in the browser only.
+
 **Pinned messages** (#520): `PUT` and `DELETE …/messages/{id}/pin` pin a message or answer for
 the whole team, or unpin it. Who may is the team setting `standup.pinning` (`everyone`, the
 default, or `leads`); the conversation says whether you may (`canPin`). Pins carry across sprints:

@@ -10,6 +10,7 @@ import {
   type DragEvent,
   Fragment,
   type KeyboardEvent,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -240,6 +241,11 @@ export function RefTextarea({
   const pickFor = (key: string) =>
     chosen ? matches[active] : key === "Tab" && exact.length === 1 ? exact[0] : undefined;
   const open = matches.length > 0;
+  // In a scrolling panel (the team conversation, #538) they'd open past its edge.
+  useEffect(() => {
+    const list = open ? document.getElementById(listId) : null;
+    if (list?.closest("[data-scroll-panel]")) list.scrollIntoView({ block: "nearest" });
+  }, [open, listId]);
 
   const look = (el: HTMLTextAreaElement) => {
     const next = typedRef(el.value, el.selectionStart);

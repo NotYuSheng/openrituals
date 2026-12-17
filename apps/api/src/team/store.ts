@@ -27,6 +27,7 @@ import {
   type StandupResponse,
   type TeamEventInput,
   type TeamMessage,
+  type ThreadStart,
   type TimeOff,
   type TimeOffType,
   type WorkingPattern,
@@ -584,12 +585,19 @@ export interface AvailabilityStore {
   /**
    * A team's conversation (#323), oldest first: a sprint's messages (and those in no sprint),
    * or those written from–to
-   * (inclusive dates, UTC), or all.
+   * (inclusive dates, UTC), or those in some threads (by their first message, #538), or all.
    */
   teamMessages(
     groupId: number,
-    which: { milestone?: string | null; from?: string; to?: string },
+    which: {
+      milestone?: string | null;
+      from?: string;
+      to?: string;
+      threads?: readonly string[];
+    },
   ): Promise<TeamMessage[]>;
+  /** The messages that start a thread, oldest first (#538): a sprint's (and no sprint's), or all. */
+  teamThreads(groupId: number, milestone: string | null): Promise<ThreadStart[]>;
   teamMessage(groupId: number, id: string): Promise<TeamMessage | null>;
   /** A team's pinned messages (#520), whatever the sprint; newest pin first. */
   pinnedTeamMessages(groupId: number): Promise<TeamMessage[]>;
@@ -1877,12 +1885,28 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count;
   }
 
+  async teamThreads(groupId: number, milestone: string | null) {
+    const rows = await this.sql<{ id: string; created_at: Date }[]>`
+      select id, created_at from team_messages
+      where group_id = ${groupId} and reply_to is null
+        and (${milestone}::text is null or milestone_id = ${milestone} or milestone_id is null)
+      order by created_at, id`;
+    return rows.map((r) => ({ id: r.id, createdAt: r.created_at.toISOString() }));
+  }
+
   async teamMessages(
     groupId: number,
-    which: { milestone?: string | null; from?: string; to?: string },
+    which: {
+      milestone?: string | null;
+      from?: string;
+      to?: string;
+      threads?: readonly string[];
+    },
   ) {
-    const by =
-      which.milestone !== undefined && which.milestone !== null
+    const by = which.threads
+      ? this
+          .sql`and (m.id = any(${[...which.threads]}::uuid[]) or m.reply_to = any(${[...which.threads]}::uuid[]))`
+      : which.milestone !== undefined && which.milestone !== null
         ? // A sprint's, and those in no sprint (which belong to every one).
           this.sql`and (m.milestone_id = ${which.milestone} or m.milestone_id is null)`
         : which.from && which.to
@@ -3252,20 +3276,32 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       })),
     };
   }
+  async teamThreads(groupId: number, milestone: string | null) {
+    return (await this.teamMessages(groupId, { milestone }))
+      .filter((m) => !m.replyTo)
+      .map((m) => ({ id: m.id, createdAt: m.createdAt }));
+  }
   async teamMessages(
     groupId: number,
-    which: { milestone?: string | null; from?: string; to?: string },
+    which: {
+      milestone?: string | null;
+      from?: string;
+      to?: string;
+      threads?: readonly string[];
+    },
   ) {
     return (
       this.#teamMessages
         .filter(
           (m) =>
             m.groupId === groupId &&
-            (which.milestone !== undefined && which.milestone !== null
-              ? m.milestone === which.milestone || m.milestone === null
-              : which.from && which.to
-                ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
-                : true),
+            (which.threads
+              ? which.threads.includes(m.replyTo ?? m.id)
+              : which.milestone !== undefined && which.milestone !== null
+                ? m.milestone === which.milestone || m.milestone === null
+                : which.from && which.to
+                  ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
+                  : true),
         )
         // Same millisecond: in the order written (a stable sort), never by the random ID.
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))

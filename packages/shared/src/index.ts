@@ -88,6 +88,7 @@ export * from "./availability.js";
 export * from "./cadence.js";
 export * from "./calendar.js";
 export * from "./capacity.js";
+export * from "./conversation.js";
 export * from "./drafts.js";
 export * from "./edition.js";
 export * from "./newsprint.js";
