@@ -9751,6 +9751,18 @@ describe("sprint session API", () => {
     expect((await as("sam").get(`${S}&timeZone=Mars%2FOlympus`)).status).toBe(400);
   });
 
+  it("calls nothing past due where the due date is the day it was finished (#533)", async () => {
+    const { as, planning } = await setup();
+    planning.closed = [1];
+    const set = await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { dueDateMeans: "finished" },
+    });
+    expect(set.status).toBe(200);
+    const s = await (await as("sam").get(S)).json();
+    expect(s.tickets.length).toBeGreaterThan(0);
+    expect(s.tickets.some((t: { pastDue: boolean }) => t.pastDue)).toBe(false);
+  });
+
   it("keeps both leads' decisions when they decide at the same time", async () => {
     const { as } = await setup();
     await Promise.all([

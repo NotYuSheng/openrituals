@@ -11,6 +11,7 @@ import {
   type GoalPartOutcome,
   goalPartRecord,
   HOURS_PER_DAY,
+  isStarted,
   type LastSprint,
   PlanInputSchema,
   type PlanItemInput,
@@ -209,7 +210,17 @@ async function loadPlanning(
   const sortLabels = sortLabelsOf(settings);
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
-    tickets.set(i.ref, planTicket(i, inSprint, carried.refs.has(i.ref), readyLabels, sortLabels));
+    tickets.set(
+      i.ref,
+      planTicket(
+        i,
+        inSprint,
+        carried.refs.has(i.ref),
+        readyLabels,
+        sortLabels,
+        isStarted(i, settings.statusLabels),
+      ),
+    );
   for (const i of sprint.items) if (i.state === "open") add(i, true);
   // Tickets left open in the previous sprint can be planned too (they're carry-overs).
   for (const i of carried.open) if (!tickets.has(i.ref)) add(i, false);
@@ -321,6 +332,7 @@ async function loadPlanning(
     limit: settings.planning.loadLimit,
     hoursPerDay: HOURS_PER_DAY,
     spikeCapDays: settings.planning.spikeCapDays,
+    dueDateMeans: settings.planning.dueDateMeans,
   });
   return {
     team,
@@ -330,7 +342,7 @@ async function loadPlanning(
     items,
     saved,
     checks,
-    changes: planChanges(items, tickets, sorting, sortLabels),
+    changes: planChanges(items, tickets, sorting, sortLabels, settings.planning.dueDateMeans),
     sorting,
     sortLabels,
     backlogTruncated: backlog.truncated,
@@ -628,7 +640,10 @@ async function writePlan(
       change.assigneeIds = ids as string[];
     }
     if (item && kinds.has("dates")) {
-      change.dates = { startDate: item.startDate, dueDate: item.dueDate };
+      // Where the due date is the day it was finished (#533), GitLab's own is kept: an old plan
+      // must not clear or change it.
+      const dueDate = p.checks.dueDateMeans === "finished" ? t.dueDate : item.dueDate;
+      change.dates = { startDate: item.startDate, dueDate };
     }
     try {
       if (Object.keys(change).length && t.workItemId) {

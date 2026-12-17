@@ -13,6 +13,7 @@ import {
   DEFAULT_RED_PROMPT,
   DRAFT_KIND_NAME,
   DRAFT_KINDS,
+  type DueDateMeans,
   PREP_LINKS,
   PREP_WHO,
   PREP_WHO_NAMES,
@@ -590,6 +591,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     backlogLabel: p.backlogLabel ?? "",
     unsortedLabels: p.unsortedLabels.join(", "),
     blockedLabel: p.blockedLabel ?? "",
+    dueDateMeans: p.dueDateMeans,
     readyLabels: ready.labels.join(", "),
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
@@ -619,6 +621,7 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               backlogLabel: draft.backlogLabel.trim() || null,
               unsortedLabels: splitLabels(draft.unsortedLabels),
               blockedLabel: draft.blockedLabel.trim() || null,
+              dueDateMeans: draft.dueDateMeans,
             },
             session: {
               ready: {
@@ -734,6 +737,25 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
             )}
           </Field>
         </div>
+      </Group>
+      <Group title="Ticket dates">
+        <Field
+          label="The due date means"
+          hint="The day it was finished: open tickets need no due date and are never overdue. The Roadmap draws them from their start date to today, and only a ticket being worked on needs a start date."
+        >
+          {(id, hint) => (
+            <select
+              id={id}
+              aria-describedby={hint}
+              className={SELECT}
+              value={draft.dueDateMeans}
+              onChange={(e) => set({ dueDateMeans: e.target.value as DueDateMeans })}
+            >
+              <option value="plan">When it should be finished (a plan)</option>
+              <option value="finished">The day it was finished</option>
+            </select>
+          )}
+        </Field>
       </Group>
       <Group
         title="Sorting into the backlog"
@@ -1349,12 +1371,14 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
         </div>
       </Group>
       <Group title="Amber" hint="Someone's tickets look at risk.">
-        {num(
-          "Tickets past their due date",
-          "amberOverdueTickets",
-          "Amber once this many of someone's tickets are past due.",
-          true,
-        )}
+        {/* Nothing is past due where the due date is the day it was finished (#533). */}
+        {settings.planning.dueDateMeans === "plan" &&
+          num(
+            "Tickets past their due date",
+            "amberOverdueTickets",
+            "Amber once this many of someone's tickets are past due.",
+            true,
+          )}
         {num(
           "Work left compared with days left (×)",
           "amberLoad",
@@ -1388,7 +1412,11 @@ export function HealthSection({ group, settings, editable, onSaved }: SectionPro
           "Red when someone's work left is more than this many times their days left.",
         )}
         <Check
-          label="Red when a ticket can't be finished before it's due"
+          label={
+            settings.planning.dueDateMeans === "finished"
+              ? "Red when a ticket can't be finished before the sprint ends"
+              : "Red when a ticket can't be finished before it's due"
+          }
           checked={draft.redUnfit}
           onChange={(v) => set({ redUnfit: v })}
         />

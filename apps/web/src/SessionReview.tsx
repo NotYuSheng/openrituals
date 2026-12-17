@@ -254,7 +254,7 @@ function SlippedLinks({ s, q }: { s: SessionState; q: string }) {
   const roadmap = new URLSearchParams({
     group: p.get("group") ?? "",
     milestone: p.get("milestone") ?? "",
-    filter: "overdue",
+    ...(s.dueDateMeans === "plan" && { filter: "overdue" }),
   });
   const late = s.tickets.filter((t) => t.inMilestone && t.pastDue).length;
   const moving = s.tickets.filter(
@@ -264,9 +264,11 @@ function SlippedLinks({ s, q }: { s: SessionState; q: string }) {
     <div className="flex flex-col gap-1 text-sm">
       <h5 className="font-semibold">What slipped</h5>
       <a href={`/?${roadmap}`} className="inline-flex min-h-11 items-center text-primary underline">
-        {late
-          ? `${late} past due: see them on the roadmap`
-          : "Nothing went past due: see the roadmap"}
+        {s.dueDateMeans === "finished"
+          ? "See the sprint on the roadmap"
+          : late
+            ? `${late} past due: see them on the roadmap`
+            : "Nothing went past due: see the roadmap"}
       </a>
       {moving.length > 0 && (
         <p className="text-ink-2">

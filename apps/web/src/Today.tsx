@@ -5,6 +5,7 @@ import {
   byOpenRituals,
   DEFAULT_TEAM_SETTINGS,
   DraftsResponseSchema,
+  type DueDateMeans,
   describeDays,
   type HealthPerson,
   HealthResponseSchema,
@@ -24,6 +25,7 @@ import {
   type PrepLink,
   PrepSchema,
   partsWithoutTicket,
+  plannedDue,
   type RagLevel,
   type ReviewRequests,
   ReviewRequestsSchema,
@@ -150,6 +152,8 @@ interface Context {
   /** The group's projects, which references resolve against. */
   projects: string[];
   suggestion: HealthPerson | null;
+  /** What the team's due dates mean (#533). */
+  dueDateMeans: DueDateMeans;
   availability: AvailabilityResponse | null;
   integrations: TeamIntegrations | null;
   /** The team's standup prompts (#134). */
@@ -548,6 +552,7 @@ export function TodayPage({
             availability: availability ?? was?.availability ?? null,
             integrations: integrations ?? was?.integrations ?? null,
             standup: settings?.standup ?? was?.standup ?? DEFAULT_TEAM_SETTINGS.standup,
+            dueDateMeans: settings?.planning.dueDateMeans ?? was?.dueDateMeans ?? "plan",
             settingsLoaded: settings !== null || Boolean(was?.settingsLoaded),
             statusLabels:
               settings?.statusLabels ?? was?.statusLabels ?? DEFAULT_TEAM_SETTINGS.statusLabels,
@@ -566,6 +571,7 @@ export function TodayPage({
             availability: null,
             integrations: null,
             standup: DEFAULT_TEAM_SETTINGS.standup,
+            dueDateMeans: "plan",
             settingsLoaded: false,
             statusLabels: DEFAULT_TEAM_SETTINGS.statusLabels,
           });
@@ -671,7 +677,11 @@ export function TodayPage({
       .map((i) => i.ref),
     ...waitingItems.map((i) => i.ref),
   ]);
-  const overdue = overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
+  // None where the due date is the day it was finished (#533).
+  const overdue =
+    context?.dueDateMeans === "finished"
+      ? []
+      : overdueFor(context?.items ?? [], me?.username, today, waitingRefs);
   // Your open tickets Health finds with no estimate, past the team's grace (#532).
   const noEstimate = unestimatedFor(context?.items ?? [], context?.suggestion ?? null);
   // Waiting tickets count only once they need a follow-up (#273).
@@ -2209,7 +2219,7 @@ function StandupForm({
         : status === "done"
           ? 2
           : 1;
-      return [at, item.dueDate ?? "~"];
+      return [at, plannedDue(item, context.dueDateMeans) ?? "~"];
     },
   });
   const mentionable = refChoices(context, myUsername);
@@ -2705,8 +2715,9 @@ function StandupForm({
               <legend className="mb-2 font-semibold">
                 Your tickets{" "}
                 <span className="font-normal text-muted-foreground">
-                  (what you're on first, then what to pick up next, soonest due: tap the ones this
-                  update is about, and mark each Last update, Doing next or both)
+                  (what you're on first, then what to pick up next
+                  {context.dueDateMeans === "plan" && ", soonest due"}: tap the ones this update is
+                  about, and mark each Last update, Doing next or both)
                 </span>
               </legend>
               {/* Only worth a filter once there's more than a screenful to pick from. */}
@@ -2857,7 +2868,11 @@ function StandupForm({
               </div>
             </fieldset>
             <fieldset className="flex flex-col gap-2.5">
-              <legend className="mb-2 font-semibold">Will your due dates hold?</legend>
+              <legend className="mb-2 font-semibold">
+                {context.dueDateMeans === "finished"
+                  ? "Will your tickets be done this sprint?"
+                  : "Will your due dates hold?"}
+              </legend>
               <RadioGroup
                 value={rag ?? ""}
                 onValueChange={(v) => setRag(v as RagLevel)}
@@ -2877,7 +2892,9 @@ function StandupForm({
                       <strong className={cn("font-bold", RAG[l].ink)}>{RAG[l].name}</strong>
                       {l === suggested && <span className="sr-only"> (suggested)</span>}
                       <span className="hidden text-xs text-muted-foreground sm:block">
-                        {RAG[l].hint}
+                        {l === "green" && context.dueDateMeans === "finished"
+                          ? "They'll be done"
+                          : RAG[l].hint}
                       </span>
                     </span>
                   </Label>

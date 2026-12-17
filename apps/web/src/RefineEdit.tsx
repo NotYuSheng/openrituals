@@ -227,7 +227,7 @@ export function RefineEditForm({
           </Field>
         )}
         {!isMr && (
-          <Field label="Due date">
+          <Field label={r.dueDateMeans === "finished" ? "Finished on" : "Due date"}>
             {(id) => (
               <Input
                 id={id}

@@ -19,7 +19,7 @@ import {
 } from "./prep.js";
 import { DEFAULT_READY, ReadySettingsSchema, readyField } from "./refine.js";
 import { AgendaItemSchema, DEFAULT_AGENDA, uniqueSteps } from "./session.js";
-import { PersonSchema, type SprintItem } from "./sprints.js";
+import { DueDateMeansSchema, PersonSchema, plannedDue, type SprintItem } from "./sprints.js";
 import {
   DEFAULT_STATUS_LABELS,
   labelledStatuses,
@@ -123,6 +123,7 @@ const planningField = {
       "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
     example: "status::Blocked",
   }),
+  dueDateMeans: DueDateMeansSchema,
 };
 
 export const PlanningSettingsSchema = z
@@ -133,6 +134,7 @@ export const PlanningSettingsSchema = z
     backlogLabel: planningField.backlogLabel.default(null),
     unsortedLabels: planningField.unsortedLabels.default([]),
     blockedLabel: planningField.blockedLabel.default(null),
+    dueDateMeans: planningField.dueDateMeans.default("plan"),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;
@@ -1042,7 +1044,13 @@ export function sprintHealth(
   const zone = teamSettings.standup?.timeZone ?? null;
   const quiet = (i: SprintItem) => quietDays(i, today, zone);
   const stale = (i: SprintItem) => waiting(i) && followUpDue(quiet(i), settings.amberWaitingDays);
-  const isOverdue = (i: SprintItem) => i.dueDate !== null && i.dueDate < today && !waiting(i);
+  // Callers that judge tickets alone may leave the planning settings out, as above.
+  const means = teamSettings.planning?.dueDateMeans ?? "plan";
+  const dueOf = (i: SprintItem) => plannedDue(i, means);
+  const isOverdue = (i: SprintItem) => {
+    const due = dueOf(i);
+    return due !== null && due < today && !waiting(i);
+  };
   // No time estimate, once past the team's grace since it was created (#532). A ticket read
   // before creation times were kept waits for the next read (#536 review), so cached data
   // doesn't flag every unestimated ticket the moment this ships.
@@ -1065,8 +1073,8 @@ export function sprintHealth(
       if (!left || isOverdue(i) || waiting(i) || !i.assignees.length) continue;
       // Work is due by the ticket's date, or the sprint's end while the sprint runs. Once the
       // sprint is over, only tickets with their own (later) due date can still be judged.
-      if (sprintOver && !i.dueDate) continue;
-      const own = i.dueDate ?? range.to;
+      if (sprintOver && !dueOf(i)) continue;
+      const own = dueOf(i) ?? range.to;
       const due = !sprintOver && own > range.to ? range.to : own;
       // Work in the sprint starts at its start, unless the ticket is due before then.
       const from = today < range.from && due >= range.from ? range.from : today;
@@ -1127,7 +1135,7 @@ export function sprintHealth(
       reasons.push({
         rule: "unfit",
         level: "red",
-        message: `${plural(unfit.length, "ticket")} can't be finished before ${unfit.length === 1 ? "it's" : "they're"} due`,
+        message: `${plural(unfit.length, "ticket")} can't be finished before ${means === "finished" ? "the sprint ends" : `${unfit.length === 1 ? "it's" : "they're"} due`}`,
         refs: unfit.map((i) => i.ref),
       });
     }
@@ -1199,7 +1207,7 @@ export function sprintHealth(
       reasons.push({
         rule: "unfit",
         level: "red",
-        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before it's due`,
+        message: `${days(toDays(remainingOf(i)))} of estimate left; ${names_(who)} can't fit it before ${means === "finished" ? "the sprint ends" : "it's due"}`,
         refs: [i.ref],
       });
     }
@@ -1246,7 +1254,9 @@ export function sprintHealth(
     });
   }
   tickets.sort(
-    (a, b) => RANK[b.level] - RANK[a.level] || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"),
+    (a, b) =>
+      RANK[b.level] - RANK[a.level] ||
+      (plannedDue(a, means) ?? "9").localeCompare(plannedDue(b, means) ?? "9"),
   );
 
   return { ...capacity, people, team, tickets };

@@ -1255,7 +1255,8 @@ function Delivery({
     { v: `${d.delivered} / ${d.planned}`, l: "committed tickets done" },
     { v: `${days(d.plannedSpent)} d`, l: `logged of ${days(d.plannedEstimate)} d estimated` },
     { v: String(moving), l: "moving to the next sprint" },
-    { v: String(d.pastDue), l: "went past due" },
+    // Nothing is, where the due date is the day it was finished (#533).
+    ...(s.dueDateMeans === "plan" ? [{ v: String(d.pastDue), l: "went past due" }] : []),
   ];
   // Committed tickets first, then ones added during the sprint, then ones taken out.
   const rows = [

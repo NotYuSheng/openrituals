@@ -90,3 +90,15 @@ export function ticketStatus(
   const status = urgent.find((s) => found.includes(s)) ?? "not_started";
   return { status, conflict: found.length > 1 ? found : [] };
 }
+
+/**
+ * Being worked on, or past it (#533): time logged, or any label for in progress, in review, waiting
+ * on someone or done, whatever else it carries. Blocked alone doesn't say it was started.
+ */
+export const isStarted = (
+  item: Pick<SprintItem, "labels" | "state" | "timeSpent">,
+  map: StatusLabels,
+): boolean =>
+  item.state === "closed" ||
+  item.timeSpent > 0 ||
+  labelledStatuses(item, map).some((s) => s !== "blocked");

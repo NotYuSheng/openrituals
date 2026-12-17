@@ -44,7 +44,9 @@ const WORKFLOWS = `## Example workflows
 2. GET /api/v1/health?group=G&milestone=M&today=D -> the sprint's RAG and each person's,
    with reasons (overdue, overloaded, can't fit, blocked, waiting on others with no change for
    too long: follow up, no estimate, status conflicts) and ticket refs.
-3. GET /api/v1/sprint?group=G&milestone=M -> tickets with dates, assignees and labels.
+3. GET /api/v1/sprint?group=G&milestone=M -> tickets with dates, assignees and labels. A team
+   may use the due date for the day a ticket was finished, not a plan (team-settings,
+   planning.dueDateMeans = finished): then don't call a ticket late or ask for a due date.
 4. GET /api/v1/availability?group=G&from=D&to=DUE -> who is away (time off, holidays).
 5. Summarise: what's at risk, why, who could help, and what to decide. Read-only: no drafts.
 

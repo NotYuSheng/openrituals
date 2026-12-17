@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { taskList } from "./session.js";
-import { PersonSchema } from "./sprints.js";
+import { DueDateMeansSchema, PersonSchema } from "./sprints.js";
 
 /**
  * Backlog refinement (#238): which tickets proposed for the next sprint are ready for it, and
@@ -249,6 +249,7 @@ export const RefinementSchema = z
         "About the backlog's issues (#339), when they're not all here: more than are checked, or the backlog couldn't be read",
     }),
     readyLabel: z.string().meta({ description: "The label marking a ticket ready adds" }),
+    dueDateMeans: DueDateMeansSchema.default("plan"),
     priorities: z.array(z.string()).default([]).meta({
       description: "The group's labels that give a priority (#349), to pick from",
     }),

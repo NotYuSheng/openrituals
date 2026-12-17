@@ -1,5 +1,6 @@
 import {
   CommitResultSchema,
+  type DueDateMeans,
   isSpike,
   type Milestone,
   MilestonesResponseSchema,
@@ -13,6 +14,7 @@ import {
   type PlanTicket,
   planChanges,
   planChecks,
+  planNeedsDates,
   sortLabelChange,
 } from "@openrituals/shared";
 import { Ellipsis } from "lucide-react";
@@ -279,9 +281,12 @@ export function PlanView({ group }: { group: string }) {
       limit: data.checks.limit,
       hoursPerDay: data.hoursPerDay,
       spikeCapDays: data.checks.spikeCapDays,
+      dueDateMeans: data.checks.dueDateMeans,
     });
   const sortLabels = data?.sortLabels ?? null;
-  const changes = data ? planChanges(items, tickets, sorting, sortLabels) : [];
+  const changes = data
+    ? planChanges(items, tickets, sorting, sortLabels, data.checks.dueDateMeans)
+    : [];
   const dirty =
     data !== null &&
     (goal !== data.goal ||
@@ -469,7 +474,7 @@ export function PlanView({ group }: { group: string }) {
         { label: "Goal", done: goal.trim() !== "" },
         { label: "Pick tickets", done: items.length > 0 },
         {
-          label: "Assign & dates",
+          label: checks.dueDateMeans === "finished" ? "Assign" : "Assign & dates",
           done: items.length > 0 && !checks.undated.length && !checks.unassigned.length,
         },
         { label: "Drop order", done: items.length > 0 && checks.noDropFirst.length === 0 },
@@ -962,6 +967,7 @@ export function PlanView({ group }: { group: string }) {
                             est={t?.remaining ? `${days(t.remaining)} d` : "no estimate"}
                             spikeCap={data.checks.spikeCapDays}
                             overCap={checks.spikesOverCap.includes(item.ref)}
+                            dueDateMeans={checks.dueDateMeans}
                             suggestDropFirst={Boolean(lastOfMine)}
                             people={people}
                             lead={lead}
@@ -1047,9 +1053,13 @@ export function PlanView({ group }: { group: string }) {
               <Check
                 ok={checks.undated.length === 0}
                 text={
-                  checks.undated.length === 0
-                    ? "Every planned ticket has dates"
-                    : `${checks.undated.length} ticket${checks.undated.length === 1 ? "" : "s"} without dates`
+                  checks.dueDateMeans === "finished"
+                    ? checks.undated.length === 0
+                      ? "Every started ticket has a start date"
+                      : `${checks.undated.length} started ticket${checks.undated.length === 1 ? "" : "s"} without a start date`
+                    : checks.undated.length === 0
+                      ? "Every planned ticket has dates"
+                      : `${checks.undated.length} ticket${checks.undated.length === 1 ? "" : "s"} without dates`
                 }
               />
               {checks.noDropFirst.map((u) => (
@@ -1384,6 +1394,7 @@ function PlannedCard({
   est,
   spikeCap,
   overCap,
+  dueDateMeans,
   suggestDropFirst,
   people,
   lead,
@@ -1397,6 +1408,8 @@ function PlannedCard({
   est: string;
   spikeCap: number | null;
   overCap: boolean;
+  /** Where it means finished (#533), a plan sets no due date. */
+  dueDateMeans: DueDateMeans;
   suggestDropFirst: boolean;
   people: readonly { username: string; name: string }[];
   lead: boolean;
@@ -1407,7 +1420,7 @@ function PlannedCard({
   from: string;
 }) {
   const id = useId();
-  const undated = !item.startDate || !item.dueDate;
+  const undated = planNeedsDates(item, ticket, dueDateMeans);
   // Not draggable while the pointer is over a field inside, so dates can be clicked into and
   // selected (#319; Firefox won't otherwise).
   const [grab, setGrab] = useState(true);
@@ -1505,7 +1518,7 @@ function PlannedCard({
         )}
         {undated && (
           <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">
-            Needs dates
+            {dueDateMeans === "finished" ? "Needs a start date" : "Needs dates"}
           </span>
         )}
         {ticket?.carryOver && (
@@ -1540,16 +1553,18 @@ function PlannedCard({
             onChange={(e) => onChange({ startDate: e.target.value || null })}
           />
         </div>
-        <div className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3">
-          <label htmlFor={`${id}-due`}>Due</label>
-          <input
-            id={`${id}-due`}
-            type="date"
-            disabled={!lead}
-            value={item.dueDate ?? ""}
-            onChange={(e) => onChange({ dueDate: e.target.value || null })}
-          />
-        </div>
+        {dueDateMeans === "plan" && (
+          <div className="flex min-w-0 flex-col gap-1 [&_label]:text-sm [&_input]:h-11 [&_input]:w-full [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-input [&_input]:bg-card [&_input]:px-2 [&_input]:text-sm [&_select]:h-11 [&_select]:rounded-md [&_select]:border [&_select]:border-input [&_select]:bg-card [&_select]:px-3">
+            <label htmlFor={`${id}-due`}>Due</label>
+            <input
+              id={`${id}-due`}
+              type="date"
+              disabled={!lead}
+              value={item.dueDate ?? ""}
+              onChange={(e) => onChange({ dueDate: e.target.value || null })}
+            />
+          </div>
+        )}
       </div>
     </li>
   );

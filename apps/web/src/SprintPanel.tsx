@@ -3,6 +3,7 @@ import {
   AvailabilityResponseSchema,
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
+  type DueDateMeans,
   MAX_RANGE_DAYS,
   type Milestone,
   type MilestonesResponse,
@@ -125,6 +126,8 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
   const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
   /** Accounts that aren't people (#132): never a person's lane. */
   const [notPeople, setNotPeople] = useState<readonly string[]>([]);
+  /** What the team's due dates mean (#533). */
+  const [dueDateMeans, setDueDateMeans] = useState<DueDateMeans>("plan");
   // The roadmap of a sprint, or planning one (#26); kept in ?view= so links carry it.
   // A page in the shell fixes the view; standalone it can still be switched.
   const [view, setView] = useState<"roadmap" | "plan">(
@@ -146,6 +149,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     let live = true;
     setStatusLabels(DEFAULT_STATUS_LABELS);
     setNotPeople([]);
+    setDueDateMeans("plan");
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
     )
@@ -153,6 +157,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
         if (!live) return;
         setStatusLabels(s.statusLabels);
         setNotPeople(s.members.notPeople);
+        setDueDateMeans(s.planning.dueDateMeans);
       })
       .catch(() => undefined); // keep the defaults
     return () => {
@@ -271,6 +276,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
           onRefresh={() => loadSprint(true)}
           statusLabels={statusLabels}
           notPeople={notPeople}
+          dueDateMeans={dueDateMeans}
           onSprintCreated={(m) => {
             // Shown at once (#175): GitLab's list was read again when it was made.
             setMilestones((l) =>
@@ -490,6 +496,7 @@ function RoadmapPage({
   onRefresh,
   statusLabels,
   notPeople,
+  dueDateMeans,
   onSprintCreated,
 }: {
   group: string;
@@ -501,6 +508,7 @@ function RoadmapPage({
   onRefresh: () => void;
   statusLabels: StatusLabels;
   notPeople: readonly string[];
+  dueDateMeans: DueDateMeans;
   onSprintCreated: (m: Milestone) => void;
 }) {
   const id = useId();
@@ -595,6 +603,7 @@ function RoadmapPage({
             syncedAt={sprint.value.sync.syncedAt}
             statusLabels={statusLabels}
             notPeople={notPeople}
+            dueDateMeans={dueDateMeans}
             capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
           />
           <CapacitySection
@@ -677,6 +686,7 @@ function RoadmapSection({
   syncedAt,
   statusLabels,
   notPeople,
+  dueDateMeans,
   capacity,
 }: {
   group: string;
@@ -685,6 +695,7 @@ function RoadmapSection({
   syncedAt: string;
   statusLabels: StatusLabels;
   notPeople: readonly string[];
+  dueDateMeans: DueDateMeans;
   /** From the capacity table below, loaded once for both. */
   capacity: CapacityResponse | null;
 }) {
@@ -709,6 +720,7 @@ function RoadmapSection({
     filter: view.filter,
     statusLabels,
     notPeople,
+    dueDateMeans,
     window: rangeWindow(view.range, sprint, today),
     columns: view.columns,
   });
@@ -726,7 +738,7 @@ function RoadmapSection({
   const hiddenClosed = showClosed
     ? 0
     : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0) +
-      closedUndated(sprint.items).length;
+      closedUndated(sprint.items, dueDateMeans).length;
   const from = full.days[0]?.date;
   // The last day shown; one availability request covers at most MAX_RANGE_DAYS, so whole
   // weeks past that are asked for only as far as it goes.
@@ -765,6 +777,7 @@ function RoadmapSection({
           counts={full.counts}
           filter={view.filter}
           onChange={(filter) => update({ filter })}
+          dueDateMeans={dueDateMeans}
         />
         <div className="flex flex-wrap items-center gap-3 sm:ml-auto sm:justify-end">
           {/* Person | Project | Status never moves when Time off comes and goes: on wider
@@ -819,6 +832,7 @@ function RoadmapSection({
             full.lanes.flatMap((l) => l.bars.map((b) => b.item)),
             statusLabels,
             notPeople,
+            dueDateMeans,
           )}
           filtered={view.filter !== "all"}
         />
@@ -826,7 +840,11 @@ function RoadmapSection({
       {/* Closed ones only with the toggle on and no filter chip: they're no planning gap. */}
       <Tray
         items={full.tray}
-        closed={showClosed && view.filter === "all" ? closedUndated(sprint.items) : []}
+        notStartedYet={view.filter === "all" ? full.notStartedYet : []}
+        dueDateMeans={dueDateMeans}
+        closed={
+          showClosed && view.filter === "all" ? closedUndated(sprint.items, dueDateMeans) : []
+        }
       />
     </>
   );

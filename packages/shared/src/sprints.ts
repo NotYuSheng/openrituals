@@ -96,6 +96,21 @@ export const SprintItemSchema = z
   .meta({ id: "SprintItem" });
 export type SprintItem = z.infer<typeof SprintItemSchema>;
 
+/** What a ticket's due date means to the team (#533). */
+export const DUE_DATE_MEANINGS = ["plan", "finished"] as const;
+export const DueDateMeansSchema = z.enum(DUE_DATE_MEANINGS).meta({
+  id: "DueDateMeans",
+  description:
+    "What a ticket's due date means (#533): plan, when it should be finished; or finished, the day it was, set once it's done. With finished, no ticket needs a due date, and none is overdue",
+});
+export type DueDateMeans = z.infer<typeof DueDateMeansSchema>;
+
+/** The date a ticket is planned to be done by: none where the due date says when it was (#533). */
+export const plannedDue = (
+  i: Pick<SprintItem, "dueDate">,
+  means: DueDateMeans = "plan",
+): string | null => (means === "finished" ? null : i.dueDate);
+
 export const SprintSchema = z
   .object({
     group: z.string().meta({ example: "my-team" }),

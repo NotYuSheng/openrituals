@@ -2245,6 +2245,9 @@
             "default": null,
             "description": "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
             "example": "status::Blocked"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           }
         },
         "default": {
@@ -2253,8 +2256,18 @@
           "productGoal": "",
           "backlogLabel": null,
           "unsortedLabels": [],
-          "blockedLabel": null
+          "blockedLabel": null,
+          "dueDateMeans": "plan"
         }
+      },
+      "DueDateMeans": {
+        "type": "string",
+        "enum": [
+          "plan",
+          "finished"
+        ],
+        "default": "plan",
+        "description": "What a ticket's due date means (#533): plan, when it should be finished; or finished, the day it was, set once it's done. With finished, no ticket needs a due date, and none is overdue"
       },
       "AgentSettings": {
         "type": "object",
@@ -4095,6 +4108,9 @@
                 "maxLength": 255,
                 "description": "The label an issue gets when it's moved to Blocked in Planning (#335), as GitLab spells it; null: the first of the team's blocked status labels",
                 "example": "status::Blocked"
+              },
+              "dueDateMeans": {
+                "$ref": "#/components/schemas/DueDateMeans"
               }
             },
             "additionalProperties": false
@@ -5056,6 +5072,11 @@
             "type": "integer",
             "description": "Estimate not yet spent, in seconds"
           },
+          "started": {
+            "type": "boolean",
+            "default": false,
+            "description": "Being worked on, by its status label or time logged (#533)"
+          },
           "ready": {
             "type": "boolean",
             "default": false,
@@ -5104,7 +5125,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Planned tickets missing a start or due date"
+            "description": "Planned tickets missing a start or due date; where the due date means finished (#533), only those started with no start date"
           },
           "unassigned": {
             "type": "array",
@@ -5145,6 +5166,9 @@
               "number",
               "null"
             ]
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           },
           "ok": {
             "type": "boolean",
@@ -5723,6 +5747,9 @@
           },
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           },
           "tickets": {
             "type": "array",
@@ -6451,6 +6478,9 @@
           "readyLabel": {
             "type": "string",
             "description": "The label marking a ticket ready adds"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           },
           "priorities": {
             "type": "array",
@@ -12119,6 +12149,9 @@
             },
             "default": [],
             "description": "The team's own events in the range, with notes, for the app"
+          },
+          "dueDateMeans": {
+            "$ref": "#/components/schemas/DueDateMeans"
           }
         },
         "required": [
@@ -18116,6 +18149,9 @@
                     "delivery": {
                       "$ref": "#/components/schemas/Delivery"
                     },
+                    "dueDateMeans": {
+                      "$ref": "#/components/schemas/DueDateMeans"
+                    },
                     "tickets": {
                       "type": "array",
                       "items": {
@@ -18793,6 +18829,9 @@
                     },
                     "delivery": {
                       "$ref": "#/components/schemas/Delivery"
+                    },
+                    "dueDateMeans": {
+                      "$ref": "#/components/schemas/DueDateMeans"
                     },
                     "tickets": {
                       "type": "array",

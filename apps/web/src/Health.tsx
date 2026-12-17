@@ -2,6 +2,7 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   addDays,
+  type DueDateMeans,
   daysBetween,
   type HealthPerson,
   type HealthResponse,
@@ -441,7 +442,9 @@ function TeamLine({ health }: { health: HealthResponse }) {
       <span>
         {health.team.reasons.length
           ? health.team.reasons.map((r) => r.message).join("; ")
-          : "Nothing past due, and the work fits the days left."}
+          : health.settings.planning.dueDateMeans === "finished"
+            ? "Nothing flagged, and the work fits the days left."
+            : "Nothing past due, and the work fits the days left."}
       </span>
       {health.truncated && (
         <span className="text-muted-foreground">
@@ -819,8 +822,16 @@ export const orList = (xs: string[]) =>
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 /** The amber rules as the server applies them, in the team's thresholds. */
-export const amberRules = (r: HealthResponse["settings"]["rag"]) => [
-  `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
+export const amberRules = (
+  r: HealthResponse["settings"]["rag"],
+  /** Where it means finished (#533), nothing is past due. */
+  means: DueDateMeans = "plan",
+) => [
+  ...(means === "finished"
+    ? []
+    : [
+        `${r.amberOverdueTickets} or more ticket${r.amberOverdueTickets === 1 ? "" : "s"} past their due date`,
+      ]),
   `the work left is over ${pct(r.amberLoad)} of the days left`,
   ...(r.amberWaitingDays > 0
     ? [
@@ -838,9 +849,15 @@ export const amberRules = (r: HealthResponse["settings"]["rag"]) => [
   "a ticket has more than one status label",
 ];
 
-export const redRules = (r: HealthResponse["settings"]["rag"]) => [
+export const redRules = (r: HealthResponse["settings"]["rag"], means: DueDateMeans = "plan") => [
   `the work left is over ${pct(r.redLoad)} of the days left`,
-  ...(r.redUnfit ? ["a ticket can't be finished before it's due"] : []),
+  ...(r.redUnfit
+    ? [
+        means === "finished"
+          ? "a ticket can't be finished before the sprint ends"
+          : "a ticket can't be finished before it's due",
+      ]
+    : []),
   ...(r.redBlocked ? ["a ticket is blocked"] : []),
 ];
 
@@ -854,6 +871,7 @@ function Rules({
   group: string | null;
 }) {
   const r = health.settings.rag;
+  const means = health.settings.planning.dueDateMeans;
   return (
     <section
       aria-labelledby="rules-h"
@@ -879,10 +897,10 @@ function Rules({
           <strong className="text-ok">Green</strong>: none of the below.
         </span>
         <span>
-          <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r))}.
+          <strong className="text-amber-text">Amber</strong>: {orList(amberRules(r, means))}.
         </span>
         <span>
-          <strong className="text-destructive">Red</strong>: {orList(redRules(r))}.
+          <strong className="text-destructive">Red</strong>: {orList(redRules(r, means))}.
         </span>
       </div>
     </section>

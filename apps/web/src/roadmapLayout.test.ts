@@ -4,6 +4,7 @@ import {
   buildRoadmap,
   closedUndated,
   isNotStarted,
+  isOverdue,
   isRealDay,
   rangeWindow,
   shiftWindow,
@@ -413,5 +414,71 @@ describe("closed tickets with no due date (#436)", () => {
         item(3, { state: "open", dueDate: null }),
       ]).map((t) => t.item.iid),
     ).toEqual([1]);
+  });
+});
+
+describe("where the due date means the day it was finished (#533)", () => {
+  const today = "2026-11-20";
+  const open = (iid: number, over: Partial<SprintItem> = {}) =>
+    item(iid, { dueDate: null, startDate: null, ...over });
+  const build = (items: SprintItem[]) =>
+    buildRoadmap(sprint(items), today, { dueDateMeans: "finished" });
+  const bar = (i: SprintItem) => build([i]).lanes[0]?.bars[0];
+
+  it("draws an open ticket from its start to today, whatever its due date says", () => {
+    expect(bar(open(1, { startDate: "2026-11-12" }))).toMatchObject({
+      from: "2026-11-12",
+      to: today,
+      ongoing: "running",
+      tail: null,
+      overdueDays: 0,
+    });
+    expect(bar(open(1, { startDate: "2026-11-12", dueDate: "2026-11-13" }))).toMatchObject({
+      to: today,
+      overdueDays: 0,
+    });
+    expect(bar(open(1, { startDate: "2026-11-25" }))).toMatchObject({
+      from: "2026-11-25",
+      to: "2026-11-25",
+      ongoing: "ahead",
+    });
+  });
+
+  it("draws a finished one from its start to its due date, else the day it was closed", () => {
+    const closed = { state: "closed" as const, startDate: "2026-11-12" };
+    expect(bar(open(1, { ...closed, dueDate: "2026-11-16" }))).toMatchObject({
+      from: "2026-11-12",
+      to: "2026-11-16",
+      ongoing: null,
+    });
+    const byClosing = open(2, { ...closed, closedAt: "2026-11-17T12:00:00Z" });
+    expect(bar(byClosing)).toMatchObject({ to: "2026-11-17" });
+    expect(closedUndated([byClosing], "finished")).toEqual([]);
+    expect(closedUndated([byClosing])).toHaveLength(1);
+  });
+
+  it("asks for a start date only once work has started, and never for a due date", () => {
+    const waiting = open(1);
+    const labelled = open(2, { labels: ["status::In Progress"] });
+    const logged = open(3, { timeSpent: 3600 });
+    const r = build([waiting, labelled, logged]);
+    expect(r.counts.need_dates).toBe(2);
+    expect(r.unplacedCount).toBe(2);
+    expect(r.tray.map((t) => [t.item.iid, t.missing])).toEqual([
+      [2, ["start date"]],
+      [3, ["start date"]],
+    ]);
+    expect(r.notStartedYet.map((t) => t.item.iid)).toEqual([1]);
+    // With no assignee it's in the tray for that, so it isn't listed twice.
+    expect(build([open(4, { assignees: [] })]).notStartedYet).toEqual([]);
+  });
+
+  it("calls nothing overdue, and leaves a planned due date as it was", () => {
+    const late = item(1, { dueDate: "2026-11-13" });
+    expect(isOverdue(late, today, undefined, "finished")).toBe(false);
+    expect(isOverdue(late, today)).toBe(true);
+    expect(build([late]).counts.overdue).toBe(0);
+    expect(buildRoadmap(sprint([late]), today).counts.overdue).toBe(1);
+    expect(buildRoadmap(sprint([open(2)]), today).unplacedCount).toBe(1);
   });
 });
