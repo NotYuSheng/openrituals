@@ -420,6 +420,18 @@ async function setup(
     if (url.includes("broken")) throw new Error("The chat webhook answered HTTP 404");
     chat.push({ url, body: body as { text: string } });
   };
+  // Calls the fake Slack Web API received (#543): xoxb-bad… tokens are refused, and the
+  // channel CNOTIN000 is one the app wasn't invited to.
+  const slackCalls: { method: string; token: string; body: Record<string, unknown> }[] = [];
+  const slack = async (method: string, token: string, body: Record<string, unknown>) => {
+    slackCalls.push({ method, token, body });
+    if (token.startsWith("xoxb-bad")) return { ok: false, error: "invalid_auth" };
+    if (token.startsWith("xoxb-down")) throw new Error("Slack took too long to answer");
+    if (method === "auth.test") return { ok: true, team: "Sample Workspace" };
+    if (body.channel === "CNOTIN000") return { ok: false, error: "not_in_channel" };
+    return { ok: true, ts: "1700000000.000100" };
+  };
+  const secrets = new Sealer("team-test-secret-long-enough-1234567");
   // Holiday feeds the fake fetcher can serve, by URL.
   const feeds = new Map<string, string>();
   const fetchIcs = async (url: string) => {
@@ -571,7 +583,7 @@ async function setup(
     sprints,
     retros: { store: retroStore, bus: new MemoryRetroBus() },
     push: pushSender,
-    availability: { directory, store, fetchIcs, postWebhook, push: pushSender },
+    availability: { directory, store, fetchIcs, postWebhook, slack, secrets, push: pushSender },
     auth: {
       oauth,
       sessions,
@@ -596,7 +608,7 @@ async function setup(
   };
   // Posting updates written ahead on their day (#214), as the worker does.
   const standups = standupService({
-    availability: { directory, store, fetchIcs, postWebhook, push: pushSender },
+    availability: { directory, store, fetchIcs, postWebhook, slack, secrets, push: pushSender },
     sprints,
     gitlab: client,
     gitlabUrl: GITLAB,
@@ -618,6 +630,7 @@ async function setup(
     feeds,
     milestones,
     chat,
+    slackCalls,
     writes,
     planning,
     backlog,
@@ -2064,7 +2077,7 @@ describe("sharing standups", () => {
     // Members get a plain message: the detail can name the webhook's host.
     expect((await failed.json()).shared.chat).toEqual({
       ok: false,
-      error: "The chat post failed; ask a lead to check the team's chat webhook",
+      error: "The chat post failed; ask a lead to check the team's chat settings",
       draftId: null,
     });
     const lead = await (
@@ -2077,6 +2090,120 @@ describe("sharing standups", () => {
     ).json();
     expect(lead.shared.chat.error).toBe("The chat webhook answered HTTP 404");
     expect(chat).toHaveLength(0);
+  });
+
+  it("posts through a Slack app instead of the webhook, and never returns its token (#543)", async () => {
+    const { as, chat, slackCalls, store, gl } = await setup();
+    const TOKEN = "xoxb-123-456-abcdef";
+    await as("jordan").send("PATCH", integrations, { chatWebhookUrl: HOOK });
+    // Only leads; a token Slack refuses isn't saved; a channel without a token can't start.
+    expect(
+      (
+        await as("sam").send("PATCH", integrations, {
+          slack: { botToken: TOKEN, channel: "C0123ABCD" },
+        })
+      ).status,
+    ).toBe(403);
+    const refused = await as("jordan").send("PATCH", integrations, {
+      slack: { botToken: "xoxb-bad-1", channel: "C0123ABCD" },
+    });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).message).toMatch(/Slack doesn't accept that bot token/);
+    // Slack unreachable isn't the token's fault.
+    expect(
+      (
+        await as("jordan").send("PATCH", integrations, {
+          slack: { botToken: "xoxb-down-1", channel: "C0123ABCD" },
+        })
+      ).status,
+    ).toBe(502);
+    expect(
+      (await as("jordan").send("PATCH", integrations, { slack: { channel: "C0123ABCD" } })).status,
+    ).toBe(400);
+    expect(
+      (
+        await as("jordan").send("PATCH", integrations, {
+          slack: { botToken: "abc", channel: "C1" },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await as("jordan").send("PATCH", integrations, {})).status).toBe(400);
+
+    const saved = await as("jordan").send("PATCH", integrations, {
+      slack: { botToken: TOKEN, channel: "#team-standups" },
+    });
+    expect(saved.status).toBe(200);
+    const view = await saved.json();
+    expect(view).toMatchObject({
+      chat: { configured: true, kind: "slack", url: HOOK },
+      slack: {
+        available: true,
+        configured: true,
+        channel: "team-standups",
+        workspace: "Sample Workspace",
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain(TOKEN);
+    // Encrypted at rest.
+    const stored = await store.slackApp(gl.state.myTeamId);
+    expect(stored?.token).not.toContain(TOKEN);
+    // Members see only that chat is set up, and how.
+    const member = await (await as("sam").get(integrations)).json();
+    expect(member).toMatchObject({
+      chat: { configured: true, kind: "slack", url: null },
+      slack: { configured: true, channel: null, workspace: null },
+    });
+    expect(JSON.stringify(member)).not.toContain(TOKEN);
+
+    // The channel changes without giving the token again.
+    expect(
+      (await as("jordan").send("PATCH", integrations, { slack: { channel: "C0123ABCD" } })).status,
+    ).toBe(200);
+    const res = await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Parser",
+      next: "More work",
+      rag: "green",
+      share: { chat: true },
+    });
+    expect((await res.json()).shared.chat).toEqual({ ok: true, error: null, draftId: null });
+    expect(chat).toHaveLength(0);
+    const post = slackCalls.at(-1);
+    expect(post).toMatchObject({ method: "chat.postMessage", token: TOKEN });
+    expect(post?.body).toMatchObject({ channel: "C0123ABCD", unfurl_links: false });
+    expect(String(post?.body.text)).toMatch(/^\*Sam\* · standup, Mon 23 Nov/);
+
+    // Removed, posts go to the webhook again.
+    const removed = await (await as("jordan").send("PATCH", integrations, { slack: null })).json();
+    expect(removed).toMatchObject({ chat: { kind: "webhook" }, slack: { configured: false } });
+    await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+      done: "Parser",
+      next: "More work",
+      rag: "green",
+      share: { chat: true },
+    });
+    expect(chat).toHaveLength(1);
+  });
+
+  it("reports a refused Slack post plainly, with Slack's reason for leads (#543)", async () => {
+    const { as } = await setup();
+    await as("jordan").send("PATCH", integrations, {
+      slack: { botToken: "xoxb-123-456-abcdef", channel: "CNOTIN000" },
+    });
+    const post = async (who: Who) =>
+      (
+        await (
+          await as(who).send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+            done: "Work",
+            next: "More work",
+            rag: "green",
+            share: { chat: true },
+          })
+        ).json()
+      ).shared.chat;
+    expect((await post("sam")).error).toBe(
+      "The chat post failed; ask a lead to check the team's chat settings",
+    );
+    expect((await post("jordan")).error).toMatch(/The Slack app isn't in that channel/);
   });
 
   it("comments on the picked tickets only with a sign-in that can write", async () => {
@@ -5543,7 +5670,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const none = (await (await standup(await token(["write:drafts"]))).json()).shared;
     expect(none.chat).toEqual({
       ok: false,
-      error: "This team has no chat webhook set up",
+      error: "This team has no chat set up",
       draftId: null,
     });
 

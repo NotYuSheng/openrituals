@@ -5,7 +5,6 @@ import type { SessionStore } from "./auth/sessions.js";
 import type { SprintService } from "./sprints/service.js";
 import type { ObjectStore } from "./storage.js";
 import { noteLateStandups, remindInChat } from "./team/deadline.js";
-import { postWebhook } from "./team/fetch-ics.js";
 import { type MemberCheck, type PushSender, remindStandups } from "./team/push.js";
 import { sendReminders } from "./team/reminders.js";
 import type { AvailabilityDeps } from "./team/routes.js";
@@ -136,10 +135,9 @@ export function startJobs(deps: JobDeps): () => Promise<void> {
     );
     // The team chat's reminder (#93): each team's once a day, at its time; posted as other
     // chat posts are, with the same fallback.
-    const post = availability.postWebhook ?? postWebhook;
     timers.push(
       every("chat-reminders", 60_000, async () => {
-        const n = await remindInChat(availability.store, new Date(), post);
+        const n = await remindInChat(availability.store, new Date(), availability);
         if (n) console.log(`Posted ${n} standup reminder(s) to team chats`);
       }),
     );

@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-18-slack-app",
+    date: "2026-12-18",
+    title: "Post to Slack through a Slack app",
+    text: "Leads can connect a Slack app in Settings → Standups → Team chat, instead of a webhook. Standups and the chat reminder are then posted by the app, which later lets OpenRituals mention people and reply in threads.",
+    area: "Settings",
+  },
+  {
     id: "2026-12-17-conversation-panel",
     date: "2026-12-17",
     title: "The team conversation in a panel",

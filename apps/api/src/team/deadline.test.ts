@@ -223,8 +223,12 @@ describe("the team chat's standup reminder (#93)", () => {
     const store = await team({ chatReminderAt: "09:00", postBy: "09:30" });
     await store.setChatWebhook(5, "https://chat.example/hook", 2);
     const { posts, post } = chat();
-    expect(await remindInChat(store, new Date("2026-11-23T08:59:00Z"), post)).toBe(0);
-    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), post)).toBe(1);
+    expect(await remindInChat(store, new Date("2026-11-23T08:59:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), { postWebhook: post })).toBe(
+      1,
+    );
     // Sam posted on Monday.
     expect(posts).toEqual([
       {
@@ -232,7 +236,44 @@ describe("the team chat's standup reminder (#93)", () => {
         body: { text: "Standup: still waiting on Alex and Jordan (due by 09:30)." },
       },
     ]);
-    expect(await remindInChat(store, new Date("2026-11-23T09:10:00Z"), post)).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-23T09:10:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
+  });
+
+  it("goes through the team's Slack app when one is set (#543)", async () => {
+    const store = await team({ chatReminderAt: "09:00", postBy: "09:30" });
+    await store.setChatWebhook(5, "https://chat.example/hook", 2);
+    await store.setSlackApp(
+      5,
+      { token: "sealed:xoxb-1", channel: "C0123ABCD", workspace: null },
+      2,
+    );
+    const { posts, post } = chat();
+    const calls: { method: string; token: string; body: Record<string, unknown> }[] = [];
+    const connect = {
+      postWebhook: post,
+      secrets: {
+        seal: (t: string) => `sealed:${t}`,
+        open: (s: string) => s.replace(/^sealed:/, ""),
+      },
+      slack: async (method: string, token: string, body: Record<string, unknown>) => {
+        calls.push({ method, token, body });
+        return { ok: true };
+      },
+    };
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), connect)).toBe(1);
+    expect(posts).toEqual([]);
+    expect(calls).toEqual([
+      {
+        method: "chat.postMessage",
+        token: "xoxb-1",
+        body: expect.objectContaining({
+          channel: "C0123ABCD",
+          text: "Standup: still waiting on Alex and Jordan (due by 09:30).",
+        }),
+      },
+    ]);
   });
 
   it("sends nothing when everyone has posted or is away, and never names someone off", async () => {
@@ -240,7 +281,9 @@ describe("the team chat's standup reminder (#93)", () => {
     await store.setChatWebhook(5, "https://chat.example/hook", 2);
     const { posts, post } = chat();
     // Saturday isn't a standup day.
-    expect(await remindInChat(store, new Date("2026-11-28T09:01:00Z"), post)).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-28T09:01:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
     // Alex is off on Tuesday; Jordan and Sam post.
     await store.createTimeOff("my-team", {
       gitlabUserId: 1,
@@ -266,7 +309,9 @@ describe("the team chat's standup reminder (#93)", () => {
         notWorking: false,
       });
     }
-    expect(await remindInChat(store, new Date("2026-11-24T09:01:00Z"), post)).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-24T09:01:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
     expect(posts).toEqual([]);
   });
 
@@ -274,22 +319,34 @@ describe("the team chat's standup reminder (#93)", () => {
     const off = await team({});
     await off.setChatWebhook(5, "https://chat.example/hook", 2);
     const { post } = chat();
-    expect(await remindInChat(off, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
+    expect(await remindInChat(off, new Date("2026-11-23T09:01:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
     const noHook = await team({ chatReminderAt: "09:00" });
-    expect(await remindInChat(noHook, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
+    expect(
+      await remindInChat(noHook, new Date("2026-11-23T09:01:00Z"), { postWebhook: post }),
+    ).toBe(0);
     const store = await team({ chatReminderAt: "09:00" });
     await store.setChatWebhook(5, "https://chat.example/hook", 2);
     const failing = async () => {
       throw new Error("down");
     };
     // A failed post isn't repeated (#93 review): it may have reached the chat.
-    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), failing)).toBe(0);
-    expect(await remindInChat(store, new Date("2026-11-23T09:02:00Z"), post)).toBe(0);
+    expect(
+      await remindInChat(store, new Date("2026-11-23T09:01:00Z"), { postWebhook: failing }),
+    ).toBe(0);
+    expect(await remindInChat(store, new Date("2026-11-23T09:02:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
     // A reminder that starts tomorrow (set after its time) doesn't post today.
     const later = await team({ chatReminderAt: "09:00", chatReminderFrom: "2026-11-24" });
     await later.setChatWebhook(5, "https://chat.example/hook", 2);
-    expect(await remindInChat(later, new Date("2026-11-23T09:01:00Z"), post)).toBe(0);
-    expect(await remindInChat(later, new Date("2026-11-24T09:01:00Z"), post)).toBe(1);
+    expect(await remindInChat(later, new Date("2026-11-23T09:01:00Z"), { postWebhook: post })).toBe(
+      0,
+    );
+    expect(await remindInChat(later, new Date("2026-11-24T09:01:00Z"), { postWebhook: post })).toBe(
+      1,
+    );
   });
 
   it("leaves out accounts now listed as not people, and names are plain text (#93 review)", async () => {
@@ -305,7 +362,9 @@ describe("the team chat's standup reminder (#93)", () => {
       members: roster.members.map((m) => (m.gitlabUserId === 2 ? { ...m, name: "<!channel>" } : m)),
     });
     const { posts, post } = chat();
-    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), post)).toBe(1);
+    expect(await remindInChat(store, new Date("2026-11-23T09:01:00Z"), { postWebhook: post })).toBe(
+      1,
+    );
     const text = (posts[0]?.body as { text: string }).text;
     expect(text).not.toContain("Alex");
     expect(text).not.toContain("<!channel>");

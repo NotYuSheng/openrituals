@@ -331,11 +331,33 @@ export type StandupPosted = z.infer<typeof StandupPostedSchema>;
 export const TeamIntegrationsSchema = z
   .object({
     chat: z.object({
-      configured: z.boolean(),
+      configured: z.boolean().meta({ description: "Standups can be posted to the team's chat" }),
+      kind: z.enum(["slack", "webhook"]).nullable().meta({
+        description:
+          "How posts reach the chat (#543): through a Slack app when one is set, else the webhook",
+      }),
       url: z.string().nullable().meta({
         description: "The webhook address, for leads only: anyone with it can post to the chat",
       }),
     }),
+    slack: z
+      .object({
+        available: z.boolean().meta({
+          description: "This server can keep a Slack bot token (it has a secret to encrypt it)",
+        }),
+        configured: z.boolean(),
+        channel: z
+          .string()
+          .nullable()
+          .meta({ description: "The channel posted to, for leads only" }),
+        workspace: z
+          .string()
+          .nullable()
+          .meta({ description: "The Slack workspace the token belongs to, for leads only" }),
+      })
+      .meta({
+        description: "A Slack app (#543); its bot token is never returned, even to leads",
+      }),
     comments: z.object({
       available: z.boolean().meta({
         description: "Your sign-in can write to GitLab (OpenRituals was given the api scope)",
@@ -346,13 +368,40 @@ export const TeamIntegrationsSchema = z
   .meta({ id: "TeamIntegrations" });
 export type TeamIntegrations = z.infer<typeof TeamIntegrationsSchema>;
 
+/** A Slack channel ID (C…, G…) or a channel name with or without its #. */
+export const SLACK_CHANNEL = /^(?:[CG][A-Z0-9]{6,}|#?[a-z0-9][a-z0-9_.-]{0,79})$/;
+
 export const TeamIntegrationsChangeSchema = z
   .object({
     chatWebhookUrl: z
       .url({ protocol: /^https$/ })
       .max(2000)
       .nullable()
+      .optional()
       .meta({ description: "A Slack-compatible incoming webhook (https), or null to remove it" }),
+    slack: z
+      .object({
+        botToken: z
+          .string()
+          .trim()
+          .regex(/^xoxb-[A-Za-z0-9-]+$/, "A Slack bot token starts with xoxb-")
+          .max(500)
+          .optional()
+          .meta({
+            description: "The app's bot token (xoxb-…); leave it out to keep the saved one",
+          }),
+        channel: z
+          .string()
+          .trim()
+          .regex(SLACK_CHANNEL, "A channel ID such as C0123ABCD, or a channel name")
+          .meta({ description: "The channel ID (recommended) or name to post to" }),
+      })
+      .nullable()
+      .optional()
+      .meta({ description: "Set the team's Slack app (#543), or null to remove it" }),
+  })
+  .refine((v) => v.chatWebhookUrl !== undefined || v.slack !== undefined, {
+    message: "Give chatWebhookUrl, slack or both",
   })
   .meta({ id: "TeamIntegrationsChange" });
 

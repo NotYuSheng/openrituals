@@ -321,6 +321,13 @@ export type TimeOffRecord = Omit<TimeOff, "id" | "updatedAt">;
  * Where working patterns and time off are kept. Every call names a scope (the top-level
  * group's lowercase path); data in one scope is invisible from another.
  */
+/** A team's Slack app (#543). The token is sealed: only the chat sender opens it. */
+export interface StoredSlackApp {
+  token: string;
+  channel: string;
+  workspace: string | null;
+}
+
 export interface AvailabilityStore {
   /** Saves (or replaces) a browser's push subscription for a person and team. */
   savePush(p: Omit<StoredPush, "id" | "lastRemindedOn">): Promise<StoredPush>;
@@ -382,6 +389,9 @@ export interface AvailabilityStore {
   /** The team's chat webhook address, or null. */
   chatWebhook(groupId: number): Promise<string | null>;
   setChatWebhook(groupId: number, url: string | null, by: number): Promise<void>;
+  /** The team's Slack app (#543), its token still sealed, or null. */
+  slackApp(groupId: number): Promise<StoredSlackApp | null>;
+  setSlackApp(groupId: number, app: StoredSlackApp | null, by: number): Promise<void>;
   /** Standups posted in a team from–to, newest first. */
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
   /** Each person's first standup day in a team (#321): days before it aren't missed. */
@@ -1429,6 +1439,26 @@ export class PgAvailabilityStore implements AvailabilityStore {
       insert into team_integrations (group_id, chat_webhook_url, updated_by)
       values (${groupId}, ${url}, ${by})
       on conflict (group_id) do update set chat_webhook_url = excluded.chat_webhook_url,
+        updated_by = excluded.updated_by, updated_at = now()`;
+  }
+
+  async slackApp(groupId: number) {
+    const [row] = await this.sql<
+      { slack_token: string | null; slack_channel: string | null; slack_workspace: string | null }[]
+    >`
+      select slack_token, slack_channel, slack_workspace from team_integrations
+      where group_id = ${groupId}`;
+    if (!row?.slack_token || !row.slack_channel) return null;
+    return { token: row.slack_token, channel: row.slack_channel, workspace: row.slack_workspace };
+  }
+
+  async setSlackApp(groupId: number, app: StoredSlackApp | null, by: number) {
+    await this.sql`
+      insert into team_integrations (group_id, slack_token, slack_channel, slack_workspace, updated_by)
+      values (${groupId}, ${app?.token ?? null}, ${app?.channel ?? null},
+        ${app?.workspace ?? null}, ${by})
+      on conflict (group_id) do update set slack_token = excluded.slack_token,
+        slack_channel = excluded.slack_channel, slack_workspace = excluded.slack_workspace,
         updated_by = excluded.updated_by, updated_at = now()`;
   }
 
@@ -2964,6 +2994,16 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async setChatWebhook(groupId: number, url: string | null) {
     this.#webhooks.set(groupId, url);
+  }
+
+  readonly #slackApps = new Map<number, StoredSlackApp>();
+  async slackApp(groupId: number) {
+    const app = this.#slackApps.get(groupId);
+    return app ? { ...app } : null;
+  }
+  async setSlackApp(groupId: number, app: StoredSlackApp | null) {
+    if (app) this.#slackApps.set(groupId, { ...app });
+    else this.#slackApps.delete(groupId);
   }
 
   readonly #responses: (StandupResponse & { groupId: number })[] = [];

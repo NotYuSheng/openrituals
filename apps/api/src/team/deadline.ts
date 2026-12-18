@@ -10,6 +10,7 @@ import {
   weekdayIndex,
   zonedNow,
 } from "@openrituals/shared";
+import { type ChatConnect, chatTarget, sendChat } from "./chat.js";
 import { deliver } from "./notify.js";
 import type { MemberCheck, PushSender } from "./push.js";
 import type { AvailabilityStore, NewNotification, Roster } from "./store.js";
@@ -176,7 +177,7 @@ export const namesList = (names: readonly string[]) =>
 export async function remindInChat(
   store: AvailabilityStore,
   now: Date,
-  post: (url: string, body: unknown) => Promise<void>,
+  chat: ChatConnect,
 ): Promise<number> {
   let sent = 0;
   for (const roster of await store.rosters()) {
@@ -195,15 +196,15 @@ export async function remindInChat(
       const past = minutes(here.time) - minutes(standup.chatReminderAt);
       if (past < 0 || past > DEADLINE_WINDOW_MINUTES) continue;
       if (standup.chatReminderFrom && here.date < standup.chatReminderFrom) continue;
-      const url = await store.chatWebhook(roster.groupId);
-      if (!url) continue;
+      const target = await chatTarget({ ...chat, store }, roster.groupId);
+      if (!target) continue;
       if (!(await store.claimChatReminder(roster.groupId, here.date))) continue;
       claimed = here.date;
       const late = await lateToday(store, roster, here.date, standup.days, members);
       if (!late.length) continue;
       const due = standup.postBy ? ` (due by ${standup.postBy})` : "";
       posting = true;
-      await post(url, {
+      await sendChat(chat, target, {
         // Names as plain text (#93 review): no chat mentions or links from a GitLab name.
         text: `Standup: still waiting on ${namesList(late.map((m) => chatSafe(m.name)))}${due}.`,
       });

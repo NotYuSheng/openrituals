@@ -1011,6 +1011,22 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.teamLlm(24)).toBeNull();
   });
 
+  it("keeps a team's Slack app beside its webhook, each set and cleared alone (#543)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    expect(await store.slackApp(25)).toBeNull();
+    await store.setChatWebhook(25, "https://chat.example/hook", 4);
+    const app = { token: "v1.sealed", channel: "C0123ABCD", workspace: "Sample Workspace" };
+    await store.setSlackApp(25, app, 4);
+    expect(await store.slackApp(25)).toEqual(app);
+    expect(await store.chatWebhook(25)).toBe("https://chat.example/hook");
+    await store.setChatWebhook(25, null, 4);
+    expect(await store.slackApp(25)).toEqual(app);
+    await store.setSlackApp(25, null, 4);
+    expect(await store.slackApp(25)).toBeNull();
+    await store.setSlackApp(26, { ...app, workspace: null }, 4); // a new row
+    expect(await store.slackApp(26)).toEqual({ ...app, workspace: null });
+  });
+
   it("keeps a session's ticked steps (#235)", async () => {
     const store = new PgAvailabilityStore(sql);
     await store.saveSession(

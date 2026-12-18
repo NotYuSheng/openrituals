@@ -331,7 +331,9 @@ someone not in the team are left out (`left`). The import is in the audit log.
 
 Each post can also, if the person ticks it, go to the team's chat (a Slack-compatible
 incoming webhook that only leads can see or set, posted through the same private-address
-guard as calendar fetches) and become a comment on the picked tickets. Comments need the
+guard as calendar fetches; or, when a lead has set one, a Slack app (#543) whose bot token is
+sealed at rest and never returned, posting with `chat.postMessage`; see `team/chat.ts`) and
+become a comment on the picked tickets. Comments need the
 `api` scope (`GITLAB_SCOPES`); without it the option is off. These are the person's own,
 explicit actions from the browser; writes by agent tokens will go through drafts (#31).
 
