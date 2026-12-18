@@ -832,7 +832,15 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     }
     // A team can keep standups off its tickets (#133).
     // A team can post every standup to its chat (#551): once, when it's first posted.
-    const always = standup.chatStandups === "always" && !past && !before && !saved.notWorking;
+    // Not for an agent (its chat posts are its own to ask for), nor without a chat to post to;
+    // "first posted" counts a day first marked not working as not posted yet.
+    const always =
+      standup.chatStandups === "always" &&
+      !past &&
+      !session?.via &&
+      (!before || before.notWorking) &&
+      !saved.notWorking &&
+      (await stored(hasChat(availability.store, team.group.id)).catch(() => false));
     const ask = {
       ...input.share,
       chat: input.share.chat || always,

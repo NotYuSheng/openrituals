@@ -2236,6 +2236,30 @@ describe("sharing standups", () => {
     const earlier = await put("2026-11-20", {});
     expect(earlier.status).toBe(200);
     expect(chat).toHaveLength(2);
+    // A day first marked not working is posted once there's an update.
+    const jordan = (body: Record<string, unknown>) =>
+      as("jordan").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", body);
+    await jordan({ notWorking: true });
+    expect(chat).toHaveLength(2);
+    await jordan({ done: "Review", next: "Demo", rag: "green" });
+    expect(chat).toHaveLength(3);
+  });
+
+  it('leaves "every standup" quiet while the team has no chat (#551 review)', async () => {
+    const { as, store, gl } = await setup();
+    await store.setSettings(
+      gl.state.myTeamId,
+      { standup: { requireTickets: false, chatStandups: "always" } },
+      0,
+    );
+    const body = await (
+      await as("sam").send("PUT", "/api/v1/standups/mine?group=my-team&date=2026-11-23", {
+        done: "Parser",
+        next: "More work",
+        rag: "green",
+      })
+    ).json();
+    expect(body.shared.chat).toBeNull();
   });
 
   it("posts conversation messages to the chat when the team asks, replies threaded in Slack (#551)", async () => {
@@ -2287,10 +2311,20 @@ describe("sharing standups", () => {
       thread_ts: "1700000000.000100",
       text: expect.stringMatching(/^\*Sam\*:\nThanks\n/),
     });
+    // A reply to a reply names whom it answers directly (#551 review).
+    const sams = (await (await msg("sam", "Room 2?", root)).json()).id as string;
+    await vi.waitFor(() =>
+      expect(slackCalls.filter((c) => c.method === "chat.postMessage")).toHaveLength(3),
+    );
+    await msg("jordan", "Yes, room 2", sams);
+    await vi.waitFor(() =>
+      expect(slackCalls.filter((c) => c.method === "chat.postMessage")).toHaveLength(4),
+    );
+    expect(String(slackCalls.at(-1)?.body.text)).toMatch(/^\*Jordan\* replied to \*Sam\*/);
     // A reply to a message that never reached Slack is posted on its own.
     await msg("jordan", "Late answer", root);
     await vi.waitFor(() =>
-      expect(slackCalls.filter((c) => c.method === "chat.postMessage")).toHaveLength(3),
+      expect(slackCalls.filter((c) => c.method === "chat.postMessage")).toHaveLength(5),
     );
     expect(slackCalls.at(-1)?.body.thread_ts).toBeUndefined();
     expect(String(slackCalls.at(-1)?.body.text)).toMatch(/^\*Jordan\* replied to \*Alex\*/);

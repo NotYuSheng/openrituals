@@ -207,6 +207,8 @@ export async function messageToChat(
   message: TeamMessage,
   root: TeamMessage | null,
   publicUrl: string | null,
+  /** What it answers directly (a reply in the thread, or the root): named when not threaded. */
+  parent: TeamMessage | null = root,
 ) {
   try {
     if (!(await settingsOf(availability, team)).standup.chatConversation) return;
@@ -218,7 +220,9 @@ export async function messageToChat(
         : null;
     const threadTs =
       thread && target.kind === "slack" && thread.channel === target.channel ? thread.ts : null;
-    const answered = root ? team.members.find((m) => m.gitlabUserId === root.author) : undefined;
+    const answered = parent
+      ? team.members.find((m) => m.gitlabUserId === parent.author)
+      : undefined;
     const link = publicUrl
       ? `${publicUrl.replace(/\/+$/, "")}/rituals/standup?group=${encodeURIComponent(team.group.path)}&message=${message.id}`
       : null;
@@ -383,7 +387,7 @@ export function registerConversationRoutes(
       // To the team's chat when it asks (#551), not waited for: a slow chat doesn't hold the
       // reply up. An agent's message isn't posted (outward writes by agents are drafts).
       if (!session.via) {
-        void messageToChat(availability, team, me, saved, root, deps.publicUrl ?? null);
+        void messageToChat(availability, team, me, saved, root, deps.publicUrl ?? null, parent);
       }
       return c.json(saved, 201);
     } catch (err) {
