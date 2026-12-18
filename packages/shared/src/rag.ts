@@ -396,6 +396,10 @@ const standupField = {
   lateToLeads: z
     .boolean()
     .meta({ description: "Whether the team's leads are told who is late, once a day (#183)" }),
+  lateToPerson: z.boolean().meta({
+    description:
+      "Whether each person who hasn't posted by the deadline gets a late notice and push (#550); off, they're still marked late",
+  }),
   chatReminderAt: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -483,6 +487,7 @@ export const StandupSettingsSchema = z
     postBy: standupField.postBy.default(null),
     postByFrom: standupField.postByFrom.default(null),
     lateToLeads: standupField.lateToLeads.default(false),
+    lateToPerson: standupField.lateToPerson.default(true),
     chatReminderAt: standupField.chatReminderAt.default(null),
     chatReminderFrom: standupField.chatReminderFrom.default(null),
     flagPostedLate: standupField.flagPostedLate.default(true),

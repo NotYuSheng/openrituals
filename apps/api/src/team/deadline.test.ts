@@ -58,6 +58,16 @@ describe("standup deadlines (#183)", () => {
     expect(await noteLateStandups(store, new Date("2026-11-28T10:00:00Z"))).toBe(0);
   });
 
+  it("sends no late notice to the person when the team turns it off, leads' still (#550)", async () => {
+    const store = await team({ postBy: "09:30", lateToLeads: true, lateToPerson: false });
+    expect(await noteLateStandups(store, new Date("2026-11-23T09:31:00Z"))).toBe(1);
+    expect(await kinds(store, 1)).toEqual([]);
+    expect(await kinds(store, 2)).toEqual(["team_late: Alex (due by 09:30)"]);
+    const quiet = await team({ postBy: "09:30", lateToPerson: false });
+    expect(await noteLateStandups(quiet, new Date("2026-11-23T09:31:00Z"))).toBe(0);
+    expect(await kinds(quiet, 1)).toEqual([]);
+  });
+
   it("leaves out people who don't do the work when the team says so (#313)", async () => {
     const store = await team({ postBy: "09:30" });
     // Jordan leads (product owner and facilitator, not a developer).
