@@ -4464,6 +4464,21 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       path: string;
     }[];
     expect(audited.some((e) => e.path === "/api/v1/notifications/read")).toBe(false);
+    // Unread again, to come back to it (#549): only your own; none given is refused.
+    expect(
+      await (
+        await as("alex").send("POST", "/api/v1/notifications/unread", { ids: [alexFirst] })
+      ).json(),
+    ).toEqual({ unread: 2 });
+    expect(
+      (await list("alex")).notifications.find((n: { id: string }) => n.id === alexFirst)?.read,
+    ).toBe(false);
+    await as("sam").send("POST", "/api/v1/notifications/unread", { ids: [alexFirst] });
+    expect((await list("sam")).unread).toBe(0);
+    expect(
+      (await as("alex").send("POST", "/api/v1/notifications/unread", { ids: [] })).status,
+    ).toBe(400);
+    await as("alex").send("POST", "/api/v1/notifications/read", { ids: [alexFirst] });
 
     // An edit that takes a mention out withdraws it; so does a day that becomes not working.
     const put = (blockers: string, notWorking = false) =>

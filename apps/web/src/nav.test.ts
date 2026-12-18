@@ -8,6 +8,8 @@ describe("navigation", () => {
   it("maps paths to pages", () => {
     expect(pageOf("/")).toBe("roadmap");
     expect(pageOf("/team")).toBe("availability");
+    // Notifications are part of the Inbox (#554).
+    expect(pageOf("/notifications")).toBe("inbox");
     expect(pageOf("/team/")).toBe("availability");
     expect(pageOf("/team/settings")).toBe("settings");
     expect(pageOf("/health")).toBe("health");

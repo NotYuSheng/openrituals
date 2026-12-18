@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-18-one-inbox",
+    date: "2026-12-18",
+    title: "Notifications are now in the Inbox",
+    text: "The Inbox holds everything for you: drafts waiting for your approval at the top, when there are any, then your notifications. A notification is read when you open it or mark it read, and you can mark one unread to come back to it later. Mark all as read clears them at once.",
+    area: "Inbox",
+  },
+  {
     id: "2026-12-18-late-to-person",
     date: "2026-12-18",
     title: "Late notices can be turned off",

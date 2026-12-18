@@ -592,6 +592,8 @@ export interface AvailabilityStore {
   dropReplyMentions(responseId: string, keep: readonly number[]): Promise<void>;
   /** Marks someone's notifications read: these, all, or all about one update. */
   readNotifications(recipient: number, which: NotificationsWhich): Promise<number>;
+  /** Makes some of someone's notifications unread again (#549). */
+  unreadNotificationsAgain(recipient: number, ids: readonly string[]): Promise<number>;
   /**
    * A team's conversation (#323), oldest first: a sprint's messages (and those in no sprint),
    * or those written from–to
@@ -1912,6 +1914,14 @@ export class PgAvailabilityStore implements AvailabilityStore {
               where recipient_id = ${recipient} and read_at is null and kind <> 'team_late'
                 and message_id is null and group_id = ${which.update.groupId}
                 and owner_id = ${which.update.owner} and date = ${which.update.date}::date`;
+    return res.count;
+  }
+
+  async unreadNotificationsAgain(recipient: number, ids: readonly string[]) {
+    const res = await this.sql`
+      update notifications set read_at = null
+      where recipient_id = ${recipient} and read_at is not null
+        and id = any(${ids.filter((id) => UUID.test(id))}::uuid[])`;
     return res.count;
   }
 
@@ -3471,6 +3481,15 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         n.read = true;
         count++;
       }
+    }
+    return count;
+  }
+  async unreadNotificationsAgain(recipient: number, ids: readonly string[]) {
+    let count = 0;
+    for (const n of this.#notifications) {
+      if (n.recipient !== recipient || !n.read || !ids.includes(n.id)) continue;
+      n.read = false;
+      count++;
     }
     return count;
   }

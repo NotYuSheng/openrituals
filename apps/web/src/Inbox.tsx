@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fetchParsed, send } from "./api.js";
+import { NotificationsSection, WhatsNewSection } from "./Notifications.js";
 import { openPage, PAGE_NAME, pageHref, readGroup } from "./nav.js";
 import { SettingsLink } from "./SettingsFields.js";
 
@@ -52,11 +53,20 @@ export function changeLink(d: Draft): { href: string; open: () => void; name: st
 }
 
 /**
- * Inbox (#31): what agents would send as you, waiting for your approval. Approving sends it at
- * once, as you; you can edit the text first (or, for a GitLab change, change it where it lives),
- * or reject it. Also where agents connect.
+ * Inbox: everything for you in one place (#554). First what agents would send as you, waiting
+ * for your approval (#31), only when there is some: approving sends it at once, as you; you can
+ * edit the text first (or, for a GitLab change, change it where it lives), or reject it. Then
+ * your notifications (#173), then decided drafts, where agents connect, and What's new.
  */
-export function InboxPage({ onChange, active }: { onChange: () => void; active: boolean }) {
+export function InboxPage({
+  onChange,
+  active,
+  me,
+}: {
+  onChange: () => void;
+  active: boolean;
+  me: number;
+}) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   /** Decided ones, a page at a time (#207). */
   const [decided, setDecided] = useState<Draft[]>([]);
@@ -112,6 +122,15 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
   }, [active, load]);
 
   const pending = drafts ?? [];
+  /** Shown while drafts wait, and kept after the last is decided, so focus has a place. */
+  const [hadWaiting, setHadWaiting] = useState(false);
+  useEffect(() => {
+    if (pending.length > 0) setHadWaiting(true);
+  }, [pending.length]);
+  useEffect(() => {
+    if (!active) setHadWaiting(false);
+  }, [active]);
+  const shownWaiting = pending.length > 0 || hadWaiting;
 
   const decide = async (d: Draft, action: "approve" | "reject") => {
     setError(null);
@@ -151,8 +170,8 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
           Inbox
         </h2>
         <p className="text-muted-foreground">
-          Agents use the same API as this page. Anything they'd send to people or GitLab waits here
-          for your approval.
+          Replies, mentions and reminders from all your teams, and anything an agent would send as
+          you, waiting for your approval.
         </p>
       </div>
       <p aria-live="polite" className="sr-only">
@@ -164,40 +183,41 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
         </p>
       )}
       <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
-          <section
-            aria-labelledby="waiting-h"
-            className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
-          >
-            <h3 id="waiting-h" ref={heading} tabIndex={-1} className="font-bold outline-none">
-              Waiting for approval{" "}
-              <span className="font-normal text-muted-foreground">
-                {drafts ? `${pending.length} ${pending.length === 1 ? "draft" : "drafts"}` : ""}
-              </span>
-            </h3>
-            {!drafts && !error && <p className="text-muted-foreground">Loading…</p>}
-            {drafts && pending.length === 0 && (
-              <p className="text-muted-foreground">
-                Nothing waiting. Drafts from your agents show up here.
-              </p>
-            )}
-            {pending.map((d) => (
-              <DraftCard
-                key={d.id}
-                draft={d}
-                onDecide={decide}
-                onEdited={load}
-                onError={setError}
-              />
-            ))}
-          </section>
+        <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-4">
+          {/* Only when there's a draft (or was, this visit), so it's never missed nor in the way. */}
+          {shownWaiting && (
+            <section
+              aria-labelledby="waiting-h"
+              className="flex flex-col gap-3 rounded-xl border-2 border-primary/40 bg-card p-4"
+            >
+              <h3 id="waiting-h" ref={heading} tabIndex={-1} className="font-bold outline-none">
+                Waiting for approval{" "}
+                <span className="font-normal text-muted-foreground">
+                  {drafts ? `${pending.length} ${pending.length === 1 ? "draft" : "drafts"}` : ""}
+                </span>
+              </h3>
+              {pending.length === 0 && (
+                <p className="text-muted-foreground">Nothing waiting any more.</p>
+              )}
+              {pending.map((d) => (
+                <DraftCard
+                  key={d.id}
+                  draft={d}
+                  onDecide={decide}
+                  onEdited={load}
+                  onError={setError}
+                />
+              ))}
+            </section>
+          )}
+          <NotificationsSection active={active} me={me} />
           {decided.length > 0 && (
             <section
               aria-labelledby="decided-h"
               className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
             >
               <h3 id="decided-h" className="font-bold">
-                Decided
+                Decided drafts
               </h3>
               <ul className="flex flex-col">
                 {decided.map((d) => (
@@ -227,8 +247,6 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               )}
             </section>
           )}
-        </div>
-        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
           <section
             aria-labelledby="connect-h"
             className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4"
@@ -254,6 +272,7 @@ export function InboxPage({ onChange, active }: { onChange: () => void; active: 
               API docs and OpenAPI spec
             </a>
           </section>
+          <WhatsNewSection />
         </div>
       </div>
     </section>

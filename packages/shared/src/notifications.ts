@@ -89,6 +89,12 @@ export const NotificationsReadSchema = z
   .meta({ id: "NotificationsRead" });
 export type NotificationsRead = z.input<typeof NotificationsReadSchema>;
 
+/** Notifications to make unread again (#549), to come back to them. */
+export const NotificationsUnreadSchema = z
+  .object({ ids: z.array(z.uuid().toLowerCase()).min(1).max(200) })
+  .meta({ id: "NotificationsUnread" });
+export type NotificationsUnread = z.input<typeof NotificationsUnreadSchema>;
+
 /** How long a reply's text is kept in its notification. */
 export const NOTIFICATION_TEXT = 200;
 

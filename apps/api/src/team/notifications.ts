@@ -1,5 +1,9 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { NotificationsReadSchema, NotificationsSchema } from "@openrituals/shared";
+import {
+  NotificationsReadSchema,
+  NotificationsSchema,
+  NotificationsUnreadSchema,
+} from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
 import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
@@ -32,6 +36,23 @@ const readRoute = createRoute({
   },
   responses: {
     200: json(z.object({ unread: z.number().int() }), "How many are still unread"),
+    ...errors,
+  },
+});
+
+const unreadRoute = createRoute({
+  method: "post",
+  path: "/api/v1/notifications/unread",
+  tags: ["rituals"],
+  summary: "Mark some of your notifications unread again, to come back to them (#549)",
+  request: {
+    body: {
+      required: true,
+      content: { "application/json": { schema: NotificationsUnreadSchema } },
+    },
+  },
+  responses: {
+    200: json(z.object({ unread: z.number().int() }), "How many are unread now"),
     ...errors,
   },
 });
@@ -86,6 +107,21 @@ export function registerNotificationRoutes(
               : { all: true },
         ),
       );
+      return c.json({ unread: await stored(availability.store.unreadNotifications(me)) }, 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(unreadRoute, async (c) => {
+    const session = c.get("session");
+    const { availability } = deps;
+    if (!session || !availability) return c.json(unauthenticated, 401);
+    const { ids } = c.req.valid("json");
+    try {
+      const me = session.gitlabUserId;
+      await stored(availability.store.unreadNotificationsAgain(me, ids));
       return c.json({ unread: await stored(availability.store.unreadNotifications(me)) }, 200);
     } catch (err) {
       const f = plainFail(err);

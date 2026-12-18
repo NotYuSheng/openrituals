@@ -9,15 +9,15 @@ const html = (page: Page, pending: number, unread: number) =>
   );
 const text = (s: string) => s.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 
-describe("the sidebar's Notifications and Inbox (#537)", () => {
-  it("say how many wait, in words too", () => {
-    const t = text(html("today", 1, 4));
-    expect(t).toContain("Notifications|4| unread");
-    expect(t).toContain("Inbox|1| draft waiting");
+describe("the sidebar's Inbox (#537, #554)", () => {
+  it("counts unread notifications and drafts waiting together, in words too", () => {
+    expect(text(html("today", 1, 4))).toBe("|Inbox|5| 4 unread, 1 draft waiting|");
+    expect(text(html("today", 2, 0))).toBe("|Inbox|2| 2 drafts waiting|");
+    expect(text(html("today", 0, 1))).toBe("|Inbox|1| 1 unread|");
   });
 
-  it("show no count when nothing waits, and mark the current page once", () => {
-    expect(text(html("today", 0, 0))).toBe("|Notifications|Inbox|");
+  it("shows no count when nothing waits, and marks the current page once", () => {
+    expect(text(html("today", 0, 0))).toBe("|Inbox|");
     expect(html("inbox", 0, 0).match(/aria-current="page"/g)).toHaveLength(1);
   });
 });

@@ -58,7 +58,7 @@ their Monday). Tickets outside the window show as clipped bars or edge markers.
 
 On screens 768 px and wider, a left sidebar (#88) lists every page under its section, so any
 page is one click away. It also has the team switcher (your groups from `GET /api/v1/groups`,
-or any path typed in), the agent inbox (#31), how long ago GitLab
+or any path typed in), the Inbox (drafts from agents, #31, and notifications, #554), how long ago GitLab
 was read (the cached milestones' sync time), and your name with sign-out. Phones get a slim
 top bar with the page name, team and avatar; its menu button opens the same list as a
 drawer. Below 768 px they keep the bottom tab bar (Today, Sprint, Rituals, Team, Inbox). A skip link comes
@@ -469,14 +469,16 @@ most specific reason winning (a mention over an answer to your comment, #206, ov
 your update over a reply in a conversation you're in); you're never told about your own, accounts the team lists as not
 people aren't told, and an update's mentions notify once a day however often it's edited.
 Taking a response back (deleting a reply, undoing help or a reaction) removes what it
-notified. **Notifications** (sidebar, with an unread count; the bell on phones) lists them
-across teams, newest first, each linking to the update; opening the page or the update reads
-them. `GET /api/v1/notifications`, `POST /api/v1/notifications/read` (some ids, all, or one
-update). A browser can also take them as push notifications (Settings → Your standups,
+notified. They are listed in the **Inbox** (#554; `/notifications` opens it), below any drafts
+waiting, across teams, newest first, each linking to the update; the Inbox's one count (sidebar
+and phone tab bar) is unread notifications plus drafts waiting. Opening one (its link or its
+update) reads it, as do Mark read and Mark all as read; Mark unread makes one unread again to
+come back to (#549). `GET /api/v1/notifications`, `POST /api/v1/notifications/read` (some ids,
+all, or one update), `POST /api/v1/notifications/unread` (some ids). A browser can also take them as push notifications (Settings → Your standups,
 or Today's reminder banner, #497: "Also send my notifications to this browser"), per team and separately from the
 standup reminder; a subscription carries either or both (`activity`, `standupTime` null for no
 reminder). Each new notification is pushed once to the recipient's browsers that take them,
-worded as on the Notifications page and leading to the same place. The author sees
+worded as in the Inbox and leading to the same place. The author sees
 new replies and offers of help at the top of their Today; leads see which of the day's asks
 nobody is helping with yet. Responses stay in OpenRituals (nothing goes to chat or GitLab), so a
 token with `write:drafts` can add them without a draft; each is in the audit log. Each update has its own page

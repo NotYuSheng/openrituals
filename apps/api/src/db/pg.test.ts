@@ -1252,6 +1252,13 @@ describe.skipIf(!url)("Postgres", () => {
       }),
     ).toBe(1);
     expect(await store.unreadNotifications(3)).toBe(0);
+    // Unread again (#549): only the recipient's own, and only read ones.
+    const [n3] = await store.notifications(3, 10);
+    expect(await store.unreadNotificationsAgain(5, [n3?.id ?? ""])).toBe(0);
+    expect(await store.unreadNotificationsAgain(3, [n3?.id ?? "", "not-a-uuid"])).toBe(1);
+    expect(await store.unreadNotificationsAgain(3, [n3?.id ?? ""])).toBe(0);
+    expect(await store.unreadNotifications(3)).toBe(1);
+    await store.readNotifications(3, { all: true });
     expect(await store.readNotifications(5, { ids: ["not-a-uuid"] })).toBe(0);
     expect(await store.readNotifications(5, { all: true })).toBe(1);
     // A mention an edit took out is withdrawn; ones kept stay.

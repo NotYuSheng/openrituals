@@ -11,7 +11,7 @@ import { OPEN_WHATS_NEW, useWhatsNew, WhatsNewEntries } from "./WhatsNew.js";
 
 export { notificationSentence };
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchParsed, send } from "./api.js";
@@ -53,17 +53,16 @@ const when = (iso: string) =>
   });
 
 /**
- * Notifications (#173): replies, help and reactions on your updates, replies in conversations
- * you're in, and mentions, in every team. Opening the page reads them; this visit still shows
- * which were new.
+ * Notifications (#173), in the Inbox (#554): replies, help and reactions on your updates,
+ * replies in conversations you're in, mentions and reminders, in every team. One is read when
+ * it's opened (its link) or marked read; one can be made unread again to come back to (#549).
  */
-export function NotificationsPage({ active, me }: { active: boolean; me: number }) {
+export function NotificationsSection({ active, me }: { active: boolean; me: number }) {
   const [list, setList] = useState<Notification[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [loaded, setLoaded] = useState("");
+  const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
-  /** Older ones, after what's shown (#207); reading them too. */
   /** Bumped by each fresh load: an older page fetched before it is dropped. */
   const seq = useRef(0);
   const loadOlder = async () => {
@@ -78,13 +77,7 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
       if (at !== seq.current) return;
       setList((l) => [...(l ?? []), ...v.notifications]);
       setNext(v.next);
-      setLoaded(`Loaded ${v.notifications.length} older.`);
-      const shown = v.notifications.filter((n) => !n.read).map((n) => n.id);
-      if (shown.length > 0) {
-        void send("POST", "/api/v1/notifications/read", { ids: shown })
-          .then(notificationsChanged)
-          .catch(() => undefined);
-      }
+      setStatus(`Loaded ${v.notifications.length} older.`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -102,13 +95,6 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
       if (at !== seq.current) return;
       setList(v.notifications);
       setNext(v.next);
-      // Only those shown: any arriving meanwhile, or past this list, stay unread.
-      const shown = v.notifications.filter((n) => !n.read).map((n) => n.id);
-      if (shown.length > 0) {
-        void send("POST", "/api/v1/notifications/read", { ids: shown })
-          .then(notificationsChanged)
-          .catch(() => undefined); // quiet: they stay unread and show again
-      }
     } catch (err) {
       setError((err as Error).message);
     }
@@ -118,16 +104,48 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
     if (active) void load();
   }, [active, load]);
 
+  /** Read or unread, shown at once; the count catches up when the server answers. */
+  const mark = (ids: string[], read: boolean, said?: string) => {
+    if (ids.length === 0) return;
+    setList((l) => l?.map((n) => (ids.includes(n.id) ? { ...n, read } : n)) ?? l);
+    if (said) setStatus(said);
+    void send("POST", `/api/v1/notifications/${read ? "read" : "unread"}`, { ids })
+      .then(notificationsChanged)
+      .catch((err: Error) => {
+        setError(err.message);
+        void load();
+      });
+  };
+  const unread = (list ?? []).filter((n) => !n.read);
+
   return (
-    <section aria-labelledby="notifications-h" className="flex flex-col gap-4 py-2">
-      <div>
-        <h2 id="notifications-h" className="text-[26px] font-bold">
-          Notifications
-        </h2>
-        <p className="text-muted-foreground">
-          Replies, offers of help and reactions on your standups, replies in conversations you're
-          in, @mentions of you, and your reminders, in all your teams.
-        </p>
+    <section aria-labelledby="notifications-h" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 id="notifications-h" className="text-lg font-bold">
+          Notifications{" "}
+          {unread.length > 0 && (
+            <span className="font-normal text-muted-foreground">{unread.length} unread</span>
+          )}
+        </h3>
+        {unread.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto min-h-11"
+            onClick={() => {
+              setList((l) => l?.map((n) => ({ ...n, read: true })) ?? l);
+              setStatus("All notifications marked read.");
+              void send("POST", "/api/v1/notifications/read", { all: true })
+                .then(notificationsChanged)
+                .catch((err: Error) => {
+                  setError(err.message);
+                  void load();
+                });
+            }}
+          >
+            Mark all as read
+          </Button>
+        )}
       </div>
       <UpcomingReminders />
       {error && (
@@ -146,84 +164,60 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
       )}
       {list && list.length > 0 && (
         <ul className="flex flex-col rounded-xl border border-border bg-card">
-          {list.map((n) => (
-            <li
-              key={n.id}
-              className={cn(
-                "flex flex-col gap-1 border-b border-muted px-4 py-3 last:border-0",
-                !n.read && "bg-accent/40",
-              )}
-            >
-              <p>
-                {!n.read && (
-                  <span className="mr-2 rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">
-                    New
-                  </span>
+          {list.map((n) => {
+            const what = `${n.actor.name}, ${when(n.createdAt)}`;
+            return (
+              <li
+                key={n.id}
+                className={cn(
+                  "flex flex-col gap-1 border-b border-muted px-4 py-3 last:border-0",
+                  !n.read && "bg-accent/40",
                 )}
-                <Avatar
-                  name={n.actor.name}
-                  url={n.actor.avatarUrl}
-                  size={24}
-                  className="mr-2 align-middle"
-                />
-                <strong>{n.actor.name}</strong>
-                {byOpenRituals(n) ? ": " : " "}
-                {notificationSentence(n, me)}
-              </p>
-              {/* The sentence carries an emoji's or a late notice's text already. */}
-              {n.text && n.kind !== "reaction" && !fromOpenRituals(n) && (
-                <p className="line-clamp-2 whitespace-pre-line text-ink-2">{n.text}</p>
-              )}
-              <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-                <span>
-                  {when(n.createdAt)} · {n.group}
-                </span>
-                {fromOpenRituals(n) ? (
-                  // Late: to post yours (Today), or to see the team's (Standup).
-                  <a
-                    href={pageHref(n.kind === "late" ? "today" : "standup", n.group)}
-                    className="inline-flex min-h-11 items-center text-primary underline"
-                    onClick={(e) => {
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-                        return;
-                      e.preventDefault();
-                      openPage(n.kind === "late" ? "today" : "standup", n.group);
-                    }}
-                  >
-                    {n.kind === "late" ? "Post your standup" : "See the team's standups"}
-                  </a>
-                ) : n.message ? (
-                  // The team conversation, at the message (#323).
-                  <a
-                    href={pageHref("standup", n.group, { message: n.message })}
-                    className="inline-flex min-h-11 items-center text-primary underline"
-                    onClick={(e) => {
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-                        return;
-                      e.preventDefault();
-                      openPage("standup", n.group, { message: n.message ?? "" });
-                    }}
-                  >
-                    Open the team conversation
-                  </a>
-                ) : (
-                  <UpdateLink
-                    group={n.group}
-                    username={n.update.username}
-                    date={n.update.date}
-                    className="inline-flex min-h-11 items-center text-primary underline"
-                  >
-                    Open the update
-                    <span className="sr-only">
-                      {" "}
-                      ({n.update.gitlabUserId === me ? "yours" : `${n.update.name}'s`},{" "}
-                      {n.update.date})
+                // Opening one reads it (#554).
+                onClickCapture={(e) => {
+                  if (!n.read && (e.target as HTMLElement).closest("a")) mark([n.id], true);
+                }}
+              >
+                <p>
+                  {!n.read && (
+                    <span className="mr-2 rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">
+                      New
                     </span>
-                  </UpdateLink>
+                  )}
+                  <Avatar
+                    name={n.actor.name}
+                    url={n.actor.avatarUrl}
+                    size={24}
+                    className="mr-2 align-middle"
+                  />
+                  <strong>{n.actor.name}</strong>
+                  {byOpenRituals(n) ? ": " : " "}
+                  {notificationSentence(n, me)}
+                </p>
+                {/* The sentence carries an emoji's or a late notice's text already. */}
+                {n.text && n.kind !== "reaction" && !fromOpenRituals(n) && (
+                  <p className="line-clamp-2 whitespace-pre-line text-ink-2">{n.text}</p>
                 )}
-              </p>
-            </li>
-          ))}
+                <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+                  <span>
+                    {when(n.createdAt)} · {n.group}
+                  </span>
+                  <NotificationLink n={n} me={me} />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto min-h-11"
+                    aria-label={`Mark ${n.read ? "unread" : "read"}: ${what}`}
+                    onClick={() =>
+                      mark([n.id], !n.read, `Marked ${n.read ? "unread" : "read"}: ${what}.`)
+                    }
+                  >
+                    {n.read ? "Mark unread" : "Mark read"}
+                  </Button>
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )}
       {next && (
@@ -237,15 +231,68 @@ export function NotificationsPage({ active, me }: { active: boolean; me: number 
         </Button>
       )}
       <p aria-live="polite" className="sr-only">
-        {loaded}
+        {status}
       </p>
-      <WhatsNewSection />
     </section>
   );
 }
 
+/** Where a notification leads: your Today or the team's standups, the conversation, the update. */
+function NotificationLink({ n, me }: { n: Notification; me: number }) {
+  const plain = (e: MouseEvent) =>
+    e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+  if (fromOpenRituals(n)) {
+    // Late: to post yours (Today), or to see the team's (Standup).
+    const to = n.kind === "late" ? "today" : "standup";
+    return (
+      <a
+        href={pageHref(to, n.group)}
+        className="inline-flex min-h-11 items-center text-primary underline"
+        onClick={(e) => {
+          if (!plain(e)) return;
+          e.preventDefault();
+          openPage(to, n.group);
+        }}
+      >
+        {n.kind === "late" ? "Post your standup" : "See the team's standups"}
+      </a>
+    );
+  }
+  if (n.message) {
+    // The team conversation, at the message (#323).
+    const message = n.message;
+    return (
+      <a
+        href={pageHref("standup", n.group, { message })}
+        className="inline-flex min-h-11 items-center text-primary underline"
+        onClick={(e) => {
+          if (!plain(e)) return;
+          e.preventDefault();
+          openPage("standup", n.group, { message });
+        }}
+      >
+        Open the team conversation
+      </a>
+    );
+  }
+  return (
+    <UpdateLink
+      group={n.group}
+      username={n.update.username}
+      date={n.update.date}
+      className="inline-flex min-h-11 items-center text-primary underline"
+    >
+      Open the update
+      <span className="sr-only">
+        {" "}
+        ({n.update.gitlabUserId === me ? "yours" : `${n.update.name}'s`}, {n.update.date})
+      </span>
+    </UpdateLink>
+  );
+}
+
 /** The latest of What's new (#511), the unseen marked, with the whole list a click away. */
-function WhatsNewSection() {
+export function WhatsNewSection() {
   const { list } = useWhatsNew();
   if (!list || list.entries.length === 0) return null;
   return (
