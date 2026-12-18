@@ -278,10 +278,26 @@ export function openPage(page: Page, group: string, params: Record<string, strin
  * Refine step, its address replaced, keeping the team and sprint it asked for.
  */
 export function landedPage(): Page {
+  const moved = conversationAddress(window.location.pathname, window.location.search);
+  if (moved) {
+    window.history.replaceState(window.history.state, "", moved);
+    return "conversation";
+  }
   const to = refineAddress(window.location.pathname, window.location.search);
   if (!to) return pageOf(window.location.pathname, window.location.search);
   window.history.replaceState(null, "", to);
   return "review";
+}
+
+/**
+ * Where an old link to a message on Today or Standup goes now (#557): the conversation's own
+ * page, so a reload, Back or a copied address still opens it. Null for any other address.
+ */
+export function conversationAddress(pathname: string, search: string): string | null {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === PAGE_PATH.conversation || pageOf(pathname, search) !== "conversation") return null;
+  const q = new URLSearchParams(search);
+  return pageHref("conversation", q.get("group") ?? "", { message: q.get("message") as string });
 }
 
 /** Where an old Refinement address goes now (#428), or null for any other address. */

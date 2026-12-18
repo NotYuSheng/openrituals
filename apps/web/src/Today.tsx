@@ -1128,6 +1128,22 @@ export function TodayPage({
           )}
         </div>
       )}
+      {/* An earlier sprint's day (#484): its team conversation is read back on its page (#557). */}
+      {daySprint && !later && daySprint.id !== context?.milestone?.id && (
+        <p className="text-sm">
+          <a
+            href={pageHref("conversation", group, { milestone: daySprint.id })}
+            className="inline-flex min-h-11 items-center text-primary underline"
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage("conversation", group, { milestone: daySprint.id });
+            }}
+          >
+            Read {daySprint.title}'s team conversation
+          </a>
+        </p>
+      )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're
           edited in Settings (#258); this says where. */}
       {!dashboard && (

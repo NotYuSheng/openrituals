@@ -2,7 +2,7 @@ import type { Draft } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
 import { auditQuery } from "./Audit.js";
 import { changeLink } from "./Inbox.js";
-import { pageHref, pageOf, readGroup, SECTIONS, sectionOf } from "./nav.js";
+import { conversationAddress, pageHref, pageOf, readGroup, SECTIONS, sectionOf } from "./nav.js";
 
 describe("navigation", () => {
   it("maps paths to pages", () => {
@@ -15,6 +15,11 @@ describe("navigation", () => {
     expect(pageOf("/rituals/standup", "?group=g&message=m1")).toBe("conversation");
     expect(pageOf("/today", "?message=m1")).toBe("conversation");
     expect(pageOf("/rituals/standup", "?group=g")).toBe("standup");
+    expect(conversationAddress("/rituals/standup", "?group=g&message=m1")).toBe(
+      "/conversation?group=g&message=m1",
+    );
+    expect(conversationAddress("/conversation", "?group=g&message=m1")).toBeNull();
+    expect(conversationAddress("/today", "?group=g")).toBeNull();
     expect(pageOf("/team/")).toBe("availability");
     expect(pageOf("/team/settings")).toBe("settings");
     expect(pageOf("/health")).toBe("health");

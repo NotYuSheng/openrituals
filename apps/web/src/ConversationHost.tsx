@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { CONVERSATION_SLOT } from "./AppShell.js";
 import { fetchParsed } from "./api.js";
 import { othersSince } from "./conversationLayout.js";
+import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint } from "./standupLayout.js";
 import { readKey, readUpTo, TeamConversationPanel } from "./TeamConversation.js";
@@ -22,22 +23,56 @@ import { useTicketChoices } from "./useTicketChoices.js";
  */
 function useConversationSetup(group: string, me: number, on: boolean) {
   const [sprint, setSprint] = useState<{ id: string; title: string } | null | undefined>(undefined);
+  /** The team's sprints that have started, latest first, to read an earlier one back (#484). */
+  const [sprints, setSprints] = useState<{ id: string; title: string }[]>([]);
+  // Today, kept current: the sprint can change while the app is open (#558 review).
+  const [today, setToday] = useState(localToday);
+  useEffect(() => {
+    const check = () => setToday(localToday());
+    const t = setInterval(check, 10 * 60_000);
+    const seen = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, []);
   const [lead, setLead] = useState(false);
   const [people, setPeople] = useState<{ username: string; name: string; id: number }[]>([]);
   useEffect(() => {
+    if (!group || !on) return;
+    let live = true;
+    const g = encodeURIComponent(group);
+    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
+      .then((v) => {
+        if (!live) return;
+        const m = currentSprint(v.milestones, today);
+        // The same sprint keeps its object, so nothing showing it starts again.
+        setSprint((was) =>
+          was && m && was.id === m.id ? was : m ? { id: m.id, title: m.title } : null,
+        );
+        setSprints(
+          v.milestones
+            .filter((x) => x.startDate && x.startDate <= today)
+            .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""))
+            .slice(0, 24)
+            .map((x) => ({ id: x.id, title: x.title })),
+        );
+      })
+      .catch(() => live && setSprint((was) => (was === undefined ? null : was)));
+    return () => {
+      live = false;
+    };
+  }, [group, on, today]);
+  useEffect(() => {
     setSprint(undefined);
+    setSprints([]);
     setLead(false);
     setPeople([]);
     if (!group || !on) return;
     let live = true;
     const g = encodeURIComponent(group);
     const today = localToday();
-    fetchParsed(`/api/v1/milestones?group=${g}`, (v) => MilestonesResponseSchema.parse(v))
-      .then((v) => {
-        const m = currentSprint(v.milestones, today);
-        if (live) setSprint(m ? { id: m.id, title: m.title } : null);
-      })
-      .catch(() => live && setSprint(null));
     fetchParsed(`/api/v1/team-integrations?group=${g}`, (v) => TeamIntegrationsSchema.parse(v))
       .then((v) => live && setLead(v.editable))
       .catch(() => undefined);
@@ -68,10 +103,13 @@ function useConversationSetup(group: string, me: number, on: boolean) {
       .filter((p) => p.id !== me)
       .map((p) => ({ username: p.username, name: p.name })),
   };
-  return { sprint, lead, refTeam };
+  return { sprint, sprints, lead, refTeam };
 }
 
-/** The team conversation's own page, under Sprint (#557). */
+/**
+ * The team conversation's own page, under Sprint (#557): the current sprint's, or an earlier
+ * one's read back (#484), chosen here or by ?milestone= (from Today on an earlier day).
+ */
 export function ConversationPage({
   group,
   me,
@@ -81,21 +119,50 @@ export function ConversationPage({
   me: number;
   active: boolean;
 }) {
-  const { sprint, lead, refTeam } = useConversationSetup(group, me, true);
+  const { sprint, sprints, lead, refTeam } = useConversationSetup(group, me, true);
+  const [asked, askedDone] = useUrlRequest("milestone", "conversation");
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    setChosen(asked);
+    askedDone();
+  }, [asked, askedDone]);
+  const shown = (chosen && sprints.find((x) => x.id === chosen)) || sprint || null;
+  const earlier = shown && sprint && shown.id !== sprint.id;
   return (
     <section aria-label="Team conversation" className="flex flex-col gap-3 py-2">
       <h2 className="sr-only">Team conversation</h2>
+      {sprints.length > 1 && (
+        <label className="flex flex-wrap items-center gap-2 self-start text-sm">
+          <span className="font-semibold">Sprint</span>
+          <select
+            className="min-h-11 rounded-md border border-border bg-card px-2"
+            value={shown?.id ?? ""}
+            onChange={(e) => setChosen(e.target.value === sprint?.id ? null : e.target.value)}
+          >
+            {sprints.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.title}
+                {x.id === sprint?.id ? " (current)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {sprint === undefined ? (
         <p className="text-muted-foreground">Loading…</p>
       ) : (
         <TeamConversationPanel
           key={`${group}:${sprint?.id ?? "none"}`}
           group={group}
-          milestone={sprint?.id ?? null}
+          milestone={shown?.id ?? null}
+          current={sprint?.id ?? null}
+          title={earlier ? (shown?.title ?? null) : null}
           me={me}
           lead={lead}
           refTeam={refTeam}
-          page="conversation"
+          // Each return to the page reads a link's ?message= again (#558 review).
+          page={active ? "conversation" : "away"}
           active={active}
           tall
         />
@@ -150,6 +217,16 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
     opener.current = b;
     setOpen(true);
   };
+  const content = useRef<HTMLDivElement>(null);
+  /**
+   * A reply or an edit being written is lost on closing (a new message isn't: it's kept), so
+   * closing asks first (#558 review).
+   */
+  const mayClose = () =>
+    ![...(content.current?.querySelectorAll<HTMLTextAreaElement>("article textarea") ?? [])].some(
+      (t) => t.value.trim(),
+    ) ||
+    window.confirm("Close the team conversation? The reply or edit you're writing will be lost.");
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(CONVERSATION_SLOT)), []);
   const badge = fresh > 0 && (
@@ -197,7 +274,16 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
         <DialogPrimitive.Content
+          ref={content}
           aria-describedby={undefined}
+          // Escape first closes a # ! @ suggestion list in a box (#558 review).
+          onEscapeKeyDown={(e) => {
+            if (document.activeElement?.getAttribute("aria-expanded") === "true" || !mayClose())
+              e.preventDefault();
+          }}
+          onInteractOutside={(e) => {
+            if (!mayClose()) e.preventDefault();
+          }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             opener.current?.focus();
@@ -208,6 +294,9 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
             <DialogPrimitive.Title className="sr-only">Team conversation</DialogPrimitive.Title>
             <span />
             <DialogPrimitive.Close
+              onClick={(e) => {
+                if (!mayClose()) e.preventDefault();
+              }}
               className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="Close the team conversation"
             >
@@ -224,6 +313,7 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
               me={me}
               lead={lead}
               refTeam={refTeam}
+              page={open ? "open" : "closed"}
               active={open}
               tall
             />

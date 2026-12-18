@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-18-conversation-page",
     date: "2026-12-18",
     title: "The team conversation has its own page, and a button on every other one",
-    text: "The team conversation moved from Today and Standup to Sprint → Team conversation. On every other page, the round button at the bottom right opens it in a pop-up and shows how many new messages others have written. What you've started typing stays when you close it.",
+    text: "The team conversation moved from Today and Standup to Sprint → Team conversation. On every other page, the round button at the bottom right opens it in a pop-up and shows how many new messages others have written. A message you've started writing stays when you close it, and you can read an earlier sprint's conversation on the page.",
     area: "Sprint, Today, Standup",
   },
   {

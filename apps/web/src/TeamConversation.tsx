@@ -5,7 +5,16 @@ import {
   type TeamMessage,
 } from "@openrituals/shared";
 import { ArrowDown, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
@@ -59,10 +68,23 @@ export const readUpTo = (key: string): string | null => {
 };
 
 /**
- * A half-written message to the team, per team and person, kept while the app is open: closing
- * the pop-up or leaving the page doesn't lose it (#557).
+ * A half-written message to the team, per team and person, kept while the app is open (#557):
+ * one copy, shared by the page and the pop-up, so closing one or leaving the page doesn't lose it
+ * and a message sent from one is gone from the other.
  */
 const unsent = new Map<string, string>();
+const unsentListeners = new Set<() => void>();
+const setUnsent = (key: string, value: string) => {
+  if (value) unsent.set(key, value);
+  else unsent.delete(key);
+  for (const l of unsentListeners) l();
+};
+const onUnsent = (l: () => void) => {
+  unsentListeners.add(l);
+  return () => {
+    unsentListeners.delete(l);
+  };
+};
 
 /** The message a link is to (?message=), when it's a whole ID: a cut-off one is no message. */
 const linkedMessage = () => {
@@ -110,15 +132,13 @@ export function TeamConversationPanel({
   const [data, setData] = useState<TeamConversation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const unsentKey = `${group}:${me}`;
-  const [draft, setDraftState] = useState(() => unsent.get(unsentKey) ?? "");
+  const unsentNow = () => unsent.get(unsentKey) ?? "";
+  const draft = useSyncExternalStore(onUnsent, unsentNow, unsentNow);
+  // Written to the shared copy at once, not in a state updater: an upload finishing after the
+  // pop-up closed still lands in it (#558 review).
   const setDraft = useCallback(
     (next: string | ((was: string) => string)) =>
-      setDraftState((was) => {
-        const v = typeof next === "function" ? next(was) : next;
-        if (v) unsent.set(unsentKey, v);
-        else unsent.delete(unsentKey);
-        return v;
-      }),
+      setUnsent(unsentKey, typeof next === "function" ? next(unsent.get(unsentKey) ?? "") : next),
     [unsentKey],
   );
   // Files on a new message (#506).
