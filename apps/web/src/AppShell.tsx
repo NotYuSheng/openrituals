@@ -54,6 +54,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
+import { CONVERSATION_SLOT, useNewConversationCount } from "./ConversationHost.js";
 import {
   marksCurrent,
   openPage,
@@ -299,7 +300,9 @@ function NavList({
           className={navLink(on && first)}
         >
           <Icon className="size-[18px] flex-none" aria-hidden="true" />
-          {hint ? (
+          {p === "conversation" ? (
+            <ConversationNavName />
+          ) : hint ? (
             // What you do there (#378), under the name.
             <span className="flex min-w-0 flex-col py-1.5 leading-tight">
               <span>{PAGE_NAME[p]}</span>
@@ -560,8 +563,21 @@ export function Sidebar({
   );
 }
 
-/** Where the phone top bar takes the team conversation's button (#557). */
-export const CONVERSATION_SLOT = "conversation-slot";
+/** The conversation's sidebar name, with how many of others' messages are new (#559). */
+function ConversationNavName() {
+  const n = useNewConversationCount();
+  return (
+    <>
+      {PAGE_NAME.conversation}
+      {n > 0 && (
+        <span className="ml-auto rounded-full bg-destructive px-1.5 text-xs font-bold text-background">
+          {n}
+          <span className="sr-only"> new</span>
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Phone navigation: Today · Sprint · Rituals · Team · Inbox. */
 export function TabBar({
