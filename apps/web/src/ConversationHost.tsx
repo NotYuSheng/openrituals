@@ -221,28 +221,43 @@ function useNewMessages(
   const last = useRef<string | null>(null);
   const quietNow = useRef(quiet);
   quietNow.current = quiet;
-  const refresh = useCallback(() => {
-    if (!group || sprint === undefined) return;
-    const q = new URLSearchParams({ group, limit: "20", ...(sprint && { milestone: sprint }) });
-    fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
-      .then((v) => {
-        const fresh = othersSince(v.messages, readUpTo(readKey(group, me, sprint)), me);
-        setN(fresh.length);
-        const arrived = last.current === null ? [] : othersSince(v.messages, last.current, me);
-        last.current = newestOf(v.messages) ?? "";
-        const first = arrived.at(-1);
-        if (!first || quietNow.current) return;
-        const who = v.people.find((p) => p.gitlabUserId === first.author);
-        setArrival({
-          id: first.id,
-          name: who?.name ?? "Someone",
-          avatarUrl: who?.avatarUrl ?? null,
-          excerpt: reminderExcerpt(first.text),
-          more: arrived.length - 1,
-        });
-      })
-      .catch(() => undefined); // the count is a help; the conversation shows the truth
-  }, [group, me, sprint]);
+  /** Numbers each check: only the latest one's answer counts (#560 review). */
+  const asked = useRef(0);
+  /**
+   * `rebase`: take a new starting point and announce nothing, as on closing the pop-up, where
+   * what arrived was just read (#560 review).
+   */
+  const refresh = useCallback(
+    (rebase = false) => {
+      if (!group || sprint === undefined) return;
+      const n = ++asked.current;
+      const q = new URLSearchParams({ group, limit: "20", ...(sprint && { milestone: sprint }) });
+      fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
+        .then((v) => {
+          if (n !== asked.current) return;
+          const fresh = othersSince(v.messages, readUpTo(readKey(group, me, sprint)), me);
+          setN(fresh.length);
+          if (fresh.length === 0) setArrival(null);
+          const since = rebase ? null : last.current;
+          const arrived = since === null ? [] : othersSince(v.messages, since, me);
+          const newest = newestOf(v.messages) ?? "";
+          // Never back: a message announced once isn't announced again.
+          if (last.current === null || newest > last.current) last.current = newest;
+          const first = arrived.at(-1);
+          if (!first || quietNow.current) return;
+          const who = v.people.find((p) => p.gitlabUserId === first.author);
+          setArrival({
+            id: first.id,
+            name: who?.name ?? "Someone",
+            avatarUrl: who?.avatarUrl ?? null,
+            excerpt: reminderExcerpt(first.text),
+            more: arrived.length - 1,
+          });
+        })
+        .catch(() => undefined); // the count is a help; the conversation shows the truth
+    },
+    [group, me, sprint],
+  );
   useEffect(() => {
     setN(0);
     setArrival(null);
@@ -281,6 +296,8 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
   const opener = useRef<HTMLButtonElement | null>(null);
   const openFrom = (b: HTMLButtonElement) => {
     opener.current = b;
+    // Opened any way, what the notice says is read there (#560 review).
+    dismiss();
     setOpen(true);
   };
   const content = useRef<HTMLDivElement>(null);
@@ -309,7 +326,7 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (!o) refresh();
+        if (!o) refresh(true);
       }}
     >
       {/* Round, at the bottom right, from md up: on phones a sticky bar (Post update) is there. */}
