@@ -12,6 +12,7 @@ import {
 import { Paperclip } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
 
 /** Each team's attachment status, kept a minute, for the many forms on a page (#506). */
@@ -90,6 +91,7 @@ export function useAttach({
   onAttached,
   label = "Attach a file",
   session,
+  quietLimits = false,
 }: {
   group: string;
   /** The text the files go in, to count what it links already. */
@@ -102,6 +104,11 @@ export function useAttach({
    * going is dropped (#515 review), not added to the next one.
    */
   session?: unknown;
+  /**
+   * Where room is short (the team conversation's pop-up, #561): the limits are said to screen
+   * readers and on hover, not shown; what happens (an upload, an error) still shows.
+   */
+  quietLimits?: boolean;
 }): {
   button: ReactNode;
   /** A file is still uploading: the form waits before sending (#515 review). */
@@ -237,7 +244,10 @@ export function useAttach({
         <span
           id={statusId}
           role="status"
-          className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+          className={cn(
+            error ? "text-sm text-destructive" : "text-sm text-muted-foreground",
+            quietLimits && !message && "sr-only",
+          )}
         >
           {/* The limits, said before anything is picked (#506). */}
           {message ||

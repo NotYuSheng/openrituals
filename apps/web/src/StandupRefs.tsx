@@ -164,6 +164,7 @@ export function RefTextarea({
   maxLength = STANDUP_TEXT_MAX,
   people = [],
   compact = false,
+  docked = false,
   onFiles,
 }: {
   /** Files pasted or dropped in (#506): uploaded and linked, where attachments are on. */
@@ -172,6 +173,11 @@ export function RefTextarea({
   people?: readonly PersonChoice[];
   /** A shorter box, for a comment or reply. */
   compact?: boolean;
+  /**
+   * At the foot of a panel that doesn't grow (the team conversation, #562 review): the box grows
+   * to a third of the window at most, then scrolls, and the # ! @ list opens above it.
+   */
+  docked?: boolean;
   /** The API's limit for this field (#179: notes take more). */
   maxLength?: number;
   id: string;
@@ -340,7 +346,11 @@ export function RefTextarea({
           onSelect={(e) => look(e.currentTarget)}
           onBlur={() => setTyped(null)}
           // The kit textarea grows with its text; start it tall enough to write a few lines.
-          className={cn("bg-card text-sm", compact ? "min-h-16" : "min-h-36")}
+          className={cn(
+            "bg-card text-sm",
+            compact ? "min-h-16" : "min-h-36",
+            docked && "max-h-[30dvh] overflow-y-auto",
+          )}
         />
         <ul
           id={listId}
@@ -349,7 +359,10 @@ export function RefTextarea({
             typed?.kind === "mr" ? "Merge requests" : typed?.kind === "person" ? "People" : "Issues"
           }
           hidden={!open}
-          className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+          className={cn(
+            "absolute inset-x-0 z-20 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md",
+            docked ? "bottom-full mb-1 max-h-[min(18rem,40dvh)]" : "top-full mt-1 max-h-72",
+          )}
         >
           {matches.map((c, i) => (
             // A listbox option is chosen by pointer as well as by keys; focus stays in the field.

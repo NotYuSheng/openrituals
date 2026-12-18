@@ -132,7 +132,11 @@ export function ConversationPage({
   const shown = (chosen && sprints.find((x) => x.id === chosen)) || sprint || null;
   const earlier = shown && sprint && shown.id !== sprint.id;
   return (
-    <section aria-label="Team conversation" className="flex flex-col gap-3 py-2">
+    // The window's height, less the top bar (phones) and the page's padding (#561).
+    <section
+      aria-label="Team conversation"
+      className="flex h-[calc(100dvh-12rem)] min-h-96 flex-col gap-3 py-2 md:h-[calc(100dvh-4rem)]"
+    >
       <h2 className="sr-only">Team conversation</h2>
       {sprints.length > 1 && (
         <label className="flex flex-wrap items-center gap-2 self-start text-sm">
@@ -407,6 +411,8 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
         <DialogPrimitive.Content
           ref={content}
+          // It fits the window, only the messages scrolling; on a very short one (a phone held
+          // sideways) it scrolls as a whole, so Post is never out of reach (#562 review).
           aria-describedby={undefined}
           // Escape first closes a # ! @ suggestion list in a box (#558 review).
           onEscapeKeyDown={(e) => {
@@ -420,7 +426,7 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
             e.preventDefault();
             opener.current?.focus();
           }}
-          className="fixed inset-x-2 top-2 bottom-2 z-50 flex flex-col overflow-y-auto rounded-xl bg-background p-2 shadow-xl sm:inset-x-auto sm:top-auto sm:right-6 sm:bottom-6 sm:max-h-[calc(100dvh-3rem)] sm:w-[min(42rem,calc(100vw-3rem))]"
+          className="fixed inset-x-2 top-2 bottom-2 z-50 flex flex-col overflow-y-auto rounded-xl bg-background p-2 shadow-xl sm:inset-x-auto sm:top-6 sm:right-6 sm:bottom-6 sm:w-[min(42rem,calc(100vw-3rem))]"
         >
           <div className="flex items-center justify-between gap-2 px-2">
             <DialogPrimitive.Title className="sr-only">Team conversation</DialogPrimitive.Title>
