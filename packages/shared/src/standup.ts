@@ -520,6 +520,27 @@ export function taggedTickets(
 export const tagWords = (t: Pick<TaggedTicket, "done" | "next">) =>
   [t.done ? "last update" : "", t.next ? "doing next" : ""].filter(Boolean).join(", ");
 
+/**
+ * A team conversation message as a chat message (#551): who wrote it, its text in mrkdwn
+ * (attached files named, not linked) and a link back. A reply in a chat thread needs only the
+ * name; one posted on its own says whom it answers.
+ */
+export function messageForChat(
+  m: { text: string },
+  who: string,
+  options: { link?: string | null; replyTo?: string | null; threaded?: boolean } = {},
+): string {
+  const name = chatSafe(who);
+  const head = options.threaded
+    ? `*${name}*`
+    : options.replyTo
+      ? `*${name}* replied to *${chatSafe(options.replyTo)}*`
+      : `*${name}* in the team conversation`;
+  const body = markdownToMrkdwn(chatSafe(withoutAttachmentLinks(m.text)));
+  const link = options.link ? `\n<${options.link}|Open in OpenRituals>` : "";
+  return `${head}:\n${body}${link}`;
+}
+
 /** A standup as one chat message (Slack-compatible mrkdwn). */
 export function standupDigest(
   s: Pick<Standup, "tickets" | "done" | "next" | "blockers" | "rag" | "notWorking"> & {

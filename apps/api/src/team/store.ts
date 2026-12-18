@@ -392,6 +392,17 @@ export interface AvailabilityStore {
   /** The team's Slack app (#543), its token still sealed, or null. */
   slackApp(groupId: number): Promise<StoredSlackApp | null>;
   setSlackApp(groupId: number, app: StoredSlackApp | null, by: number): Promise<void>;
+  /** Where a conversation message was posted in a Slack channel (#551), or null. */
+  messageChatPost(
+    groupId: number,
+    messageId: string,
+  ): Promise<{ channel: string; ts: string } | null>;
+  setMessageChatPost(
+    groupId: number,
+    messageId: string,
+    channel: string,
+    ts: string,
+  ): Promise<void>;
   /** Standups posted in a team from–to, newest first. */
   standups(groupId: number, from: string, to: string): Promise<Standup[]>;
   /** Each person's first standup day in a team (#321): days before it aren't missed. */
@@ -2030,6 +2041,24 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return rows.length ? this.teamMessage(groupId, id) : null;
   }
 
+  async messageChatPost(groupId: number, messageId: string) {
+    if (!UUID.test(messageId)) return null;
+    const [row] = await this.sql<{ channel: string; ts: string }[]>`
+      select channel, ts from team_message_chat
+      where group_id = ${groupId} and message_id = ${messageId}::uuid`;
+    return row ? { channel: row.channel, ts: row.ts } : null;
+  }
+
+  async setMessageChatPost(groupId: number, messageId: string, channel: string, ts: string) {
+    if (!UUID.test(messageId)) return;
+    // Only for a message still there (deleted while the post was on its way: nothing kept).
+    await this.sql`
+      insert into team_message_chat (message_id, group_id, channel, ts)
+      select id, group_id, ${channel}, ${ts} from team_messages
+      where group_id = ${groupId} and id = ${messageId}::uuid
+      on conflict (message_id) do update set channel = excluded.channel, ts = excluded.ts`;
+  }
+
   async deleteTeamMessage(groupId: number, id: string) {
     if (!UUID.test(id)) return false;
     const rows = await this.sql`
@@ -3414,10 +3443,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     m.editedAt = new Date().toISOString();
     return this.teamMessage(groupId, id);
   }
+  readonly #messageChat = new Map<string, { groupId: number; channel: string; ts: string }>();
+  async messageChatPost(groupId: number, messageId: string) {
+    const p = this.#messageChat.get(messageId);
+    return p && p.groupId === groupId ? { channel: p.channel, ts: p.ts } : null;
+  }
+  async setMessageChatPost(groupId: number, messageId: string, channel: string, ts: string) {
+    if (!this.#teamMessages.some((m) => m.groupId === groupId && m.id === messageId)) return;
+    this.#messageChat.set(messageId, { groupId, channel, ts });
+  }
+
   async deleteTeamMessage(groupId: number, id: string) {
     const i = this.#teamMessages.findIndex((x) => x.groupId === groupId && x.id === id);
     if (i < 0) return false;
     this.#teamMessages.splice(i, 1);
+    this.#messageChat.delete(id);
     for (const m of this.#teamMessages) if (m.replyTo === id) m.replyTo = null;
     for (let j = this.#teamReactions.length - 1; j >= 0; j--) {
       if (this.#teamReactions[j]?.messageId === id) this.#teamReactions.splice(j, 1);

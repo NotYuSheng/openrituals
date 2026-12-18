@@ -116,15 +116,19 @@ export async function hasChat(
   return Boolean((await store.slackApp(groupId)) || (await store.chatWebhook(groupId)));
 }
 
-/** Posts one message (Slack-compatible mrkdwn) to a chat target. */
+/**
+ * Posts one message (Slack-compatible mrkdwn) to a chat target. Through a Slack app it can go
+ * in a thread (threadTs), and resolves with the message's ts so later replies can thread
+ * under it; a webhook gives no ts.
+ */
 export async function sendChat(
   connect: ChatConnect,
   target: ChatTarget,
-  message: { text: string },
-): Promise<void> {
+  message: { text: string; threadTs?: string | null },
+): Promise<{ ts: string | null }> {
   if (target.kind === "webhook") {
     await (connect.postWebhook ?? defaultPostWebhook)(target.url, { text: message.text });
-    return;
+    return { ts: null };
   }
   if (!target.token) {
     throw new WebhookError(
@@ -134,11 +138,13 @@ export async function sendChat(
   const answer = await (connect.slack ?? slackApi)("chat.postMessage", target.token, {
     channel: target.channel,
     text: message.text,
+    ...(message.threadTs && { thread_ts: message.threadTs }),
     // Links in a standup stay links, without unfurled previews filling the channel.
     unfurl_links: false,
     unfurl_media: false,
   });
   if (answer.ok !== true) throw new WebhookError(slackError(answer.error));
+  return { ts: typeof answer.ts === "string" ? answer.ts : null };
 }
 
 /** Slack answered, and refused the token: the lead's to fix, unlike Slack being unreachable. */

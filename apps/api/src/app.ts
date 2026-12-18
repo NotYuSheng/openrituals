@@ -355,7 +355,10 @@ export function createApp(deps: AppDeps) {
     { ...teamDeps, gitlab: deps.gitlab ?? null, gitlabUrl: deps.gitlabUrl, drafts },
     deps.now,
   );
-  registerConversationRoutes(app, { availability: deps.availability ?? null });
+  registerConversationRoutes(app, {
+    availability: deps.availability ?? null,
+    publicUrl: deps.auth?.publicUrl ?? null,
+  });
   registerDraftRoutes(
     app,
     {

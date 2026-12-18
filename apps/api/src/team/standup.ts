@@ -752,6 +752,8 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     date: string,
     input: StandupInputParsed,
     milestone: string | null,
+    /** An earlier day's update (#452): never shared, not even by "every standup" (#551). */
+    past = false,
   ) {
     const { standup } = await settingsOf(availability, team);
     // Yours around the day: whether a newer update sets the sprint's report, and what the
@@ -829,7 +831,13 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
       );
     }
     // A team can keep standups off its tickets (#133).
-    const ask = { ...input.share, comment: input.share.comment && standup.ticketComments };
+    // A team can post every standup to its chat (#551): once, when it's first posted.
+    const always = standup.chatStandups === "always" && !past && !before && !saved.notWorking;
+    const ask = {
+      ...input.share,
+      chat: input.share.chat || always,
+      comment: input.share.comment && standup.ticketComments,
+    };
     const sharedRaw = session
       ? await share(
           availability,
@@ -838,7 +846,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
           { name: me.name, lead: me.lead },
           saved,
           ask,
-          input.share.chat
+          ask.chat
             ? await refContext(
                 session,
                 team.group,
@@ -846,7 +854,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
                 team.members.map((m) => m.username),
               )
             : undefined,
-          await drafting(session, team, input.share),
+          await drafting(session, team, ask),
         )
       : {
           chat: input.share.chat
@@ -2439,6 +2447,7 @@ export function registerStandupRoutes(
         date,
         input,
         milestone,
+        past,
       );
       // Posting today replaces anything written ahead for it, and its draft (#440).
       await stored(availability.store.takeAhead(team.group.id, me.gitlabUserId, date));
