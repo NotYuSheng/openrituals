@@ -279,12 +279,12 @@ function NotificationLink({ n, me }: { n: Notification; me: number }) {
     const message = n.message;
     return (
       <a
-        href={pageHref("standup", n.group, { message })}
+        href={pageHref("conversation", n.group, { message })}
         className="inline-flex min-h-11 items-center text-primary underline"
         onClick={(e) => {
           if (!plain(e)) return;
           e.preventDefault();
-          openPage("standup", n.group, { message });
+          openPage("conversation", n.group, { message });
         }}
       >
         Open the team conversation

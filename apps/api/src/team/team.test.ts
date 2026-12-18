@@ -2367,7 +2367,7 @@ describe("remind me (#518)", () => {
     expect(await onMessage.json()).toMatchObject({
       kind: "message",
       owner: { username: "alex" },
-      url: `/rituals/standup?group=my-team&message=${message.id}`,
+      url: `/conversation?group=my-team&message=${message.id}`,
     });
 
     // Only Jordan's, soonest first.

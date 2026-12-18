@@ -264,7 +264,11 @@ the days before; from then on everyone counts, including someone who has never p
 **Standups this sprint**.
 
 **Team conversation** (#323). Messages to the whole team, outside anyone's standup, per sprint,
-shown on Today and Rituals → Standup (#495):
+on their own page, Sprint → Team conversation (`/conversation`, #557), and in a pop-up from a
+round button at the bottom right of every other page, which counts others' messages since you
+last read the current sprint's (checked every minute and when the tab comes back). A
+half-written message is kept while the app is open. Links to a message (`?message=`) open the
+page; old ones to Today or Standup are sent there:
 `GET /api/v1/team-conversation` (`milestone` for one sprint), `POST …/messages` (Markdown up to
 10000 characters, `replyTo` to answer; one level, so an answer to an answer answers the first),
 `PATCH` and `DELETE …/messages/{id}` (yours; a lead can delete any, and answers stay), and

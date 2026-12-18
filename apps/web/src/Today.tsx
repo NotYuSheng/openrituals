@@ -133,7 +133,6 @@ import {
   unreadToShow,
 } from "./standupLayout.js";
 import { useCatchUp } from "./sync.js";
-import { TeamConversationPanel } from "./TeamConversation.js";
 import { TeamRoster } from "./TeamRoster.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
@@ -602,11 +601,6 @@ export function TodayPage({
       ? (dayShown?.entries.find((e) => e.gitlabUserId === myId && e.date === day) ?? null)
       : null;
   const pastSprint = context ? sprintOn(context.milestones, day) : null;
-  // The team conversation's sprint (#484): the day's; today's, or a day in no sprint, the current.
-  const convoSprint =
-    (day !== today && pastSprint && pastSprint.id !== context?.milestone?.id
-      ? pastSprint
-      : context?.milestone) ?? null;
   const mine = feed?.entries.find((e) => e.gitlabUserId === myId && e.date === today) ?? null;
   const me = feed?.people.find((p) => p.gitlabUserId === myId);
   const sd = context?.milestone ? sprintDay(context.milestone, day) : null;
@@ -1134,32 +1128,21 @@ export function TodayPage({
           )}
         </div>
       )}
-      {/* Messages to the whole team (#323), on Today and Rituals → Standup alike (#495). The
-          sprint of the day shown (#484): an earlier one's conversation, read back. Outside the
-          day's block (#530): a later day, working or not, shows it too, and it stays mounted
-          across days, so a half-written message isn't lost. */}
-      {context && feed && (
-        // The gap the day's cards have between them (#531 review).
-        <div className="mt-2">
-          <TeamConversationPanel
-            key={context.milestone?.id ?? "none"}
-            group={group}
-            // On a later day, `day` is today's, so this is the current sprint's (#531 review).
-            milestone={convoSprint?.id ?? null}
-            current={context.milestone?.id ?? null}
-            title={convoSprint?.title ?? null}
-            note={
-              later && daySprint && daySprint.id !== context.milestone?.id
-                ? `${longDay(later)} is in ${daySprint.title}; this is the current sprint's conversation${context.milestone ? ` (${context.milestone.title})` : ""}.`
-                : null
-            }
-            me={feed.me.gitlabUserId}
-            lead={context.integrations?.editable ?? false}
-            refTeam={refTeam}
-            page={page}
-            active={shown}
-          />
-        </div>
+      {/* An earlier sprint's day (#484): its team conversation is read back on its page (#557). */}
+      {daySprint && !later && daySprint.id !== context?.milestone?.id && (
+        <p className="text-sm">
+          <a
+            href={pageHref("conversation", group, { milestone: daySprint.id })}
+            className="inline-flex min-h-11 items-center text-primary underline"
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openPage("conversation", group, { milestone: daySprint.id });
+            }}
+          >
+            Read {daySprint.title}'s team conversation
+          </a>
+        </p>
       )}
       {/* Settings live on Rituals → Standup only: Today is the day's list (#189). They're
           edited in Settings (#258); this says where. */}

@@ -5,7 +5,16 @@ import {
   type TeamMessage,
 } from "@openrituals/shared";
 import { ArrowDown, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
@@ -48,14 +57,33 @@ const dayOf = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 /** Up to when you've read a sprint's conversation, on this device (#538). */
-const readKey = (group: string, me: number, sprint: string | null) =>
+export const readKey = (group: string, me: number, sprint: string | null) =>
   `openrituals:conversation-read:${group}:${me}:${sprint ?? ""}`;
-const readUpTo = (key: string): string | null => {
+export const readUpTo = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
+};
+
+/**
+ * A half-written message to the team, per team and person, kept while the app is open (#557):
+ * one copy, shared by the page and the pop-up, so closing one or leaving the page doesn't lose it
+ * and a message sent from one is gone from the other.
+ */
+const unsent = new Map<string, string>();
+const unsentListeners = new Set<() => void>();
+const setUnsent = (key: string, value: string) => {
+  if (value) unsent.set(key, value);
+  else unsent.delete(key);
+  for (const l of unsentListeners) l();
+};
+const onUnsent = (l: () => void) => {
+  unsentListeners.add(l);
+  return () => {
+    unsentListeners.delete(l);
+  };
 };
 
 /** The message a link is to (?message=), when it's a whole ID: a cut-off one is no message. */
@@ -79,8 +107,11 @@ export function TeamConversationPanel({
   page,
   active = true,
   note = null,
+  tall = false,
 }: {
   group: string;
+  /** On its own page or in the pop-up (#557): the messages take the height there is. */
+  tall?: boolean;
   /** Said under the heading, e.g. that a later day is in another sprint (#531 review). */
   note?: string | null;
   /** The page it's on (Today or Standup, #495): a link's ?message= is read on each change. */
@@ -100,7 +131,16 @@ export function TeamConversationPanel({
   const id = useId();
   const [data, setData] = useState<TeamConversation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const unsentKey = `${group}:${me}`;
+  const unsentNow = () => unsent.get(unsentKey) ?? "";
+  const draft = useSyncExternalStore(onUnsent, unsentNow, unsentNow);
+  // Written to the shared copy at once, not in a state updater: an upload finishing after the
+  // pop-up closed still lands in it (#558 review).
+  const setDraft = useCallback(
+    (next: string | ((was: string) => string)) =>
+      setUnsent(unsentKey, typeof next === "function" ? next(unsent.get(unsentKey) ?? "") : next),
+    [unsentKey],
+  );
   // Files on a new message (#506).
   const attachNew = useAttach({
     group,
@@ -448,7 +488,12 @@ export function TeamConversationPanel({
           data-scroll-panel
           tabIndex={0}
           onScroll={onScroll}
-          className="max-h-[45dvh] sm:max-h-[min(36rem,60dvh)] overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
+          className={cn(
+            "overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
+            tall
+              ? "max-h-[calc(100dvh-24rem)] min-h-48"
+              : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",
+          )}
         >
           <div ref={list} className="flex flex-col gap-3 pb-6">
             {data?.hasOlder && (

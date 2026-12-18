@@ -27,6 +27,7 @@ export type Page =
   | "settings"
   | "audit"
   | "inbox"
+  | "conversation"
   | "update";
 
 export type Section = "sprint" | "rituals" | "team";
@@ -48,6 +49,7 @@ export const PAGE_PATH: Record<Page, string> = {
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
+  conversation: "/conversation",
   update: "/rituals/standup/update",
 };
 
@@ -67,11 +69,12 @@ export const PAGE_NAME: Record<Page, string> = {
   settings: "Settings",
   audit: "Audit log",
   inbox: "Inbox",
+  conversation: "Team conversation",
   update: "Standup update",
 };
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
-  { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar"] },
+  { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar", "conversation"] },
   {
     id: "rituals",
     name: "Rituals",
@@ -183,6 +186,12 @@ export function pageOf(pathname: string, search = ""): Page {
   if (path === "/sprint") return "roadmap";
   if (path === "/rituals/session") return "session";
   if (path === "/team") return "availability";
+  // A link to a message on Today or Standup, from before the conversation had its page (#557).
+  if (
+    (path === "/today" || path === "/rituals/standup") &&
+    new URLSearchParams(search).get("message")
+  )
+    return "conversation";
   // Notifications are part of the Inbox (#554).
   if (path === "/notifications") return "inbox";
   const found = (Object.keys(PAGE_PATH) as Page[]).find((p) => PAGE_PATH[p] === path);
@@ -269,10 +278,26 @@ export function openPage(page: Page, group: string, params: Record<string, strin
  * Refine step, its address replaced, keeping the team and sprint it asked for.
  */
 export function landedPage(): Page {
+  const moved = conversationAddress(window.location.pathname, window.location.search);
+  if (moved) {
+    window.history.replaceState(window.history.state, "", moved);
+    return "conversation";
+  }
   const to = refineAddress(window.location.pathname, window.location.search);
   if (!to) return pageOf(window.location.pathname, window.location.search);
   window.history.replaceState(null, "", to);
   return "review";
+}
+
+/**
+ * Where an old link to a message on Today or Standup goes now (#557): the conversation's own
+ * page, so a reload, Back or a copied address still opens it. Null for any other address.
+ */
+export function conversationAddress(pathname: string, search: string): string | null {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === PAGE_PATH.conversation || pageOf(pathname, search) !== "conversation") return null;
+  const q = new URLSearchParams(search);
+  return pageHref("conversation", q.get("group") ?? "", { message: q.get("message") as string });
 }
 
 /** Where an old Refinement address goes now (#428), or null for any other address. */
