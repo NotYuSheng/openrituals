@@ -132,7 +132,7 @@ export async function noteLateStandups(
         responseId: null,
         onReply: false,
       };
-      const notes: NewNotification[] = late.map((m) => ({
+      const notes: NewNotification[] = (standup.lateToPerson ? late : []).map((m) => ({
         ...base,
         recipient: m.gitlabUserId,
         kind: "late",
@@ -152,6 +152,7 @@ export async function noteLateStandups(
           });
         }
       }
+      if (!notes.length) continue;
       await deliver(store, push, notes, member);
       sent += notes.length;
     } catch (err) {

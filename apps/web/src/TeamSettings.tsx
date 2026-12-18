@@ -351,6 +351,7 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     postBy: s.postBy ?? "",
     chatReminderAt: s.chatReminderAt ?? "",
     lateToLeads: s.lateToLeads,
+    lateToPerson: s.lateToPerson,
     flagPostedLate: s.flagPostedLate,
     requireDoneNext: s.requireDoneNext,
     requireTickets: s.requireTickets,
@@ -480,6 +481,12 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               }
               checked={draft.flagPostedLate}
               onChange={(v) => set({ flagPostedLate: v })}
+            />
+            <Check
+              label="Tell each person who hasn't posted that they're late"
+              hint="A notification and a push at the deadline. Off: they're still shown as late in the app."
+              checked={draft.lateToPerson}
+              onChange={(v) => set({ lateToPerson: v })}
             />
             <Check
               label="Tell the team's leads who is late, once a day"
