@@ -306,6 +306,8 @@ export interface NewNotification {
 export type NotificationsWhich =
   | { ids: readonly string[] }
   | { all: true }
+  /** Everything created up to this time (#554). */
+  | { upTo: string }
   | { update: { groupId: number; owner: number; date: string } };
 
 export class UnknownTypeError extends Error {
@@ -1909,7 +1911,13 @@ export class PgAvailabilityStore implements AvailabilityStore {
           ? await this.sql`
               update notifications set read_at = now()
               where recipient_id = ${recipient} and read_at is null`
-          : await this.sql`
+          : "upTo" in which
+            ? await this.sql`
+                update notifications set read_at = now()
+                where recipient_id = ${recipient} and read_at is null
+                  -- To the millisecond, as the time was given out: microseconds would leave it unread.
+                  and date_trunc('milliseconds', created_at) <= ${which.upTo}::timestamptz`
+            : await this.sql`
               update notifications set read_at = now()
               where recipient_id = ${recipient} and read_at is null and kind <> 'team_late'
                 and message_id is null and group_id = ${which.update.groupId}
@@ -3472,11 +3480,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           ? which.ids.includes(n.id)
           : "all" in which
             ? true
-            : n.kind !== "team_late" &&
-              !n.messageId &&
-              n.groupId === which.update.groupId &&
-              n.owner.gitlabUserId === which.update.owner &&
-              n.date === which.update.date;
+            : "upTo" in which
+              ? Date.parse(n.createdAt) <= Date.parse(which.upTo)
+              : n.kind !== "team_late" &&
+                !n.messageId &&
+                n.groupId === which.update.groupId &&
+                n.owner.gitlabUserId === which.update.owner &&
+                n.date === which.update.date;
       if (hit) {
         n.read = true;
         count++;

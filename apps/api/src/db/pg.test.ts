@@ -1258,7 +1258,14 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.unreadNotificationsAgain(3, [n3?.id ?? "", "not-a-uuid"])).toBe(1);
     expect(await store.unreadNotificationsAgain(3, [n3?.id ?? ""])).toBe(0);
     expect(await store.unreadNotifications(3)).toBe(1);
-    await store.readNotifications(3, { all: true });
+    // Up to a time (#554): not one made after it.
+    expect(await store.readNotifications(3, { upTo: "2000-01-01T00:00:00Z" })).toBe(0);
+    // Its own time as given out (milliseconds) reads it, though it's stored in microseconds.
+    expect(await store.readNotifications(3, { upTo: n3?.createdAt ?? "" })).toBe(1);
+    await store.unreadNotificationsAgain(3, [n3?.id ?? ""]);
+    expect(
+      await store.readNotifications(3, { upTo: new Date(Date.now() + 60_000).toISOString() }),
+    ).toBe(1);
     expect(await store.readNotifications(5, { ids: ["not-a-uuid"] })).toBe(0);
     expect(await store.readNotifications(5, { all: true })).toBe(1);
     // A mention an edit took out is withdrawn; ones kept stay.

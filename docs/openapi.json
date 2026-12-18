@@ -8619,6 +8619,11 @@
               true
             ]
           },
+          "upTo": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Everything up to and including this time (the newest one you've seen), so ones arriving after aren't read unseen (#554)"
+          },
           "update": {
             "type": "object",
             "properties": {
@@ -22977,7 +22982,7 @@
         "tags": [
           "rituals"
         ],
-        "summary": "Mark your notifications read: some, all, or all about one update",
+        "summary": "Mark your notifications read: some, all, all up to a time, or all about one update",
         "requestBody": {
           "required": true,
           "content": {

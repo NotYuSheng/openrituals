@@ -30,7 +30,7 @@ const readRoute = createRoute({
   method: "post",
   path: "/api/v1/notifications/read",
   tags: ["rituals"],
-  summary: "Mark your notifications read: some, all, or all about one update",
+  summary: "Mark your notifications read: some, all, all up to a time, or all about one update",
   request: {
     body: { required: true, content: { "application/json": { schema: NotificationsReadSchema } } },
   },
@@ -100,11 +100,13 @@ export function registerNotificationRoutes(
           me,
           body.ids
             ? { ids: body.ids }
-            : body.update && groupId !== null
-              ? {
-                  update: { groupId, owner: body.update.gitlabUserId, date: body.update.date },
-                }
-              : { all: true },
+            : body.upTo
+              ? { upTo: body.upTo }
+              : body.update && groupId !== null
+                ? {
+                    update: { groupId, owner: body.update.gitlabUserId, date: body.update.date },
+                  }
+                : { all: true },
         ),
       );
       return c.json({ unread: await stored(availability.store.unreadNotifications(me)) }, 200);

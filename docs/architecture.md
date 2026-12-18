@@ -474,7 +474,8 @@ waiting, across teams, newest first, each linking to the update; the Inbox's one
 and phone tab bar) is unread notifications plus drafts waiting. Opening one (its link or its
 update) reads it, as do Mark read and Mark all as read; Mark unread makes one unread again to
 come back to (#549). `GET /api/v1/notifications`, `POST /api/v1/notifications/read` (some ids,
-all, or one update), `POST /api/v1/notifications/unread` (some ids). A browser can also take them as push notifications (Settings → Your standups,
+all, all up to a time, or one update), `POST /api/v1/notifications/unread` (some ids). Mark all
+as read sends the newest shown, so one arriving meanwhile stays unread. A browser can also take them as push notifications (Settings → Your standups,
 or Today's reminder banner, #497: "Also send my notifications to this browser"), per team and separately from the
 standup reminder; a subscription carries either or both (`activity`, `standupTime` null for no
 reminder). Each new notification is pushed once to the recipient's browsers that take them,

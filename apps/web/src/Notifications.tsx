@@ -63,8 +63,12 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Unread in all, as the server counts them: past the loaded pages too (#554 review). */
+  const [unreadTotal, setUnreadTotal] = useState(0);
   /** Bumped by each fresh load: an older page fetched before it is dropped. */
   const seq = useRef(0);
+  /** Marks go one at a time, so a quick read-then-unread lands in that order (#554 review). */
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const loadOlder = async () => {
     if (!next) return;
     const at = seq.current;
@@ -95,6 +99,7 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
       if (at !== seq.current) return;
       setList(v.notifications);
       setNext(v.next);
+      setUnreadTotal(v.unread);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -104,45 +109,47 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
     if (active) void load();
   }, [active, load]);
 
-  /** Read or unread, shown at once; the count catches up when the server answers. */
+  /** Sends one mark after the ones before it; the list shows it at once, the count on answer. */
+  const post = (path: "read" | "unread", body: object) => {
+    queue.current = queue.current.then(() =>
+      send("POST", `/api/v1/notifications/${path}`, body)
+        .then((r) => {
+          const n = (r as { unread?: unknown } | null)?.unread;
+          if (typeof n === "number") setUnreadTotal(n);
+          notificationsChanged();
+        })
+        .catch((err: Error) => {
+          setError(err.message);
+          void load();
+        }),
+    );
+  };
   const mark = (ids: string[], read: boolean, said?: string) => {
     if (ids.length === 0) return;
     setList((l) => l?.map((n) => (ids.includes(n.id) ? { ...n, read } : n)) ?? l);
     if (said) setStatus(said);
-    void send("POST", `/api/v1/notifications/${read ? "read" : "unread"}`, { ids })
-      .then(notificationsChanged)
-      .catch((err: Error) => {
-        setError(err.message);
-        void load();
-      });
+    post(read ? "read" : "unread", { ids });
   };
-  const unread = (list ?? []).filter((n) => !n.read);
+  /** Everything up to the newest shown: one arriving meanwhile isn't read unseen. */
+  const markAll = () => {
+    const newest = list?.[0];
+    if (!newest) return;
+    setList((l) => l?.map((n) => ({ ...n, read: true })) ?? l);
+    setStatus("All notifications marked read.");
+    post("read", { upTo: newest.createdAt });
+  };
 
   return (
     <section aria-labelledby="notifications-h" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 id="notifications-h" className="text-lg font-bold">
           Notifications{" "}
-          {unread.length > 0 && (
-            <span className="font-normal text-muted-foreground">{unread.length} unread</span>
+          {unreadTotal > 0 && (
+            <span className="font-normal text-muted-foreground">{unreadTotal} unread</span>
           )}
         </h3>
-        {unread.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto min-h-11"
-            onClick={() => {
-              setList((l) => l?.map((n) => ({ ...n, read: true })) ?? l);
-              setStatus("All notifications marked read.");
-              void send("POST", "/api/v1/notifications/read", { all: true })
-                .then(notificationsChanged)
-                .catch((err: Error) => {
-                  setError(err.message);
-                  void load();
-                });
-            }}
-          >
+        {unreadTotal > 0 && (
+          <Button variant="outline" size="sm" className="ml-auto min-h-11" onClick={markAll}>
             Mark all as read
           </Button>
         )}

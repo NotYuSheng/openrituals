@@ -4479,6 +4479,32 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await as("alex").send("POST", "/api/v1/notifications/unread", { ids: [] })).status,
     ).toBe(400);
     await as("alex").send("POST", "/api/v1/notifications/read", { ids: [alexFirst] });
+    // Neither is audited: they change only your own view.
+    const audited2 = (await (await as("alex").get("/api/v1/audit")).json()).entries as {
+      path: string;
+    }[];
+    expect(audited2.some((e) => e.path === "/api/v1/notifications/unread")).toBe(false);
+    // Up to a time (#554): the newest you've seen; ones after it stay unread.
+    const alexAll = (await list("alex")).notifications as { id: string; createdAt: string }[];
+    await as("alex").send("POST", "/api/v1/notifications/unread", {
+      ids: alexAll.map((n) => n.id),
+    });
+    const oldest = alexAll.at(-1)?.createdAt ?? "";
+    expect(
+      await (
+        await as("alex").send("POST", "/api/v1/notifications/read", {
+          upTo: new Date(Date.parse(oldest) - 1).toISOString(),
+        })
+      ).json(),
+    ).toEqual({ unread: alexAll.length });
+    expect(
+      await (
+        await as("alex").send("POST", "/api/v1/notifications/read", {
+          upTo: alexAll[0]?.createdAt,
+        })
+      ).json(),
+    ).toEqual({ unread: 0 });
+    await as("alex").send("POST", "/api/v1/notifications/unread", { ids: [alexAll[0]?.id] });
 
     // An edit that takes a mention out withdraws it; so does a day that becomes not working.
     const put = (blockers: string, notWorking = false) =>
