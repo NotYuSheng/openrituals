@@ -24,6 +24,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     title: "Your own messages stand out",
     text: "In the team conversation, your messages and replies now sit to the right in a tinted card marked You, as in a chat app, so they're easy to pick out from everyone else's.",
     area: "Standup, Today",
+  },
+  {
     id: "2026-12-18-one-inbox",
     date: "2026-12-18",
     title: "Notifications are now in the Inbox",
