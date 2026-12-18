@@ -591,15 +591,22 @@ export function TeamConversationPanel({
             groupPath={group}
             maxLength={TEAM_MESSAGE_MAX}
             placeholder="A note for everyone: Markdown works, @name tells them"
-            // Where room is short, a smaller box to write in (#561).
+            // Where room is short, a smaller box to write in, its lists opening upwards (#561).
             compact={tall}
+            docked={tall}
             onFiles={attachNew.onFiles}
           />
-          {/* Where room is short (#561): one row, Post at the end as in a chat app. */}
-          <div className={cn("flex items-start gap-2", tall ? "items-center" : "flex-wrap")}>
+          {/* Where room is short (#561): Attach, Refine, then Post at the end of one row, as in a
+              chat app; what Refine suggests (or an error) goes on a line below (#562 review). */}
+          <div
+            className={cn(
+              "flex flex-wrap items-start gap-2",
+              tall && "items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
+            )}
+          >
             <Button
               type="submit"
-              className={cn("min-h-11", tall && "order-last ml-auto")}
+              className={cn("min-h-11", tall && "!order-3 ml-auto")}
               disabled={busy || attachNew.busy || !draft.trim()}
             >
               {busy ? (
