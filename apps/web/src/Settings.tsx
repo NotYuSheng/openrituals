@@ -383,7 +383,7 @@ export function SettingsPage({
   );
 }
 
-/** The team chat's webhook (#88), for leads: it's a secret. */
+/** The team chat's webhook (#88) or Slack app (#543), for leads: they're secrets. */
 function TeamChat({ group }: { group: string }) {
   const [integrations, setIntegrations] = useState<TeamIntegrations | null>(null);
   useEffect(() => {
@@ -401,9 +401,9 @@ function TeamChat({ group }: { group: string }) {
   return (
     <ChatSetting
       group={group}
-      current={integrations.chat.url}
-      onSaved={(url) => {
-        setIntegrations({ ...integrations, chat: { configured: Boolean(url), url } });
+      current={integrations}
+      onSaved={(next) => {
+        setIntegrations(next);
         settingsChanged();
       }}
     />

@@ -9657,7 +9657,20 @@
             "type": "object",
             "properties": {
               "configured": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Standups can be posted to the team's chat"
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "slack",
+                  "webhook",
+                  null
+                ],
+                "description": "How posts reach the chat (#543): through a Slack app when one is set, else the webhook"
               },
               "url": {
                 "type": [
@@ -9669,8 +9682,42 @@
             },
             "required": [
               "configured",
+              "kind",
               "url"
             ]
+          },
+          "slack": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "This server can keep a Slack bot token (it has a secret to encrypt it)"
+              },
+              "configured": {
+                "type": "boolean"
+              },
+              "channel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The channel posted to, for leads only"
+              },
+              "workspace": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The Slack workspace the token belongs to, for leads only"
+              }
+            },
+            "required": [
+              "available",
+              "configured",
+              "channel",
+              "workspace"
+            ],
+            "description": "A Slack app (#543); its bot token is never returned, even to leads"
           },
           "comments": {
             "type": "object",
@@ -9690,6 +9737,7 @@
         },
         "required": [
           "chat",
+          "slack",
           "comments",
           "editable"
         ]
@@ -9705,11 +9753,31 @@
             "maxLength": 2000,
             "format": "uri",
             "description": "A Slack-compatible incoming webhook (https), or null to remove it"
+          },
+          "slack": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "botToken": {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^xoxb-[A-Za-z0-9-]+$",
+                "description": "The app's bot token (xoxb-…); leave it out to keep the saved one"
+              },
+              "channel": {
+                "type": "string",
+                "pattern": "^(?:[CG][A-Z0-9]{6,}|#?[a-z0-9][a-z0-9_.-]{0,79})$",
+                "description": "The channel ID (recommended) or name to post to"
+              }
+            },
+            "required": [
+              "channel"
+            ],
+            "description": "Set the team's Slack app (#543), or null to remove it"
           }
-        },
-        "required": [
-          "chatWebhookUrl"
-        ]
+        }
       },
       "StandupHistory": {
         "type": "object",

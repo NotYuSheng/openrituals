@@ -132,6 +132,7 @@ if (auth && sessions && config.gitlab.publicUrl) {
     fetchIcs: (url) => fetchIcs(url, { allowPrivate: config.holidayFetchAllowPrivate }),
     postWebhook: (url, body) =>
       postWebhook(url, body, { allowPrivate: config.chatWebhookAllowPrivate }),
+    secrets: auth.sealer,
   };
 }
 

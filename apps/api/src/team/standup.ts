@@ -65,9 +65,17 @@ import type { Session, SessionStore } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import type { SprintService } from "../sprints/service.js";
+import {
+  CHAT_FAILED,
+  chatTarget,
+  checkSlackToken,
+  hasChat,
+  NO_CHAT,
+  sendChat,
+  slackApi,
+} from "./chat.js";
 import { type Member, NotAMemberError, type Team } from "./directory.js";
 import { AGENTS_OFF, agentWrite, type DraftStore, saveDraft } from "./drafts.js";
-import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
 import { deliver } from "./notify.js";
 import {
@@ -554,10 +562,10 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
     if (ask.chat && agent?.chat === "off") {
       chat = { ok: false, error: AGENTS_OFF.chat_post, draftId: null };
     } else if (ask.chat && agent?.chat === "draft" && draft) {
-      // Only a draft that could be sent: no webhook means it never could.
-      const hook = await stored(availability.store.chatWebhook(groupId)).catch(() => undefined);
-      if (hook === null) {
-        chat = { ok: false, error: "This team has no chat webhook set up", draftId: null };
+      // Only a draft that could be sent: no chat set up means it never could.
+      const ready = await stored(hasChat(availability.store, groupId)).catch(() => undefined);
+      if (ready === false) {
+        chat = { ok: false, error: NO_CHAT, draftId: null };
       } else {
         const text = standupDigest(saved, who.name, when, refs);
         chat = await saveOne(() =>
@@ -575,9 +583,9 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
       chat = { ok: false, error: whyCantWrite(session), draftId: null };
     } else if (ask.chat) {
       try {
-        const url = await stored(availability.store.chatWebhook(groupId));
-        if (!url) throw new Error("This team has no chat webhook set up");
-        await (availability.postWebhook ?? postWebhook)(url, {
+        const target = await stored(chatTarget(availability, groupId));
+        if (!target) throw new Error(NO_CHAT);
+        await sendChat(availability, target, {
           text: standupDigest(saved, who.name, when, refs),
         });
         chat = { ok: true, error: null, draftId: null };
@@ -585,13 +593,7 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
         // The detail can name the webhook's host, which only leads may see.
         const detail = (err as Error).message;
         console.warn(`Chat post for group ${groupId} failed:`, detail);
-        chat = {
-          ok: false,
-          error: who.lead
-            ? detail
-            : "The chat post failed; ask a lead to check the team's chat webhook",
-          draftId: null,
-        };
+        chat = { ok: false, error: who.lead ? detail : CHAT_FAILED, draftId: null };
       }
     }
     const comments: { ref: string; ok: boolean; error: string | null; draftId: string | null }[] =
@@ -1049,6 +1051,25 @@ export function standupService(deps: StandupDeps, clock: () => Date = () => new 
   return { share, refContext, drafting, validMilestone, postStandup, publishAhead };
 }
 
+/** The chat part of the integrations view: secrets only for leads, a token never. */
+async function integrationsView(availability: AvailabilityDeps, groupId: number, lead: boolean) {
+  const url = await stored(availability.store.chatWebhook(groupId));
+  const app = await stored(availability.store.slackApp(groupId));
+  return {
+    chat: {
+      configured: Boolean(app || url),
+      kind: app ? ("slack" as const) : url ? ("webhook" as const) : null,
+      url: lead ? url : null,
+    },
+    slack: {
+      available: Boolean(availability.secrets),
+      configured: Boolean(app),
+      channel: lead ? (app?.channel ?? null) : null,
+      workspace: lead ? (app?.workspace ?? null) : null,
+    },
+  };
+}
+
 export function registerStandupRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: StandupDeps,
@@ -1065,10 +1086,9 @@ export function registerStandupRoutes(
       // The address is a secret: confirm a lead's role with GitLab before showing it.
       if (me.lead)
         ({ team, me } = await availability.directory.team(session, group, { fresh: true }));
-      const url = await stored(availability.store.chatWebhook(team.group.id));
       return c.json(
         {
-          chat: { configured: Boolean(url), url: me.lead ? url : null },
+          ...(await integrationsView(availability, team.group.id, me.lead)),
           comments: { available: commentsAvailable(session) },
           editable: me.lead,
         },
@@ -1085,7 +1105,7 @@ export function registerStandupRoutes(
     const { availability } = deps;
     if (!session || !availability) return c.json(unauthenticated, 401);
     const { group } = c.req.valid("query");
-    const { chatWebhookUrl } = c.req.valid("json");
+    const { chatWebhookUrl, slack } = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
       if (!me.lead) {
@@ -1097,12 +1117,48 @@ export function registerStandupRoutes(
           403,
         );
       }
-      await stored(
-        availability.store.setChatWebhook(team.group.id, chatWebhookUrl, me.gitlabUserId),
-      );
+      const groupId = team.group.id;
+      if (slack) {
+        const { secrets } = availability;
+        if (!secrets) {
+          return c.json(
+            { error: "invalid_request", message: "This server can't keep a Slack bot token" },
+            400,
+          );
+        }
+        const saved = await stored(availability.store.slackApp(groupId));
+        if (!slack.botToken && !saved) {
+          return c.json(
+            { error: "invalid_request", message: "Give the Slack app's bot token" },
+            400,
+          );
+        }
+        let token = saved?.token ?? "";
+        let workspace = saved?.workspace ?? null;
+        if (slack.botToken) {
+          try {
+            workspace = await checkSlackToken(availability.slack ?? slackApi, slack.botToken);
+          } catch (err) {
+            return c.json({ error: "invalid_request", message: (err as Error).message }, 400);
+          }
+          token = secrets.seal(slack.botToken);
+        }
+        await stored(
+          availability.store.setSlackApp(
+            groupId,
+            { token, channel: slack.channel.replace(/^#/, ""), workspace },
+            me.gitlabUserId,
+          ),
+        );
+      } else if (slack === null) {
+        await stored(availability.store.setSlackApp(groupId, null, me.gitlabUserId));
+      }
+      if (chatWebhookUrl !== undefined) {
+        await stored(availability.store.setChatWebhook(groupId, chatWebhookUrl, me.gitlabUserId));
+      }
       return c.json(
         {
-          chat: { configured: Boolean(chatWebhookUrl), url: chatWebhookUrl },
+          ...(await integrationsView(availability, groupId, true)),
           comments: { available: commentsAvailable(session) },
           editable: true,
         },

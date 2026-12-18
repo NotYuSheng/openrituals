@@ -21,8 +21,8 @@ import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import { browserOnly, canWrite, json, unauthenticated, whyCantWrite } from "../http.js";
 import { badCursor, cursorParam, decodeCursor, limitParam, pageOf, UUID_ID } from "../paging.js";
+import { CHAT_FAILED, chatTarget, sendChat } from "./chat.js";
 import { NotAMemberError, type Team } from "./directory.js";
-import { postWebhook } from "./fetch-ics.js";
 import { settingsOf } from "./health.js";
 import type { RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, errors, plainFail, stored } from "./routes.js";
@@ -589,20 +589,15 @@ export function registerDraftRoutes(
       }
     }
     if (p.kind === "chat_post") {
-      const url = await stored(availability.store.chatWebhook(d.groupId));
-      if (!url) return { outcome: "failed", result: "This team has no chat webhook any more" };
+      const target = await stored(chatTarget(availability, d.groupId));
+      if (!target) return { outcome: "failed", result: "This team has no chat set up any more" };
       try {
-        await (availability.postWebhook ?? postWebhook)(url, { text: p.text });
+        await sendChat(availability, target, { text: p.text });
       } catch (err) {
         // The detail can name the webhook's host, which only leads may see.
         const detail = (err as Error).message;
         console.warn(`Chat post for group ${d.groupId} failed:`, detail);
-        return {
-          outcome: "retry",
-          result: lead
-            ? detail
-            : "The chat post failed; ask a lead to check the team's chat webhook",
-        };
+        return { outcome: "retry", result: lead ? detail : CHAT_FAILED };
       }
       return { outcome: "sent", result: "Posted to the team chat" };
     }

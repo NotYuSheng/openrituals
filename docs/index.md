@@ -36,6 +36,7 @@ setup-gitlab-oauth
 llm
 push
 team-settings
+slack
 ```
 
 ```{toctree}
