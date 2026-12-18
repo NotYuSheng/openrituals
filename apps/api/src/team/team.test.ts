@@ -426,6 +426,7 @@ async function setup(
   const slack = async (method: string, token: string, body: Record<string, unknown>) => {
     slackCalls.push({ method, token, body });
     if (token.startsWith("xoxb-bad")) return { ok: false, error: "invalid_auth" };
+    if (token.startsWith("xoxb-down")) throw new Error("Slack took too long to answer");
     if (method === "auth.test") return { ok: true, team: "Sample Workspace" };
     if (body.channel === "CNOTIN000") return { ok: false, error: "not_in_channel" };
     return { ok: true, ts: "1700000000.000100" };
@@ -2108,6 +2109,14 @@ describe("sharing standups", () => {
     });
     expect(refused.status).toBe(400);
     expect((await refused.json()).message).toMatch(/Slack doesn't accept that bot token/);
+    // Slack unreachable isn't the token's fault.
+    expect(
+      (
+        await as("jordan").send("PATCH", integrations, {
+          slack: { botToken: "xoxb-down-1", channel: "C0123ABCD" },
+        })
+      ).status,
+    ).toBe(502);
     expect(
       (await as("jordan").send("PATCH", integrations, { slack: { channel: "C0123ABCD" } })).status,
     ).toBe(400);

@@ -76,7 +76,8 @@ export function ChatSetting({
           : { channel: channel.trim(), ...(token.trim() && { botToken: token.trim() }) },
       });
       setToken("");
-      if (remove) setChannel("");
+      // As saved: the server drops a leading #, so the form isn't left looking unsaved.
+      setChannel(next.slack.channel ?? "");
       setSlackStatus(
         remove
           ? next.chat.configured

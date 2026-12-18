@@ -85,7 +85,11 @@ export const slackApi: SlackApi = async (method, token, body) => {
   }
   if (res.status === 429) throw new WebhookError(slackError("ratelimited"));
   if (!res.ok) throw new WebhookError(`Slack answered HTTP ${res.status}`);
-  return (await res.json()) as Record<string, unknown>;
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    throw new WebhookError("Slack's answer couldn't be read (is a proxy in the way?)");
+  }
 };
 
 /** The team's chat target, or null when it has neither a Slack app nor a webhook. */
@@ -137,12 +141,15 @@ export async function sendChat(
   if (answer.ok !== true) throw new WebhookError(slackError(answer.error));
 }
 
+/** Slack answered, and refused the token: the lead's to fix, unlike Slack being unreachable. */
+export class SlackTokenRefused extends WebhookError {}
+
 /** Checks a bot token with Slack before it's saved; resolves with the workspace's name. */
 export async function checkSlackToken(slack: SlackApi, token: string): Promise<string | null> {
   const answer = await slack("auth.test", token, {});
   if (answer.ok !== true) {
     const code = String(answer.error);
-    throw new WebhookError(
+    throw new SlackTokenRefused(
       code === "invalid_auth" || code === "not_authed"
         ? "Slack doesn't accept that bot token; copy the Bot User OAuth Token (xoxb-…) again"
         : (SLACK_ERRORS[code] ?? `Slack refused the token: ${code}`),

@@ -71,6 +71,7 @@ import {
   checkSlackToken,
   hasChat,
   NO_CHAT,
+  SlackTokenRefused,
   sendChat,
   slackApi,
 } from "./chat.js";
@@ -1139,7 +1140,12 @@ export function registerStandupRoutes(
           try {
             workspace = await checkSlackToken(availability.slack ?? slackApi, slack.botToken);
           } catch (err) {
-            return c.json({ error: "invalid_request", message: (err as Error).message }, 400);
+            const message = (err as Error).message;
+            // Slack refusing the token is the request's fault; Slack being unreachable isn't.
+            if (err instanceof SlackTokenRefused) {
+              return c.json({ error: "invalid_request", message }, 400);
+            }
+            return c.json({ error: "slack_unavailable", message: `${message}; try again` }, 502);
           }
           token = secrets.seal(slack.botToken);
         }
