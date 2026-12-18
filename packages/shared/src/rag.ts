@@ -408,6 +408,14 @@ const standupField = {
       description:
         "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone",
     }),
+  chatStandups: z.enum(["ticked", "always"]).meta({
+    description:
+      "Which standups go to the team's chat (#551): only when the author ticks it, or every standup when it's first posted",
+  }),
+  chatConversation: z.boolean().meta({
+    description:
+      "Whether each new team conversation message and reply is also posted to the team's chat (#551)",
+  }),
   chatReminderFrom: z.iso.date().nullable().meta({
     description:
       "The first day the chat reminder goes out (set by the server when chatReminderAt changes): today if its time hasn't passed yet, else tomorrow",
@@ -489,6 +497,8 @@ export const StandupSettingsSchema = z
     lateToLeads: standupField.lateToLeads.default(false),
     lateToPerson: standupField.lateToPerson.default(true),
     chatReminderAt: standupField.chatReminderAt.default(null),
+    chatStandups: standupField.chatStandups.default("ticked"),
+    chatConversation: standupField.chatConversation.default(false),
     chatReminderFrom: standupField.chatReminderFrom.default(null),
     flagPostedLate: standupField.flagPostedLate.default(true),
     days: standupField.days.default(WEEKDAY_STANDUPS),

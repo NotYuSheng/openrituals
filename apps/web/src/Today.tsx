@@ -2176,6 +2176,8 @@ function StandupForm({
   const [toChat, setToChat] = useState(ahead?.share?.chat ?? false);
   const [toTickets, setToTickets] = useState(ahead?.share?.comment ?? false);
   const chatReady = context.integrations?.chat.configured ?? false;
+  // The team posts every standup when first posted (#551): no box to tick then.
+  const chatAlways = chatReady && context.standup.chatStandups === "always" && !existing;
   const commentsReady = context.integrations?.comments.available ?? false;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -2965,7 +2967,12 @@ function StandupForm({
                   An earlier day's update isn't posted to chat or the tickets.
                 </p>
               )}
-              {!past && (
+              {!past && chatAlways && (
+                <p className="text-sm text-ink-2">
+                  Your standup will be posted to the team chat, as the team posts every one.
+                </p>
+              )}
+              {!past && !chatAlways && (
                 <CheckRow checked={toChat && chatReady} disabled={!chatReady} onChange={setToChat}>
                   Also post to team chat
                   {!chatReady && (

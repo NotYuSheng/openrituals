@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-18-chat-events",
+    date: "2026-12-18",
+    title: "Choose what goes to the team chat",
+    text: "In Settings → Standups, a team can post every standup to its chat without anyone ticking a box, and post team conversation messages there too. Through a Slack app, replies go in the thread of the message they answer.",
+    area: "Settings, Standup",
+  },
+  {
     id: "2026-12-18-late-to-person",
     date: "2026-12-18",
     title: "Late notices can be turned off",

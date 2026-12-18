@@ -12,6 +12,23 @@ chat**:
 When both are set, posts go through the Slack app; the webhook is used again if the app is
 removed. Standups, the chat standup reminder and chat drafts that are sent all go the same way.
 
+## What is posted
+
+Set in **Team settings → Standups**:
+
+- **Standups posted to the team chat:** only when the author ticks it (the default), or every
+  standup. With every standup, each is posted once, when it is first posted (an update written
+  ahead is posted on its day); edits aren't posted again, and an earlier day's update is never
+  posted.
+- **Post team conversation messages to the team chat:** each new message and reply, with its
+  author's name and a link back to OpenRituals. Through a Slack app, a reply goes in the thread
+  of the message it answers, when that message was posted to the same channel; otherwise it says
+  whom it answers. Edits, deletions and reactions aren't sent, and messages written by agents
+  aren't posted.
+- **Remind in the team chat at:** one message naming who hasn't posted yet.
+
+A post that fails never stops the standup or message from being saved.
+
 OpenRituals only calls Slack (`https://slack.com/api/`); Slack never calls OpenRituals. So the
 Slack app works on an instance that isn't reachable from the internet, as long as the instance
 can reach Slack.

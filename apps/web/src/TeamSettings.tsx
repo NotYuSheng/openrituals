@@ -352,6 +352,8 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
     chatReminderAt: s.chatReminderAt ?? "",
     lateToLeads: s.lateToLeads,
     lateToPerson: s.lateToPerson,
+    chatStandups: s.chatStandups,
+    chatConversation: s.chatConversation,
     flagPostedLate: s.flagPostedLate,
     requireDoneNext: s.requireDoneNext,
     requireTickets: s.requireTickets,
@@ -453,7 +455,30 @@ export function StandupsSection({ group, settings, editable, onSaved }: SectionP
               />
             )}
           </Field>
+          <Field
+            label="Standups posted to the team chat"
+            hint="Every standup: each is posted once, when it's first posted (an update written ahead, on its day); an edit isn't posted again. Needs the team chat below."
+          >
+            {(id, hint) => (
+              <select
+                id={id}
+                className={SELECT}
+                aria-describedby={hint}
+                value={draft.chatStandups}
+                onChange={(e) => set({ chatStandups: e.target.value as typeof draft.chatStandups })}
+              >
+                <option value="ticked">Only when the author ticks it</option>
+                <option value="always">Every standup</option>
+              </select>
+            )}
+          </Field>
         </div>
+        <Check
+          label="Post team conversation messages to the team chat"
+          hint="Each new message and reply, with a link back. Through a Slack app, replies go in the thread of the message they answer. Edits, deletions and reactions aren't sent; agents' messages aren't posted."
+          checked={draft.chatConversation}
+          onChange={(v) => set({ chatConversation: v })}
+        />
         <Field
           label="Days back people can post or change their update"
           hint="For a day someone forgot, or to fix an earlier update. 0: today only."

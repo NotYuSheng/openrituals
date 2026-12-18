@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   clip,
   MAX_PINNED,
+  messageForChat,
   TeamConversationSchema,
   type TeamMessage,
   TeamMessageEditSchema,
@@ -13,6 +14,7 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import { json, unauthenticated } from "../http.js";
+import { chatTarget, sendChat } from "./chat.js";
 import type { Member, Team } from "./directory.js";
 import { settingsOf } from "./health.js";
 import { deliver } from "./notify.js";
@@ -192,9 +194,56 @@ async function notify(
   }
 }
 
+/**
+ * Posts a new message to the team's chat when the team asks for it (#551). Returns a promise
+ * that never rejects, so it can run unawaited. Through a Slack app
+ * a reply goes in the thread of the message it answers, if that was posted there; otherwise it
+ * says whom it answers. A failure is logged: the message is saved either way.
+ */
+export async function messageToChat(
+  availability: AvailabilityDeps,
+  team: Team,
+  author: Member,
+  message: TeamMessage,
+  root: TeamMessage | null,
+  publicUrl: string | null,
+  /** What it answers directly (a reply in the thread, or the root): named when not threaded. */
+  parent: TeamMessage | null = root,
+) {
+  try {
+    if (!(await settingsOf(availability, team)).standup.chatConversation) return;
+    const target = await chatTarget(availability, team.group.id);
+    if (!target) return;
+    const thread =
+      root && target.kind === "slack"
+        ? await availability.store.messageChatPost(team.group.id, root.id)
+        : null;
+    const threadTs =
+      thread && target.kind === "slack" && thread.channel === target.channel ? thread.ts : null;
+    const answered = parent
+      ? team.members.find((m) => m.gitlabUserId === parent.author)
+      : undefined;
+    const link = publicUrl
+      ? `${publicUrl.replace(/\/+$/, "")}/rituals/standup?group=${encodeURIComponent(team.group.path)}&message=${message.id}`
+      : null;
+    const text = messageForChat(message, author.name, {
+      link,
+      threaded: Boolean(threadTs),
+      replyTo: root ? (answered?.name ?? "a message") : null,
+    });
+    const { ts } = await sendChat(availability, target, { text, threadTs });
+    // A message that starts a thread keeps its ts, so its replies can go under it.
+    if (ts && !root && target.kind === "slack") {
+      await availability.store.setMessageChatPost(team.group.id, message.id, target.channel, ts);
+    }
+  } catch (err) {
+    console.warn(`Chat post of a team message for group ${team.group.id} failed:`, String(err));
+  }
+}
+
 export function registerConversationRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
-  deps: { availability: AvailabilityDeps | null },
+  deps: { availability: AvailabilityDeps | null; publicUrl?: string | null },
 ) {
   app.openapi(listRoute, async (c) => {
     const session = c.get("session");
@@ -335,6 +384,11 @@ export function registerConversationRoutes(
       if (!saved) throw new Error("The message wasn't saved");
       // The author of what was answered directly is told, even within a thread.
       await notify(availability, team, me, saved, parent);
+      // To the team's chat when it asks (#551), not waited for: a slow chat doesn't hold the
+      // reply up. An agent's message isn't posted (outward writes by agents are drafts).
+      if (!session.via) {
+        void messageToChat(availability, team, me, saved, root, deps.publicUrl ?? null, parent);
+      }
       return c.json(saved, 201);
     } catch (err) {
       const f = plainFail(err);

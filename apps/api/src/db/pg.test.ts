@@ -1027,6 +1027,29 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.slackApp(26)).toEqual({ ...app, workspace: null });
   });
 
+  it("keeps where a team message was posted in Slack, dropped with the message (#551)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const m = await store.addTeamMessage(27, {
+      author: 2,
+      milestone: null,
+      text: "Hi",
+      replyTo: null,
+    });
+    if (!m) throw new Error("not saved");
+    expect(await store.messageChatPost(27, m.id)).toBeNull();
+    await store.setMessageChatPost(27, m.id, "C0123ABCD", "1700000000.000100");
+    expect(await store.messageChatPost(27, m.id)).toEqual({
+      channel: "C0123ABCD",
+      ts: "1700000000.000100",
+    });
+    expect(await store.messageChatPost(28, m.id)).toBeNull();
+    await store.deleteTeamMessage(27, m.id);
+    expect(await store.messageChatPost(27, m.id)).toBeNull();
+    // Gone before the post came back: nothing kept.
+    await store.setMessageChatPost(27, m.id, "C0123ABCD", "1");
+    expect(await store.messageChatPost(27, m.id)).toBeNull();
+  });
+
   it("keeps a session's ticked steps (#235)", async () => {
     const store = new PgAvailabilityStore(sql);
     await store.saveSession(

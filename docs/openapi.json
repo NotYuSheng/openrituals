@@ -2490,6 +2490,20 @@
             "default": null,
             "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
           },
+          "chatStandups": {
+            "type": "string",
+            "enum": [
+              "ticked",
+              "always"
+            ],
+            "default": "ticked",
+            "description": "Which standups go to the team's chat (#551): only when the author ticks it, or every standup when it's first posted"
+          },
+          "chatConversation": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether each new team conversation message and reply is also posted to the team's chat (#551)"
+          },
           "chatReminderFrom": {
             "type": [
               "string",
@@ -2603,6 +2617,8 @@
           "lateToLeads": false,
           "lateToPerson": true,
           "chatReminderAt": null,
+          "chatStandups": "ticked",
+          "chatConversation": false,
           "chatReminderFrom": null,
           "flagPostedLate": true,
           "days": [
@@ -4261,6 +4277,18 @@
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                 "description": "A reminder in the team's chat (#93), HH:MM in timeZone: one message naming who works that day and hasn't posted; null for none. Needs the chat webhook and the team's time zone"
+              },
+              "chatStandups": {
+                "type": "string",
+                "enum": [
+                  "ticked",
+                  "always"
+                ],
+                "description": "Which standups go to the team's chat (#551): only when the author ticks it, or every standup when it's first posted"
+              },
+              "chatConversation": {
+                "type": "boolean",
+                "description": "Whether each new team conversation message and reply is also posted to the team's chat (#551)"
               },
               "flagPostedLate": {
                 "type": "boolean",
