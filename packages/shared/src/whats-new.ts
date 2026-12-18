@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-19-conversation-notice",
+    date: "2026-12-19",
+    title: "New team messages are hard to miss",
+    text: "When someone writes to the team while you're on another page, a notice shows who wrote and how their message starts, with a button to open the conversation. The sidebar's Team conversation shows how many are new, and the page no longer scrolls into empty space below the conversation.",
+    area: "Team conversation",
+  },
+  {
     id: "2026-12-18-conversation-page",
     date: "2026-12-18",
     title: "The team conversation has its own page, and a button on every other one",

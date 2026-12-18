@@ -489,7 +489,7 @@ export function TeamConversationPanel({
           tabIndex={0}
           onScroll={onScroll}
           className={cn(
-            "overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
+            "relative overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
             tall
               ? "max-h-[calc(100dvh-24rem)] min-h-48"
               : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",

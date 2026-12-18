@@ -1,16 +1,18 @@
 import {
   MilestonesResponseSchema,
+  reminderExcerpt,
   StandupFeedSchema,
   TeamConversationSchema,
   TeamIntegrationsSchema,
 } from "@openrituals/shared";
 import { MessageCircle, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { CONVERSATION_SLOT } from "./AppShell.js";
+import { Button } from "@/components/ui/button";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
-import { othersSince } from "./conversationLayout.js";
+import { newestOf, othersSince } from "./conversationLayout.js";
 import { useUrlRequest } from "./nav.js";
 import { localToday } from "./Roadmap.js";
 import { currentSprint } from "./standupLayout.js";
@@ -171,23 +173,97 @@ export function ConversationPage({
   );
 }
 
+/** Where the phone top bar takes the team conversation's button (#557). */
+export const CONVERSATION_SLOT = "conversation-slot";
+
+/** How many of others' messages are new to you, for the sidebar's item too (#559). */
+let newCount = 0;
+const newCountListeners = new Set<() => void>();
+const setNewCount = (n: number) => {
+  if (n === newCount) return;
+  newCount = n;
+  for (const l of newCountListeners) l();
+};
+const onNewCount = (l: () => void) => {
+  newCountListeners.add(l);
+  return () => {
+    newCountListeners.delete(l);
+  };
+};
+const readNewCount = () => newCount;
+/** Others' new messages in the team conversation (#559), 0 when none or not known. */
+export const useNewConversationCount = () =>
+  useSyncExternalStore(onNewCount, readNewCount, readNewCount);
+
+/** A message that just arrived, for the notice: who and how it starts. */
+interface Arrival {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  excerpt: string;
+  more: number;
+}
+
 /**
  * Others' messages since you last read the current sprint's conversation (#557): checked on
- * opening a team, every minute, when the tab comes back into view, and when the pop-up closes.
+ * opening a team, every 30 seconds while the tab is shown (#559), when the tab comes back into
+ * view, and when the pop-up closes. One that arrives meanwhile is announced once.
  */
-function useNewMessages(group: string, me: number, sprint: string | null | undefined) {
+function useNewMessages(
+  group: string,
+  me: number,
+  sprint: string | null | undefined,
+  quiet: boolean,
+) {
   const [n, setN] = useState(0);
-  const refresh = useCallback(() => {
-    if (!group || sprint === undefined) return;
-    const q = new URLSearchParams({ group, limit: "20", ...(sprint && { milestone: sprint }) });
-    fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
-      .then((v) => setN(othersSince(v.messages, readUpTo(readKey(group, me, sprint)), me).length))
-      .catch(() => undefined); // the count is a help; the conversation shows the truth
-  }, [group, me, sprint]);
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  /** The newest message seen at the last check: those after it are announced. */
+  const last = useRef<string | null>(null);
+  const quietNow = useRef(quiet);
+  quietNow.current = quiet;
+  /** Numbers each check: only the latest one's answer counts (#560 review). */
+  const asked = useRef(0);
+  /**
+   * `rebase`: take a new starting point and announce nothing, as on closing the pop-up, where
+   * what arrived was just read (#560 review).
+   */
+  const refresh = useCallback(
+    (rebase = false) => {
+      if (!group || sprint === undefined) return;
+      const n = ++asked.current;
+      const q = new URLSearchParams({ group, limit: "20", ...(sprint && { milestone: sprint }) });
+      fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
+        .then((v) => {
+          if (n !== asked.current) return;
+          const fresh = othersSince(v.messages, readUpTo(readKey(group, me, sprint)), me);
+          setN(fresh.length);
+          if (fresh.length === 0) setArrival(null);
+          const since = rebase ? null : last.current;
+          const arrived = since === null ? [] : othersSince(v.messages, since, me);
+          const newest = newestOf(v.messages) ?? "";
+          // Never back: a message announced once isn't announced again.
+          if (last.current === null || newest > last.current) last.current = newest;
+          const first = arrived.at(-1);
+          if (!first || quietNow.current) return;
+          const who = v.people.find((p) => p.gitlabUserId === first.author);
+          setArrival({
+            id: first.id,
+            name: who?.name ?? "Someone",
+            avatarUrl: who?.avatarUrl ?? null,
+            excerpt: reminderExcerpt(first.text),
+            more: arrived.length - 1,
+          });
+        })
+        .catch(() => undefined); // the count is a help; the conversation shows the truth
+    },
+    [group, me, sprint],
+  );
   useEffect(() => {
     setN(0);
+    setArrival(null);
+    last.current = null;
     refresh();
-    const t = setInterval(refresh, 60_000);
+    const t = setInterval(() => document.visibilityState === "visible" && refresh(), 30_000);
     const seen = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", seen);
     return () => {
@@ -195,7 +271,11 @@ function useNewMessages(group: string, me: number, sprint: string | null | undef
       document.removeEventListener("visibilitychange", seen);
     };
   }, [refresh]);
-  return [n, refresh] as const;
+  useEffect(() => {
+    setNewCount(n);
+  }, [n]);
+  useEffect(() => () => setNewCount(0), []);
+  return { count: n, refresh, arrival, dismiss: () => setArrival(null) };
 }
 
 /**
@@ -206,15 +286,18 @@ function useNewMessages(group: string, me: number, sprint: string | null | undef
 export function ConversationLauncher({ group, me }: { group: string; me: number }) {
   const [open, setOpen] = useState(false);
   const { sprint, lead, refTeam } = useConversationSetup(group, me, true);
-  const [fresh, refresh] = useNewMessages(
-    group,
-    me,
-    sprint === undefined ? undefined : (sprint?.id ?? null),
-  );
+  const {
+    count: fresh,
+    refresh,
+    arrival,
+    dismiss,
+  } = useNewMessages(group, me, sprint === undefined ? undefined : (sprint?.id ?? null), open);
   /** The button it was opened from, which gets focus back on closing. */
   const opener = useRef<HTMLButtonElement | null>(null);
   const openFrom = (b: HTMLButtonElement) => {
     opener.current = b;
+    // Opened any way, what the notice says is read there (#560 review).
+    dismiss();
     setOpen(true);
   };
   const content = useRef<HTMLDivElement>(null);
@@ -232,7 +315,7 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
   const badge = fresh > 0 && (
     <span
       aria-hidden="true"
-      className="absolute -top-1 -right-1 min-w-5 rounded-full border-2 border-background bg-foreground px-1 text-center text-xs font-semibold text-background"
+      className="absolute -top-1 -right-1 min-w-5 rounded-full border-2 border-background bg-destructive px-1 text-center text-xs font-bold text-background"
     >
       {fresh}
     </span>
@@ -243,7 +326,7 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (!o) refresh();
+        if (!o) refresh(true);
       }}
     >
       {/* Round, at the bottom right, from md up: on phones a sticky bar (Post update) is there. */}
@@ -251,18 +334,67 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
         type="button"
         aria-label={label}
         title="Team conversation"
+        data-conversation
         onClick={(e) => openFrom(e.currentTarget)}
         className="fixed right-6 bottom-6 z-30 hidden size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:inline-flex"
       >
+        {/* A ring while a message has just arrived (#559); still for reduced motion. */}
+        {arrival && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full bg-primary opacity-40 motion-safe:animate-ping"
+          />
+        )}
         <MessageCircle aria-hidden="true" className="size-6" />
         {badge}
       </button>
+      {/* A message from someone else, as it arrives (#559): who, how it starts, Open. */}
+      <div
+        aria-live="polite"
+        className="fixed inset-x-3 top-16 z-40 md:inset-x-auto md:top-auto md:right-6 md:bottom-24 md:w-80"
+      >
+        {arrival && !open && (
+          <div className="flex flex-col gap-2 rounded-xl border-2 border-primary bg-card p-3 shadow-xl">
+            <div className="flex items-start gap-2">
+              <Avatar name={arrival.name} url={arrival.avatarUrl} size={32} />
+              <p className="min-w-0 flex-1 text-sm">
+                <strong>{arrival.name}</strong> wrote to the team
+                {arrival.more > 0 &&
+                  ` (and ${arrival.more} more ${arrival.more === 1 ? "message" : "messages"})`}
+                :<span className="mt-0.5 line-clamp-2 block text-ink-2">{arrival.excerpt}</span>
+              </p>
+              <button
+                type="button"
+                aria-label="Dismiss the new message notice"
+                onClick={dismiss}
+                className="-mt-1 -mr-1 inline-flex size-11 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+            <Button
+              className="min-h-11 self-start"
+              onClick={(e) => {
+                dismiss();
+                // Focus comes back to the conversation's button that's in view.
+                const back = [
+                  ...document.querySelectorAll<HTMLButtonElement>("button[data-conversation]"),
+                ].find((b) => b.getClientRects().length > 0);
+                openFrom(back ?? e.currentTarget);
+              }}
+            >
+              Open the conversation
+            </Button>
+          </div>
+        )}
+      </div>
       {/* On phones, in the top bar, as the Inbox's bell was. */}
       {slot &&
         createPortal(
           <button
             type="button"
             aria-label={label}
+            data-conversation
             onClick={(e) => openFrom(e.currentTarget)}
             className="relative inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-muted md:hidden"
           >
