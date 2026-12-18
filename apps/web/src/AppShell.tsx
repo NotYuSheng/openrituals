@@ -6,7 +6,6 @@ import {
   TeamSettingsSchema,
 } from "@openrituals/shared";
 import {
-  Bell,
   CalendarDays,
   ChartGantt,
   ChevronDown,
@@ -165,21 +164,27 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   settings: Settings,
   audit: ScrollText,
   inbox: Inbox,
-  notifications: Bell,
   update: MessagesSquare,
 };
 
 /** How many wait, in words for screen readers and as a number to see. */
-function PendingBadge({
-  n,
+/** The Inbox's count (#554): unread notifications plus drafts waiting; nothing when both are 0. */
+function InboxBadge({
+  unread,
+  pending,
   small = false,
-  what = ["draft waiting", "drafts waiting"],
 }: {
-  n: number;
+  unread: number;
+  pending: number;
   small?: boolean;
-  /** Singular and plural, for screen readers. */
-  what?: [string, string];
 }) {
+  if (unread + pending === 0) return null;
+  const said = [
+    unread > 0 && `${unread} unread`,
+    pending > 0 && `${pending} ${pending === 1 ? "draft" : "drafts"} waiting`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <span
       className={cn(
@@ -187,8 +192,8 @@ function PendingBadge({
         small ? "absolute -top-1 right-[calc(50%-22px)] text-[10px]" : "text-xs",
       )}
     >
-      {n}
-      <span className="sr-only"> {n === 1 ? what[0] : what[1]}</span>
+      <span aria-hidden="true">{unread + pending}</span>
+      <span className="sr-only"> {said}</span>
     </span>
   );
 }
@@ -202,8 +207,8 @@ const navLink = (on: boolean) =>
   );
 
 /**
- * Notifications and Inbox with their counts, in the sidebar's fixed part: at the end of the
- * scrolling list, what's waiting was below the fold.
+ * The Inbox with its count (notifications and drafts, #554), in the sidebar's fixed part: at
+ * the end of the scrolling list, what's waiting was below the fold.
  */
 export function AlertLinks({
   page,
@@ -235,11 +240,7 @@ export function AlertLinks({
   return (
     <nav aria-label="Waiting for you">
       <ul className="flex flex-col gap-0.5">
-        {link(
-          "notifications",
-          unread > 0 && <PendingBadge n={unread} what={["unread", "unread"]} />,
-        )}
-        {link("inbox", pending > 0 && <PendingBadge n={pending} />)}
+        {link("inbox", <InboxBadge unread={unread} pending={pending} />)}
       </ul>
     </nav>
   );
@@ -546,25 +547,6 @@ export function Sidebar({
           </Sheet>
           <span className="min-w-0 truncate font-semibold">{PAGE_NAME[page]}</span>
           <div className="ml-auto flex items-center gap-2">
-            {/* Notifications on phones: the tab bar is full (#173). */}
-            <PageLink
-              to="notifications"
-              group={group}
-              go={go}
-              current={page === "notifications"}
-              label={`Notifications${unread ? `, ${unread} unread` : ""}`}
-              className="relative inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-muted"
-            >
-              <Bell aria-hidden="true" className="size-5" />
-              {unread > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1 right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold text-primary-foreground"
-                >
-                  {unread}
-                </span>
-              )}
-            </PageLink>
             <TeamSwitcher group={group} onChange={onGroup} />
             <AvatarMenu me={me} onSignOut={onSignOut} />
           </div>
@@ -580,11 +562,14 @@ export function TabBar({
   group,
   go,
   pending,
+  unread,
 }: {
   page: Page;
   group: string;
   go: Go;
   pending: number;
+  /** Unread notifications, counted with drafts on the Inbox tab (#554). */
+  unread: number;
 }) {
   const section = sectionOf(page);
   const item =
@@ -626,7 +611,7 @@ export function TabBar({
       >
         {mark(page === "inbox")}
         Inbox
-        {pending > 0 && <PendingBadge n={pending} small />}
+        <InboxBadge unread={unread} pending={pending} small />
       </PageLink>
     </nav>
   );

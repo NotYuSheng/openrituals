@@ -1023,7 +1023,7 @@ export function TodayPage({
             {todo && unreadCount > 0 && (
               <TodoCard
                 title={`${unreadCount} unread ${unreadCount === 1 ? "notification" : "notifications"}`}
-                to="notifications"
+                to="inbox"
                 group={group}
                 action="See them all"
               >

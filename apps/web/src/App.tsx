@@ -19,7 +19,7 @@ import { DOCS_URL, DocsUrlContext, GitLabUrlContext } from "./GuideLink.js";
 import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
 import { InstallHint, OfflineBanner } from "./Install.js";
-import { NOTIFICATIONS_CHANGED, NotificationsPage } from "./Notifications.js";
+import { NOTIFICATIONS_CHANGED } from "./Notifications.js";
 import { mayLeave, type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
 import { PlanView } from "./Plan.js";
@@ -246,13 +246,7 @@ export function App() {
     </section>
   );
   const pageFor = (instance: string, myId: number) => {
-    if (
-      !group &&
-      instance !== "today" &&
-      instance !== "settings" &&
-      instance !== "inbox" &&
-      instance !== "notifications"
-    ) {
+    if (!group && instance !== "today" && instance !== "settings" && instance !== "inbox") {
       return needGroup;
     }
     switch (instance) {
@@ -288,9 +282,7 @@ export function App() {
       case "update":
         return <StandupUpdatePage key={`${reload}:${group}`} group={group} />;
       case "inbox":
-        return <InboxPage onChange={refreshPending} active={page === "inbox"} />;
-      case "notifications":
-        return <NotificationsPage active={page === "notifications"} me={myId} />;
+        return <InboxPage onChange={refreshPending} active={page === "inbox"} me={myId} />;
       case "audit":
         return <AuditPage key={`${reload}:${group}`} group={group} />;
       case "settings":
@@ -381,7 +373,9 @@ export function App() {
               )}
             </main>
           </div>
-          {signedIn && <TabBar page={page} group={group} go={go} pending={pending} />}
+          {signedIn && (
+            <TabBar page={page} group={group} go={go} pending={pending} unread={unread} />
+          )}
           {signedIn && <WhatsNewPanel />}
         </GitLabUrlContext.Provider>
       </DocsUrlContext.Provider>

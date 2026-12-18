@@ -27,7 +27,6 @@ export type Page =
   | "settings"
   | "audit"
   | "inbox"
-  | "notifications"
   | "update";
 
 export type Section = "sprint" | "rituals" | "team";
@@ -49,7 +48,6 @@ export const PAGE_PATH: Record<Page, string> = {
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
-  notifications: "/notifications",
   update: "/rituals/standup/update",
 };
 
@@ -69,7 +67,6 @@ export const PAGE_NAME: Record<Page, string> = {
   settings: "Settings",
   audit: "Audit log",
   inbox: "Inbox",
-  notifications: "Notifications",
   update: "Standup update",
 };
 
@@ -186,6 +183,8 @@ export function pageOf(pathname: string, search = ""): Page {
   if (path === "/sprint") return "roadmap";
   if (path === "/rituals/session") return "session";
   if (path === "/team") return "availability";
+  // Notifications are part of the Inbox (#554).
+  if (path === "/notifications") return "inbox";
   const found = (Object.keys(PAGE_PATH) as Page[]).find((p) => PAGE_PATH[p] === path);
   return found ?? "roadmap";
 }

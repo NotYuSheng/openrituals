@@ -78,16 +78,26 @@ export const NotificationsReadSchema = z
   .object({
     ids: z.array(z.uuid().toLowerCase()).max(200).optional(),
     all: z.literal(true).optional(),
+    upTo: z.iso.datetime({ offset: true }).optional().meta({
+      description:
+        "Everything up to and including this time (the newest one you've seen), so ones arriving after aren't read unseen (#554)",
+    }),
     update: z
       .object({ group: z.string().min(1), gitlabUserId: z.number().int(), date: z.iso.date() })
       .optional()
       .meta({ description: "Everything about one update, as when its page is opened" }),
   })
-  .refine((r) => [r.ids, r.all, r.update].filter((x) => x !== undefined).length === 1, {
-    message: "Say which: ids, all or update",
+  .refine((r) => [r.ids, r.all, r.upTo, r.update].filter((x) => x !== undefined).length === 1, {
+    message: "Say which: ids, all, upTo or update",
   })
   .meta({ id: "NotificationsRead" });
 export type NotificationsRead = z.input<typeof NotificationsReadSchema>;
+
+/** Notifications to make unread again (#549), to come back to them. */
+export const NotificationsUnreadSchema = z
+  .object({ ids: z.array(z.uuid().toLowerCase()).min(1).max(200) })
+  .meta({ id: "NotificationsUnread" });
+export type NotificationsUnread = z.input<typeof NotificationsUnreadSchema>;
 
 /** How long a reply's text is kept in its notification. */
 export const NOTIFICATION_TEXT = 200;
