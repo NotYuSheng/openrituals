@@ -69,6 +69,8 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
   const seq = useRef(0);
   /** Marks go one at a time, so a quick read-then-unread lands in that order (#554 review). */
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /** Mark all as read's time this visit, for older pages still on their way. */
+  const readUpTo = useRef<string | null>(null);
   const loadOlder = async () => {
     if (!next) return;
     const at = seq.current;
@@ -79,7 +81,14 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
         (x) => NotificationsSchema.parse(x),
       );
       if (at !== seq.current) return;
-      setList((l) => [...(l ?? []), ...v.notifications]);
+      // Marked read meanwhile by Mark all as read (#554 review): shown as read.
+      const upTo = readUpTo.current;
+      setList((l) => [
+        ...(l ?? []),
+        ...v.notifications.map((n) =>
+          upTo && Date.parse(n.createdAt) <= Date.parse(upTo) ? { ...n, read: true } : n,
+        ),
+      ]);
       setNext(v.next);
       setStatus(`Loaded ${v.notifications.length} older.`);
     } catch (err) {
@@ -100,6 +109,7 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
       setList(v.notifications);
       setNext(v.next);
       setUnreadTotal(v.unread);
+      readUpTo.current = null;
     } catch (err) {
       setError((err as Error).message);
     }
@@ -118,10 +128,8 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
           if (typeof n === "number") setUnreadTotal(n);
           notificationsChanged();
         })
-        .catch((err: Error) => {
-          setError(err.message);
-          void load();
-        }),
+        // The list is read again; the error stays in view after it (#554 review).
+        .catch((err: Error) => load().then(() => setError(err.message))),
     );
   };
   const mark = (ids: string[], read: boolean, said?: string) => {
@@ -136,6 +144,7 @@ export function NotificationsSection({ active, me }: { active: boolean; me: numb
     if (!newest) return;
     setList((l) => l?.map((n) => ({ ...n, read: true })) ?? l);
     setStatus("All notifications marked read.");
+    readUpTo.current = newest.createdAt;
     post("read", { upTo: newest.createdAt });
   };
 

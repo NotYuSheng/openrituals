@@ -68,6 +68,8 @@ export function InboxPage({
   me: number;
 }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  /** The waiting ones couldn't be read: the section shows, saying so (#554 review). */
+  const [draftsFailed, setDraftsFailed] = useState(false);
   /** Decided ones, a page at a time (#207). */
   const [decided, setDecided] = useState<Draft[]>([]);
   const [decidedNext, setDecidedNext] = useState<string | null>(null);
@@ -84,8 +86,14 @@ export function InboxPage({
     fetchParsed("/api/v1/drafts?status=pending&current=true&limit=200", (v) =>
       DraftsResponseSchema.parse(v),
     )
-      .then((v) => setDrafts(v.drafts))
-      .catch((err: Error) => setError(err.message));
+      .then((v) => {
+        setDrafts(v.drafts);
+        setDraftsFailed(false);
+      })
+      .catch((err: Error) => {
+        setError(err.message);
+        setDraftsFailed(true);
+      });
     // The history: the newest ten, older on request. Each load starts it again, and an older
     // page still on its way is then dropped.
     const at = ++historySeq.current;
@@ -124,13 +132,12 @@ export function InboxPage({
   const pending = drafts ?? [];
   /** Shown while drafts wait, and kept after the last is decided, so focus has a place. */
   const [hadWaiting, setHadWaiting] = useState(false);
-  useEffect(() => {
-    if (pending.length > 0) setHadWaiting(true);
-  }, [pending.length]);
+  // Set on each visit with drafts waiting, cleared on leaving (#554 review).
   useEffect(() => {
     if (!active) setHadWaiting(false);
-  }, [active]);
-  const shownWaiting = pending.length > 0 || hadWaiting;
+    else if (pending.length > 0) setHadWaiting(true);
+  }, [active, pending.length]);
+  const shownWaiting = pending.length > 0 || hadWaiting || draftsFailed;
 
   const decide = async (d: Draft, action: "approve" | "reject") => {
     setError(null);
@@ -196,8 +203,14 @@ export function InboxPage({
                   {drafts ? `${pending.length} ${pending.length === 1 ? "draft" : "drafts"}` : ""}
                 </span>
               </h3>
-              {pending.length === 0 && (
-                <p className="text-muted-foreground">Nothing waiting any more.</p>
+              {draftsFailed ? (
+                <p className="text-muted-foreground">
+                  Drafts waiting for you couldn't be read just now.
+                </p>
+              ) : (
+                pending.length === 0 && (
+                  <p className="text-muted-foreground">Nothing waiting any more.</p>
+                )
               )}
               {pending.map((d) => (
                 <DraftCard
