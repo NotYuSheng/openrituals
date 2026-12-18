@@ -19,6 +19,7 @@ import {
   LogOut,
   type LucideIcon,
   Menu,
+  MessageCircle,
   MessagesSquare,
   Presentation,
   ScrollText,
@@ -164,6 +165,7 @@ const PAGE_ICON: Record<Page, LucideIcon> = {
   settings: Settings,
   audit: ScrollText,
   inbox: Inbox,
+  conversation: MessageCircle,
   update: MessagesSquare,
 };
 
@@ -547,6 +549,8 @@ export function Sidebar({
           </Sheet>
           <span className="min-w-0 truncate font-semibold">{PAGE_NAME[page]}</span>
           <div className="ml-auto flex items-center gap-2">
+            {/* The team conversation's button on phones (#557), put here by its launcher. */}
+            <span id={CONVERSATION_SLOT} className="contents" />
             <TeamSwitcher group={group} onChange={onGroup} />
             <AvatarMenu me={me} onSignOut={onSignOut} />
           </div>
@@ -555,6 +559,9 @@ export function Sidebar({
     </>
   );
 }
+
+/** Where the phone top bar takes the team conversation's button (#557). */
+export const CONVERSATION_SLOT = "conversation-slot";
 
 /** Phone navigation: Today · Sprint · Rituals · Team · Inbox. */
 export function TabBar({

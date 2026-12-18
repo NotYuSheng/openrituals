@@ -217,6 +217,6 @@ export function notificationUrl(
   if (n.kind === "late") return `/today?group=${group}`;
   if (n.kind === "team_late") return `/rituals/standup?group=${group}`;
   // The team conversation, at the message (#323).
-  if (n.message) return `/rituals/standup?group=${group}&message=${n.message}`;
+  if (n.message) return `/conversation?group=${group}&message=${n.message}`;
   return `/rituals/standup/update?group=${group}&person=${encodeURIComponent(n.update.username)}&date=${n.update.date}`;
 }

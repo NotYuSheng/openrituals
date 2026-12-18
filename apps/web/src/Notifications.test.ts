@@ -25,7 +25,7 @@ describe("notification sentences (#173)", () => {
     expect(notificationSentence(n({ kind: "team_reply", message: "m1" }), 3)).toBe(
       "replied to your message in the team conversation",
     );
-    expect(notificationUrl(m)).toBe("/rituals/standup?group=my-team&message=m1");
+    expect(notificationUrl(m)).toBe("/conversation?group=my-team&message=m1");
   });
 
   it("says what happened, from your side", () => {

@@ -27,6 +27,7 @@ export type Page =
   | "settings"
   | "audit"
   | "inbox"
+  | "conversation"
   | "update";
 
 export type Section = "sprint" | "rituals" | "team";
@@ -48,6 +49,7 @@ export const PAGE_PATH: Record<Page, string> = {
   settings: "/team/settings",
   audit: "/team/audit",
   inbox: "/inbox",
+  conversation: "/conversation",
   update: "/rituals/standup/update",
 };
 
@@ -67,11 +69,12 @@ export const PAGE_NAME: Record<Page, string> = {
   settings: "Settings",
   audit: "Audit log",
   inbox: "Inbox",
+  conversation: "Team conversation",
   update: "Standup update",
 };
 
 export const SECTIONS: { id: Section; name: string; pages: Page[] }[] = [
-  { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar"] },
+  { id: "sprint", name: "Sprint", pages: ["roadmap", "health", "calendar", "conversation"] },
   {
     id: "rituals",
     name: "Rituals",
@@ -183,6 +186,12 @@ export function pageOf(pathname: string, search = ""): Page {
   if (path === "/sprint") return "roadmap";
   if (path === "/rituals/session") return "session";
   if (path === "/team") return "availability";
+  // A link to a message on Today or Standup, from before the conversation had its page (#557).
+  if (
+    (path === "/today" || path === "/rituals/standup") &&
+    new URLSearchParams(search).get("message")
+  )
+    return "conversation";
   // Notifications are part of the Inbox (#554).
   if (path === "/notifications") return "inbox";
   const found = (Object.keys(PAGE_PATH) as Page[]).find((p) => PAGE_PATH[p] === path);

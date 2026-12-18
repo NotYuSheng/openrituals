@@ -14,6 +14,7 @@ import { AuditPage } from "./Audit.js";
 import { AvatarPolicyContext } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { CalendarPage } from "./Calendar.js";
+import { ConversationLauncher, ConversationPage } from "./ConversationHost.js";
 import { GetReadyPage } from "./GetReady.js";
 import { DOCS_URL, DocsUrlContext, GitLabUrlContext } from "./GuideLink.js";
 import { HealthPage } from "./Health.js";
@@ -283,6 +284,15 @@ export function App() {
         return <StandupUpdatePage key={`${reload}:${group}`} group={group} />;
       case "inbox":
         return <InboxPage onChange={refreshPending} active={page === "inbox"} me={myId} />;
+      case "conversation":
+        return (
+          <ConversationPage
+            key={`${reload}:${group}`}
+            group={group}
+            me={myId}
+            active={page === "conversation"}
+          />
+        );
       case "audit":
         return <AuditPage key={`${reload}:${group}`} group={group} />;
       case "settings":
@@ -330,7 +340,7 @@ export function App() {
             <main
               id="main"
               tabIndex={-1}
-              className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-12"
+              className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-24"
             >
               <OfflineBanner />
 
@@ -377,6 +387,10 @@ export function App() {
             <TabBar page={page} group={group} go={go} pending={pending} unread={unread} />
           )}
           {signedIn && <WhatsNewPanel />}
+          {/* The team conversation from every other page (#557). */}
+          {signedIn && group && page !== "conversation" && (
+            <ConversationLauncher key={group} group={group} me={signedIn.gitlabUserId} />
+          )}
         </GitLabUrlContext.Provider>
       </DocsUrlContext.Provider>
     </AvatarPolicyContext.Provider>

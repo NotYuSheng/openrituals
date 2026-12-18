@@ -48,15 +48,21 @@ const dayOf = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 /** Up to when you've read a sprint's conversation, on this device (#538). */
-const readKey = (group: string, me: number, sprint: string | null) =>
+export const readKey = (group: string, me: number, sprint: string | null) =>
   `openrituals:conversation-read:${group}:${me}:${sprint ?? ""}`;
-const readUpTo = (key: string): string | null => {
+export const readUpTo = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
+
+/**
+ * A half-written message to the team, per team and person, kept while the app is open: closing
+ * the pop-up or leaving the page doesn't lose it (#557).
+ */
+const unsent = new Map<string, string>();
 
 /** The message a link is to (?message=), when it's a whole ID: a cut-off one is no message. */
 const linkedMessage = () => {
@@ -79,8 +85,11 @@ export function TeamConversationPanel({
   page,
   active = true,
   note = null,
+  tall = false,
 }: {
   group: string;
+  /** On its own page or in the pop-up (#557): the messages take the height there is. */
+  tall?: boolean;
   /** Said under the heading, e.g. that a later day is in another sprint (#531 review). */
   note?: string | null;
   /** The page it's on (Today or Standup, #495): a link's ?message= is read on each change. */
@@ -100,7 +109,18 @@ export function TeamConversationPanel({
   const id = useId();
   const [data, setData] = useState<TeamConversation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const unsentKey = `${group}:${me}`;
+  const [draft, setDraftState] = useState(() => unsent.get(unsentKey) ?? "");
+  const setDraft = useCallback(
+    (next: string | ((was: string) => string)) =>
+      setDraftState((was) => {
+        const v = typeof next === "function" ? next(was) : next;
+        if (v) unsent.set(unsentKey, v);
+        else unsent.delete(unsentKey);
+        return v;
+      }),
+    [unsentKey],
+  );
   // Files on a new message (#506).
   const attachNew = useAttach({
     group,
@@ -448,7 +468,12 @@ export function TeamConversationPanel({
           data-scroll-panel
           tabIndex={0}
           onScroll={onScroll}
-          className="max-h-[45dvh] sm:max-h-[min(36rem,60dvh)] overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
+          className={cn(
+            "overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
+            tall
+              ? "max-h-[calc(100dvh-24rem)] min-h-48"
+              : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",
+          )}
         >
           <div ref={list} className="flex flex-col gap-3 pb-6">
             {data?.hasOlder && (
