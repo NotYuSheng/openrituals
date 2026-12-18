@@ -156,8 +156,14 @@ export function ThreadCard({
   actions,
   footer,
   children,
+  mine = false,
 }: {
   person: { gitlabUserId: number; name: string; avatarUrl?: string | null };
+  /**
+   * Your own, set apart as in a chat app (#548): on the other side, tinted, named "You" and
+   * without your picture; others' keep theirs. Not by colour alone: the side and "You" say it.
+   */
+  mine?: boolean;
   /** What the card is, for screen readers ("Sam's update", "Jordan's reply"). */
   label: string;
   meta: ReactNode;
@@ -173,17 +179,34 @@ export function ThreadCard({
       id={domId}
       tabIndex={domId ? -1 : undefined}
       aria-label={label}
-      className="flex gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+      className={cn(
+        "flex gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-primary",
+        mine && "ml-8 sm:ml-16",
+      )}
     >
-      <span className="hidden pt-1 sm:block">
-        <Avatar name={person.name} url={person.avatarUrl ?? null} size={36} />
-      </span>
-      <div className="min-w-0 flex-1 rounded-lg border border-border bg-card">
-        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-border bg-muted/60 px-3 py-1.5 text-sm">
-          <span className="sm:hidden">
-            <Avatar name={person.name} url={person.avatarUrl ?? null} size={22} />
-          </span>
-          <strong className="font-semibold">{person.name}</strong>
+      {!mine && (
+        <span className="hidden pt-1 sm:block">
+          <Avatar name={person.name} url={person.avatarUrl ?? null} size={36} />
+        </span>
+      )}
+      <div
+        className={cn(
+          "min-w-0 flex-1 rounded-lg border",
+          mine ? "border-primary/40 bg-accent/60" : "border-border bg-card",
+        )}
+      >
+        <header
+          className={cn(
+            "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b px-3 py-1.5 text-sm",
+            mine ? "border-primary/25 bg-accent" : "border-border bg-muted/60",
+          )}
+        >
+          {!mine && (
+            <span className="sm:hidden">
+              <Avatar name={person.name} url={person.avatarUrl ?? null} size={22} />
+            </span>
+          )}
+          <strong className="font-semibold">{mine ? "You" : person.name}</strong>
           <span className="text-muted-foreground">{meta}</span>
           {badge}
           {actions && <span className="ml-auto flex flex-wrap items-center">{actions}</span>}

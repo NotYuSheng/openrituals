@@ -736,6 +736,7 @@ function Message({
     >
       <ThreadCard
         domId={`msg-${m.id}`}
+        mine={mine}
         person={{ gitlabUserId: m.author, name, avatarUrl: author?.avatarUrl ?? null }}
         label={`${mine ? "Your" : `${name}'s`} message, ${when(m.createdAt)}`}
         meta={
