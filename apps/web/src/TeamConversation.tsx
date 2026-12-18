@@ -110,7 +110,10 @@ export function TeamConversationPanel({
   tall = false,
 }: {
   group: string;
-  /** On its own page or in the pop-up (#557): the messages take the height there is. */
+  /**
+   * On its own page or in the pop-up (#557): it fills the height its parent gives it (a flex
+   * column of fixed height), the messages taking what's left (#561).
+   */
   tall?: boolean;
   /** Said under the heading, e.g. that a later day is in another sprint (#531 review). */
   note?: string | null;
@@ -146,6 +149,8 @@ export function TeamConversationPanel({
     group,
     text: draft,
     onAttached: (md) => setDraft((t) => withLine(t, md)),
+    quietLimits: tall,
+    ...(tall && { label: "Attach" }),
   });
   const [busy, setBusy] = useState(false);
   // A pinned message gone to (#520): scrolled to, focused and marked for a moment, once shown.
@@ -399,16 +404,17 @@ export function TeamConversationPanel({
   return (
     <section
       aria-labelledby={`${id}-h`}
-      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border border-border bg-card p-4",
+        // Fills the height it's given, the messages taking what the box to write leaves (#561).
+        tall && "min-h-0 flex-1",
+      )}
     >
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h3 id={`${id}-h`} className="text-lg font-bold">
-          Team conversation
-        </h3>
-        <span className="text-sm text-muted-foreground">
-          To the whole team, outside anyone's standup; @mention someone to tell them
-        </span>
-      </div>
+      {/* Named for screen readers only: the page and the pop-up say what it is, and the room
+          goes to the messages (#561). */}
+      <h3 id={`${id}-h`} className="sr-only">
+        Team conversation
+      </h3>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
       {error && (
         <p role="alert" className="text-warn-ink">
@@ -480,7 +486,13 @@ export function TeamConversationPanel({
           {shown === current ? "Nothing yet this sprint." : "Nothing was written in this sprint."}
         </p>
       )}
-      <div className={cn("relative", top.length === 0 && "hidden")}>
+      <div
+        className={cn(
+          "relative",
+          tall && "flex min-h-0 flex-1 flex-col",
+          top.length === 0 && "hidden",
+        )}
+      >
         {/* Focusable, so the keyboard can scroll it. Its place is kept by useMessageScroll. */}
         <section
           ref={box}
@@ -490,9 +502,7 @@ export function TeamConversationPanel({
           onScroll={onScroll}
           className={cn(
             "relative overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
-            tall
-              ? "max-h-[calc(100dvh-24rem)] min-h-48"
-              : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",
+            tall ? "min-h-40 flex-1" : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",
           )}
         >
           <div ref={list} className="flex flex-col gap-3 pb-6">
@@ -569,7 +579,7 @@ export function TeamConversationPanel({
             if (draft.trim() && (await post(draft.trim(), null))) setDraft("");
           }}
         >
-          <label htmlFor={`${id}-new`} className="text-sm font-semibold">
+          <label htmlFor={`${id}-new`} className="sr-only">
             Write to the team
           </label>
           <RefTextarea
@@ -581,15 +591,26 @@ export function TeamConversationPanel({
             groupPath={group}
             maxLength={TEAM_MESSAGE_MAX}
             placeholder="A note for everyone: Markdown works, @name tells them"
+            // Where room is short, a smaller box to write in (#561).
+            compact={tall}
             onFiles={attachNew.onFiles}
           />
-          <div className="flex flex-wrap items-start gap-2">
+          {/* Where room is short (#561): one row, Post at the end as in a chat app. */}
+          <div className={cn("flex items-start gap-2", tall ? "items-center" : "flex-wrap")}>
             <Button
               type="submit"
-              className="min-h-11"
+              className={cn("min-h-11", tall && "order-last ml-auto")}
               disabled={busy || attachNew.busy || !draft.trim()}
             >
-              {busy ? "Posting…" : "Post to the team"}
+              {busy ? (
+                "Posting…"
+              ) : tall ? (
+                <>
+                  Post<span className="sr-only"> to the team</span>
+                </>
+              ) : (
+                "Post to the team"
+              )}
             </Button>
             {attachNew.button}
             <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />

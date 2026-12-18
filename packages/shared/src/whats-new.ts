@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-19-roomier-conversation",
+    date: "2026-12-19",
+    title: "More room for the team conversation",
+    text: "The conversation's page and pop-up drop their heading and labels, the messages take all the height that's left, and Attach, Refine and Post sit on one row under the box, so writing and reading need no extra scrolling.",
+    area: "Team conversation",
+  },
+  {
     id: "2026-12-19-conversation-notice",
     date: "2026-12-19",
     title: "New team messages are hard to miss",
