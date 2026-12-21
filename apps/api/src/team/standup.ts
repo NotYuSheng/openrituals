@@ -3,6 +3,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   type AuditOutcome,
   addDays,
+  asksForHelp,
   clip,
   DEFAULT_PATTERN,
   dayAvailability,
@@ -1851,9 +1852,13 @@ export function registerStandupRoutes(
           return c.json({ error: "not_found", message: "No such comment on that update" }, 404);
         }
       }
-      if (input.kind === "help" && entry.rag !== "amber" && entry.rag !== "red") {
+      // On amber or red, or an update that names a blocker (#564).
+      if (input.kind === "help" && !asksForHelp(entry)) {
         return c.json(
-          { error: "invalid_request", message: "Help is offered on amber or red updates" },
+          {
+            error: "invalid_request",
+            message: "Help is offered on amber or red updates, or ones that name a blocker",
+          },
           400,
         );
       }

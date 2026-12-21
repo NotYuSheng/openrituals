@@ -532,3 +532,20 @@ describe("hasBlockers (#564)", () => {
     }
   });
 });
+
+describe("blockers in chat and GitLab (#564)", () => {
+  const base = { tickets: [], done: "Parser", next: "Harness", notWorking: false };
+  it("puts a blocker on green first, and leaves None out", () => {
+    const blocked = standupDigest(
+      { ...base, blockers: "Waiting on infra#2", rag: "green" },
+      "Sam",
+      "today",
+    );
+    expect(blocked.split("\n")[1]).toBe("*Blocked:* Waiting on infra#2");
+    const none = standupDigest({ ...base, blockers: "None.", rag: "green" }, "Sam", "today");
+    expect(none).not.toMatch(/None|Blocke/);
+    expect(
+      standupComment({ done: "Parser", next: "Harness", blockers: "n/a", rag: null }, "today"),
+    ).not.toMatch(/Blockers/);
+  });
+});

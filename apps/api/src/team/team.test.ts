@@ -4176,15 +4176,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
   it("lets teammates reply to, help with and mark seen each other's standups (#146)", async () => {
     const { as } = await setup();
     const day = "2026-11-23";
-    const put = (who: Who, rag: string) =>
+    const put = (who: Who, rag: string, blockers = "Review from @jordan") =>
       as(who).send("PUT", `/api/v1/standups/mine?group=my-team&date=${day}`, {
         next: "More work",
         done: "Parser",
-        blockers: "Review from @jordan",
+        blockers,
         rag,
       });
     await put("sam", "amber");
-    await put("alex", "green");
+    await put("alex", "green", "None.");
     const R = "/api/v1/standups/responses?group=my-team";
     const respond = (who: Who, body: Record<string, unknown>) => as(who).send("POST", R, body);
     // Sam's id from the feed.
@@ -4203,7 +4203,8 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         .status,
     ).toBe(200);
     expect((await respond("alex", { owner: id("sam"), date: day, kind: "seen" })).status).toBe(200);
-    // Help only on amber/red; not on your own; replies need text; a standup must exist.
+    // Help only on amber/red or a named blocker (#564); not on your own; replies need text; a
+    // standup must exist.
     expect((await respond("jordan", { owner: id("alex"), date: day, kind: "help" })).status).toBe(
       400,
     );
@@ -4263,6 +4264,11 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       notWorking: true,
     });
     expect((await respond("sam", { owner: id("alex"), date: day, kind: "seen" })).status).toBe(404);
+    // A blocker on green can be helped with too (#564).
+    await put("alex", "green", "Waiting on infra#2 access");
+    expect((await respond("jordan", { owner: id("alex"), date: day, kind: "help" })).status).toBe(
+      200,
+    );
   });
 
   it("reports the team's read receipts and keeps seen out when they're off (#171)", async () => {

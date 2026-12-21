@@ -1,6 +1,7 @@
 import {
   type AvailabilityResponse,
   addDays,
+  asksForHelp,
   dayAvailability,
   daysBetween,
   hasBlockers,
@@ -247,7 +248,8 @@ export function asksFor(feed: StandupFeed, username: string, today: string): Sta
   return [...newest.values()]
     .filter(
       (e) =>
-        (e.rag === "amber" || e.rag === "red") && mentionsIn(e.blockers, [username]).length > 0,
+        // Amber, red or a blocker (#564).
+        asksForHelp(e) && mentionsIn(e.blockers, [username]).length > 0,
     )
     .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -494,17 +496,15 @@ export function rosterGroups(
       fresh,
     };
     if (entry && !entry.notWorking) {
-      const asking = entry.rag === "amber" || entry.rag === "red";
       // A blocker puts them at the top too, whatever their due-dates level (#564).
       const blocked = hasBlockers(entry.blockers);
       const row = {
         ...base,
         blocked,
-        summary: firstLine(
-          (asking || blocked) && entry.blockers ? entry.blockers : entry.done || entry.next,
-        ),
+        // What would help or the blocker, unless it only says "None" (#564 review).
+        summary: firstLine(blocked ? entry.blockers : entry.done || entry.next),
       };
-      (asking || blocked ? out.help : out.posted).push(row);
+      (asksForHelp(entry) ? out.help : out.posted).push(row);
     } else if (
       entry?.notWorking ||
       mark === "off" ||

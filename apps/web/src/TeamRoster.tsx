@@ -83,7 +83,8 @@ function Tag({ row }: { row: RosterRow }) {
           <OctagonAlert className="size-3.5" aria-hidden="true" />
           Blocked
         </span>
-        {row.entry?.rag && <Level row={row} />}
+        {/* Its level, or Posted late (#564 review); nothing when there's neither. */}
+        <Level row={row} />
       </span>
     );
   }

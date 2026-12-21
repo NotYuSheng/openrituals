@@ -673,36 +673,29 @@ export function UpdateThread({
                 )}
                 <dl className="flex flex-col gap-2">
                   {blocked && (
+                    // The dt and dd straight inside the group, as a dl wants (#564 review).
                     <div
                       className={cn(
-                        "flex gap-2.5 rounded-lg border-2 border-l-8 p-3",
+                        "flex flex-col gap-1 rounded-lg border-2 border-l-8 p-3",
                         entry.rag === "amber"
                           ? "border-amber bg-amber-faint"
                           : "border-destructive bg-danger-soft",
                       )}
                     >
-                      <OctagonAlert
+                      <dt
                         className={cn(
-                          "mt-0.5 size-5 shrink-0",
+                          "flex items-center gap-2 font-bold",
                           entry.rag === "amber" ? "text-amber-ink" : "text-destructive",
                         )}
-                        aria-hidden="true"
-                      />
-                      <div className="flex min-w-0 flex-col gap-1">
-                        <dt
-                          className={cn(
-                            "font-bold",
-                            entry.rag === "amber" ? "text-amber-ink" : "text-destructive",
-                          )}
-                        >
-                          {entry.rag === "amber" || entry.rag === "red"
-                            ? "Blocked: what would help"
-                            : "Blocked"}
-                        </dt>
-                        <dd className="text-foreground">
-                          <Markdown text={entry.blockers} ctx={ctx} />
-                        </dd>
-                      </div>
+                      >
+                        <OctagonAlert className="size-5 shrink-0" aria-hidden="true" />
+                        {entry.rag === "amber" || entry.rag === "red"
+                          ? "Blocked: what would help"
+                          : "Blocked"}
+                      </dt>
+                      <dd className="pl-7 text-foreground">
+                        <Markdown text={entry.blockers} ctx={ctx} />
+                      </dd>
                     </div>
                   )}
                   {fields.map(([label, t]) => (

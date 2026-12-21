@@ -4,6 +4,7 @@ import type {
   StandupFeed,
   StandupResponse,
 } from "@openrituals/shared";
+import { asksForHelp } from "@openrituals/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { send } from "./api.js";
 import { Markdown } from "./Markdown.js";
@@ -133,12 +134,13 @@ export function responsesOn(feed: ResponsesSource, owner: number, date: string):
   return feed.responses.filter((r) => r.owner === owner && r.date === date);
 }
 
-/** Amber and red updates for a day that nobody has offered to help with yet. */
+/** Amber and red updates, and ones naming a blocker (#564), for a day that nobody has offered to help with yet. */
 export function unhelpedAsks(feed: StandupFeed, date: string): Standup[] {
   return feed.entries.filter(
     (e) =>
       e.date === date &&
-      (e.rag === "amber" || e.rag === "red") &&
+      // Amber, red or a blocker (#564).
+      asksForHelp(e) &&
       !feed.responses.some(
         (r) => r.owner === e.gitlabUserId && r.date === date && r.kind === "help",
       ),
@@ -290,7 +292,7 @@ export function useConversation({
   const replies = all.filter((r) => r.kind === "reply");
   const myHelp = helping.find((r) => r.author === me);
   const mySeen = seen.find((r) => r.author === me);
-  const asking = entry.rag === "amber" || entry.rag === "red";
+  const asking = asksForHelp(entry);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const q = `group=${encodeURIComponent(group)}`;
