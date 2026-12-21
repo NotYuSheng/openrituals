@@ -1,4 +1,5 @@
 import {
+  hasBlockers,
   helpLabel,
   STANDUP_NOTES_MAX,
   STANDUP_REPLY_MAX,
@@ -10,7 +11,7 @@ import {
   tagWords,
   zonedNow,
 } from "@openrituals/shared";
-import { Eye, EyeOff, HandHelping, Pencil, Reply, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, HandHelping, OctagonAlert, Pencil, Reply, Trash2, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -569,11 +570,13 @@ export function UpdateThread({
     .map((p) => ({ username: p.username, name: p.name }));
   // With reactions, they get a row under the card; without, the add button sits in its header.
   const reacted = (on: string | null) => reactionGroups(c.all, on, c.me).length > 0;
+  // A blocker is shown first, in a box of its own (#564); "None" stays a plain field.
+  const blocked = hasBlockers(entry.blockers);
   const fields = (
     [
       ["Done", entry.done],
       ["Next", entry.next],
-      [helpLabel(entry.rag), entry.blockers],
+      [helpLabel(entry.rag), blocked ? "" : entry.blockers],
       ["Notes", entry.notes],
     ] as const
   ).filter(
@@ -669,6 +672,39 @@ export function UpdateThread({
                   </p>
                 )}
                 <dl className="flex flex-col gap-2">
+                  {blocked && (
+                    <div
+                      className={cn(
+                        "flex gap-2.5 rounded-lg border-2 border-l-8 p-3",
+                        entry.rag === "amber"
+                          ? "border-amber bg-amber-faint"
+                          : "border-destructive bg-danger-soft",
+                      )}
+                    >
+                      <OctagonAlert
+                        className={cn(
+                          "mt-0.5 size-5 shrink-0",
+                          entry.rag === "amber" ? "text-amber-ink" : "text-destructive",
+                        )}
+                        aria-hidden="true"
+                      />
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <dt
+                          className={cn(
+                            "font-bold",
+                            entry.rag === "amber" ? "text-amber-ink" : "text-destructive",
+                          )}
+                        >
+                          {entry.rag === "amber" || entry.rag === "red"
+                            ? "Blocked: what would help"
+                            : "Blocked"}
+                        </dt>
+                        <dd className="text-foreground">
+                          <Markdown text={entry.blockers} ctx={ctx} />
+                        </dd>
+                      </div>
+                    </div>
+                  )}
                   {fields.map(([label, t]) => (
                     <div key={label}>
                       <dt className="font-semibold">

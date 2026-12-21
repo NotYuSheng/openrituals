@@ -3,6 +3,7 @@ import {
   addDays,
   dayAvailability,
   daysBetween,
+  hasBlockers,
   type Lateness,
   latenessOf,
   mentionsIn,
@@ -412,6 +413,8 @@ export interface RosterRow {
   late: Lateness;
   /** One line: what would help, what got done, when they last posted, or why they're off. */
   summary: string;
+  /** Their update names a blocker (#564). */
+  blocked?: boolean;
   /** New to you (the update or a reply since you last opened it), or the update edited since. */
   fresh: Newness;
 }
@@ -492,11 +495,16 @@ export function rosterGroups(
     };
     if (entry && !entry.notWorking) {
       const asking = entry.rag === "amber" || entry.rag === "red";
+      // A blocker puts them at the top too, whatever their due-dates level (#564).
+      const blocked = hasBlockers(entry.blockers);
       const row = {
         ...base,
-        summary: firstLine(asking && entry.blockers ? entry.blockers : entry.done || entry.next),
+        blocked,
+        summary: firstLine(
+          (asking || blocked) && entry.blockers ? entry.blockers : entry.done || entry.next,
+        ),
       };
-      (asking ? out.help : out.posted).push(row);
+      (asking || blocked ? out.help : out.posted).push(row);
     } else if (
       entry?.notWorking ||
       mark === "off" ||
@@ -521,7 +529,9 @@ export function rosterGroups(
       });
     }
   }
-  out.help.sort((a, b) => (a.entry?.rag === "red" ? 0 : 1) - (b.entry?.rag === "red" ? 0 : 1));
+  // Red, then amber, then blocked on green or no level (#564).
+  const rank = (r: RosterRow) => (r.entry?.rag === "red" ? 0 : r.entry?.rag === "amber" ? 1 : 2);
+  out.help.sort((a, b) => rank(a) - rank(b));
   return out;
 }
 

@@ -4,6 +4,7 @@ import {
   chatSafe,
   commentSafe,
   describeDays,
+  hasBlockers,
   latenessOf,
   markdownToMrkdwn,
   namesTicket,
@@ -500,5 +501,34 @@ describe("tickets with their tags (#404)", () => {
         "Mon 23 Nov",
       ),
     ).toContain("Tickets: my-team/core#5 (last update, doing next)");
+  });
+});
+
+describe("hasBlockers (#564)", () => {
+  it("counts any text but words that say there are none", () => {
+    for (const t of [
+      "",
+      "  ",
+      "None",
+      "none.",
+      "N/A",
+      "na",
+      "nil",
+      "-",
+      "—",
+      "No blockers",
+      "- None",
+      "**None**",
+      "Not blocked",
+    ]) {
+      expect(hasBlockers(t), t).toBe(false);
+    }
+    for (const t of [
+      "Waiting on infra#2",
+      "None of the tests pass on core",
+      "No access to the runner",
+    ]) {
+      expect(hasBlockers(t), t).toBe(true);
+    }
   });
 });

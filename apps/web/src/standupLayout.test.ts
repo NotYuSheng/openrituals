@@ -666,7 +666,7 @@ describe("Team today's roster (#199)", () => {
         person(2, "Jordan", "posted"),
         person(3, "Sam", "posted"),
       ],
-      entries: [entry(2, "green"), entry(3, "amber")],
+      entries: [entry(2, "green", { blockers: "None." }), entry(3, "amber")],
       responses: [],
       conversation: {
         readReceipts: "auto" as const,
@@ -677,9 +677,29 @@ describe("Team today's roster (#199)", () => {
       views: [],
     } as unknown as Parameters<typeof rosterGroups>[0];
     const g = rosterGroups(feed, "2026-12-07", () => null);
-    expect(g.help.map((r) => `${r.name}: ${r.summary}`)).toEqual([
-      "Sam: Review of core#6 from @jordan",
+    // "None." isn't a blocker (#564).
+    expect(g.help.map((r) => `${r.name}: ${r.summary}${r.blocked ? " (blocked)" : ""}`)).toEqual([
+      "Sam: Review of core#6 from @jordan (blocked)",
     ]);
+    // A blocker on green counts too, after amber and red (#564).
+    const blockedGreen = rosterGroups(
+      {
+        ...feed,
+        entries: [
+          entry(2, "green", { blockers: "Waiting on infra#2 access" }),
+          entry(3, "amber"),
+          entry(1, "red"),
+        ],
+      } as unknown as Parameters<typeof rosterGroups>[0],
+      "2026-12-07",
+      () => null,
+    );
+    expect(blockedGreen.help.map((r) => `${r.name}: ${r.summary}`)).toEqual([
+      "Alex: Review of core#6 from @jordan",
+      "Sam: Review of core#6 from @jordan",
+      "Jordan: Waiting on infra#2 access",
+    ]);
+    expect(blockedGreen.posted).toEqual([]);
     expect(g.posted.map((r) => `${r.name}: ${r.summary}`)).toEqual([
       "Jordan: Merged the parser fix",
     ]);

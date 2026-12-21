@@ -437,6 +437,23 @@ export function commentSafe(text: string): string {
 export const helpLabel = (rag: Standup["rag"]) =>
   rag === "amber" || rag === "red" ? "What would help" : "Blockers";
 
+/** Words that only say there's nothing in the way ("None.", "n/a", "No blockers", "-"). */
+const NO_BLOCKERS =
+  /^(?:none|nil|nothing|nope|no|n\/?a|na|-+|—|–|no blockers?|no blocks?|not blocked|none so far|none for now|nothing blocking|all good)[.!]?$/i;
+
+/**
+ * Whether the third field names something in the way (#564): any text, unless it only says
+ * there's nothing (so "None" in the box doesn't flag the update).
+ */
+export function hasBlockers(text: string): boolean {
+  const t = text
+    .trim()
+    .replace(/^\s*(?:[-*+]\s+)/, "")
+    .replace(/\*\*|__|[*_`]/g, "")
+    .trim();
+  return t !== "" && !NO_BLOCKERS.test(t);
+}
+
 /**
  * Markdown with each line that starts with `/` escaped, so GitLab can't read it as a quick action,
  * except inside code blocks (where GitLab doesn't run them and `\/` would show).
