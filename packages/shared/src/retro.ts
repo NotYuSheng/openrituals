@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SprintItem } from "./sprints.js";
+import { hasBlockers } from "./standup.js";
 
 /**
  * Retro board (#27). Phases run in order; cards are anonymous unless the lead shows authors
@@ -649,7 +650,14 @@ export function retroSprintData(input: {
   const seen = new Set<string>();
   const blockers = input.standups
     // Green or not said (#467 review): amber and red are above.
-    .filter((u) => !u.notWorking && u.rag !== "amber" && u.rag !== "red" && said(u.blockers))
+    .filter(
+      (u) =>
+        !u.notWorking &&
+        u.rag !== "amber" &&
+        u.rag !== "red" &&
+        // "None" isn't a blocker (#564).
+        hasBlockers(u.blockers),
+    )
     .sort((a, b) => a.date.localeCompare(b.date))
     .filter((u) => {
       const key = `${u.person.username}\n${said(u.blockers).toLowerCase()}`;

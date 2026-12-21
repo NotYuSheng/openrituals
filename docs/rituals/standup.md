@@ -62,12 +62,14 @@ Settings → Standups) you can post for that day or change what you posted. It s
 posted and isn't sent to chat or the tickets, and your newest update stays what Health shows
 for the sprint.
 
-Then read the team's: **Team today** lists who's asking for help first, then who posted and who
-hasn't. Open an update to reply, react, or offer help.
+Then read the team's: **Team today** lists who's blocked or asking for help first (anyone whose
+update names a blocker, with a red **Blocked** tag, whatever their status; "None" or "n/a" doesn't
+count), then who posted and who hasn't. In an update, a blocker comes first, in a coloured box
+(#564). Open an update to reply, react, or offer help.
 
 Something for the whole team rather than one person's update (start writing retros, a mid-sprint
-check)? Write it in the **Team conversation**, below Team today on both Today and Rituals →
-Standup (#323, #495). Everyone can answer and react; @mention someone and they're told, and
+check)? Write it in the **Team conversation**, its own page under Sprint or the round button at the
+bottom right of any page (#323, #557). Everyone can answer and react; @mention someone and they're told, and
 whoever you answer is told too. Each sprint has its own conversation: go back to a day in an
 earlier sprint and the panel shows that sprint's, to read back, answer and react (#484). A new
 message goes to the current sprint's conversation: its form shows only there.

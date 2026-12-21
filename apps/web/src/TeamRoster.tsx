@@ -1,4 +1,5 @@
 import type { StandupFeed, StandupMark } from "@openrituals/shared";
+import { OctagonAlert } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
@@ -74,6 +75,23 @@ const DOT: Record<StandupMark, string> = {
 
 /** A person's tag in the roster: their due-dates level, or Late. */
 function Tag({ row }: { row: RosterRow }) {
+  // Blocked (#564): its own tag, beside the level when there's one.
+  if (row.blocked) {
+    return (
+      <span className="flex flex-col items-end gap-1">
+        <span className="inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-background">
+          <OctagonAlert className="size-3.5" aria-hidden="true" />
+          Blocked
+        </span>
+        {/* Its level, or Posted late (#564 review); nothing when there's neither. */}
+        <Level row={row} />
+      </span>
+    );
+  }
+  return <Level row={row} />;
+}
+
+function Level({ row }: { row: RosterRow }) {
   if (row.entry?.rag) {
     return (
       <span
@@ -232,7 +250,7 @@ export function TeamRoster({
           {nobody
             ? nobodyText
             : [
-                groups.help.length && `${groups.help.length} asking for help`,
+                groups.help.length && `${groups.help.length} blocked or asking for help`,
                 groups.posted.length && `${groups.posted.length} posted`,
                 groups.notPosted.length &&
                   `${groups.notPosted.length} not posted${isToday ? " yet" : ""}`,
@@ -249,7 +267,7 @@ export function TeamRoster({
           className="flex min-w-0 flex-[1_1_300px] flex-col gap-1 rounded-xl border border-border bg-card p-2 md:max-w-[380px]"
         >
           <ul className="flex flex-col gap-1">
-            {section("help", "Asking for help", "text-amber-ink", groups.help)}
+            {section("help", "Blocked or asking for help", "text-destructive", groups.help)}
             {section("posted", "Posted", "text-ink-2", groups.posted)}
             {section(
               "not",

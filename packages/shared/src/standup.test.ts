@@ -4,6 +4,7 @@ import {
   chatSafe,
   commentSafe,
   describeDays,
+  hasBlockers,
   latenessOf,
   markdownToMrkdwn,
   namesTicket,
@@ -500,5 +501,51 @@ describe("tickets with their tags (#404)", () => {
         "Mon 23 Nov",
       ),
     ).toContain("Tickets: my-team/core#5 (last update, doing next)");
+  });
+});
+
+describe("hasBlockers (#564)", () => {
+  it("counts any text but words that say there are none", () => {
+    for (const t of [
+      "",
+      "  ",
+      "None",
+      "none.",
+      "N/A",
+      "na",
+      "nil",
+      "-",
+      "—",
+      "No blockers",
+      "- None",
+      "**None**",
+      "Not blocked",
+    ]) {
+      expect(hasBlockers(t), t).toBe(false);
+    }
+    for (const t of [
+      "Waiting on infra#2",
+      "None of the tests pass on core",
+      "No access to the runner",
+    ]) {
+      expect(hasBlockers(t), t).toBe(true);
+    }
+  });
+});
+
+describe("blockers in chat and GitLab (#564)", () => {
+  const base = { tickets: [], done: "Parser", next: "Harness", notWorking: false };
+  it("puts a blocker on green first, and leaves None out", () => {
+    const blocked = standupDigest(
+      { ...base, blockers: "Waiting on infra#2", rag: "green" },
+      "Sam",
+      "today",
+    );
+    expect(blocked.split("\n")[1]).toBe("*Blocked:* Waiting on infra#2");
+    const none = standupDigest({ ...base, blockers: "None.", rag: "green" }, "Sam", "today");
+    expect(none).not.toMatch(/None|Blocke/);
+    expect(
+      standupComment({ done: "Parser", next: "Harness", blockers: "n/a", rag: null }, "today"),
+    ).not.toMatch(/Blockers/);
   });
 });

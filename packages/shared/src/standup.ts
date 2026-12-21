@@ -437,6 +437,28 @@ export function commentSafe(text: string): string {
 export const helpLabel = (rag: Standup["rag"]) =>
   rag === "amber" || rag === "red" ? "What would help" : "Blockers";
 
+/** Words that only say there's nothing in the way ("None.", "n/a", "No blockers today", "-"). */
+const NO_BLOCKERS =
+  /^(?:none|nil|nothing|nope|no|n\.?\/?a\.?|-+|—|–|no blocker(?:s)?|no block(?:s|ers)?|not blocked|nothing blocking|all good)(?:\s+(?:at the moment|atm|so far|for now|right now|currently|today|yet|as of now))?[.!]*$/i;
+
+/**
+ * Whether the third field names something in the way (#564): any text, unless every line only
+ * says there's nothing (so "None" in the box doesn't flag the update).
+ */
+export function hasBlockers(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => {
+    const t = line
+      .replace(/^\s*(?:>\s*)*(?:[-*+]\s+|\d+\.\s+)?/, "")
+      .replace(/\*\*|__|[*_`]/g, "")
+      .trim();
+    return t !== "" && !NO_BLOCKERS.test(t);
+  });
+}
+
+/** Whether an update asks for help (#134, #564): amber or red, or it names a blocker. */
+export const asksForHelp = (s: Pick<Standup, "rag" | "blockers">) =>
+  s.rag === "amber" || s.rag === "red" || hasBlockers(s.blockers);
+
 /**
  * Markdown with each line that starts with `/` escaped, so GitLab can't read it as a quick action,
  * except inside code blocks (where GitLab doesn't run them and `\/` would show).
@@ -553,9 +575,13 @@ export function standupDigest(
           .join("")
       : markdownToMrkdwn(chatSafe(t));
   const lines = [`*${name}* · standup, ${when}${s.rag ? ` · due dates: ${RAG_WORD[s.rag]}` : ""}`];
-  // Amber or red: what would help comes first, so whoever can help sees it (#134).
-  const ask = s.blockers && (s.rag === "amber" || s.rag === "red");
-  if (ask) lines.push(`*What would help:* ${chat(s.blockers)}`);
+  // What would help (amber or red) or a blocker comes first, so whoever can help sees it (#134,
+  // #564); "None" isn't posted.
+  const ask = hasBlockers(s.blockers);
+  if (ask) {
+    const label = s.rag === "amber" || s.rag === "red" ? "What would help" : "Blocked";
+    lines.push(`*${label}:* ${chat(s.blockers)}`);
+  }
   // Each with its tags (#404): last update, doing next, or both.
   if (s.tickets.length) {
     const tagged = taggedTickets(s).map((t) => {
@@ -566,7 +592,6 @@ export function standupDigest(
   }
   if (s.done) lines.push(`Done: ${chat(s.done)}`);
   if (s.next) lines.push(`Next: ${chat(s.next)}`);
-  if (s.blockers && !ask) lines.push(`Blockers: ${chat(s.blockers)}`);
   if (s.notes) lines.push(`Notes: ${chat(s.notes)}`);
   return lines.join("\n");
 }
@@ -587,7 +612,7 @@ export function standupComment(
   const lines = [`**Standup update**, ${when}`, ""];
   if (s.done) lines.push(`- **Done:** ${commentSafe(s.done)}`);
   if (s.next) lines.push(`- **Next:** ${commentSafe(s.next)}`);
-  if (s.blockers) lines.push(`- **${helpLabel(s.rag)}:** ${commentSafe(s.blockers)}`);
+  if (hasBlockers(s.blockers)) lines.push(`- **${helpLabel(s.rag)}:** ${commentSafe(s.blockers)}`);
   if (s.rag) lines.push(`- **Due dates:** ${RAG_WORD[s.rag]}`);
   // Notes are Markdown already: kept as a block of their own (#179).
   if (s.notes) lines.push("", "**Notes**", "", noQuickActions(s.notes));

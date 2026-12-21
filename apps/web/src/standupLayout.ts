@@ -1,8 +1,10 @@
 import {
   type AvailabilityResponse,
   addDays,
+  asksForHelp,
   dayAvailability,
   daysBetween,
+  hasBlockers,
   type Lateness,
   latenessOf,
   mentionsIn,
@@ -246,7 +248,8 @@ export function asksFor(feed: StandupFeed, username: string, today: string): Sta
   return [...newest.values()]
     .filter(
       (e) =>
-        (e.rag === "amber" || e.rag === "red") && mentionsIn(e.blockers, [username]).length > 0,
+        // Amber, red or a blocker (#564).
+        asksForHelp(e) && mentionsIn(e.blockers, [username]).length > 0,
     )
     .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -412,6 +415,8 @@ export interface RosterRow {
   late: Lateness;
   /** One line: what would help, what got done, when they last posted, or why they're off. */
   summary: string;
+  /** Their update names a blocker (#564). */
+  blocked?: boolean;
   /** New to you (the update or a reply since you last opened it), or the update edited since. */
   fresh: Newness;
 }
@@ -491,12 +496,15 @@ export function rosterGroups(
       fresh,
     };
     if (entry && !entry.notWorking) {
-      const asking = entry.rag === "amber" || entry.rag === "red";
+      // A blocker puts them at the top too, whatever their due-dates level (#564).
+      const blocked = hasBlockers(entry.blockers);
       const row = {
         ...base,
-        summary: firstLine(asking && entry.blockers ? entry.blockers : entry.done || entry.next),
+        blocked,
+        // What would help or the blocker, unless it only says "None" (#564 review).
+        summary: firstLine(blocked ? entry.blockers : entry.done || entry.next),
       };
-      (asking ? out.help : out.posted).push(row);
+      (asksForHelp(entry) ? out.help : out.posted).push(row);
     } else if (
       entry?.notWorking ||
       mark === "off" ||
@@ -521,7 +529,9 @@ export function rosterGroups(
       });
     }
   }
-  out.help.sort((a, b) => (a.entry?.rag === "red" ? 0 : 1) - (b.entry?.rag === "red" ? 0 : 1));
+  // Red, then amber, then blocked on green or no level (#564).
+  const rank = (r: RosterRow) => (r.entry?.rag === "red" ? 0 : r.entry?.rag === "amber" ? 1 : 2);
+  out.help.sort((a, b) => rank(a) - rank(b));
   return out;
 }
 

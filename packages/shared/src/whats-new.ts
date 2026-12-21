@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-22-prominent-blockers",
+    date: "2026-12-22",
+    title: "Blockers stand out",
+    text: 'On the standup page, anyone whose update names a blocker is listed at the top with a red Blocked tag, whatever their status, and the blocker is their one-line summary. In the update, the blocker comes first, in a coloured box, and teammates can offer help as on amber or red. In the team chat, a blocker is the first line. Writing "None" or "n/a" doesn\'t count as a blocker.',
+    area: "Standup",
+  },
+  {
     id: "2026-12-19-roomier-conversation",
     date: "2026-12-19",
     title: "More room for the team conversation",
