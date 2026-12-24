@@ -155,7 +155,8 @@
   --person-5: #f472b6;
   --person-6: #c3cad4;
   --person-none: #6b7583;
-  color-scheme: dark;
+  /* "only": the app's own dark, not darkened again by the browser (#566 review). */
+  color-scheme: only dark;
 }
 
 @theme inline {

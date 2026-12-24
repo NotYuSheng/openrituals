@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-24-light-on-phones",
     date: "2026-12-24",
     title: "Light theme works on phones that darken websites",
-    text: "On a phone whose browser darkens websites (Chrome's dark theme for sites, Samsung Internet's dark mode), choosing Light showed the app dark anyway. It now shows light.",
+    text: "On a phone whose browser darkens websites in dark mode (as Chrome on Android can), choosing Light showed the app dark anyway. It now shows light.",
     area: "Everywhere",
   },
   {
