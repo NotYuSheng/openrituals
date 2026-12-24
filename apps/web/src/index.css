@@ -83,7 +83,9 @@
   --person-5: #be185d;
   --person-6: #3b4350;
   --person-none: #8a94a3;
-  color-scheme: light;
+  /* "only": a phone browser's own dark mode (Chrome's dark theme for sites, Samsung Internet)
+     mustn't darken Light as chosen (#566); the app has its own dark theme. */
+  color-scheme: only light;
 }
 
 /*
