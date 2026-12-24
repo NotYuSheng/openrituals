@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-24-light-on-phones",
+    date: "2026-12-24",
+    title: "Light theme works on phones that darken websites",
+    text: "On a phone whose browser darkens websites in dark mode (as Chrome on Android can), choosing Light showed the app dark anyway. It now shows light.",
+    area: "Everywhere",
+  },
+  {
     id: "2026-12-22-prominent-blockers",
     date: "2026-12-22",
     title: "Blockers stand out",
