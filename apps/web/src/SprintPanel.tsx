@@ -883,7 +883,10 @@ function RoadmapSection({
         />
       </div>
       {view.state !== "closed" && view.filter === "all" && (
-        <StillToCome groups={stillToCome(sprint.items, statusLabels, notPeople)} />
+        <StillToCome
+          groups={stillToCome(sprint.items, statusLabels, notPeople)}
+          dueDateMeans={dueDateMeans}
+        />
       )}
       {who && (
         <PersonDaysDialog
@@ -891,7 +894,7 @@ function RoadmapSection({
           sprint={sprint}
           person={who}
           statusLabels={statusLabels}
-          notPeople={notPeople}
+          dueDateMeans={dueDateMeans}
           onClose={() => setWho(null)}
         />
       )}

@@ -1,6 +1,6 @@
 import { LEGACY_TIME_OFF_TYPES, type SprintItem, type Standup } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { personDays, stillToCome } from "./personDaysLayout.js";
+import { personDays, stillToCome, toComeFor } from "./personDaysLayout.js";
 
 const sam = {
   gitlabUserId: 3,
@@ -19,8 +19,8 @@ const leave = (startDate: string, endDate: string, portion = "full", gitlabUserI
 });
 
 describe("someone's days (#575)", () => {
-  // Wed 2 Dec to Fri 11 Dec 2026; today is Wed 9 Dec.
-  const range = { from: "2026-12-02", to: "2026-12-11", today: "2026-12-09" };
+  // Wed 2 Dec to Fri 11 Dec 2026. Wed 9 Dec isn't counted as missed: not one of their days.
+  const range = { from: "2026-12-02", to: "2026-12-11" };
   const data = {
     types: LEGACY_TIME_OFF_TYPES,
     holidays: [{ date: "2026-12-04", name: "Founders' Day", calendarId: "c" }],
@@ -31,11 +31,11 @@ describe("someone's days (#575)", () => {
     ],
   } as unknown as Parameters<typeof personDays>[1];
   const rows = (entries: Standup[]) =>
-    personDays(sam, data, entries, range).map(
+    personDays(sam, data, entries, ["2026-12-03"], range).map(
       (d) => `${d.date.slice(8)} ${d.entry ? "posted" : "-"} ${d.note ?? ""}`,
     );
 
-  it("lists working days up to today, latest first, and time off still ahead", () => {
+  it("lists standups, missed ones and time off, latest first, and no day nobody asked for", () => {
     expect(
       rows([
         standup("2026-12-02"),
@@ -46,7 +46,6 @@ describe("someone's days (#575)", () => {
       ]),
     ).toEqual([
       "10 - Leave",
-      "09 - No standup yet today",
       "08 - Not working",
       "07 posted Leave (morning)",
       "05 posted ",
@@ -80,15 +79,23 @@ describe("still to come (#575)", () => {
         item(3, { state: "closed" }),
         item(4, { labels: ["status::In Progress"] }),
         item(5, { assignees: [p("renovate")] }),
-        item(6, { assignees: [p("alex")] }),
+        item(6, { assignees: [p("alex"), p("sam")] }),
+        item(7, { timeSpent: 3600 }), // logged time: started
+        item(8, { labels: ["blocked"] }), // blocked before anyone started
       ],
       undefined,
       ["renovate"],
     );
     expect(got.map((g) => [g.person?.username ?? null, g.items.map((i) => i.ref.at(-1))])).toEqual([
       ["alex", ["6"]],
-      ["sam", ["2", "1"]],
+      ["sam", ["2", "1", "8"]],
       [null, ["5"]],
     ]);
+  });
+  it("lists a shared ticket for each of its people", () => {
+    const shared = [item(6, { assignees: [p("alex"), p("sam")] })];
+    expect(toComeFor(shared, "sam")).toHaveLength(1);
+    expect(toComeFor(shared, "alex")).toHaveLength(1);
+    expect(toComeFor(shared, "jordan")).toHaveLength(0);
   });
 });

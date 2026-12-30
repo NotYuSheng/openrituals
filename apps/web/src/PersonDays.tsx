@@ -1,7 +1,9 @@
 import {
   AvailabilityResponseSchema,
+  type DueDateMeans,
   MAX_RANGE_DAYS,
   type Person,
+  plannedDue,
   type Sprint,
   type SprintItem,
   type Standup,
@@ -11,12 +13,12 @@ import {
   taggedTickets,
   tagWords,
 } from "@openrituals/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
 import { Markdown } from "./Markdown.js";
-import { type PersonDay, personDays, stillToCome, type ToCome } from "./personDaysLayout.js";
+import { type PersonDay, personDays, type ToCome, toComeFor } from "./personDaysLayout.js";
 import { localToday } from "./Roadmap.js";
 import { shortDate } from "./roadmapLayout.js";
 import { dayText } from "./StandupHistory.js";
@@ -25,10 +27,12 @@ import { UpdateLink } from "./StandupUpdate.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
 /** A ticket as one 44 px link, with its dates if it has any. */
-function TicketLink({ item }: { item: SprintItem }) {
+function TicketLink({ item, means }: { item: SprintItem; means: DueDateMeans }) {
+  // Where the due date means finished (#533), it's no deadline.
+  const due = plannedDue(item, means);
   const dates = [
     item.startDate && `starts ${shortDate(item.startDate)}`,
-    item.dueDate && `due ${shortDate(item.dueDate)}`,
+    due && `due ${shortDate(due)}`,
   ].filter(Boolean);
   return (
     <a
@@ -47,7 +51,13 @@ function TicketLink({ item }: { item: SprintItem }) {
 }
 
 /** Under the chart (#575): every open ticket nobody has started, by person. */
-export function StillToCome({ groups }: { groups: readonly ToCome[] }) {
+export function StillToCome({
+  groups,
+  dueDateMeans,
+}: {
+  groups: readonly ToCome[];
+  dueDateMeans: DueDateMeans;
+}) {
   const n = groups.reduce((sum, g) => sum + g.items.length, 0);
   return (
     <section
@@ -82,7 +92,7 @@ export function StillToCome({ groups }: { groups: readonly ToCome[] }) {
               <ul className="flex flex-col divide-y divide-border">
                 {g.items.map((i) => (
                   <li key={i.ref}>
-                    <TicketLink item={i} />
+                    <TicketLink item={i} means={dueDateMeans} />
                   </li>
                 ))}
               </ul>
@@ -102,14 +112,14 @@ export function PersonDaysDialog({
   sprint,
   person,
   statusLabels,
-  notPeople,
+  dueDateMeans,
   onClose,
 }: {
   group: string;
   sprint: Sprint;
   person: Person;
   statusLabels: StatusLabels;
-  notPeople: readonly string[];
+  dueDateMeans: DueDateMeans;
   onClose: () => void;
 }) {
   // The name that opened it: focus goes back there (there's no Radix trigger to do it).
@@ -138,8 +148,9 @@ export function PersonDaysDialog({
         if (!live) return;
         const who = a.people.find((p) => p.username === person.username);
         const entries = h.entries ?? [];
+        const missed = h.people.find((p) => p.username === person.username)?.missedDays ?? [];
         setData({
-          days: who ? personDays(who, a, entries, { from: startDate, to: dueDate, today }) : [],
+          days: who ? personDays(who, a, entries, missed, { from: startDate, to: dueDate }) : [],
           projects: refs?.projects ?? [],
           people: a.people.map((p) => p.username),
           posted: entries.some((e) => e.gitlabUserId === who?.gitlabUserId && !e.notWorking),
@@ -151,10 +162,16 @@ export function PersonDaysDialog({
     };
   }, [group, milestone, startDate, dueDate, today, person.username]);
 
-  const todo =
-    stillToCome(sprint.items, statusLabels, notPeople).find(
-      (g) => g.person?.username === person.username,
-    )?.items ?? [];
+  // Back or forward: the page under it changes, so it closes (#576 review).
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const gone = () => close.current();
+    window.addEventListener("popstate", gone);
+    return () => window.removeEventListener("popstate", gone);
+  }, []);
+
+  const todo = toComeFor(sprint.items, person.username, statusLabels);
   const tooLong =
     startDate && dueDate && Date.parse(dueDate) - Date.parse(startDate) >= MAX_RANGE_DAYS * 864e5;
   const ctx = (e: Standup) =>
@@ -194,7 +211,7 @@ export function PersonDaysDialog({
               <ul className="flex flex-col divide-y divide-border">
                 {todo.map((i) => (
                   <li key={i.ref}>
-                    <TicketLink item={i} />
+                    <TicketLink item={i} means={dueDateMeans} />
                   </li>
                 ))}
               </ul>

@@ -3,6 +3,7 @@ import {
   addDays,
   DEFAULT_STATUS_LABELS,
   dayAvailability,
+  isStarted,
   type Person,
   patternsOf,
   type SprintItem,
@@ -10,7 +11,7 @@ import {
   type StatusLabels,
   timeOffType,
 } from "@openrituals/shared";
-import { hiddenSet, personOf, statusOf } from "./roadmapLayout.js";
+import { hiddenSet, personOf } from "./roadmapLayout.js";
 
 /** One of someone's days in a sprint (#575): what they posted, or why there's nothing. */
 export interface PersonDay {
@@ -23,15 +24,18 @@ export interface PersonDay {
 }
 
 /**
- * Someone's sprint day by day, latest first: each working day up to today, and the time off still
- * ahead. Days they don't work are left out, unless they posted. Someone who posted nothing all
+ * Someone's sprint day by day, latest first: what they posted, the standups they missed, and
+ * their time off, ahead too. Days nobody asked them to post (not a standup day, before the team
+ * used OpenRituals) are left out, as the server counts them. Someone who posted nothing all
  * sprint has only their days off: a list of "No standup" says no more than one line does.
  */
 export function personDays(
   person: AvailabilityResponse["people"][number],
   data: Pick<AvailabilityResponse, "timeOff" | "holidays" | "types">,
   entries: readonly Standup[],
-  range: { from: string; to: string; today: string },
+  /** The days the standup history counts as missed (today never is). */
+  missed: readonly string[],
+  range: { from: string; to: string },
 ): PersonDay[] {
   const mine = new Map(
     entries.filter((e) => e.gitlabUserId === person.gitlabUserId).map((e) => [e.date, e]),
@@ -61,10 +65,8 @@ export function personDays(
     else if (posted) out.push({ date, entry: null, note: why || "Not working", off: true });
     else if (day.usual > 0 && day.available <= 0)
       out.push({ date, entry: null, note: why, off: true });
-    else if (date <= range.today && mine.size > 0) {
-      const none = date === range.today ? "No standup yet today" : "No standup";
-      out.push({ date, entry: null, note: why ? `${none} · ${why}` : none, off: false });
-    }
+    else if (missed.includes(date) && mine.size > 0)
+      out.push({ date, entry: null, note: why ? `No standup · ${why}` : "No standup", off: false });
   }
   return out.reverse();
 }
@@ -74,6 +76,23 @@ export interface ToCome {
   person: Person | null;
   items: SprintItem[];
 }
+
+/** Open, and not started: time logged on it counts as started, a blocked label alone doesn't. */
+const isToCome = (i: SprintItem, map: StatusLabels) => i.state === "open" && !isStarted(i, map);
+
+const soonest = (a: SprintItem, b: SprintItem) =>
+  (a.startDate ?? "9999-12-31").localeCompare(b.startDate ?? "9999-12-31") ||
+  a.ref.localeCompare(b.ref);
+
+/** One person's, whoever else has the ticket too (#576 review). */
+export const toComeFor = (
+  items: readonly SprintItem[],
+  username: string,
+  map: StatusLabels = DEFAULT_STATUS_LABELS,
+) =>
+  items
+    .filter((i) => isToCome(i, map) && i.assignees.some((a) => a.username === username))
+    .sort(soonest);
 
 /**
  * What the sprint still holds (#575): open tickets not started, by person (Unassigned last),
@@ -87,17 +106,14 @@ export function stillToCome(
   const hidden = hiddenSet(notPeople);
   const by = new Map<string, ToCome>();
   for (const item of items) {
-    if (item.state !== "open" || statusOf(item, map) !== "not_started") continue;
+    if (!isToCome(item, map)) continue;
     const person = personOf(item, hidden);
     const key = person?.username ?? "";
     const group = by.get(key) ?? { person, items: [] };
     group.items.push(item);
     by.set(key, group);
   }
-  const start = (i: SprintItem) => i.startDate ?? "9999-12-31";
-  for (const g of by.values()) {
-    g.items.sort((a, b) => start(a).localeCompare(start(b)) || a.ref.localeCompare(b.ref));
-  }
+  for (const g of by.values()) g.items.sort(soonest);
   return [...by.values()].sort(
     (a, b) =>
       Number(a.person === null) - Number(b.person === null) ||
