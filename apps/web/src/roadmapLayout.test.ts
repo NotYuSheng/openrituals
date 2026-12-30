@@ -8,6 +8,7 @@ import {
   isRealDay,
   rangeWindow,
   shiftWindow,
+  shownLanes,
   statusOf,
   trayItems,
   windowAtToday,
@@ -480,5 +481,77 @@ describe("where the due date means the day it was finished (#533)", () => {
     expect(build([late]).counts.overdue).toBe(0);
     expect(buildRoadmap(sprint([late]), today).counts.overdue).toBe(1);
     expect(buildRoadmap(sprint([open(2)]), today).unplacedCount).toBe(1);
+  });
+});
+
+describe("a row for everyone (#573)", () => {
+  const alex = person("alex", "Alex");
+  const sam = person("sam", "Sam");
+  const jordan = person("jordan", "Jordan");
+  const bot = person("renovate", "Renovate Bot");
+  const items = [
+    item(1, { assignees: [alex] }),
+    item(2, { assignees: [sam], state: "closed" }),
+    item(3, { assignees: [sam], startDate: null, dueDate: null }),
+    item(4, { assignees: [], state: "closed" }),
+  ];
+  const full = buildRoadmap(sprint(items), "2026-11-20", {});
+  const rows = (over: Partial<Parameters<typeof shownLanes>[1]> = {}) =>
+    shownLanes(full, {
+      items,
+      state: "open",
+      groupBy: "person",
+      filter: "all",
+      people: [sam, jordan, alex, bot],
+      notPeople: ["Renovate"],
+      ...over,
+    }).map((l) => `${l.title} ${l.bars.length}${l.note ? `: ${l.note}` : ""}`);
+
+  it("lists everyone, says why a row is empty, and leaves out accounts that aren't people", () => {
+    expect(rows()).toEqual([
+      "Alex 1",
+      "Jordan 0: No tickets in this sprint.",
+      "Sam 0: 1 ticket with no dates to draw, listed below. 1 ticket completed, not shown.",
+    ]);
+  });
+  it("shows only completed tickets, or all", () => {
+    expect(rows({ state: "closed" })).toEqual([
+      "Alex 0: Nothing to draw here. 1 ticket incomplete, not shown.",
+      "Jordan 0: No tickets in this sprint.",
+      "Sam 1",
+      "Unassigned 1",
+    ]);
+    expect(rows({ state: "all" }).map((r) => r.split(":")[0])).toEqual([
+      "Alex 1",
+      "Jordan 0",
+      "Sam 1",
+      "Unassigned 1",
+    ]);
+  });
+  it("says a ticket shared with a teammate is on their row", () => {
+    const shared = [item(1, { assignees: [alex, jordan] })];
+    const lanes = shownLanes(buildRoadmap(sprint(shared), "2026-11-20", {}), {
+      items: shared,
+      state: "open",
+      groupBy: "person",
+      filter: "all",
+      people: [alex, jordan],
+    });
+    expect(lanes.map((l) => l.note)).toEqual([
+      undefined,
+      "1 ticket shared with a teammate, on their row.",
+    ]);
+  });
+  it("adds no empty rows with a filter on or another grouping", () => {
+    expect(rows({ filter: "overdue" })).toEqual(["Alex 1"]);
+    expect(
+      shownLanes(buildRoadmap(sprint(items), "2026-11-20", { groupBy: "project" }), {
+        items,
+        state: "open",
+        groupBy: "project",
+        filter: "all",
+        people: [jordan],
+      }),
+    ).toHaveLength(1);
   });
 });

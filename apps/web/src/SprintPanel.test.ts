@@ -54,7 +54,8 @@ describe("roadmap lane extras", () => {
         endCol: 6,
         row: 1,
         label: "Exam",
-        dates: "2026-12-02 to 2026-12-04",
+        // Its own end, past the chart (#573).
+        dates: "2026-12-02 to 2026-12-09",
       }),
       // Overlaps the exam: the next row down.
       expect.objectContaining({
