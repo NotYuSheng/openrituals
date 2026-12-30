@@ -15,6 +15,7 @@ import { Eye, EyeOff, HandHelping, OctagonAlert, Pencil, Reply, Trash2, X } from
 import type { Dispatch, SetStateAction } from "react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
@@ -485,6 +486,7 @@ export function UpdateThread({
     root.current?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(id)}"]`)?.focus();
   }, [editing]);
   const [text, setText] = useState("");
+  const [offerHelp, setOfferHelp] = useState(true);
   // Files on a comment (#506).
   const attach = useAttach({
     group,
@@ -723,9 +725,26 @@ export function UpdateThread({
           </ThreadCard>
         </li>
         {c.asking && c.helping.length === 0 && (
-          <li className="flex items-center gap-2 pl-1 text-sm text-amber-ink sm:pl-12">
-            <HandHelping className="size-4" aria-hidden="true" />
-            Nobody has offered to help yet.
+          <li className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-sm text-amber-ink sm:pl-12">
+            <span className="flex items-center gap-2">
+              <HandHelping className="size-4" aria-hidden="true" />
+              Nobody has offered to help yet.
+            </span>
+            {/* The answer beside the question (#569), not only under the reply box. */}
+            {!c.mine && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11"
+                disabled={c.busy}
+                // The line goes once it's saved: focus to the reply box, not the page's top.
+                onClick={() => void c.add("help").then((ok) => ok && focusBox())}
+              >
+                <HandHelping aria-hidden="true" />
+                I'll help
+              </Button>
+            )}
           </li>
         )}
         {earlier > 0 && (
@@ -861,7 +880,10 @@ export function UpdateThread({
             if (!text.trim() || attach.busy) return;
             // A comment answered that has gone since: the reply goes to the update instead.
             const to = answering?.id ?? null;
-            void c.add("reply", text, null, to).then((ok) => {
+            // Replying to an ask is usually helping with it (#569): ticked, the reply says so too,
+            // in one request (one notification). Not when answering someone else's comment.
+            const helpToo = offerHelp && !to && !c.mine && c.asking && !c.myHelp;
+            void c.add("reply", text, null, to, helpToo).then((ok) => {
               // Refused: the comment may have gone meanwhile; reading the thread again shows it.
               if (!ok) {
                 if (to) onChanged();
@@ -926,9 +948,23 @@ export function UpdateThread({
               {c.error}
             </p>
           )}
+          {!c.mine && c.asking && !c.myHelp && !answering && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-help`}
+                checked={offerHelp}
+                onCheckedChange={(v) => setOfferHelp(v === true)}
+              />
+              {/* The whole row is the target: 44 px tall. */}
+              <Label htmlFor={`${id}-help`} className="min-h-11 flex-1 font-normal">
+                I'm helping with this (shown as I'll help)
+              </Label>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {attach.button}
-            {!c.mine && (c.asking || c.myHelp) && (
+            {/* Not while the line above offers it (#569 review): one I'll help at a time. */}
+            {!c.mine && (c.myHelp || (c.asking && c.helping.length > 0)) && (
               <Button
                 type="button"
                 variant="outline"
@@ -936,7 +972,11 @@ export function UpdateThread({
                 className="min-h-11"
                 aria-pressed={Boolean(c.myHelp)}
                 disabled={c.busy}
-                onClick={() => void (c.myHelp ? c.remove(c.myHelp) : c.add("help"))}
+                onClick={() => {
+                  // Taken back: the reply box doesn't offer it again by itself (#569 review).
+                  if (c.myHelp) setOfferHelp(false);
+                  void (c.myHelp ? c.remove(c.myHelp) : c.add("help"));
+                }}
               >
                 {c.myHelp ? "Helping (undo)" : "I'll help"}
               </Button>

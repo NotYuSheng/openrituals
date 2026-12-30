@@ -11379,6 +11379,11 @@
             "format": "uuid",
             "default": null,
             "description": "For a reply: the comment (another reply on this update) it answers (#206)"
+          },
+          "alsoHelp": {
+            "type": "boolean",
+            "default": false,
+            "description": "For a reply: offer help too, in the same request and notification (#569); ignored where the update doesn't ask for help or it's your own"
           }
         },
         "required": [

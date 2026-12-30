@@ -4269,6 +4269,36 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await respond("jordan", { owner: id("alex"), date: day, kind: "help" })).status).toBe(
       200,
     );
+    // A reply that also offers help (#569): both kept, one notice to the owner.
+    const alexNotes = async () =>
+      (await (await as("alex").get("/api/v1/notifications")).json()).notifications.length;
+    const before = await alexNotes();
+    expect(
+      (
+        await respond("sam", {
+          owner: id("alex"),
+          date: day,
+          kind: "reply",
+          text: "I can grant it",
+          alsoHelp: true,
+        })
+      ).status,
+    ).toBe(200);
+    const onAlex = ((await feed()).responses as { owner: number; author: number; kind: string }[])
+      .filter((x) => x.owner === id("alex") && x.author === id("sam"))
+      .map((x) => x.kind)
+      .sort();
+    expect(onAlex).toEqual(["help", "reply"]);
+    expect(await alexNotes()).toBe(before + 1);
+    // Where the update doesn't ask, the reply is kept and the help ignored.
+    await put("alex", "green", "None.");
+    await respond("jordan", {
+      owner: id("alex"),
+      date: day,
+      kind: "reply",
+      text: "ok",
+      alsoHelp: true,
+    });
   });
 
   it("reports the team's read receipts and keeps seen out when they're off (#171)", async () => {

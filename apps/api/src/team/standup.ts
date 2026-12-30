@@ -1875,6 +1875,22 @@ export function registerStandupRoutes(
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `${input.kind} on ${input.date}`);
       if (saved) {
+        // Reply and help in one (#569): the help is kept quietly, the reply's notice covers it.
+        if (
+          saved.kind === "reply" &&
+          input.alsoHelp &&
+          input.owner !== me.gitlabUserId &&
+          asksForHelp(entry)
+        ) {
+          await stored(
+            availability.store.addStandupResponse(team.group.id, {
+              ...r,
+              kind: "help",
+              text: "",
+              replyTo: null,
+            }),
+          );
+        }
         await notifyResponse(availability, team, me, saved);
         return c.json(saved, 200);
       }
