@@ -37,6 +37,7 @@ import {
   localToday,
   Roadmap,
   RoadmapList,
+  StateControl,
   Tray,
 } from "./Roadmap.js";
 import {
@@ -50,6 +51,8 @@ import {
   type RoadmapRange,
   rangeWindow,
   shiftWindow,
+  shownLanes,
+  type TicketState,
   windowAtToday,
 } from "./roadmapLayout.js";
 import { openingSprint } from "./standupLayout.js";
@@ -320,13 +323,18 @@ export function readViewParams(search: string): {
   filter: Filter;
   range: RoadmapRange;
   columns: ColumnChoice;
+  state: TicketState;
 } {
   const q = new URLSearchParams(search);
   const by = q.get("by") as GroupBy | null;
   const filter = q.get("filter") as Filter | null;
+  const tickets = q.get("tickets");
+  const chosen = filter && FILTER_IDS.includes(filter) ? filter : "all";
   return {
     groupBy: by && GROUP_BYS.includes(by) ? by : "person",
-    filter: filter && FILTER_IDS.includes(filter) ? filter : "all",
+    filter: chosen,
+    // What needs action is about incomplete tickets: with such a filter, Completed is empty.
+    state: tickets === "all" ? "all" : tickets === "closed" && chosen === "all" ? "closed" : "open",
     range: readRange(q),
     columns: q.get("cols") === "days" ? "days" : q.get("cols") === "weeks" ? "weeks" : "auto",
   };
@@ -334,13 +342,21 @@ export function readViewParams(search: string): {
 
 export function writeViewParams(
   search: string,
-  view: { groupBy: GroupBy; filter: Filter; range?: RoadmapRange; columns?: ColumnChoice },
+  view: {
+    groupBy: GroupBy;
+    filter: Filter;
+    range?: RoadmapRange;
+    columns?: ColumnChoice;
+    state?: TicketState;
+  },
 ): string {
   const q = new URLSearchParams(search);
   if (view.groupBy === "person") q.delete("by");
   else q.set("by", view.groupBy);
   if (view.filter === "all") q.delete("filter");
   else q.set("filter", view.filter);
+  if (view.state && view.state !== "open") q.set("tickets", view.state);
+  else q.delete("tickets");
   q.delete("range");
   q.delete("cols");
   if (view.columns && view.columns !== "auto") q.set("cols", view.columns);
@@ -700,9 +716,9 @@ function RoadmapSection({
   capacity: CapacityResponse | null;
 }) {
   const [view, setView] = useState(() => readViewParams(window.location.search));
-  // As drafted: leave on, closed tickets off.
   const [showLeave, setShowLeave] = useState(true);
-  const [showClosed, setShowClosed] = useState(false);
+  // Kept while another range's time off loads, so rows don't come and go (#573).
+  const [people, setPeople] = useState<AvailabilityResponse["people"]>([]);
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const update = (next: Partial<typeof view>) => {
     const merged = { ...view, ...next };
@@ -724,21 +740,25 @@ function RoadmapSection({
     window: rangeWindow(view.range, sprint, today),
     columns: view.columns,
   });
-  const layout: Layout = showClosed
-    ? full
-    : {
-        ...full,
-        // Hides closed tickets only: an open ticket with the Done label still shows.
-        lanes: full.lanes
-          .map((l) => ({ ...l, bars: l.bars.filter((b) => b.item.state !== "closed") }))
-          .filter((l) => l.bars.length > 0),
-      };
-  // Closed ones off the chart, and (#437 review) closed ones with no due date: the toggle shows
-  // both, so the empty note points to it for either.
-  const hiddenClosed = showClosed
-    ? 0
-    : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0) +
-      closedUndated(sprint.items, dueDateMeans).length;
+  // By GitLab's own state: an open ticket with the Done label is still incomplete.
+  const layout: Layout = {
+    ...full,
+    lanes: shownLanes(full, {
+      items: sprint.items,
+      state: view.state,
+      groupBy: view.groupBy,
+      filter: view.filter,
+      people,
+      notPeople,
+    }),
+  };
+  // Closed ones off the chart, and (#437 review) closed ones with no due date: Completed and All
+  // show both, so the empty note points to them for either.
+  const hiddenClosed =
+    view.state !== "open"
+      ? 0
+      : full.lanes.reduce((n, l) => n + l.bars.filter((b) => b.item.state === "closed").length, 0) +
+        closedUndated(sprint.items, dueDateMeans).length;
   const from = full.days[0]?.date;
   // The last day shown; one availability request covers at most MAX_RANGE_DAYS, so whole
   // weeks past that are asked for only as far as it goes.
@@ -761,7 +781,11 @@ function RoadmapSection({
       fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
         AvailabilityResponseSchema.parse(v),
       )
-        .then((v) => live && setAvailability(v))
+        .then((v) => {
+          if (!live) return;
+          setAvailability(v);
+          setPeople(v.people);
+        })
         .catch(() => undefined);
     }
     return () => {
@@ -770,13 +794,21 @@ function RoadmapSection({
   }, [group, from, to, syncedAt]);
 
   const person = view.groupBy === "person";
+  const offByLane =
+    person && showLeave && availability ? laneTimeOff(full, availability) : undefined;
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
         <FilterChips
           counts={full.counts}
           filter={view.filter}
-          onChange={(filter) => update({ filter })}
+          onChange={(filter) =>
+            // They count incomplete tickets: from Completed, choosing one shows those.
+            update({
+              filter,
+              ...(filter !== "all" && view.state === "closed" && { state: "open" }),
+            })
+          }
           dueDateMeans={dueDateMeans}
         />
         <div className="flex flex-wrap items-center gap-3 sm:ml-auto sm:justify-end">
@@ -790,7 +822,10 @@ function RoadmapSection({
               <Toggle label="Time off" checked={false} onChange={() => undefined} />
             </div>
           )}
-          <Toggle label="Closed tickets" checked={showClosed} onChange={setShowClosed} />
+          <StateControl
+            value={view.state}
+            onChange={(state) => update({ state, ...(state === "closed" && { filter: "all" }) })}
+          />
           <div className="max-sm:order-first">
             <GroupByControl value={view.groupBy} onChange={(groupBy) => update({ groupBy })} />
           </div>
@@ -810,17 +845,18 @@ function RoadmapSection({
         today={today}
         groupBy={view.groupBy}
         filter={view.filter}
+        state={view.state}
         layout={layout}
         hiddenClosed={hiddenClosed}
-        offByLane={
-          person && showLeave && availability ? laneTimeOff(full, availability) : undefined
-        }
+        offByLane={offByLane}
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
       <RoadmapList
         layout={layout}
         milestoneTitle={sprint.milestone.title}
         filter={view.filter}
+        state={view.state}
+        offByLane={offByLane}
         hiddenClosed={hiddenClosed}
       />
       <div className="flex flex-wrap items-start gap-3">
@@ -828,7 +864,7 @@ function RoadmapSection({
           text={toMermaid(
             sprint,
             today,
-            // The whole filtered view, closed tickets included: the toggle only tidies the chart.
+            // The whole filtered view, closed tickets included: Incomplete only tidies the chart.
             full.lanes.flatMap((l) => l.bars.map((b) => b.item)),
             statusLabels,
             notPeople,
@@ -837,13 +873,15 @@ function RoadmapSection({
           filtered={view.filter !== "all"}
         />
       </div>
-      {/* Closed ones only with the toggle on and no filter chip: they're no planning gap. */}
+      {/* Closed ones only when chosen and with no filter chip: they're no planning gap. */}
       <Tray
-        items={full.tray}
-        notStartedYet={view.filter === "all" ? full.notStartedYet : []}
+        items={view.state === "closed" ? [] : full.tray}
+        notStartedYet={view.filter === "all" && view.state !== "closed" ? full.notStartedYet : []}
         dueDateMeans={dueDateMeans}
         closed={
-          showClosed && view.filter === "all" ? closedUndated(sprint.items, dueDateMeans) : []
+          view.state !== "open" && view.filter === "all"
+            ? closedUndated(sprint.items, dueDateMeans)
+            : []
         }
       />
     </>

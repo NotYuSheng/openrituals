@@ -16,6 +16,7 @@ import {
   STATUS_LABEL,
   type Status,
   shortDate,
+  type TicketState,
   type TrayItem,
 } from "./roadmapLayout.js";
 import { labelStyle, TypeSwatch } from "./timeOffLook.js";
@@ -132,6 +133,7 @@ export function Roadmap({
   today = localToday(),
   groupBy = "person",
   filter = "all",
+  state = "all",
   layout,
   offByLane,
   capacityByLane,
@@ -141,6 +143,8 @@ export function Roadmap({
   today?: string;
   groupBy?: GroupBy;
   filter?: Filter;
+  /** Which tickets the layout shows (#573). */
+  state?: TicketState;
   /** Precomputed layout, when the caller already built one. */
   /** Built by the caller with the team's status labels and people (buildRoadmap). */
   layout: RoadmapLayout;
@@ -297,7 +301,7 @@ export function Roadmap({
           )}
         </div>
 
-        <EmptyNotes layout={r} filter={filter} hiddenClosed={hiddenClosed} />
+        <EmptyNotes layout={r} filter={filter} state={state} hiddenClosed={hiddenClosed} />
 
         {r.lanes.map((lane) => {
           const off = offByLane?.get(lane.key) ?? [];
@@ -355,6 +359,11 @@ export function Roadmap({
                   ))}
                 </div>
               </div>
+              {lane.note && (
+                <p className="relative border-b border-line-soft bg-card px-4 py-2 text-sm text-muted-foreground">
+                  {lane.note}
+                </p>
+              )}
               <ul>
                 {lane.bars.map((bar) => {
                   const meta = barMeta(bar);
@@ -546,21 +555,39 @@ const GROUPS: { id: GroupBy; label: string }[] = [
   { id: "project", label: "Project" },
   { id: "status", label: "Status" },
 ];
+const STATES: { id: TicketState; label: string }[] = [
+  { id: "open", label: "Incomplete" },
+  { id: "closed", label: "Completed" },
+  { id: "all", label: "All" },
+];
 
-export function GroupByControl({
+export function GroupByControl(props: { value: GroupBy; onChange: (g: GroupBy) => void }) {
+  return <Segments label="Group by" choices={GROUPS} {...props} />;
+}
+
+/** Which tickets show (#573): incomplete, completed or all. */
+export function StateControl(props: { value: TicketState; onChange: (s: TicketState) => void }) {
+  return <Segments label="Tickets" choices={STATES} {...props} />;
+}
+
+function Segments<T extends string>({
+  label,
+  choices,
   value,
   onChange,
 }: {
-  value: GroupBy;
-  onChange: (g: GroupBy) => void;
+  label: string;
+  choices: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
 }) {
   return (
     <div
       className="inline-flex overflow-hidden rounded-md border border-input"
       role="radiogroup"
-      aria-label="Group by"
+      aria-label={label}
     >
-      {GROUPS.map((g, i) => (
+      {choices.map((g, i) => (
         <button
           key={g.id}
           type="button"
@@ -742,11 +769,16 @@ export function RoadmapList({
   layout,
   milestoneTitle,
   filter = "all",
+  state = "all",
+  offByLane,
   hiddenClosed = 0,
 }: {
   layout: RoadmapLayout;
   milestoneTitle: string;
   filter?: Filter;
+  state?: TicketState;
+  /** Time off per lane key (person lanes), said under the name. */
+  offByLane?: ReadonlyMap<string, LaneOff[]> | undefined;
   hiddenClosed?: number;
 }) {
   const n = layout.days.length;
@@ -754,7 +786,7 @@ export function RoadmapList({
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
     <section aria-label={`Roadmap for ${milestoneTitle}`} className="flex flex-col gap-2 sm:hidden">
-      <EmptyNotes layout={layout} filter={filter} hiddenClosed={hiddenClosed} />
+      <EmptyNotes layout={layout} filter={filter} state={state} hiddenClosed={hiddenClosed} />
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
@@ -764,6 +796,18 @@ export function RoadmapList({
               {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
             </span>
           </h3>
+          {(offByLane?.get(lane.key) ?? []).map((o) => (
+            <p key={o.id} className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <span
+                className="rounded-md px-1.5 py-0.5 text-xs font-semibold"
+                style={labelStyle(o.type)}
+              >
+                {o.label}
+              </span>
+              {o.dates.split(" to ").map(shortDate).join(" – ")}
+            </p>
+          ))}
+          {lane.note && <p className="text-sm text-muted-foreground">{lane.note}</p>}
           <ul className="flex flex-col gap-2">
             {lane.bars.map((bar) => {
               const meta = barMeta(bar);
@@ -839,10 +883,12 @@ export function RoadmapList({
 function EmptyNotes({
   layout,
   filter,
+  state,
   hiddenClosed,
 }: {
   layout: RoadmapLayout;
   filter: Filter;
+  state: TicketState;
   hiddenClosed: number;
 }) {
   return (
@@ -850,10 +896,12 @@ function EmptyNotes({
       {layout.lanes.length === 0 && (
         <p className="relative px-4 py-3 text-muted-foreground">
           {hiddenClosed > 0
-            ? `All ${hiddenClosed} ticket${hiddenClosed === 1 ? " here is" : "s here are"} closed; turn on Closed tickets to see ${hiddenClosed === 1 ? "it" : "them"}.`
-            : filter === "all"
-              ? "No tickets with dates in this milestone yet."
-              : "No tickets on the timeline match this filter."}
+            ? `All ${hiddenClosed} ticket${hiddenClosed === 1 ? " here is" : "s here are"} completed; choose Completed or All to see ${hiddenClosed === 1 ? "it" : "them"}.`
+            : state === "closed"
+              ? "Nothing completed to draw in this milestone yet."
+              : filter === "all"
+                ? "No tickets with dates in this milestone yet."
+                : "No tickets on the timeline match this filter."}
         </p>
       )}
       {filter === "need_dates" && layout.unplacedCount > 0 && (

@@ -124,7 +124,12 @@ export interface Lane {
   /** Set when grouping by person (null = unassigned). */
   person?: Person | null;
   bars: Bar[];
+  /** With no bars (#573): why there's nothing to draw. */
+  note?: string;
 }
+
+/** Which tickets the Roadmap shows (#573): GitLab's open ones, closed ones, or both. */
+export type TicketState = "open" | "closed" | "all";
 
 /** What a ticket is missing for planning: shown in the tray (#11). */
 export interface TrayItem {
@@ -504,6 +509,69 @@ export function buildRoadmap(
     counts,
     dueDateMeans: means,
   };
+}
+
+const tickets = (n: number) => `${n} ticket${n === 1 ? "" : "s"}`;
+
+/** Why someone's row is empty (#573): their tickets with no dates, or not shown, or none. */
+function emptyNote(items: readonly SprintItem[], state: TicketState): string {
+  if (items.length === 0) return "No tickets in this sprint.";
+  const open = items.filter((i) => i.state === "open").length;
+  const closed = items.length - open;
+  const undated = state === "open" ? open : state === "closed" ? closed : items.length;
+  return [
+    undated ? `${tickets(undated)} with no dates to draw, listed below.` : "Nothing to draw here.",
+    state === "open" && closed ? `${tickets(closed)} completed, not shown.` : "",
+    state === "closed" && open ? `${tickets(open)} incomplete, not shown.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * The lanes to show (#573): only tickets in the state chosen, and, by person with no filter on,
+ * a row for everyone on the team, so nobody (nor their time off) disappears for want of a bar.
+ */
+export function shownLanes(
+  full: Pick<Roadmap, "lanes">,
+  options: {
+    items: readonly SprintItem[];
+    state: TicketState;
+    groupBy: GroupBy;
+    filter: Filter;
+    people: readonly Person[];
+    notPeople?: readonly string[];
+  },
+): Lane[] {
+  const { items, state, groupBy, filter, people } = options;
+  const lanes = full.lanes
+    .map((l) => ({
+      ...l,
+      bars: state === "all" ? l.bars : l.bars.filter((b) => b.item.state === state),
+    }))
+    .filter((l) => l.bars.length > 0);
+  if (groupBy !== "person" || filter !== "all") return lanes;
+  const hidden = hiddenSet(options.notPeople);
+  const have = new Set(lanes.map((l) => l.key.toLowerCase()));
+  const empty = people
+    .filter(
+      (p) => !hidden.has(p.username.toLowerCase()) && !have.has(`@${p.username}`.toLowerCase()),
+    )
+    .map(
+      (p): Lane => ({
+        key: `@${p.username}`,
+        title: p.name,
+        person: { username: p.username, name: p.name, avatarUrl: p.avatarUrl },
+        bars: [],
+        note: emptyNote(
+          items.filter((i) => personOf(i, hidden)?.username === p.username),
+          state,
+        ),
+      }),
+    );
+  return [...lanes, ...empty].sort(
+    (a, b) => laneOrder(a, groupBy) - laneOrder(b, groupBy) || a.title.localeCompare(b.title),
+  );
 }
 
 const STATUS_ORDER: Status[] = [
