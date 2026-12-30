@@ -346,6 +346,8 @@ export function useConversation({
     on: string | null = null,
     /** For a reply: the comment it answers (#206). */
     replyTo: string | null = null,
+    /** For a reply: offer help too, in one request (#569). */
+    alsoHelp = false,
   ) =>
     act(() =>
       send("POST", `/api/v1/standups/responses?${q}`, {
@@ -355,6 +357,7 @@ export function useConversation({
         text: body,
         on,
         replyTo,
+        ...(alsoHelp && { alsoHelp: true }),
       }),
     );
   const reactionsOn = (on: string | null, what: string, inline = false) => (

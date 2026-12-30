@@ -738,7 +738,8 @@ export function UpdateThread({
                 size="sm"
                 className="min-h-11"
                 disabled={c.busy}
-                onClick={() => void c.add("help")}
+                // The line goes once it's saved: focus to the reply box, not the page's top.
+                onClick={() => void c.add("help").then((ok) => ok && focusBox())}
               >
                 <HandHelping aria-hidden="true" />
                 I'll help
@@ -879,15 +880,15 @@ export function UpdateThread({
             if (!text.trim() || attach.busy) return;
             // A comment answered that has gone since: the reply goes to the update instead.
             const to = answering?.id ?? null;
-            // Replying to an ask is usually helping with it (#569): ticked, the reply says so too.
-            const helpToo = offerHelp && !c.mine && c.asking && !c.myHelp;
-            void c.add("reply", text, null, to).then((ok) => {
+            // Replying to an ask is usually helping with it (#569): ticked, the reply says so too,
+            // in one request (one notification). Not when answering someone else's comment.
+            const helpToo = offerHelp && !to && !c.mine && c.asking && !c.myHelp;
+            void c.add("reply", text, null, to, helpToo).then((ok) => {
               // Refused: the comment may have gone meanwhile; reading the thread again shows it.
               if (!ok) {
                 if (to) onChanged();
                 return;
               }
-              if (helpToo) void c.add("help");
               setText("");
               setAnswering(null);
               setReplyNotice("");
@@ -947,21 +948,23 @@ export function UpdateThread({
               {c.error}
             </p>
           )}
-          {!c.mine && c.asking && !c.myHelp && (
-            <div className="flex min-h-11 items-center gap-2">
+          {!c.mine && c.asking && !c.myHelp && !answering && (
+            <div className="flex items-center gap-2">
               <Checkbox
                 id={`${id}-help`}
                 checked={offerHelp}
                 onCheckedChange={(v) => setOfferHelp(v === true)}
               />
-              <Label htmlFor={`${id}-help`} className="font-normal">
+              {/* The whole row is the target: 44 px tall. */}
+              <Label htmlFor={`${id}-help`} className="min-h-11 flex-1 font-normal">
                 I'm helping with this (shown as I'll help)
               </Label>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
             {attach.button}
-            {!c.mine && (c.asking || c.myHelp) && (
+            {/* Not while the line above offers it (#569 review): one I'll help at a time. */}
+            {!c.mine && (c.myHelp || (c.asking && c.helping.length > 0)) && (
               <Button
                 type="button"
                 variant="outline"
@@ -969,7 +972,11 @@ export function UpdateThread({
                 className="min-h-11"
                 aria-pressed={Boolean(c.myHelp)}
                 disabled={c.busy}
-                onClick={() => void (c.myHelp ? c.remove(c.myHelp) : c.add("help"))}
+                onClick={() => {
+                  // Taken back: the reply box doesn't offer it again by itself (#569 review).
+                  if (c.myHelp) setOfferHelp(false);
+                  void (c.myHelp ? c.remove(c.myHelp) : c.add("help"));
+                }}
               >
                 {c.myHelp ? "Helping (undo)" : "I'll help"}
               </Button>

@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-30-easier-help",
     date: "2026-12-30",
     title: "Offering help is easier to find",
-    text: "Under an update asking for help, I'll help now sits right beside \"Nobody has offered to help yet\". Replying to such an update also offers help, unless you untick \"I'm helping with this\" under the box.",
+    text: 'Under an update asking for help, I\'ll help now sits right beside "Nobody has offered to help yet". Replying to such an update also offers help, unless you untick "I\'m helping with this" under the box.',
     area: "Standup",
   },
   {

@@ -741,6 +741,10 @@ export const StandupResponseInputSchema = z
     replyTo: z.uuid().toLowerCase().nullable().default(null).meta({
       description: "For a reply: the comment (another reply on this update) it answers (#206)",
     }),
+    alsoHelp: z.boolean().default(false).meta({
+      description:
+        "For a reply: offer help too, in the same request and notification (#569); ignored where the update doesn't ask for help or it's your own",
+    }),
   })
   .refine((r) => r.kind !== "reply" || r.text.length > 0, {
     message: "A reply needs some text",
