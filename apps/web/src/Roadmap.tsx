@@ -42,8 +42,9 @@ const BAR: Record<Status, string> = {
   blocked: "border border-warn bg-warn-soft text-warn-ink",
   // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
   waiting: "border border-dotted border-amber-ink bg-amber-fill text-amber-ink",
-  // Green with a solid edge (#571): grey vanished against the weekend shading.
-  done: "border border-ok-mark bg-ok-soft text-ok-ink",
+  // Green (#571): grey vanished against the weekend shading. The thick bottom edge tells it from
+  // Blocked by line, not only hue.
+  done: "border border-b-4 border-ok-mark bg-ok-soft text-ok-ink",
 };
 const CHIP: Record<Status, string> = {
   review: "bg-primary-soft text-accent-foreground",
