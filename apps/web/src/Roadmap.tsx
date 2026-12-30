@@ -1,5 +1,5 @@
 import type { DueDateMeans, Person, Sprint, TimeOffType } from "@openrituals/shared";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -42,7 +42,8 @@ const BAR: Record<Status, string> = {
   blocked: "border border-warn bg-warn-soft text-warn-ink",
   // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
   waiting: "border border-dotted border-amber-ink bg-amber-fill text-amber-ink",
-  done: "bg-muted text-muted-foreground",
+  // Green with a solid edge (#571): grey vanished against the weekend shading.
+  done: "border border-ok-mark bg-ok-soft text-ok-ink",
 };
 const CHIP: Record<Status, string> = {
   review: "bg-primary-soft text-accent-foreground",
@@ -505,7 +506,9 @@ export function FilterChips({
       {FILTERS.filter((f) => f.id !== "overdue" || dueDateMeans === "plan" || filter === f.id).map(
         (f) => {
           const on = filter === f.id;
-          const late = f.id === "overdue" && counts.overdue > 0;
+          // Each count above 0 is something to act on (#571): it stands out; 0 steps back.
+          const n = counts[f.id];
+          const late = n > 0;
           return (
             <button
               key={f.id}
@@ -513,14 +516,19 @@ export function FilterChips({
               aria-pressed={on}
               onClick={() => onChange(on ? "all" : f.id)}
               className={cn(
-                "min-h-11 rounded-md border px-3 text-sm font-semibold",
+                "inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-semibold",
                 on
-                  ? "border-primary bg-accent text-accent-foreground"
+                  ? "border-2 border-primary bg-accent text-accent-foreground"
                   : late
-                    ? "border-warn-line bg-warn-soft text-warn-ink"
-                    : "border-input bg-card text-ink-2",
+                    ? "border-2 border-warn bg-warn-soft text-warn-ink hover:bg-warn-soft/70"
+                    : "border-border bg-card font-normal text-muted-foreground",
               )}
             >
+              {late ? (
+                <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Check className="size-4 shrink-0" aria-hidden="true" />
+              )}
               {f.id === "need_dates" && dueDateMeans === "finished"
                 ? `${counts.need_dates} need${counts.need_dates === 1 ? "s" : ""} a start date`
                 : f.label(counts[f.id])}
