@@ -556,16 +556,16 @@ const GROUPS: { id: GroupBy; label: string }[] = [
   { id: "status", label: "Status" },
 ];
 const STATES: { id: TicketState; label: string }[] = [
+  { id: "all", label: "All" },
   { id: "open", label: "Incomplete" },
   { id: "closed", label: "Completed" },
-  { id: "all", label: "All" },
 ];
 
 export function GroupByControl(props: { value: GroupBy; onChange: (g: GroupBy) => void }) {
   return <Segments label="Group by" choices={GROUPS} {...props} />;
 }
 
-/** Which tickets show (#573): incomplete, completed or all. */
+/** Which tickets show (#573): the whole sprint to start with, or its incomplete or completed ones. */
 export function StateControl(props: { value: TicketState; onChange: (s: TicketState) => void }) {
   return <Segments label="Tickets" choices={STATES} {...props} />;
 }
@@ -593,9 +593,25 @@ function Segments<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === g.id}
+          // One stop for Tab; the arrows choose, as radio buttons do (#574 review).
+          tabIndex={value === g.id ? 0 : -1}
           onClick={() => onChange(g.id)}
+          onKeyDown={(e) => {
+            const step =
+              e.key === "ArrowRight" || e.key === "ArrowDown"
+                ? 1
+                : e.key === "ArrowLeft" || e.key === "ArrowUp"
+                  ? -1
+                  : 0;
+            if (!step) return;
+            e.preventDefault();
+            const to = (i + step + choices.length) % choices.length;
+            const next = choices[to];
+            if (next) onChange(next.id);
+            (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
+          }}
           className={cn(
-            "min-h-11 px-3 text-sm",
+            "min-h-11 min-w-11 px-3 text-sm focus-visible:relative focus-visible:z-10",
             i > 0 && "border-l border-input",
             value === g.id
               ? "bg-accent font-semibold text-accent-foreground"
@@ -893,10 +909,11 @@ function EmptyNotes({
 }) {
   return (
     <>
-      {layout.lanes.length === 0 && (
+      {/* Rows for people with nothing to draw (#573) don't count. */}
+      {layout.lanes.every((l) => l.bars.length === 0) && (
         <p className="relative px-4 py-3 text-muted-foreground">
           {hiddenClosed > 0
-            ? `All ${hiddenClosed} ticket${hiddenClosed === 1 ? " here is" : "s here are"} completed; choose Completed or All to see ${hiddenClosed === 1 ? "it" : "them"}.`
+            ? `Nothing incomplete to draw here. ${hiddenClosed} completed ticket${hiddenClosed === 1 ? " is" : "s are"} not shown; choose Completed or All.`
             : state === "closed"
               ? "Nothing completed to draw in this milestone yet."
               : filter === "all"

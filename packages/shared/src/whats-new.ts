@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-30-roadmap-everyone",
     date: "2026-12-30",
     title: "Everyone is on the roadmap",
-    text: "By person, the roadmap now has a row for everyone on the team, with their time off, even when they have no tickets to draw; the row says why. Choose Incomplete, Completed or All to pick which tickets show.",
+    text: "By person, the roadmap now has a row for everyone on the team, with their time off, even when they have no tickets to draw; the row says why. It opens on the whole sprint, finished tickets included; choose Incomplete or Completed to see only those.",
     area: "Roadmap",
   },
   {

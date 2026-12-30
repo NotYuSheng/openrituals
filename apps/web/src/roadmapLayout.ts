@@ -513,16 +513,25 @@ export function buildRoadmap(
 
 const tickets = (n: number) => `${n} ticket${n === 1 ? "" : "s"}`;
 
-/** Why someone's row is empty (#573): their tickets with no dates, or not shown, or none. */
-function emptyNote(items: readonly SprintItem[], state: TicketState): string {
+/**
+ * Why someone's row is empty (#573): their tickets with no dates, on a teammate's row (a ticket
+ * with several assignees is drawn once, on the first one's), not shown, or none.
+ */
+function emptyNote(
+  items: readonly SprintItem[],
+  state: TicketState,
+  drawn: ReadonlySet<string>,
+): string {
   if (items.length === 0) return "No tickets in this sprint.";
-  const open = items.filter((i) => i.state === "open").length;
-  const closed = items.length - open;
-  const undated = state === "open" ? open : state === "closed" ? closed : items.length;
+  const shown = items.filter((i) => state === "all" || i.state === state);
+  const shared = shown.filter((i) => drawn.has(i.ref)).length;
+  const undated = shown.length - shared;
+  const other = items.length - shown.length;
   return [
-    undated ? `${tickets(undated)} with no dates to draw, listed below.` : "Nothing to draw here.",
-    state === "open" && closed ? `${tickets(closed)} completed, not shown.` : "",
-    state === "closed" && open ? `${tickets(open)} incomplete, not shown.` : "",
+    shown.length === 0 ? "Nothing to draw here." : "",
+    undated ? `${tickets(undated)} with no dates to draw, listed below.` : "",
+    shared ? `${tickets(shared)} shared with a teammate, on their row.` : "",
+    other ? `${tickets(other)} ${state === "open" ? "completed" : "incomplete"}, not shown.` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -552,6 +561,7 @@ export function shownLanes(
     .filter((l) => l.bars.length > 0);
   if (groupBy !== "person" || filter !== "all") return lanes;
   const hidden = hiddenSet(options.notPeople);
+  const drawn = new Set(lanes.flatMap((l) => l.bars.map((b) => b.item.ref)));
   const have = new Set(lanes.map((l) => l.key.toLowerCase()));
   const empty = people
     .filter(
@@ -564,8 +574,9 @@ export function shownLanes(
         person: { username: p.username, name: p.name, avatarUrl: p.avatarUrl },
         bars: [],
         note: emptyNote(
-          items.filter((i) => personOf(i, hidden)?.username === p.username),
+          items.filter((i) => i.assignees.some((a) => a.username === p.username)),
           state,
+          drawn,
         ),
       }),
     );

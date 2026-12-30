@@ -8,7 +8,7 @@ describe("view params in the URL", () => {
       filter: "overdue",
       range: { kind: "fit" },
       columns: "auto",
-      state: "open",
+      state: "all",
     });
     expect(readViewParams("?from=2026-02-31&to=2026-03-31").range).toEqual({ kind: "fit" });
     expect(readViewParams("?by=bogus&filter=<x>&range=99w&from=nope&to=2026-01-01")).toEqual({
@@ -16,7 +16,7 @@ describe("view params in the URL", () => {
       filter: "all",
       range: { kind: "fit" },
       columns: "auto",
-      state: "open",
+      state: "all",
     });
     // The range (#140).
     expect(readViewParams("?range=4w").range).toEqual({ kind: "weeks", weeks: 4 });
@@ -30,12 +30,12 @@ describe("view params in the URL", () => {
 
   it("keeps which tickets show (#573); a filter for action isn't about completed ones", () => {
     expect(readViewParams("?tickets=closed").state).toBe("closed");
-    expect(readViewParams("?tickets=all&filter=overdue").state).toBe("all");
-    expect(readViewParams("?tickets=closed&filter=overdue").state).toBe("open");
-    expect(readViewParams("?tickets=x").state).toBe("open");
+    expect(readViewParams("?tickets=open&filter=overdue").state).toBe("open");
+    expect(readViewParams("?tickets=closed&filter=overdue").state).toBe("all");
+    expect(readViewParams("?tickets=x").state).toBe("all");
     const view = { groupBy: "person", filter: "all" } as const;
     expect(writeViewParams("", { ...view, state: "closed" })).toBe("?tickets=closed");
-    expect(writeViewParams("?tickets=all", { ...view, state: "open" })).toBe("");
+    expect(writeViewParams("?tickets=open", { ...view, state: "all" })).toBe("");
   });
 
   it("writes only non-default values and keeps other params", () => {

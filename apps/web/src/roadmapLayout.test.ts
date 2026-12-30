@@ -528,6 +528,20 @@ describe("a row for everyone (#573)", () => {
       "Unassigned 1",
     ]);
   });
+  it("says a ticket shared with a teammate is on their row", () => {
+    const shared = [item(1, { assignees: [alex, jordan] })];
+    const lanes = shownLanes(buildRoadmap(sprint(shared), "2026-11-20", {}), {
+      items: shared,
+      state: "open",
+      groupBy: "person",
+      filter: "all",
+      people: [alex, jordan],
+    });
+    expect(lanes.map((l) => l.note)).toEqual([
+      undefined,
+      "1 ticket shared with a teammate, on their row.",
+    ]);
+  });
   it("adds no empty rows with a filter on or another grouping", () => {
     expect(rows({ filter: "overdue" })).toEqual(["Alex 1"]);
     expect(

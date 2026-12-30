@@ -334,7 +334,8 @@ export function readViewParams(search: string): {
     groupBy: by && GROUP_BYS.includes(by) ? by : "person",
     filter: chosen,
     // What needs action is about incomplete tickets: with such a filter, Completed is empty.
-    state: tickets === "all" ? "all" : tickets === "closed" && chosen === "all" ? "closed" : "open",
+    state:
+      tickets === "open" ? "open" : tickets === "closed" && chosen === "all" ? "closed" : "all",
     range: readRange(q),
     columns: q.get("cols") === "days" ? "days" : q.get("cols") === "weeks" ? "weeks" : "auto",
   };
@@ -355,7 +356,7 @@ export function writeViewParams(
   else q.set("by", view.groupBy);
   if (view.filter === "all") q.delete("filter");
   else q.set("filter", view.filter);
-  if (view.state && view.state !== "open") q.set("tickets", view.state);
+  if (view.state && view.state !== "all") q.set("tickets", view.state);
   else q.delete("tickets");
   q.delete("range");
   q.delete("cols");
@@ -669,7 +670,8 @@ export function laneTimeOff(
           ? `, ${t.portion === "full" ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 0.5} d`
           : ""
       }`,
-      dates: from === to ? from : `${from} to ${to}`,
+      // Its own dates, past the chart's edges too (#573 review).
+      dates: t.startDate === t.endDate ? t.startDate : `${t.startDate} to ${t.endDate}`,
       type: timeOffType(data.types, t.kind),
     });
     out.set(key, lane);
@@ -803,10 +805,10 @@ function RoadmapSection({
           counts={full.counts}
           filter={view.filter}
           onChange={(filter) =>
-            // They count incomplete tickets: from Completed, choosing one shows those.
+            // They count incomplete tickets: from Completed, choosing one leaves it.
             update({
               filter,
-              ...(filter !== "all" && view.state === "closed" && { state: "open" }),
+              ...(filter !== "all" && view.state === "closed" && { state: "all" }),
             })
           }
           dueDateMeans={dueDateMeans}
