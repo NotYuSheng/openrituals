@@ -8,6 +8,7 @@ import {
   type Milestone,
   type MilestonesResponse,
   MilestonesResponseSchema,
+  type Person,
   type SprintResponse,
   SprintResponseSchema,
   type StatusLabels,
@@ -27,7 +28,9 @@ import { CapacitySection } from "./Capacity.js";
 import { toMermaid } from "./mermaid.js";
 import { NewSprintButton } from "./NewSprint.js";
 import { useUrlRequest } from "./nav.js";
+import { PersonDaysDialog, StillToCome } from "./PersonDays.js";
 import { PlanView } from "./Plan.js";
+import { stillToCome } from "./personDaysLayout.js";
 import {
   CopyMermaid,
   FilterChips,
@@ -796,6 +799,8 @@ function RoadmapSection({
   }, [group, from, to, syncedAt]);
 
   const person = view.groupBy === "person";
+  /** Whose days are open (#575). */
+  const [who, setWho] = useState<Person | null>(null);
   const offByLane =
     person && showLeave && availability ? laneTimeOff(full, availability) : undefined;
   return (
@@ -851,6 +856,7 @@ function RoadmapSection({
         layout={layout}
         hiddenClosed={hiddenClosed}
         offByLane={offByLane}
+        onPerson={setWho}
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
       <RoadmapList
@@ -859,6 +865,7 @@ function RoadmapSection({
         filter={view.filter}
         state={view.state}
         offByLane={offByLane}
+        onPerson={setWho}
         hiddenClosed={hiddenClosed}
       />
       <div className="flex flex-wrap items-start gap-3">
@@ -875,10 +882,25 @@ function RoadmapSection({
           filtered={view.filter !== "all"}
         />
       </div>
+      {view.state !== "closed" && view.filter === "all" && (
+        <StillToCome
+          groups={stillToCome(sprint.items, statusLabels, notPeople)}
+          dueDateMeans={dueDateMeans}
+        />
+      )}
+      {who && (
+        <PersonDaysDialog
+          group={group}
+          sprint={sprint}
+          person={who}
+          statusLabels={statusLabels}
+          dueDateMeans={dueDateMeans}
+          onClose={() => setWho(null)}
+        />
+      )}
       {/* Closed ones only when chosen and with no filter chip: they're no planning gap. */}
       <Tray
         items={view.state === "closed" ? [] : full.tray}
-        notStartedYet={view.filter === "all" && view.state !== "closed" ? full.notStartedYet : []}
         dueDateMeans={dueDateMeans}
         closed={
           view.state !== "open" && view.filter === "all"

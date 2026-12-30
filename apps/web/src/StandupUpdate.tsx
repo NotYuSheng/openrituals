@@ -192,12 +192,15 @@ export function UpdateLink({
   username,
   date,
   className,
+  onOpened,
   children,
 }: {
   group: string;
   username: string;
   date: string;
   className?: string;
+  /** Once it's opened in place: a pop-up holding the link closes (#575). */
+  onOpened?: () => void;
   children: ReactNode;
 }) {
   return (
@@ -208,6 +211,7 @@ export function UpdateLink({
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         openUpdate(group, username, date);
+        onOpened?.();
       }}
     >
       {children}

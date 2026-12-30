@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-30-roadmap-days",
+    date: "2026-12-30",
+    title: "See what someone worked on, day by day",
+    text: "On the roadmap, choose someone's name to read their sprint day by day, from their standups. Under the chart, Still to come lists the open tickets nobody has started, by person.",
+    area: "Roadmap",
+  },
+  {
     id: "2026-12-30-roadmap-everyone",
     date: "2026-12-30",
     title: "Everyone is on the roadmap",
