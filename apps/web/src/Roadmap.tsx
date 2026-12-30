@@ -126,6 +126,38 @@ const ESTIMATED_START = {
   boxShadow: "inset 3px 0 0 var(--background)",
 } as const;
 
+/** A lane's name: for a person, a button that opens their days (#575). */
+function LaneName({
+  lane,
+  onPerson,
+}: {
+  lane: RoadmapLayout["lanes"][number];
+  onPerson?: ((p: Person) => void) | undefined;
+}) {
+  const person = lane.person;
+  const name = (
+    <>
+      {person !== undefined && <LaneAvatar person={person} />}
+      <span className="font-bold">{lane.title}</span>
+    </>
+  );
+  if (!person || !onPerson) return name;
+  return (
+    <button
+      type="button"
+      title="Day by day"
+      onClick={() => onPerson(person)}
+      className="group flex min-h-11 items-center gap-2 rounded-md text-left"
+    >
+      <LaneAvatar person={person} />
+      <span className="font-bold text-primary underline underline-offset-2 group-hover:no-underline">
+        {lane.title}
+        <span className="sr-only">, day by day</span>
+      </span>
+    </button>
+  );
+}
+
 const cols = (n: number) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` });
 
 export function Roadmap({
@@ -137,8 +169,11 @@ export function Roadmap({
   layout,
   offByLane,
   capacityByLane,
+  onPerson,
   hiddenClosed = 0,
 }: {
+  /** Opens someone's days (#575). */
+  onPerson?: (p: Person) => void;
   sprint: Sprint;
   today?: string;
   groupBy?: GroupBy;
@@ -313,8 +348,7 @@ export function Roadmap({
                   className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2 text-sm"
                   style={{ width: LABEL_W }}
                 >
-                  {lane.person !== undefined && <LaneAvatar person={lane.person} />}
-                  <span className="font-bold">{lane.title}</span>
+                  <LaneName lane={lane} onPerson={onPerson} />
                   {lane.person && (
                     <span className="font-normal text-muted-foreground">
                       @{lane.person.username}
@@ -633,12 +667,9 @@ function Segments<T extends string>({
 export function Tray({
   items,
   closed = [],
-  notStartedYet = [],
   dueDateMeans = "plan",
 }: {
   items: TrayItem[];
-  /** Open tickets nobody has started, where no date is missing yet (#533). */
-  notStartedYet?: TrayItem[];
   dueDateMeans?: DueDateMeans;
   /** Closed tickets with no due date (#436), when closed tickets are shown. */
   closed?: TrayItem[];
@@ -667,12 +698,6 @@ export function Tray({
             : "On the timeline, but GitLab doesn't say when they start or who has them."
         }
         items={items.filter((t) => !t.missing.includes(needed))}
-      />
-      <TrayGroup
-        id="tray-waiting-h"
-        title="Not started yet"
-        hint="They join the timeline once they have a start date, set when work on them starts."
-        items={notStartedYet}
       />
       <TrayGroup
         id="tray-closed-h"
@@ -787,8 +812,10 @@ export function RoadmapList({
   filter = "all",
   state = "all",
   offByLane,
+  onPerson,
   hiddenClosed = 0,
 }: {
+  onPerson?: (p: Person) => void;
   layout: RoadmapLayout;
   milestoneTitle: string;
   filter?: Filter;
@@ -806,8 +833,7 @@ export function RoadmapList({
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
-            {lane.person !== undefined && <LaneAvatar person={lane.person} />}
-            {lane.title}
+            <LaneName lane={lane} onPerson={onPerson} />
             <span className="ml-auto text-sm font-normal text-muted-foreground">
               {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
             </span>
