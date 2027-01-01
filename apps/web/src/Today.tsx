@@ -26,6 +26,7 @@ import {
   PrepSchema,
   partsWithoutTicket,
   plannedDue,
+  prepWarning,
   type RagLevel,
   type ReviewRequests,
   ReviewRequestsSchema,
@@ -63,8 +64,10 @@ import {
   Hourglass,
   Info,
   ListChecks,
+  OctagonAlert,
   Pencil,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import {
   type ComponentProps,
@@ -826,6 +829,7 @@ export function TodayPage({
                 </p>
               </>
             )}
+            {todo && extras.prep && <PrepBanner prep={extras.prep} group={group} today={today} />}
             {/* Reminders in this browser, in one click, until on or dismissed here (#497). */}
             {todo && context?.settingsLoaded && (
               <ReminderOffer key={group} group={group} time={suggestedReminder(context.standup)} />
@@ -1138,6 +1142,58 @@ const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
   planning: { page: "planning", name: "Planning" },
   session: { page: "session", name: "the sprint session" },
 };
+
+/**
+ * The session is close and your checklist isn't done (#581): yellow on your last working day
+ * before it, red on the day. The words and the icon say which, not only the colour.
+ */
+export function PrepBanner({ prep, group, today }: { prep: Prep; group: string; today: string }) {
+  const warning = prepWarning(prep, today);
+  if (!warning || !prep.ritual) return null;
+  const { level, left, total } = warning;
+  const now = level === "today";
+  const Icon = now ? OctagonAlert : TriangleAlert;
+  const { name, date } = prep.ritual;
+  const when = now
+    ? "today"
+    : date === addDays(today, 1)
+      ? "tomorrow"
+      : `on ${longDay(date)}${today === prep.lastDay ? ", and this is your last working day before it" : ""}`;
+  return (
+    <section
+      aria-label="Your checklist isn't done"
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 px-4 py-3",
+        now
+          ? "border-warn bg-danger-soft text-warn-ink"
+          : "border-amber bg-amber-soft text-amber-ink",
+      )}
+    >
+      <Icon aria-hidden="true" className="size-6 shrink-0" />
+      <div className="min-w-0 flex-[1_1_240px]">
+        <p className="text-lg font-bold">
+          {name} is {when}
+        </p>
+        <p>
+          {left === total
+            ? `You haven't started your checklist: ${total} ${total === 1 ? "item" : "items"} to do.`
+            : `${left} of ${total} items on your checklist ${left === 1 ? "is" : "are"} still to do.`}
+        </p>
+      </div>
+      <a
+        href={pageHref("prep", group)}
+        className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+        onClick={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openPage("prep", group);
+        }}
+      >
+        Open your checklist
+      </a>
+    </section>
+  );
+}
 
 /**
  * Getting ready for the next retro or sprint session (#204): a checklist each person ticks off

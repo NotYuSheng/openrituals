@@ -202,6 +202,8 @@ export function ownWorkingDaysBefore(
   pattern: Patterns,
   timeOff: readonly TimeOffLike[],
   holidays: HolidayDates,
+  /** Count the days off right before the first one too. */
+  withDaysOff = true,
 ): string {
   if (n <= 0) return date;
   const works = (d: string) => {
@@ -217,7 +219,7 @@ export function ownWorkingDaysBefore(
       if (left === 0) break;
       left--;
       first = d;
-    } else if (left === 0) first = d;
+    } else if (left === 0 && withDaysOff) first = d;
   }
   return left === 0 && first ? first : workingDaysBefore(date, n);
 }
@@ -270,6 +272,10 @@ export const PrepSchema = z
         "The first day the checklist shows you: daysBefore of your own working days before, and any days off right before those (#579)",
     }),
     shown: z.boolean().meta({ description: "Whether it shows today" }),
+    lastDay: z.iso.date().nullable().default(null).meta({
+      description:
+        "Your last working day before it (#581): from then, Today warns you about what's left",
+    }),
     readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
       description: "When you said you're ready for it (#434); null when you haven't",
     }),
@@ -285,6 +291,22 @@ export const PrepSchema = z
   })
   .meta({ id: "Prep" });
 export type Prep = z.infer<typeof PrepSchema>;
+
+/**
+ * Whether Today warns about the checklist (#581): items left on your last working day before the
+ * session or after it ("soon"), or on its day ("today"). Not once you've said you're ready.
+ */
+export function prepWarning(
+  prep: Prep,
+  today: string,
+): { level: "soon" | "today"; left: number; total: number } | null {
+  if (!prep.ritual || !prep.shown || prep.readyAt) return null;
+  const total = prep.items.length;
+  const left = prep.items.filter((i) => !i.done).length;
+  if (left === 0) return null;
+  if (today === prep.ritual.date) return { level: "today", left, total };
+  return prep.lastDay && today >= prep.lastDay ? { level: "soon", left, total } : null;
+}
 
 /** Who's ready for the next ritual (#406), from stored data alone: no GitLab reads per person. */
 export const TeamReadinessSchema = z

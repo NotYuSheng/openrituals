@@ -132,7 +132,8 @@ export function registerPrepRoutes(
     const { prep } = settings;
     // Each item for whoever it's for (#298): everyone, the leads, or a role.
     const items = prep.items.filter((i) => prepItemFor(i.who, me));
-    if (!coming) return { ritual: null, from: null, shown: false, readyAt: null, items: [] };
+    if (!coming)
+      return { ritual: null, from: null, shown: false, lastDay: null, readyAt: null, items: [] };
     const [tickedList, ready] = await Promise.all([
       stored(availability.store.prepTicks(team.group.id, coming.milestone.id, me.gitlabUserId)),
       stored(availability.store.readyAt(team.group.id, coming.milestone.id, coming.kind)),
@@ -150,13 +151,16 @@ export function registerPrepRoutes(
         availability.store.holidays(paths, own, back, coming.date),
       ]),
     );
-    const from = ownWorkingDaysBefore(
-      coming.date,
-      prep.daysBefore,
-      patterns.get(me.gitlabUserId) ?? [],
-      timeOff,
-      new Set(holidays.map((h) => h.date)),
-    );
+    const daysBefore = (n: number, withDaysOff: boolean) =>
+      ownWorkingDaysBefore(
+        coming.date,
+        n,
+        patterns.get(me.gitlabUserId) ?? [],
+        timeOff,
+        new Set(holidays.map((h) => h.date)),
+        withDaysOff,
+      );
+    const from = daysBefore(prep.daysBefore, true);
     const shown = items.length > 0 && day >= from && day <= coming.date;
     // Each built-in item checked from the sprint's data (#254), only while it shows: a check
     // that fails is left to the person's tick.
@@ -183,6 +187,7 @@ export function registerPrepRoutes(
         : {};
     return {
       readyAt: ready.get(me.gitlabUserId) ?? null,
+      lastDay: daysBefore(1, false),
       ritual: {
         kind: coming.kind,
         name: coming.name,

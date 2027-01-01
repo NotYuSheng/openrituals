@@ -3531,6 +3531,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(res.status).toBe(201);
     expect(await prep("sam", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
     expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-25", shown: false });
+    // Their last working day before it (#581), when Today starts to warn.
+    expect((await prep("sam", "2026-11-23")).lastDay).toBe("2026-11-24");
+    expect((await prep("jordan", "2026-11-23")).lastDay).toBe("2026-11-26");
     // Jordan goes from weekdays to Mondays only on the 25th: each day by the pattern it has.
     for (const body of [
       { days: [1, 1, 1, 1, 1, 0, 0] },
