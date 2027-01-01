@@ -2,6 +2,11 @@ import { ErrorSchema } from "@openrituals/shared";
 import { noteResponse } from "./offline.js";
 import { noteSync } from "./sync.js";
 
+/** How far the server's clock is ahead of this device's, from its answers (to the second). */
+let clockAhead = 0;
+/** The server's time now, to compare with the times it gives (#582). */
+export const serverNow = () => Date.now() + clockAhead;
+
 /**
  * GET a JSON endpoint and parse it; throws with the API's own message on failure. With `live`,
  * also when the answer is only the copy kept for offline use.
@@ -13,6 +18,9 @@ export async function fetchParsed<T>(
 ): Promise<T> {
   const res = await fetch(url, { credentials: "same-origin" });
   noteResponse(res);
+  const date = Date.parse(res.headers.get("date") ?? "");
+  if (!Number.isNaN(date) && !res.headers.get("X-OpenRituals-Offline"))
+    clockAhead = date - Date.now();
   if (live && res.headers.get("X-OpenRituals-Offline")) throw new Error("You're offline");
   const body = await bodyOrThrow(res);
   noteSync(body, url);

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { serverNow } from "./api.js";
 
 /** The server asks GitLab again at most this often for someone; sooner, it gives its copy. */
 const GAP_MS = 10_500;
@@ -8,43 +9,52 @@ export const freshIn = (last: number | undefined, now: number): number =>
   last === undefined ? 0 : Math.max(0, last + GAP_MS - now);
 
 /**
+ * Whether an answer is a copy from before it was asked for, and so may miss a change just made;
+ * then, how long until asking gets a new one. 0: it's new, or the server couldn't get a newer
+ * one (asking again at once wouldn't help). Times are the server's; they're to the second.
+ */
+export const askAgainIn = (syncedAt: number, asked: number, now: number): number =>
+  syncedAt >= asked - 1_500 ? 0 : freshIn(syncedAt, now);
+
+/**
  * Keeps a page as GitLab has it (#582): runs `read` once what's kept is showing, and again on
  * coming back to the page or the tab, as people go to GitLab to change things and come back.
  * `view` names what's shown, or is null while there's nothing to keep up (still loading, or the
- * page is hidden). `read` is quiet: it changes nothing when it fails, and says whether it read.
+ * page is hidden). `read` is quiet: it changes nothing when it fails, and gives when the answer
+ * it showed was read from GitLab (null for none). Any page may have read it just before, so a
+ * copy from before it was asked for is read once more when the server's gap has passed.
  */
-export function useFresh(view: string | null, read: () => Promise<boolean>) {
+export function useFresh(view: string | null, read: () => Promise<string | null>) {
   const latest = useRef(read);
   latest.current = read;
-  const last = useRef(new Map<string, number>());
   useEffect(() => {
     if (view === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let live = true;
     let reading = false;
     let again = false;
-    const run = () => {
+    const run = async () => {
       clearTimeout(timer);
-      const wait = freshIn(last.current.get(view), Date.now());
-      if (wait) {
-        timer = setTimeout(run, wait);
+      if (reading) {
+        again = true;
         return;
       }
       reading = true;
-      void latest.current().then((ok) => {
-        reading = false;
-        if (ok) last.current.set(view, Date.now());
-        // Back again while it was read: the answer may be from before, so once more, in time.
-        if (live && again) run();
-        again = false;
-      });
+      const asked = serverNow();
+      const at = await latest.current().catch(() => null);
+      reading = false;
+      if (!live) return;
+      const wait = at === null ? 0 : askAgainIn(Date.parse(at), asked, serverNow());
+      // Back again while it was read: this answer may be from before, so once more, in time.
+      const more = again && at !== null ? freshIn(Date.parse(at), serverNow()) : 0;
+      again = false;
+      const next = Math.max(wait, more);
+      if (next) timer = setTimeout(run, next);
     };
     const seen = () => {
-      if (document.visibilityState !== "visible") return;
-      if (reading) again = true;
-      else run();
+      if (document.visibilityState === "visible") void run();
     };
-    run();
+    void run();
     document.addEventListener("visibilitychange", seen);
     return () => {
       live = false;

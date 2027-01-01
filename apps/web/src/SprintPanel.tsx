@@ -135,6 +135,8 @@ export function SprintPanel({
   /** Request counters: a response is only applied if no newer request was made since. */
   const milestonesSeq = useRef(0);
   const sprintSeq = useRef(0);
+  /** The sprint being read from GitLab now, if one is. */
+  const freshSprint = useRef<string | null>(null);
   const [milestones, setMilestones] = useState<Load<MilestonesResponse>>({ kind: "idle" });
   const [milestone, setMilestone] = useState("");
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
@@ -214,10 +216,13 @@ export function SprintPanel({
   }, []);
 
   const loadSprint = useCallback(
-    async (refresh = false, quiet = false): Promise<boolean> => {
-      if (!group || !milestone) return false;
+    async (fresh = false, quiet = false): Promise<string | null> => {
+      if (!group || !milestone) return null;
+      // While GitLab is being read, so does anything after it: it mustn't win with the kept copy.
+      const refresh = fresh || freshSprint.current === milestone;
       const seq = ++sprintSeq.current;
-      let ok = false;
+      let at: string | null = null;
+      if (refresh) freshSprint.current = milestone;
       if (refresh && !quiet) setRefreshing(true);
       else if (!quiet) setSprint({ kind: "loading" });
       const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
@@ -226,17 +231,20 @@ export function SprintPanel({
         live: quiet,
       })
         .then((value) => {
-          ok = true;
-          if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
+          if (seq !== sprintSeq.current) return;
+          at = value.sync.syncedAt;
+          setSprint({ kind: "ok", value });
         })
         .catch((err: Error) => {
           if (seq === sprintSeq.current && !quiet)
             setSprint({ kind: "error", message: err.message });
         })
         .finally(() => {
-          if (seq === sprintSeq.current) setRefreshing(false);
+          if (seq !== sprintSeq.current) return;
+          freshSprint.current = null;
+          setRefreshing(false);
         });
-      return ok;
+      return at;
     },
     [group, milestone],
   );
@@ -265,9 +273,9 @@ export function SprintPanel({
     sprint.value.sprint.milestone.id === milestone;
   useFresh(active && showing ? `${group}\n${milestone}` : null, async () => {
     // A Refresh still going reads it anyway.
-    if (refreshing) return false;
-    const [ok] = await Promise.all([loadSprint(true, true), loadMilestones(group, true, true)]);
-    return ok;
+    if (refreshing) return null;
+    const [at] = await Promise.all([loadSprint(true, true), loadMilestones(group, true, true)]);
+    return at;
   });
 
   return (
@@ -806,9 +814,13 @@ function RoadmapSection({
 
   // Time off for the lanes: an extra, so a failure just leaves it out.
   // syncedAt is a dependency only so a refresh from GitLab reloads it too.
+  const offFor = useRef("");
   useEffect(() => {
     let live = true;
-    setAvailability(null);
+    // A re-read of the same days keeps the time off shown (#584 review).
+    const days = `${group}\n${from}\n${to}`;
+    if (offFor.current !== days) setAvailability(null);
+    offFor.current = days;
     if (from && to) {
       fetchParsed(`/api/v1/availability?${new URLSearchParams({ group, from, to })}`, (v) =>
         AvailabilityResponseSchema.parse(v),

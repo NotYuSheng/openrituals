@@ -294,7 +294,8 @@ export type Prep = z.infer<typeof PrepSchema>;
 
 /**
  * Whether Today warns about the checklist (#581): items left on your last working day before the
- * session or after it ("soon"), or on its day ("today"). Not once you've said you're ready.
+ * session or after it ("soon"), or on its day ("today"). Not once you've said you're ready, nor
+ * before the checklist shows: a team that shows it only on the day is warned only then.
  */
 export function prepWarning(
   prep: Prep,
@@ -304,6 +305,8 @@ export function prepWarning(
   const total = prep.items.length;
   const left = prep.items.filter((i) => !i.done).length;
   if (left === 0) return null;
+  // A list read before midnight can outlive its session.
+  if (today > prep.ritual.date) return null;
   if (today === prep.ritual.date) return { level: "today", left, total };
   return prep.lastDay && today >= prep.lastDay ? { level: "soon", left, total } : null;
 }

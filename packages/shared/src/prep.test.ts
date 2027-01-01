@@ -75,6 +75,8 @@ describe("warning that the session is close (#581)", () => {
       total: 2,
     });
     expect(prepWarning(prep([false]), "2027-01-06")?.level).toBe("today");
+    // Left open overnight: the session's over.
+    expect(prepWarning(prep([false]), "2027-01-07")).toBeNull();
     // Away up to the session: from the day before they go.
     expect(prepWarning(prep([false], { lastDay: "2026-12-31" }), "2026-12-31")?.level).toBe("soon");
   });

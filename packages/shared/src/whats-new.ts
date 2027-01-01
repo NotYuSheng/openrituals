@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-roadmap-health-refresh",
+    date: "2027-01-02",
+    title: "The Roadmap and Health keep up with GitLab",
+    text: "Change a ticket in GitLab, come back to the Roadmap or Health, and it updates by itself, as Get ready and the Calendar do.",
+    area: "Roadmap",
+  },
+  {
     id: "2027-01-02-checklist-banner",
     date: "2027-01-02",
     title: "Today warns you when the session is close",

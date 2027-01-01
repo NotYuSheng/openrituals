@@ -214,6 +214,8 @@ export function HealthPage({
     };
   }, [group]);
   const seq = useRef(0);
+  /** The sprint whose health is being read from GitLab now, if one is. */
+  const freshHealth = useRef<string | null>(null);
   // A first read that failed is tried again at a catch-up (#486 review).
   const [retry, setRetry] = useState(0);
   const groupNow = useRef(group);
@@ -247,9 +249,12 @@ export function HealthPage({
 
   // Quiet (#486): a catch-up, which keeps the last copy if it can't read.
   const load = useCallback(
-    async (quiet = false, refresh = false): Promise<boolean> => {
-      if (!group || !milestone) return false;
-      let ok = false;
+    async (quiet = false, fresh = false): Promise<string | null> => {
+      if (!group || !milestone) return null;
+      let at: string | null = null;
+      // While GitLab is being read, so does anything after it: it mustn't win with the kept copy.
+      const refresh = fresh || freshHealth.current === milestone;
+      if (refresh) freshHealth.current = milestone;
       const n = ++seq.current;
       const today = localToday();
       const key = `${group}\n${milestone}`;
@@ -266,8 +271,9 @@ export function HealthPage({
         live: quiet,
       })
         .then(async (value) => {
-          ok = true;
           if (n !== seq.current) return;
+          freshHealth.current = null;
+          at = value.sync.syncedAt;
           setHealth({ kind: "ok", value });
           // The remaining days need each day's availability, from today to the due date.
           const from = value.range && (today > value.range.from ? today : value.range.from);
@@ -281,25 +287,26 @@ export function HealthPage({
             setAvailability({ key, data: null });
           }
         })
-        .catch(
-          (err: Error) =>
-            n === seq.current && !quiet && setHealth({ kind: "error", message: err.message }),
-        );
-      return ok;
+        .catch((err: Error) => {
+          if (n !== seq.current) return;
+          freshHealth.current = null;
+          if (!quiet) setHealth({ kind: "error", message: err.message });
+        });
+      return at;
     },
     [group, milestone],
   );
   useEffect(() => void load(), [load]);
   // Catching up with GitLab (#486): the sprints (a closed one shows as closed) and the
   // sprint's health, the sprint chosen kept.
-  const catchUp = async (refresh: boolean): Promise<boolean> => {
-    if (!group) return false;
+  const catchUp = async (refresh: boolean): Promise<string | null> => {
+    if (!group) return null;
     if (milestones.kind === "error") {
       setRetry((n) => n + 1);
-      return false;
+      return null;
     }
     // Still reading: nothing to catch up on yet (#486 review).
-    if (milestones.kind !== "ok" || health.kind === "loading") return false;
+    if (milestones.kind !== "ok" || health.kind === "loading") return null;
     const asked = group;
     const q = new URLSearchParams({ group, ...(refresh && { refresh: "true" }) });
     fetchParsed(`/api/v1/milestones?${q}`, (v) => MilestonesResponseSchema.parse(v), { live: true })
@@ -424,7 +431,7 @@ export function HealthPage({
           person={reporting}
           onClose={(saved) => {
             setReporting(null);
-            if (saved) load();
+            if (saved) void load();
           }}
         />
       )}

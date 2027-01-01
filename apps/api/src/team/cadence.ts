@@ -103,7 +103,9 @@ export async function nextRituals(
   // The retro is in the session when it falls on that sprint's session day (#235): by its own
   // date, whatever the settings say (#489 review). Its session started on or after the retro's
   // day, with that day not passed, is that same day: a retro before it has passed already.
-  const retroBegun = begunOn;
+  // One finished on its own day is over too (#581).
+  const retroBegun =
+    begunOn && new Map([...begunOn, ...p.doneRetros.map((id) => [id, today] as const)]);
   return {
     retro: nextRitual({
       ...p.retro,
@@ -256,6 +258,7 @@ async function ritualPlan(
     sprints: dated,
     cadence,
     workday,
+    doneRetros: retros.filter((r) => r.phase === "done").map((r) => r.milestoneId),
     retroIds: new Map(retros.map((r) => [r.milestoneId, r.id])),
     retro: {
       held: new Set(retros.map((r) => r.milestoneId).filter((id) => all || checked.has(id))),
