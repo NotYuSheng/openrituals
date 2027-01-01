@@ -3517,6 +3517,26 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("is over for getting ready once a retro on its own day is finished (#581)", async () => {
+    const { as } = await setup();
+    const G = "group=my-team";
+    // The retro on the sprint's last day; the session on the next sprint's first.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroDay: "last", sessionDay: "first" },
+    });
+    const kind = async () =>
+      (await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-27`)).json()).ritual?.kind;
+    expect(await kind()).toBe("retro");
+    const { retro } = await (
+      await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+        milestone: "gid://gitlab/Milestone/1",
+      })
+    ).json();
+    expect(await kind()).toBe("retro");
+    await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?${G}`, { phase: "done" });
+    expect(await kind()).toBe("session");
+  });
+
   it("opens the checklist by each person's own working days (#579)", async () => {
     const { as } = await setup();
     const prep = async (who: "sam" | "jordan", today: string) =>
