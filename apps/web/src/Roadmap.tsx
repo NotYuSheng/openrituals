@@ -344,10 +344,14 @@ export function Roadmap({
                     </div>
                   );
                 }
-                return dow === 1 && fromToday * dayW >= 18 ? (
+                return dow === 1 && fromToday * dayW >= 26 ? (
                   <div
                     key={d.date}
-                    className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
+                    className={cn(
+                      "row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2",
+                      // No room to its right: kept inside the chart.
+                      (n - i) * dayW < 16 && "justify-self-end",
+                    )}
                     style={{ gridColumn: `${i + 1} / span ${Math.min(7, n - i)}` }}
                   >
                     {Number(d.date.slice(8))}

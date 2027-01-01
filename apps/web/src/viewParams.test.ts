@@ -81,4 +81,11 @@ describe("view params in the URL", () => {
       search: "?group=my-team&filter=overdue",
     });
   });
+
+  it("doesn't take one team's person to another (#588 review)", () => {
+    const view = readViewParams("?by=project&only=sam");
+    const back = viewOnReturn("?group=other", view, false);
+    expect(back.view).toEqual({ ...view, who: "" });
+    expect(back.search).toBe("?group=other&by=project");
+  });
 });
