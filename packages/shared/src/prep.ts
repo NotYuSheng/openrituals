@@ -191,8 +191,8 @@ export const PREP_LOOKBACK_DAYS = 92;
 
 /**
  * The day `n` of someone's own working days before `date` (#579): by their pattern, less time off
- * and public holidays, a part day counting as one. So nobody back from leave finds the session
- * on them: they saw the checklist before they went. Someone with no working days set has
+ * and public holidays, a part day counting as one. So someone away right before the session
+ * sees the checklist before they go. Someone with no working days set has
  * weekdays counted; someone away for all of the lookback, plain weekdays.
  */
 export function ownWorkingDaysBefore(

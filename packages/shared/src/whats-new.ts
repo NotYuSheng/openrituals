@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-own-working-days",
     date: "2027-01-02",
     title: "Get ready opens by your own working days",
-    text: "The checklist counts back in days you actually work. Leave, part-time days and public holidays are skipped, so if you're away just before the session, you see it before you go.",
+    text: "The checklist counts back in days you actually work. Leave, public holidays and days you don't work are skipped, so if you're away just before the session, you see it before you go.",
     area: "Get ready",
   },
   {

@@ -144,7 +144,8 @@ export function registerPrepRoutes(
     const { paths, own } = await teamHolidays(availability, team);
     const [patterns, timeOff, holidays] = await stored(
       Promise.all([
-        availability.store.patterns(scope, [me.gitlabUserId]),
+        // Each with the date it starts: one may change before the session.
+        availability.store.patternChanges(scope, [me.gitlabUserId]),
         availability.store.timeOff(scope, [me.gitlabUserId], back, coming.date),
         availability.store.holidays(paths, own, back, coming.date),
       ]),
