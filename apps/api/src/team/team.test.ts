@@ -3529,7 +3529,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       endDate: "2026-11-27",
     });
     expect(res.status).toBe(201);
-    expect(await prep("sam", "2026-11-23")).toMatchObject({ from: "2026-11-23", shown: true });
+    expect(await prep("sam", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
     expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-25", shown: false });
     // Jordan goes from weekdays to Mondays only on the 25th: each day by the pattern it has.
     for (const body of [
@@ -3539,7 +3539,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       const set = "/api/v1/availability/patterns/4?group=my-team";
       expect((await as("jordan").send("PUT", set, body)).status).toBe(200);
     }
-    expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-23", shown: true });
+    expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
   });
 
   it("gives each person a checklist to get ready for the next ritual (#204)", async () => {

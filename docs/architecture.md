@@ -905,7 +905,7 @@ the Review's Refine next sprint step says when it is (#428). The prep checklist 
 
 In the working days before the next retro or sprint session (2 by default), counted per person
 (#579: their working pattern, time off and public holidays; weekdays for someone with no working
-days set), Today shows a
+days set; days off right before the first one show it too), Today shows a
 checklist for getting ready (#204), which each person ticks off on their own: prep done
 beforehand keeps the session short. On the day a retro and the session share, it's the sprint session's (#235), and items are
 grouped by the part they prepare (Sprint Review, Retro, Backlog refinement, Sprint Planning).

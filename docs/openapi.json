@@ -7517,7 +7517,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The first day the checklist shows you: daysBefore of your own working days before (#579)"
+            "description": "The first day the checklist shows you: daysBefore of your own working days before, and any days off right before those (#579)"
           },
           "shown": {
             "type": "boolean",

@@ -1142,7 +1142,7 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
       >
         <Field
           label="Shows this many working days before"
-          hint="Each person's own: leave, public holidays and days they don't work aren't counted; a half day is. Someone away right before the session sees it before they go."
+          hint="Each person's own: leave, public holidays and days they don't work aren't counted; a half day is. It also shows on days off right before the first one, and someone away right before the session sees it before they go."
         >
           {(id) => (
             <Input

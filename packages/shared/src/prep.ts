@@ -190,10 +190,11 @@ export const PrepSettingsChangeSchema = z.strictObject(prepField).partial();
 export const PREP_LOOKBACK_DAYS = 92;
 
 /**
- * The day `n` of someone's own working days before `date` (#579): by their pattern, less time off
- * and public holidays, a part day counting as one. So someone away right before the session
- * sees the checklist before they go. Someone with no working days set has
- * weekdays counted; someone away for all of the lookback, plain weekdays.
+ * The first day someone sees the checklist (#579): `n` of their own working days before `date`,
+ * by their pattern, less time off and public holidays, a part day counting as one; and any days
+ * off right before that, so looking in on one shows it too. So someone away just before the
+ * session sees it before they go. Someone with no working days set has weekdays counted;
+ * someone away for all of the lookback, plain weekdays.
  */
 export function ownWorkingDaysBefore(
   date: string,
@@ -202,16 +203,23 @@ export function ownWorkingDaysBefore(
   timeOff: readonly TimeOffLike[],
   holidays: HolidayDates,
 ): string {
-  let d = date;
-  let left = n;
-  for (let i = 0; left > 0; i++) {
-    if (i >= PREP_LOOKBACK_DAYS) return workingDaysBefore(date, n);
-    d = addDays(d, -1);
+  if (n <= 0) return date;
+  const works = (d: string) => {
     const usual = patternOn(pattern, d);
     const days = usual.some((x) => x > 0) ? usual : DEFAULT_PATTERN;
-    if (dayAvailability(d, days, timeOff, holidays).available > 0) left--;
+    return dayAvailability(d, days, timeOff, holidays).available > 0;
+  };
+  let first: string | null = null;
+  let left = n;
+  for (let i = 1; i <= PREP_LOOKBACK_DAYS; i++) {
+    const d = addDays(date, -i);
+    if (works(d)) {
+      if (left === 0) break;
+      left--;
+      first = d;
+    } else if (left === 0) first = d;
   }
-  return d;
+  return left === 0 && first ? first : workingDaysBefore(date, n);
 }
 
 /** A date `n` working days (Monday to Friday) before `date`; `date` itself for 0. */
@@ -259,7 +267,7 @@ export const PrepSchema = z
       .meta({ description: "The next retro or sprint session; null when none is planned" }),
     from: z.iso.date().nullable().meta({
       description:
-        "The first day the checklist shows you: daysBefore of your own working days before (#579)",
+        "The first day the checklist shows you: daysBefore of your own working days before, and any days off right before those (#579)",
     }),
     shown: z.boolean().meta({ description: "Whether it shows today" }),
     readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
