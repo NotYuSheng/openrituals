@@ -95,6 +95,10 @@ const calendarRoute = createRoute({
           description:
             "A ticket with both dates as one `ticket` event from start to due (for bars); otherwise a `start` and a `due` event",
         }),
+      refresh: z.enum(["true", "false"]).optional().meta({
+        description:
+          "Read sprints and tickets from GitLab now, not a copy a few minutes old (#577)",
+      }),
     }),
   },
   responses: { 200: json(CalendarResponseSchema, "Events"), ...errors },
@@ -274,6 +278,7 @@ async function loadEvents(
     focus: string;
     maxSprints: number;
     ticketSpans?: boolean;
+    refresh?: boolean;
     /** The asker's today and time zone, for rituals; a feed goes by the team's. */
     today?: string | undefined;
     askerZone?: string | undefined;
@@ -282,10 +287,11 @@ async function loadEvents(
 ) {
   const { availability, sprints } = deps;
   const group = team.group.path;
-  const { data: milestones } = await sprints.milestones(session, group);
+  const { data: milestones } = await sprints.milestones(session, group, q.refresh);
   const near = nearestSprints(milestones, q);
   const sprintList: Sprint[] = [];
-  for (const m of near) sprintList.push((await sprints.sprint(session, group, m.id)).data);
+  for (const m of near)
+    sprintList.push((await sprints.sprint(session, group, m.id, q.refresh)).data);
   const scope = await scopeOf(availability, team);
   const ids = team.members.map((m) => m.gitlabUserId);
   const { paths, own } = await teamHolidays(availability, team);
@@ -358,7 +364,7 @@ export function registerCalendarRoutes(
     const session = c.get("session");
     const { availability, sprints, retros, publicUrl } = deps;
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
-    const { group, from, to, person, spans, today, timeZone } = c.req.valid("query");
+    const { group, from, to, person, spans, today, timeZone, refresh } = c.req.valid("query");
     if (to < from || daysBetween(from, to) >= MAX_CALENDAR_DAYS) {
       return c.json(
         {
@@ -380,6 +386,7 @@ export function registerCalendarRoutes(
           username: person ?? null,
           focus: from,
           maxSprints: MAX_SPRINTS,
+          refresh: refresh === "true",
           ticketSpans: spans,
           today,
           askerZone: timeZone,

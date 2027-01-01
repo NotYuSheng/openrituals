@@ -266,7 +266,10 @@ export function App() {
       case "retro":
         return titled("Retro", <RetroSection key={`${reload}:${group}`} group={group} />);
       case "prep":
-        return titled("Get ready", <GetReadyPage key={`${reload}:${group}`} group={group} />);
+        return titled(
+          "Get ready",
+          <GetReadyPage key={`${reload}:${group}`} group={group} active={page === "prep"} />,
+        );
       case "review":
         return titled(
           "Review",

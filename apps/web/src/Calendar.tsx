@@ -58,6 +58,7 @@ import { localToday } from "./Roadmap.js";
 import { TimeOffDialog } from "./Team.js";
 import { TeamEventDialog } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
+import { freshIn } from "./usePrep.js";
 
 /**
  * Sprint → Calendar (#22, rebuilt on the kit in #78): the month at a glance, with starts, due
@@ -267,6 +268,8 @@ export function CalendarView({
   }, [focusAfter, data]);
   const { from, to } = monthRange(month);
 
+  /** When this view was last read from GitLab. */
+  const freshAt = useRef<{ view: string; at: number } | null>(null);
   useEffect(() => {
     const n = ++seq.current;
     setError(null);
@@ -284,9 +287,42 @@ export function CalendarView({
     // the same view keeps them, so the button that opened a dialog keeps its focus.
     if (shownFor.current !== q.toString()) setData(null);
     shownFor.current = q.toString();
-    fetchParsed(`/api/v1/calendar?${q}`, (v) => CalendarResponseSchema.parse(v))
+    const view = q.toString();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // As GitLab has it now (#577), quietly: after what's known, and on coming back to the tab.
+    const fresh = () => {
+      clearTimeout(timer);
+      if (n !== seq.current) return;
+      const last = freshAt.current?.view === view ? freshAt.current.at : undefined;
+      const wait = freshIn(last, Date.now());
+      if (wait) {
+        timer = setTimeout(fresh, wait);
+        return;
+      }
+      fetchParsed(`/api/v1/calendar?${view}&refresh=true`, (v) => CalendarResponseSchema.parse(v), {
+        live: true,
+      })
+        .then((v) => {
+          freshAt.current = { view, at: Date.now() };
+          if (n !== seq.current) return;
+          setData(v);
+          setError(null);
+        })
+        .catch(() => undefined); // what's shown stays
+    };
+    fetchParsed(`/api/v1/calendar?${view}`, (v) => CalendarResponseSchema.parse(v))
       .then((v) => n === seq.current && setData(v))
-      .catch((err: Error) => n === seq.current && setError(err.message));
+      .catch((err: Error) => n === seq.current && setError(err.message))
+      .finally(fresh);
+    const seen = () => {
+      if (document.visibilityState === "visible") fresh();
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      seq.current++;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
   }, [group, from, to, person, reload, refresh, today]);
   // Availability for the month (#264); optional: the calendar works without it.
   useEffect(() => {

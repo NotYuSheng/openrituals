@@ -547,7 +547,8 @@ async function setup(
           }
         : {
             group,
-            milestone: sprint2,
+            // As the milestone is now, if a test changed it.
+            milestone: milestones.find((m) => m.id === sprint2.id) ?? sprint2,
             items: [
               {
                 ...ticket(1, ["sam"], 16 * H, 4 * H),
@@ -3740,6 +3741,46 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       state: "info",
       summary: "1 ticket in Sprint 3 waiting on their assignees",
     });
+  });
+
+  it("shows a sprint's changed dates at once when asked for GitLab as it is now (#577)", async () => {
+    const { as, milestones, clock } = await setup();
+    const ends = async (extra = "") =>
+      JSON.stringify(
+        (
+          (await (
+            await as("sam").get(
+              `/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-12-31${extra}`,
+            )
+          ).json()) as { events: { kind: string; startDate: string; endDate?: string }[] }
+        ).events.filter((e) => e.kind.startsWith("sprint")),
+      );
+    const before = await ends();
+    milestones[0] = { ...milestones[0], title: "Sprint 2, longer", dueDate: "2026-12-04" } as never;
+    clock.t += 30_000;
+    expect(await ends()).toBe(before);
+    expect(await ends("&refresh=true")).not.toBe(before);
+  });
+
+  it("checks against GitLab as it is now when asked, not the kept copy (#577)", async () => {
+    const { as, clock, planning } = await setup();
+    const unfinished = async (extra = "") =>
+      (
+        (await (
+          await as("sam").get(`/api/v1/prep?group=my-team&today=2026-11-25${extra}`)
+        ).json()) as { items: { id: string; check: { items: { ref: string }[] } | null }[] }
+      ).items
+        .find((i) => i.id === "incomplete")
+        ?.check?.items.map((i) => i.ref);
+    const before = await unfinished();
+    expect(before).toContain("my-team/core#1");
+    planning.closed = [1];
+    clock.t += 30_000;
+    expect(await unfinished()).toEqual(before);
+    const now = before?.filter((r) => r !== "my-team/core#1");
+    expect(await unfinished("&refresh=true")).toEqual(now);
+    // And kept, for the next read.
+    expect(await unfinished()).toEqual(now);
   });
 
   it("lists last retro's actions that have no issue, yours and the team's (#366)", async () => {

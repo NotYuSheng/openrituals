@@ -33,7 +33,16 @@ const prepRoute = createRoute({
   tags: ["rituals"],
   summary:
     "Your checklist for getting ready for the next retro or sprint session (#204), with what you've ticked",
-  request: { query: z.object({ group: groupParam, today, timeZone }) },
+  request: {
+    query: z.object({
+      group: groupParam,
+      today,
+      timeZone,
+      refresh: z.enum(["true", "false"]).optional().meta({
+        description: "Check against the sprint's tickets as GitLab has them now (#577)",
+      }),
+    }),
+  },
   responses: { 200: json(PrepSchema, "The checklist"), ...errors },
 });
 
@@ -94,6 +103,7 @@ export function registerPrepRoutes(
     zone?: string,
     /** Check the items (#254); a tick only needs to know the checklist in hand. */
     withChecks = true,
+    refresh = false,
   ): Promise<Prep> {
     const [settings, next] = await Promise.all([
       settingsOf(availability, team),
@@ -122,20 +132,26 @@ export function registerPrepRoutes(
     const shown = items.length > 0 && day >= from && day <= coming.date;
     // Each built-in item checked from the sprint's data (#254), only while it shows: a check
     // that fails is left to the person's tick.
+    const check = (now: boolean) =>
+      prepChecks(
+        { availability, sprints, retros: deps.retros, gitlab: deps.gitlab ?? null },
+        session,
+        team,
+        me,
+        coming.milestone.id,
+        day,
+        settings,
+        now,
+      );
     const checks =
       shown && withChecks
-        ? await prepChecks(
-            { availability, sprints, retros: deps.retros, gitlab: deps.gitlab ?? null },
-            session,
-            team,
-            me,
-            coming.milestone.id,
-            day,
-            settings,
-          ).catch((err: unknown) => {
-            console.warn("Prep checks failed:", String(err));
-            return {} as Record<string, PrepCheck>;
-          })
+        ? await check(refresh)
+            // GitLab refused just now: the kept copy still says more than nothing.
+            .catch((err: unknown) => (refresh ? check(false) : Promise.reject(err)))
+            .catch((err: unknown) => {
+              console.warn("Prep checks failed:", String(err));
+              return {} as Record<string, PrepCheck>;
+            })
         : {};
     return {
       readyAt: ready.get(me.gitlabUserId) ?? null,
@@ -170,7 +186,18 @@ export function registerPrepRoutes(
     try {
       const { team, me } = await availability.directory.team(session, q.group);
       const day = q.today ?? clock().toISOString().slice(0, 10);
-      return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
+      const prep = await prepFor(
+        availability,
+        sprints,
+        session,
+        team,
+        me,
+        day,
+        q.timeZone,
+        true,
+        q.refresh === "true",
+      );
+      return c.json(prep, 200);
     } catch (err) {
       const f = plainFail(err);
       return c.json(f.body, f.status);

@@ -109,6 +109,8 @@ export async function prepChecks(
   milestoneId: string,
   day: string,
   settings: TeamSettings,
+  /** Read the sprint from GitLab now, not a copy a few minutes old (#577). */
+  refresh = false,
 ): Promise<Record<string, PrepCheck>> {
   const out: Record<string, PrepCheck> = {};
   const { availability, sprints } = deps;
@@ -122,11 +124,12 @@ export async function prepChecks(
     );
 
   // The sprint the ritual closes, and the one after it.
-  const sprint = (await sprints.sprint(session, group, milestoneId)).data;
+  const sprint = (await sprints.sprint(session, group, milestoneId, refresh)).data;
   const mine = mineOf(sprint.items);
-  const next = await nextSprint(deps, session, team, sprint.milestone).catch(() => null);
+  const next = await nextSprint(deps, session, team, sprint.milestone, refresh).catch(() => null);
   const nextItems = next
-    ? ((await sprints.sprint(session, group, next.id).catch(() => null))?.data.items ?? null)
+    ? ((await sprints.sprint(session, group, next.id, refresh).catch(() => null))?.data.items ??
+      null)
     : null;
 
   // Tickets up to date (see `notUpToDate`).
@@ -491,8 +494,9 @@ async function nextSprint(
   session: Session,
   team: Team,
   m: { id: string; startDate: string | null; dueDate: string | null },
+  refresh = false,
 ) {
-  const all = (await deps.sprints.milestones(session, team.group.path)).data;
+  const all = (await deps.sprints.milestones(session, team.group.path, refresh)).data;
   const saved = await stored(deps.availability.store.getSession(team.group.id, m.id));
   const chosen = saved?.nextMilestone && all.find((x) => x.id === saved.nextMilestone);
   if (chosen) return chosen;

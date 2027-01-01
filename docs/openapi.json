@@ -21292,6 +21292,20 @@
             "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
             "name": "timeZone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Check against the sprint's tickets as GitLab has them now (#577)"
+            },
+            "required": false,
+            "description": "Check against the sprint's tickets as GitLab has them now (#577)",
+            "name": "refresh",
+            "in": "query"
           }
         ],
         "responses": {
@@ -29143,6 +29157,20 @@
             "required": false,
             "description": "A ticket with both dates as one `ticket` event from start to due (for bars); otherwise a `start` and a `due` event",
             "name": "spans",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Read sprints and tickets from GitLab now, not a copy a few minutes old (#577)"
+            },
+            "required": false,
+            "description": "Read sprints and tickets from GitLab now, not a copy a few minutes old (#577)",
+            "name": "refresh",
             "in": "query"
           }
         ],

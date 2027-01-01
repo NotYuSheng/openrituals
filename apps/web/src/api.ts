@@ -2,10 +2,18 @@ import { ErrorSchema } from "@openrituals/shared";
 import { noteResponse } from "./offline.js";
 import { noteSync } from "./sync.js";
 
-/** GET a JSON endpoint and parse it; throws with the API's own message on failure. */
-export async function fetchParsed<T>(url: string, parse: (v: unknown) => T): Promise<T> {
+/**
+ * GET a JSON endpoint and parse it; throws with the API's own message on failure. With `live`,
+ * also when the answer is only the copy kept for offline use.
+ */
+export async function fetchParsed<T>(
+  url: string,
+  parse: (v: unknown) => T,
+  { live = false } = {},
+): Promise<T> {
   const res = await fetch(url, { credentials: "same-origin" });
   noteResponse(res);
+  if (live && res.headers.get("X-OpenRituals-Offline")) throw new Error("You're offline");
   const body = await bodyOrThrow(res);
   noteSync(body, url);
   return parse(body);

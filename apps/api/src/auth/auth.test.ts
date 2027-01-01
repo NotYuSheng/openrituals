@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { GitLabClient, SessionExpiredError } from "../gitlab/client.js";
 import { GitLabOAuth } from "../gitlab/oauth.js";
@@ -89,6 +89,15 @@ function fakeGitLab() {
   };
   return { impl, calls, valid, state };
 }
+
+// The sign-ins below are dated 1 Dec 2026 and last 30 days: the sessions' own clock stays there
+// too, or they'd all have expired by January (#577).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T09:00:00Z") });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function setup(now = () => new Date("2026-12-01T09:00:00Z"), tokensNeverExpire = false) {
   const gl = fakeGitLab();
