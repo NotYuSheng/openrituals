@@ -3517,6 +3517,31 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("opens the checklist by each person's own working days (#579)", async () => {
+    const { as } = await setup();
+    const prep = async (who: "sam" | "jordan", today: string) =>
+      (await as(who).get(`/api/v1/prep?group=my-team&today=${today}`)).json();
+    // Sam's away Wed 25 Nov to the session on Fri 27: two days before they go, not while away.
+    const res = await as("sam").send("POST", "/api/v1/availability/time-off?group=my-team", {
+      gitlabUserId: 3,
+      kind: "leave",
+      startDate: "2026-11-25",
+      endDate: "2026-11-27",
+    });
+    expect(res.status).toBe(201);
+    expect(await prep("sam", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
+    expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-25", shown: false });
+    // Jordan goes from weekdays to Mondays only on the 25th: each day by the pattern it has.
+    for (const body of [
+      { days: [1, 1, 1, 1, 1, 0, 0] },
+      { days: [1, 0, 0, 0, 0, 0, 0], from: "2026-11-25" },
+    ]) {
+      const set = "/api/v1/availability/patterns/4?group=my-team";
+      expect((await as("jordan").send("PUT", set, body)).status).toBe(200);
+    }
+    expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
+  });
+
   it("gives each person a checklist to get ready for the next ritual (#204)", async () => {
     const { as } = await setup();
     const prep = async (who: "sam" | "jordan", today: string) =>

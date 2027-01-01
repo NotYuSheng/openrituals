@@ -82,8 +82,9 @@ export function GetReadyPage({ group, active }: { group: string; active: boolean
         <>
           {!prep.shown && prep.from && (
             <p className="text-sm text-muted-foreground">
-              It shows on Today from {longDay(prep.from)}. You can tick items off here already; the
-              ones OpenRituals checks for you are checked from then.
+              It shows on Today from {longDay(prep.from)}, counted in your own working days. You can
+              tick items off here already; the ones OpenRituals checks for you are checked from
+              then.
             </p>
           )}
           <PrepCard prep={prep} group={group} today={today} tickPrep={tickPrep} />

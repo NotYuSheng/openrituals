@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-own-working-days",
+    date: "2027-01-02",
+    title: "Get ready opens by your own working days",
+    text: "The checklist counts back in days you actually work. Leave, public holidays and days you don't work are skipped, so if you're away just before the session, you see it before you go. It shows on days off too once it's open.",
+    area: "Get ready",
+  },
+  {
     id: "2027-01-02-get-ready-refresh",
     date: "2027-01-02",
     title: "Get ready and the Calendar keep up with GitLab",

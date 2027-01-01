@@ -1,6 +1,9 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  addDays,
   DEFAULT_PREP_ITEMS,
+  ownWorkingDaysBefore,
+  PREP_LOOKBACK_DAYS,
   type Prep,
   type PrepCheck,
   PrepReadySchema,
@@ -8,7 +11,6 @@ import {
   PrepTickSchema,
   prepItemFor,
   TeamReadinessSchema,
-  workingDaysBefore,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
@@ -20,7 +22,15 @@ import type { Member, Team } from "./directory.js";
 import { settingsOf } from "./health.js";
 import { prepChecks } from "./prep-checks.js";
 import type { RetroStore } from "./retro-store.js";
-import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
+import {
+  type AvailabilityDeps,
+  errors,
+  groupParam,
+  plainFail,
+  scopeOf,
+  stored,
+  teamHolidays,
+} from "./routes.js";
 
 const today = z.iso.date().optional().meta({ description: "Today in your time zone" });
 const timeZone = z.string().max(64).optional().meta({
@@ -128,7 +138,25 @@ export function registerPrepRoutes(
       stored(availability.store.readyAt(team.group.id, coming.milestone.id, coming.kind)),
     ]);
     const ticked = new Set(tickedList);
-    const from = workingDaysBefore(coming.date, prep.daysBefore);
+    // By this person's own working days (#579), not Monday to Friday for everyone.
+    const scope = await scopeOf(availability, team);
+    const back = addDays(coming.date, -PREP_LOOKBACK_DAYS);
+    const { paths, own } = await teamHolidays(availability, team);
+    const [patterns, timeOff, holidays] = await stored(
+      Promise.all([
+        // Each with the date it starts: one may change before the session.
+        availability.store.patternChanges(scope, [me.gitlabUserId]),
+        availability.store.timeOff(scope, [me.gitlabUserId], back, coming.date),
+        availability.store.holidays(paths, own, back, coming.date),
+      ]),
+    );
+    const from = ownWorkingDaysBefore(
+      coming.date,
+      prep.daysBefore,
+      patterns.get(me.gitlabUserId) ?? [],
+      timeOff,
+      new Set(holidays.map((h) => h.date)),
+    );
     const shown = items.length > 0 && day >= from && day <= coming.date;
     // Each built-in item checked from the sprint's data (#254), only while it shows: a check
     // that fails is left to the person's tick.

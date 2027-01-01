@@ -504,7 +504,7 @@ export function weekdayIndex(iso: string): number {
   return (new Date(toUtc(iso)).getUTCDay() + 6) % 7;
 }
 
-type TimeOffLike = Pick<TimeOff, "startDate" | "endDate" | "portion">;
+export type TimeOffLike = Pick<TimeOff, "startDate" | "endDate" | "portion">;
 
 export interface DayAvailability {
   /** What the working pattern gives that day. */

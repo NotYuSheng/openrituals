@@ -1140,7 +1140,10 @@ export function RitualsSection({ group, settings, editable, onSaved }: SectionPr
         title="Getting ready for the sprint session"
         hint="A checklist on Today in the days before the next retro or sprint session, each person ticking off their own. Built-in items whose text is unchanged check themselves against the sprint. Remove every item to turn it off."
       >
-        <Field label="Shows this many working days before">
+        <Field
+          label="Shows this many working days before"
+          hint="Each person's own: leave, public holidays and days they don't work aren't counted; a half day is. It also shows on days off right before the first one, and someone away right before the session sees it before they go."
+        >
           {(id) => (
             <Input
               id={id}
