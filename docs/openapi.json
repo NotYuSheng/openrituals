@@ -2840,7 +2840,7 @@
             "minimum": 0,
             "maximum": 10,
             "default": 2,
-            "description": "Working days before the next retro or sprint session that the checklist shows"
+            "description": "How many of each person's own working days before the next retro or sprint session the checklist shows (#579): their working pattern, time off and public holidays count"
           },
           "items": {
             "type": "array",
@@ -4458,7 +4458,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 10,
-                "description": "Working days before the next retro or sprint session that the checklist shows"
+                "description": "How many of each person's own working days before the next retro or sprint session the checklist shows (#579): their working pattern, time off and public holidays count"
               },
               "items": {
                 "type": "array",
@@ -7517,7 +7517,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The first day the checklist shows (daysBefore working days before)"
+            "description": "The first day the checklist shows you: daysBefore of your own working days before (#579)"
           },
           "shown": {
             "type": "boolean",

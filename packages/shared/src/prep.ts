@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { addDays, weekdayIndex } from "./availability.js";
+import {
+  addDays,
+  DEFAULT_PATTERN,
+  dayAvailability,
+  type HolidayDates,
+  type Patterns,
+  patternOn,
+  type TimeOffLike,
+  weekdayIndex,
+} from "./availability.js";
 
 /**
  * Getting ready for the next ritual (#204): a checklist on Today in the days before the next
@@ -151,7 +160,8 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
 
 const prepField = {
   daysBefore: z.number().int().min(0).max(10).meta({
-    description: "Working days before the next retro or sprint session that the checklist shows",
+    description:
+      "How many of each person's own working days before the next retro or sprint session the checklist shows (#579): their working pattern, time off and public holidays count",
   }),
   items: z
     .array(PrepItemSchema)
@@ -175,6 +185,34 @@ export const PrepSettingsSchema = z
 export type PrepSettings = z.infer<typeof PrepSettingsSchema>;
 export const DEFAULT_PREP: PrepSettings = PrepSettingsSchema.parse({});
 export const PrepSettingsChangeSchema = z.strictObject(prepField).partial();
+
+/** How far back someone's own working days are looked for. */
+export const PREP_LOOKBACK_DAYS = 92;
+
+/**
+ * The day `n` of someone's own working days before `date` (#579): by their pattern, less time off
+ * and public holidays, a part day counting as one. So nobody back from leave finds the session
+ * on them: they saw the checklist before they went. Someone with no working days set has
+ * weekdays counted; someone away for all of the lookback, plain weekdays.
+ */
+export function ownWorkingDaysBefore(
+  date: string,
+  n: number,
+  pattern: Patterns,
+  timeOff: readonly TimeOffLike[],
+  holidays: HolidayDates,
+): string {
+  let d = date;
+  let left = n;
+  for (let i = 0; left > 0; i++) {
+    if (i >= PREP_LOOKBACK_DAYS) return workingDaysBefore(date, n);
+    d = addDays(d, -1);
+    const usual = patternOn(pattern, d);
+    const days = usual.some((x) => x > 0) ? usual : DEFAULT_PATTERN;
+    if (dayAvailability(d, days, timeOff, holidays).available > 0) left--;
+  }
+  return d;
+}
 
 /** A date `n` working days (Monday to Friday) before `date`; `date` itself for 0. */
 export function workingDaysBefore(date: string, n: number): string {
@@ -219,10 +257,10 @@ export const PrepSchema = z
       })
       .nullable()
       .meta({ description: "The next retro or sprint session; null when none is planned" }),
-    from: z.iso
-      .date()
-      .nullable()
-      .meta({ description: "The first day the checklist shows (daysBefore working days before)" }),
+    from: z.iso.date().nullable().meta({
+      description:
+        "The first day the checklist shows you: daysBefore of your own working days before (#579)",
+    }),
     shown: z.boolean().meta({ description: "Whether it shows today" }),
     readyAt: z.iso.datetime({ offset: true }).nullable().default(null).meta({
       description: "When you said you're ready for it (#434); null when you haven't",
