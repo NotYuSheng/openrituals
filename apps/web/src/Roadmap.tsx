@@ -35,18 +35,28 @@ export function localToday(now = new Date()): string {
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 const LABEL_W = 300;
 
-/** Bar and chip colours from the draft; each status also differs in lightness or line. */
+/**
+ * Bar and chip colours from the draft; each status also differs in lightness, line or mark. Bars
+ * are flat blocks over the days they span (#585), with a strong left edge in the status's colour:
+ * rounded ones read as buttons.
+ */
 const BAR: Record<Status, string> = {
-  review: "border border-primary-line bg-primary-soft text-accent-foreground",
-  in_progress: "bg-primary text-primary-foreground",
-  not_started: "border-[1.5px] border-dashed border-line-stronger bg-card text-ink-2",
-  blocked: "border border-warn bg-warn-soft text-warn-ink",
+  review: "border border-l-4 border-primary bg-primary-soft text-accent-foreground",
+  in_progress: "border border-l-4 border-primary bg-primary text-primary-foreground",
+  not_started: "border border-l-4 border-dashed border-line-stronger bg-card text-ink-2",
+  blocked: "border border-l-4 border-warn bg-warn-soft text-warn-ink",
   // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
-  waiting: "border border-dotted border-amber-ink bg-amber-fill text-amber-ink",
-  // Green (#571): grey vanished against the weekend shading. The thick bottom edge tells it from
-  // Blocked by line, not only hue.
-  done: "border border-b-4 border-ok-mark bg-ok-soft text-ok-ink",
+  waiting: "border border-l-4 border-dotted border-amber-ink bg-amber-fill text-amber-ink",
+  done: "border border-l-4 border-ok-mark bg-ok-soft text-ok-ink",
 };
+/** Done and Blocked are both pale: a mark tells them apart without colour. */
+const MARK: Partial<Record<Status, typeof Check>> = { done: Check, blocked: TriangleAlert };
+
+function BarMark({ status }: { status: Status }) {
+  const Mark = MARK[status];
+  return Mark ? <Mark aria-hidden="true" strokeWidth={3} className="size-3 shrink-0" /> : null;
+}
+
 const CHIP: Record<Status, string> = {
   review: "bg-primary-soft text-accent-foreground",
   in_progress: "bg-primary text-primary-foreground",
@@ -210,6 +220,12 @@ export function Roadmap({
   // Where a column edge sits across the whole width, label column included.
   const edge = (col: number) => `calc(${LABEL_W}px + (100% - ${LABEL_W}px) * ${col / n})`;
 
+  const todayShare = r.todayCol === null ? 0 : (r.todayAt ?? r.todayCol - 1) / n;
+  const crowded =
+    r.sprintEndCol !== null && Math.abs(todayShare - (r.sprintEndAt ?? r.sprintEndCol) / n) < 0.12;
+
+  const todayTag = r.todayCol !== null && (weekly || sparse) && !crowded;
+
   return (
     <section
       aria-label={`Roadmap for ${sprint.milestone.title}`}
@@ -263,7 +279,9 @@ export function Roadmap({
               <div
                 key={m.start}
                 className={cn(
-                  "row-start-1 px-1.5 pt-2 pb-0.5 text-xs font-semibold",
+                  "row-start-1 px-1.5 pb-0.5 text-xs font-semibold",
+                  // The tags have a strip of their own, so they never cover a month (#585).
+                  todayTag || r.sprintEndCol !== null ? "pt-6" : "pt-2",
                   i > 0 && "border-l border-border",
                 )}
                 style={{ gridColumn: `${m.start} / ${m.end}` }}
@@ -305,7 +323,8 @@ export function Roadmap({
                   className={cn(
                     "row-start-2 py-1 text-center text-[11px] leading-tight",
                     d.today
-                      ? "font-bold text-primary"
+                      ? // Marked on its date, as calendars do (#585).
+                        "rounded-t-[3px] bg-primary font-bold text-primary-foreground"
                       : d.weekend
                         ? "text-muted-foreground"
                         : "text-ink-2",
@@ -318,20 +337,25 @@ export function Roadmap({
               );
             })}
           </div>
-          {r.todayCol !== null && (
+          {/* Without a header cell of its own, today gets a tag, unless the sprint's end is too
+              close for both: its line stays, and the legend names it. */}
+          {todayTag && r.todayCol !== null && (
             <span
-              className="absolute top-0 -translate-x-1/2 rounded-b-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground"
+              className={cn(
+                "absolute top-0 bg-primary px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-primary-foreground",
+                todayShare > 0.95 ? "-translate-x-full" : "-translate-x-1/2",
+              )}
               style={{ left: edge(r.todayAt ?? r.todayCol - 1) }}
             >
-              TODAY
+              Today
             </span>
           )}
           {r.sprintEndCol !== null && (
             <span
-              className="absolute top-0 -translate-x-full rounded-bl-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold text-background"
+              className="absolute top-0 -translate-x-full bg-foreground px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-background"
               style={{ left: edge(r.sprintEndAt ?? r.sprintEndCol) }}
             >
-              SPRINT END
+              Sprint end
             </span>
           )}
         </div>
@@ -376,7 +400,7 @@ export function Roadmap({
                       key={o.id}
                       title={`${o.label}: ${o.dates}`}
                       className={cn(
-                        "mx-0.5 my-px flex h-6 items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-semibold whitespace-nowrap",
+                        "my-px flex h-7 items-center gap-1 overflow-hidden rounded-[3px] px-1 text-[11px] font-semibold whitespace-nowrap",
                       )}
                       style={{
                         gridColumn: `${o.startCol} / ${o.endCol}`,
@@ -449,13 +473,13 @@ export function Roadmap({
                       >
                         {bar.tail && (
                           <div
-                            className={cn("row-start-1 h-[26px] rounded-r-md", TAIL)}
+                            className={cn("row-start-1 h-7 rounded-r-[3px]", TAIL)}
                             style={{ gridColumn: `${bar.tail.startCol} / ${bar.tail.endCol}` }}
                           />
                         )}
                         <div
                           className={cn(
-                            "row-start-1 flex h-[26px] items-center overflow-hidden rounded-md px-2 text-xs font-semibold whitespace-nowrap",
+                            "row-start-1 flex h-7 items-center gap-1 overflow-hidden rounded-[3px] px-1.5 text-xs font-semibold whitespace-nowrap",
                             BAR[bar.status],
                             bar.clippedStart && "rounded-l-none",
                             bar.clippedEnd && "rounded-r-none",
@@ -467,6 +491,7 @@ export function Roadmap({
                             ...(bar.startEstimated && ESTIMATED_START),
                           }}
                         >
+                          {!bar.offRange && <BarMark status={bar.status} />}
                           {bar.offRange === "before" ? "◂" : bar.offRange === "after" ? "▸" : text}
                         </div>
                       </div>
@@ -482,14 +507,21 @@ export function Roadmap({
           {(["in_progress", "review", "not_started", "blocked", "waiting", "done"] as const).map(
             (s) => (
               <span key={s} className="flex items-center gap-1.5">
-                <i className={cn("inline-block h-3 w-6 rounded-sm", BAR[s])} />
+                <i
+                  className={cn(
+                    "inline-flex h-4 w-7 items-center justify-center rounded-[3px]",
+                    BAR[s],
+                  )}
+                >
+                  <BarMark status={s} />
+                </i>
                 {STATUS_LABEL[s]}
               </span>
             ),
           )}
           {layout.dueDateMeans === "plan" && (
             <span className="flex items-center gap-1.5">
-              <i className={cn("inline-block h-3 w-6 rounded-sm", TAIL)} />
+              <i className={cn("inline-block h-4 w-7 rounded-[3px]", TAIL)} />
               Past due date → today
             </span>
           )}
@@ -515,11 +547,23 @@ export function Roadmap({
             ))}
           <span className="flex items-center gap-1.5">
             <i
-              className={cn("inline-block h-3 w-6 rounded-sm", BAR.review)}
+              className={cn("inline-block h-4 w-7 rounded-[3px]", BAR.review)}
               style={ESTIMATED_START}
             />
             No start date (estimated start)
           </span>
+          {r.todayCol !== null && (
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block h-4 w-0.5 bg-primary" />
+              Today
+            </span>
+          )}
+          {r.sprintEndCol !== null && (
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block h-4 w-0.5 bg-foreground" />
+              Sprint end
+            </span>
+          )}
         </div>
       </div>
     </section>
@@ -574,7 +618,8 @@ export function FilterChips({
                 <Check className="size-4 shrink-0" aria-hidden="true" />
               )}
               {f.id === "need_dates" && dueDateMeans === "finished"
-                ? `${counts.need_dates} need${counts.need_dates === 1 ? "s" : ""} a start date`
+                ? // Only work that's begun (#585): one nobody has started has no date to miss.
+                  `${counts.need_dates} started without a start date`
                 : f.label(counts[f.id])}
             </button>
           );
@@ -594,6 +639,39 @@ const STATES: { id: TicketState; label: string }[] = [
   { id: "open", label: "Incomplete" },
   { id: "closed", label: "Completed" },
 ];
+
+/** Whose roadmap (#585): everyone's, or one person's on its own. */
+export function PersonControl({
+  people,
+  value,
+  onChange,
+}: {
+  people: readonly Person[];
+  /** A username; empty for everyone. */
+  value: string;
+  onChange: (username: string) => void;
+}) {
+  return (
+    <select
+      aria-label="Person"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        "h-11 max-w-full rounded-md border px-3 text-sm",
+        value
+          ? "border-primary bg-accent font-semibold text-accent-foreground"
+          : "border-input bg-card text-ink-2",
+      )}
+    >
+      <option value="">Everyone</option>
+      {people.map((p) => (
+        <option key={p.username} value={p.username}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export function GroupByControl(props: { value: GroupBy; onChange: (g: GroupBy) => void }) {
   return <Segments label="Group by" choices={GROUPS} {...props} />;
@@ -887,10 +965,13 @@ export function RoadmapList({
                   >
                     {meta.text}
                   </span>
-                  <span aria-hidden="true" className="relative mt-1 block h-2 rounded bg-muted">
+                  <span
+                    aria-hidden="true"
+                    className="relative mt-1 block h-3 rounded-[3px] bg-muted"
+                  >
                     {bar.tail && (
                       <span
-                        className={cn("absolute inset-y-0 rounded-r", TAIL)}
+                        className={cn("absolute inset-y-0 rounded-r-[3px]", TAIL)}
                         style={{
                           left: pct(bar.tail.startCol),
                           width: `${((bar.tail.endCol - bar.tail.startCol) / n) * 100}%`,
@@ -898,7 +979,7 @@ export function RoadmapList({
                       />
                     )}
                     <span
-                      className={cn("absolute inset-y-0 rounded", BAR[bar.status])}
+                      className={cn("absolute inset-y-0 rounded-[3px]", BAR[bar.status])}
                       style={{
                         left: pct(bar.startCol),
                         width: `${((bar.endCol - bar.startCol) / n) * 100}%`,

@@ -261,6 +261,28 @@ export function personOf(
 export const hiddenSet = (notPeople: readonly string[] = []) =>
   new Set(notPeople.map((u) => u.toLowerCase()));
 
+/** Who can be picked for a roadmap of their own (#585): the team, and anyone with a ticket. */
+export function roadmapPeople(
+  items: readonly SprintItem[],
+  people: readonly Person[],
+  notPeople: readonly string[] = [],
+): Person[] {
+  const hidden = hiddenSet(notPeople);
+  const by = new Map<string, Person>();
+  for (const { username, name, avatarUrl } of [...people, ...items.flatMap((i) => i.assignees)]) {
+    const key = username.toLowerCase();
+    if (!hidden.has(key) && !by.has(key)) by.set(key, { username, name, avatarUrl });
+  }
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One person's tickets (#585), shared ones too: theirs first, so they're on this person's row. */
+export const ticketsOf = (items: readonly SprintItem[], username: string): SprintItem[] =>
+  items.flatMap((i) => {
+    const me = i.assignees.find((a) => a.username === username);
+    return me ? [{ ...i, assignees: [me, ...i.assignees.filter((a) => a !== me)] }] : [];
+  });
+
 /** Open tickets missing a start date, due date or assignee. Closed work isn't a planning gap. */
 export function trayItems(
   items: SprintItem[],

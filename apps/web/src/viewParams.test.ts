@@ -9,6 +9,7 @@ describe("view params in the URL", () => {
       range: { kind: "fit" },
       columns: "auto",
       state: "all",
+      who: "",
     });
     expect(readViewParams("?from=2026-02-31&to=2026-03-31").range).toEqual({ kind: "fit" });
     expect(readViewParams("?by=bogus&filter=<x>&range=99w&from=nope&to=2026-01-01")).toEqual({
@@ -17,6 +18,7 @@ describe("view params in the URL", () => {
       range: { kind: "fit" },
       columns: "auto",
       state: "all",
+      who: "",
     });
     // The range (#140).
     expect(readViewParams("?range=4w").range).toEqual({ kind: "weeks", weeks: 4 });
@@ -58,5 +60,12 @@ describe("view params in the URL", () => {
     expect(writeViewParams("", { groupBy: "person", filter: "all", columns: "weeks" })).toBe(
       "?cols=weeks",
     );
+  });
+
+  it("keeps whose roadmap it is (#585)", () => {
+    const view = { groupBy: "person", filter: "all", who: "sam" } as const;
+    expect(writeViewParams("?group=my-team", view)).toContain("who=sam");
+    expect(readViewParams("?who=sam").who).toBe("sam");
+    expect(writeViewParams("?who=sam", { ...view, who: "" })).not.toContain("who");
   });
 });

@@ -38,6 +38,7 @@ import {
   type LaneCapacity,
   type LaneOff,
   localToday,
+  PersonControl,
   Roadmap,
   RoadmapList,
   StateControl,
@@ -53,9 +54,11 @@ import {
   type Roadmap as Layout,
   type RoadmapRange,
   rangeWindow,
+  roadmapPeople,
   shiftWindow,
   shownLanes,
   type TicketState,
+  ticketsOf,
   windowAtToday,
 } from "./roadmapLayout.js";
 import { openingSprint } from "./standupLayout.js";
@@ -362,6 +365,8 @@ export function readViewParams(search: string): {
   range: RoadmapRange;
   columns: ColumnChoice;
   state: TicketState;
+  /** Whose roadmap (#585), by username; empty for everyone. */
+  who: string;
 } {
   const q = new URLSearchParams(search);
   const by = q.get("by") as GroupBy | null;
@@ -374,6 +379,7 @@ export function readViewParams(search: string): {
     // What needs action is about incomplete tickets: with such a filter, Completed is empty.
     state:
       tickets === "open" ? "open" : tickets === "closed" && chosen === "all" ? "closed" : "all",
+    who: q.get("who") ?? "",
     range: readRange(q),
     columns: q.get("cols") === "days" ? "days" : q.get("cols") === "weeks" ? "weeks" : "auto",
   };
@@ -387,6 +393,7 @@ export function writeViewParams(
     range?: RoadmapRange;
     columns?: ColumnChoice;
     state?: TicketState;
+    who?: string;
   },
 ): string {
   const q = new URLSearchParams(search);
@@ -396,6 +403,8 @@ export function writeViewParams(
   else q.set("filter", view.filter);
   if (view.state && view.state !== "all") q.set("tickets", view.state);
   else q.delete("tickets");
+  if (view.who) q.set("who", view.who);
+  else q.delete("who");
   q.delete("range");
   q.delete("cols");
   if (view.columns && view.columns !== "auto") q.set("cols", view.columns);
@@ -738,7 +747,7 @@ export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">
 
 function RoadmapSection({
   group,
-  sprint,
+  sprint: everyones,
   syncedAt,
   statusLabels,
   notPeople,
@@ -771,6 +780,13 @@ function RoadmapSection({
     );
   };
   const today = localToday();
+  const choices = roadmapPeople(everyones.items, people, notPeople);
+  // One person's roadmap (#585): all below is theirs. Someone not here (another team's link, or
+  // the team still loading) shows everyone.
+  const only = choices.find((p) => p.username === view.who) ?? null;
+  const sprint = only
+    ? { ...everyones, items: ticketsOf(everyones.items, only.username) }
+    : everyones;
   const full = buildRoadmap(sprint, today, {
     groupBy: view.groupBy,
     filter: view.filter,
@@ -788,7 +804,7 @@ function RoadmapSection({
       state: view.state,
       groupBy: view.groupBy,
       filter: view.filter,
-      people,
+      people: only ? people.filter((p) => p.username === only.username) : people,
       notPeople,
     }),
   };
@@ -868,6 +884,11 @@ function RoadmapSection({
               <Toggle label="Time off" checked={false} onChange={() => undefined} />
             </div>
           )}
+          <PersonControl
+            people={choices}
+            value={only?.username ?? ""}
+            onChange={(who) => update({ who })}
+          />
           <StateControl
             value={view.state}
             onChange={(state) => update({ state, ...(state === "closed" && { filter: "all" }) })}
@@ -918,7 +939,7 @@ function RoadmapSection({
             notPeople,
             dueDateMeans,
           )}
-          filtered={view.filter !== "all"}
+          filtered={view.filter !== "all" || only !== null}
         />
       </div>
       {view.state !== "closed" && view.filter === "all" && (
