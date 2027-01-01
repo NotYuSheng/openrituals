@@ -1,6 +1,6 @@
 import type { DueDateMeans, Person, Sprint, TimeOffType } from "@openrituals/shared";
 import { Check, Copy, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
@@ -9,7 +9,6 @@ import {
   type Bar,
   buildRoadmap,
   type Counts,
-  DAILY_HEADER_DAYS,
   type Filter,
   type GroupBy,
   type Roadmap as RoadmapLayout,
@@ -34,6 +33,9 @@ export function localToday(now = new Date()): string {
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 const LABEL_W = 300;
+const MIN_W = 960;
+/** The narrowest day column whose date can be read next to its neighbours'. */
+const DATE_W = 15;
 
 /**
  * Bar and chip colours from the draft; each status also differs in lightness, line or mark. Bars
@@ -208,10 +210,22 @@ export function Roadmap({
 }) {
   const r = layout;
   const n = r.days.length;
-  // Week columns (#140) are labelled by their Monday; so are long runs of day columns,
-  // too narrow for every day's label.
+  // Week columns (#140) are labelled by their Monday; so are day columns too narrow on this
+  // screen for every day's date (#587).
+  const box = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(MIN_W);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.max(MIN_W, el.clientWidth));
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  const dayW = (width - LABEL_W) / n;
   const weekly = r.unit === "week";
-  const sparse = r.unit === "day" && n > DAILY_HEADER_DAYS;
+  const sparse = r.unit === "day" && dayW < DATE_W;
   const months = r.days
     .map((d, i) => ({ ...d, col: i + 1 }))
     .filter((d) => d.monthStart)
@@ -230,10 +244,11 @@ export function Roadmap({
   const crowded =
     r.sprintEndCol !== null && Math.abs(todayShare - (r.sprintEndAt ?? r.sprintEndCol) / n) < 0.12;
 
-  const todayTag = r.todayCol !== null && (weekly || sparse) && !crowded;
+  const todayTag = r.todayCol !== null && weekly && !crowded;
 
   return (
     <section
+      ref={box}
       aria-label={`Roadmap for ${sprint.milestone.title}`}
       className="hidden overflow-x-auto rounded-xl border border-border bg-card sm:block"
     >
@@ -313,7 +328,23 @@ export function Roadmap({
                 );
               }
               if (sparse) {
-                return dow === 1 ? (
+                // Today's own date shows too; a Monday it would cover doesn't.
+                const fromToday = r.todayCol === null ? n : Math.abs(i + 1 - r.todayCol);
+                if (d.today) {
+                  return (
+                    <div
+                      key={d.date}
+                      className={cn(
+                        "z-10 row-start-2 w-max min-w-full rounded-t-[3px] bg-primary px-0.5 py-1 text-center text-[11px] leading-tight font-bold text-primary-foreground",
+                        i === n - 1 ? "justify-self-end" : "justify-self-center",
+                      )}
+                      style={{ gridColumn: i + 1 }}
+                    >
+                      {Number(d.date.slice(8))}
+                    </div>
+                  );
+                }
+                return dow === 1 && fromToday * dayW >= 18 ? (
                   <div
                     key={d.date}
                     className="row-start-2 py-1 text-[11px] leading-tight font-semibold whitespace-nowrap text-ink-2"
@@ -441,8 +472,8 @@ export function Roadmap({
                 {lane.bars.map((bar) => {
                   const meta = barMeta(bar);
                   const text = barText(bar);
-                  // At the chart's narrowest: room for the mark alone, if that.
-                  const slim = ((960 - LABEL_W) / n) * (bar.endCol - bar.startCol) < 32;
+                  // Room for the mark alone, if that.
+                  const slim = dayW * (bar.endCol - bar.startCol) < 32;
                   return (
                     <li key={bar.item.ref} className="flex border-b border-line-soft">
                       <div

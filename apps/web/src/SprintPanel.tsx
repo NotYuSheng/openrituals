@@ -312,6 +312,7 @@ export function SprintPanel({
       {group && view === "plan" && <PlanView key={group} group={group} />}
       {view === "roadmap" && (
         <RoadmapPage
+          active={active}
           group={group}
           milestones={milestones}
           milestone={milestone}
@@ -421,6 +422,22 @@ export function writeViewParams(
   }
   const out = q.toString();
   return out ? `?${out}` : "";
+}
+
+const VIEW_PARAMS = ["by", "filter", "tickets", "only", "range", "cols", "from", "to"];
+
+/**
+ * Coming back to the Roadmap (#587): an address that asks for a view wins; without one, the view
+ * still on screen goes back in the address, so a copied link opens it.
+ */
+export function viewOnReturn(
+  search: string,
+  view: ReturnType<typeof readViewParams>,
+): { view: ReturnType<typeof readViewParams>; search: string } {
+  const q = new URLSearchParams(search);
+  return VIEW_PARAMS.some((p) => q.has(p))
+    ? { view: readViewParams(search), search }
+    : { view, search: writeViewParams(search, view) };
 }
 
 const RANGE_CHOICES: { value: string; label: string; range: RoadmapRange }[] = [
@@ -553,6 +570,7 @@ function RangeControl({
 }
 
 function RoadmapPage({
+  active,
   group,
   milestones,
   milestone,
@@ -565,6 +583,8 @@ function RoadmapPage({
   dueDateMeans,
   onSprintCreated,
 }: {
+  /** Whether the page is the one shown. */
+  active: boolean;
   group: string;
   milestones: Load<MilestonesResponse>;
   milestone: string;
@@ -664,6 +684,7 @@ function RoadmapPage({
             </p>
           )}
           <RoadmapSection
+            active={active}
             group={group}
             sprint={sprint.value.sprint}
             syncedAt={sprint.value.sync.syncedAt}
@@ -748,6 +769,7 @@ export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">
 }
 
 function RoadmapSection({
+  active,
   group,
   sprint: everyones,
   syncedAt,
@@ -756,6 +778,8 @@ function RoadmapSection({
   dueDateMeans,
   capacity,
 }: {
+  /** Whether the page is the one shown. */
+  active: boolean;
   group: string;
   sprint: Parameters<typeof Roadmap>[0]["sprint"];
   /** A refresh from GitLab reloads time off too. */
@@ -781,6 +805,19 @@ function RoadmapSection({
       `${window.location.pathname}${search}${window.location.hash}`,
     );
   };
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const back = active && !wasActive.current;
+    wasActive.current = active;
+    if (!back) return;
+    const now = viewOnReturn(window.location.search, view);
+    setView(now.view);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${now.search}${window.location.hash}`,
+    );
+  }, [active, view]);
   const today = localToday();
   const choices = roadmapPeople(everyones.items, people, notPeople);
   // One person's roadmap (#585): all below is theirs. Someone not found (the team still loading, or
