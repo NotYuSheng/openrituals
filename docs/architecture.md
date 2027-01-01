@@ -913,6 +913,9 @@ Once the session has started on its day (its first agenda item started), getting
 is over (#488): the checklist, Get ready and Who's ready move on to the next ritual, and so
 does a retro held in that session the same day. A session started earlier, to try it, doesn't
 count. The Session page and the Next line keep to the session until its day has passed.
+With items left on someone's last working day before the session, Today shows a yellow banner, and
+a red one on the day (#581), until everything's done or they say they're ready. A team that shows the checklist only on
+the day (0 working days before) gets only the red one.
 The suggested items, so anything that can be done alone is done beforehand:
 
 - everyone: tickets' status up to date (done means merged; dropped work is closed with a

@@ -7523,6 +7523,15 @@
             "type": "boolean",
             "description": "Whether it shows today"
           },
+          "lastDay": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "description": "Your last working day before it (#581): from then, Today warns you about what's left"
+          },
           "readyAt": {
             "type": [
               "string",

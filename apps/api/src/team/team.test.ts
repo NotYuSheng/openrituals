@@ -3517,6 +3517,26 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ).toBe(400);
   });
 
+  it("is over for getting ready once a retro on its own day is finished (#581)", async () => {
+    const { as } = await setup();
+    const G = "group=my-team";
+    // The retro on the sprint's last day; the session on the next sprint's first.
+    await as("jordan").send("PATCH", `/api/v1/team-settings?${G}`, {
+      cadence: { retroDay: "last", sessionDay: "first" },
+    });
+    const kind = async () =>
+      (await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-27`)).json()).ritual?.kind;
+    expect(await kind()).toBe("retro");
+    const { retro } = await (
+      await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+        milestone: "gid://gitlab/Milestone/1",
+      })
+    ).json();
+    expect(await kind()).toBe("retro");
+    await as("jordan").send("PATCH", `/api/v1/retros/${retro.id}?${G}`, { phase: "done" });
+    expect(await kind()).toBe("session");
+  });
+
   it("opens the checklist by each person's own working days (#579)", async () => {
     const { as } = await setup();
     const prep = async (who: "sam" | "jordan", today: string) =>
@@ -3531,6 +3551,9 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(res.status).toBe(201);
     expect(await prep("sam", "2026-11-23")).toMatchObject({ from: "2026-11-21", shown: true });
     expect(await prep("jordan", "2026-11-23")).toMatchObject({ from: "2026-11-25", shown: false });
+    // Their last working day before it (#581), when Today starts to warn.
+    expect((await prep("sam", "2026-11-23")).lastDay).toBe("2026-11-24");
+    expect((await prep("jordan", "2026-11-23")).lastDay).toBe("2026-11-26");
     // Jordan goes from weekdays to Mondays only on the 25th: each day by the pattern it has.
     for (const body of [
       { days: [1, 1, 1, 1, 1, 0, 0] },
