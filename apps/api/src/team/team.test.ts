@@ -3742,6 +3742,27 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     });
   });
 
+  it("checks against GitLab as it is now when asked, not the kept copy (#577)", async () => {
+    const { as, clock, planning } = await setup();
+    const unfinished = async (extra = "") =>
+      (
+        (await (
+          await as("sam").get(`/api/v1/prep?group=my-team&today=2026-11-25${extra}`)
+        ).json()) as { items: { id: string; check: { items: { ref: string }[] } | null }[] }
+      ).items
+        .find((i) => i.id === "incomplete")
+        ?.check?.items.map((i) => i.ref);
+    const before = await unfinished();
+    expect(before).toContain("my-team/core#1");
+    planning.closed = [1];
+    clock.t += 30_000;
+    expect(await unfinished()).toEqual(before);
+    const now = before?.filter((r) => r !== "my-team/core#1");
+    expect(await unfinished("&refresh=true")).toEqual(now);
+    // And kept, for the next read.
+    expect(await unfinished()).toEqual(now);
+  });
+
   it("lists last retro's actions that have no issue, yours and the team's (#366)", async () => {
     const { as, milestones, retroStore, gl } = await setup();
     milestones.push({

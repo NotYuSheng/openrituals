@@ -21292,6 +21292,20 @@
             "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
             "name": "timeZone",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Check against the sprint's tickets as GitLab has them now (#577)"
+            },
+            "required": false,
+            "description": "Check against the sprint's tickets as GitLab has them now (#577)",
+            "name": "refresh",
+            "in": "query"
           }
         ],
         "responses": {

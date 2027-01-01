@@ -223,6 +223,8 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   const [prepLoaded, setPrepLoaded] = useState(false);
   // Its own sequence: a tick (#204) outranks a refresh that started before it.
   const prepSeq = useRef(0);
+  // Ticks being saved: a re-read started meanwhile could miss them (#577).
+  const prepSaving = useRef(0);
   const groupNow = useRef(group);
   groupNow.current = group;
   const [drafts, setDrafts] = useState<number | null>(null);
@@ -246,7 +248,11 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     setReviews(null);
     setReviewsLoaded(false);
   }, [group]);
+  // Coming back to the tab checks the checklist against GitLab as it is now (#577).
+  const back = useRef(false);
   const load = useCallback(() => {
+    const refresh = back.current;
+    back.current = false;
     if (!active) return;
     const n = ++seq.current;
     const mine =
@@ -281,12 +287,17 @@ function useTodoExtras(group: string, active: boolean, today: string) {
         .then(mine(setReviews))
         .catch(() => n === seq.current && setReviews(null))
         .finally(() => n === seq.current && setReviewsLoaded(true));
+      if (refresh && prepSaving.current) return;
       // Getting ready for the next ritual (#204); a failure only leaves it out.
       const p = ++prepSeq.current;
       const ours = () => p === prepSeq.current && groupNow.current === group;
-      fetchParsed(`/api/v1/prep?${new URLSearchParams({ group, today, timeZone: tz })}`, (v) =>
-        PrepSchema.parse(v),
-      )
+      const q = new URLSearchParams({
+        group,
+        today,
+        timeZone: tz,
+        ...(refresh && { refresh: "true" }),
+      });
+      fetchParsed(`/api/v1/prep?${q}`, (v) => PrepSchema.parse(v))
         .then((v) => ours() && setPrep(v))
         .catch(() => ours() && setPrep(null))
         .finally(() => ours() && setPrepLoaded(true));
@@ -295,7 +306,11 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   useEffect(() => {
     load();
     if (!active) return;
-    const seen = () => document.visibilityState === "visible" && load();
+    const seen = () => {
+      if (document.visibilityState !== "visible") return;
+      back.current = true;
+      load();
+    };
     document.addEventListener("visibilitychange", seen);
     window.addEventListener(NOTIFICATIONS_CHANGED, load);
     return () => {
@@ -312,13 +327,20 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     async (save: () => Promise<Prep>) => {
       const p = ++prepSeq.current;
       const forGroup = group;
+      prepSaving.current++;
+      let failed: unknown = null;
       try {
         const v = await save();
         if (p === prepSeq.current && groupNow.current === forGroup) setPrep(v);
       } catch (err) {
+        failed = err;
+      } finally {
+        prepSaving.current--;
+      }
+      if (failed) {
         // Out of date (the next ritual moved on, say): fetch it afresh.
         load();
-        throw err;
+        throw failed;
       }
     },
     [group, load],

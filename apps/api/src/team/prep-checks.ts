@@ -109,6 +109,8 @@ export async function prepChecks(
   milestoneId: string,
   day: string,
   settings: TeamSettings,
+  /** Read the sprint from GitLab now, not a copy a few minutes old (#577). */
+  refresh = false,
 ): Promise<Record<string, PrepCheck>> {
   const out: Record<string, PrepCheck> = {};
   const { availability, sprints } = deps;
@@ -122,7 +124,7 @@ export async function prepChecks(
     );
 
   // The sprint the ritual closes, and the one after it.
-  const sprint = (await sprints.sprint(session, group, milestoneId)).data;
+  const sprint = (await sprints.sprint(session, group, milestoneId, refresh)).data;
   const mine = mineOf(sprint.items);
   const next = await nextSprint(deps, session, team, sprint.milestone).catch(() => null);
   const nextItems = next
