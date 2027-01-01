@@ -132,21 +132,26 @@ export function registerPrepRoutes(
     const shown = items.length > 0 && day >= from && day <= coming.date;
     // Each built-in item checked from the sprint's data (#254), only while it shows: a check
     // that fails is left to the person's tick.
+    const check = (now: boolean) =>
+      prepChecks(
+        { availability, sprints, retros: deps.retros, gitlab: deps.gitlab ?? null },
+        session,
+        team,
+        me,
+        coming.milestone.id,
+        day,
+        settings,
+        now,
+      );
     const checks =
       shown && withChecks
-        ? await prepChecks(
-            { availability, sprints, retros: deps.retros, gitlab: deps.gitlab ?? null },
-            session,
-            team,
-            me,
-            coming.milestone.id,
-            day,
-            settings,
-            refresh,
-          ).catch((err: unknown) => {
-            console.warn("Prep checks failed:", String(err));
-            return {} as Record<string, PrepCheck>;
-          })
+        ? await check(refresh)
+            // GitLab refused just now: the kept copy still says more than nothing.
+            .catch((err: unknown) => (refresh ? check(false) : Promise.reject(err)))
+            .catch((err: unknown) => {
+              console.warn("Prep checks failed:", String(err));
+              return {} as Record<string, PrepCheck>;
+            })
         : {};
     return {
       readyAt: ready.get(me.gitlabUserId) ?? null,

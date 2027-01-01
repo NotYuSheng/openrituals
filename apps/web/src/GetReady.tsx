@@ -3,11 +3,12 @@ import { Check } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { fetchParsed, send } from "./api.js";
+import { send } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
 import { localToday } from "./Roadmap.js";
 import { readyText, TeamReadinessCard } from "./SessionReadiness.js";
 import { longDay, PrepCard } from "./Today.js";
+import { usePrep } from "./usePrep.js";
 
 /**
  * Rituals → Get ready (#293): everything to do before the next retro or sprint session, by the
@@ -15,73 +16,18 @@ import { longDay, PrepCard } from "./Today.js";
  */
 export function GetReadyPage({ group, active }: { group: string; active: boolean }) {
   const today = localToday();
-  const [prep, setPrep] = useState<Prep | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // A tick's answer outranks a load that started before it.
-  const seq = useRef(0);
-  // Ticks being saved: a re-read started meanwhile could miss them, so it waits for the next one.
-  const saving = useRef(0);
-  const load = useCallback(
-    async (refresh = false) => {
-      if (refresh && saving.current) return;
-      const n = ++seq.current;
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const q = new URLSearchParams({
-        group,
-        today,
-        timeZone: tz,
-        ...(refresh && { refresh: "true" }),
-      });
-      try {
-        const v = await fetchParsed(`/api/v1/prep?${q}`, (v) => PrepSchema.parse(v));
-        if (n !== seq.current) return;
-        setPrep(v);
-        setError(null);
-      } catch (err) {
-        // A quiet re-read that fails leaves what's shown.
-        if (n === seq.current && !refresh) setError((err as Error).message);
-      }
-    },
-    [group, today],
-  );
-  // What's known at once, then as GitLab has it now (#577): also on coming back to the page or
-  // the tab, as people go to GitLab to do what the checklist says.
-  const shown = useRef(false);
-  useEffect(() => {
-    if (!active) return;
-    if (shown.current) void load(true);
-    else {
-      shown.current = true;
-      void load().then(() => load(true));
-    }
-    const seen = () => {
-      if (document.visibilityState === "visible") void load(true);
-    };
-    document.addEventListener("visibilitychange", seen);
-    return () => document.removeEventListener("visibilitychange", seen);
-  }, [active, load]);
+  const { prep, error, tick } = usePrep(group, today, active);
   // Bumped when you say you're ready, so the team's card shows it at once.
   const [said, setSaid] = useState(0);
   const tickPrep = useCallback(
-    async (save: () => Promise<Prep>) => {
-      const n = ++seq.current;
-      saving.current++;
-      try {
+    (save: () => Promise<Prep>) =>
+      tick(async () => {
         const v = await save();
         // The team's card reads it again at once, a tick or "ready" alike (#434 review).
         setSaid((x) => x + 1);
-        if (n === seq.current) {
-          setPrep(v);
-          setError(null);
-        }
-      } catch (err) {
-        void load();
-        throw err;
-      } finally {
-        saving.current--;
-      }
-    },
-    [load],
+        return v;
+      }),
+    [tick],
   );
   return (
     <section aria-labelledby="prep-h" className="flex flex-col gap-3">

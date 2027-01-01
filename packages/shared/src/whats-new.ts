@@ -21,8 +21,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
     id: "2027-01-02-get-ready-refresh",
     date: "2027-01-02",
-    title: "Get ready keeps up with GitLab",
-    text: "Close or update a ticket in GitLab, come back to Get ready, and the checklist updates by itself. No need to reload or wait.",
+    title: "Get ready and the Calendar keep up with GitLab",
+    text: "Change a ticket or a sprint in GitLab, come back to Get ready or the Calendar, and it updates by itself. No need to reload or wait.",
     area: "Get ready",
   },
   {

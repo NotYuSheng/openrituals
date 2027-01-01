@@ -134,6 +134,7 @@ import {
 } from "./standupLayout.js";
 import { useCatchUp } from "./sync.js";
 import { TeamRoster } from "./TeamRoster.js";
+import { usePrep } from "./usePrep.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
 /**
@@ -218,15 +219,8 @@ const RAG: Record<RagLevel, { name: string; hint: string; ink: string; on: strin
  */
 function useTodoExtras(group: string, active: boolean, today: string) {
   const [unread, setUnread] = useState<Notifications | null>(null);
-  const [prep, setPrep] = useState<Prep | null>(null);
-  // Answered (or failed), so "All clear" waits for it as for the others.
-  const [prepLoaded, setPrepLoaded] = useState(false);
-  // Its own sequence: a tick (#204) outranks a refresh that started before it.
-  const prepSeq = useRef(0);
-  // Ticks being saved: a re-read started meanwhile could miss them (#577).
-  const prepSaving = useRef(0);
-  const groupNow = useRef(group);
-  groupNow.current = group;
+  // Getting ready for the next ritual (#204); a failure only leaves it out.
+  const { prep, loaded: prepLoaded, tick: tickPrep } = usePrep(group, today, active);
   const [drafts, setDrafts] = useState<number | null>(null);
   const [next, setNext] = useState<NextRituals | null>(null);
   // Your tickets waiting on others (#273); a failure only leaves them out.
@@ -241,18 +235,12 @@ function useTodoExtras(group: string, active: boolean, today: string) {
   // Another team's answers never count for this one.
   useEffect(() => {
     setNext(null);
-    setPrep(null);
-    setPrepLoaded(false);
     setWaiting(null);
     setWaitingLoaded(false);
     setReviews(null);
     setReviewsLoaded(false);
   }, [group]);
-  // Coming back to the tab checks the checklist against GitLab as it is now (#577).
-  const back = useRef(false);
   const load = useCallback(() => {
-    const refresh = back.current;
-    back.current = false;
     if (!active) return;
     const n = ++seq.current;
     const mine =
@@ -287,30 +275,12 @@ function useTodoExtras(group: string, active: boolean, today: string) {
         .then(mine(setReviews))
         .catch(() => n === seq.current && setReviews(null))
         .finally(() => n === seq.current && setReviewsLoaded(true));
-      if (refresh && prepSaving.current) return;
-      // Getting ready for the next ritual (#204); a failure only leaves it out.
-      const p = ++prepSeq.current;
-      const ours = () => p === prepSeq.current && groupNow.current === group;
-      const q = new URLSearchParams({
-        group,
-        today,
-        timeZone: tz,
-        ...(refresh && { refresh: "true" }),
-      });
-      fetchParsed(`/api/v1/prep?${q}`, (v) => PrepSchema.parse(v))
-        .then((v) => ours() && setPrep(v))
-        .catch(() => ours() && setPrep(null))
-        .finally(() => ours() && setPrepLoaded(true));
     }
   }, [group, active, today]);
   useEffect(() => {
     load();
     if (!active) return;
-    const seen = () => {
-      if (document.visibilityState !== "visible") return;
-      back.current = true;
-      load();
-    };
+    const seen = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", seen);
     window.addEventListener(NOTIFICATIONS_CHANGED, load);
     return () => {
@@ -319,32 +289,6 @@ function useTodoExtras(group: string, active: boolean, today: string) {
     };
   }, [active, load]);
   // Known once both have answered; until then nothing is said to be clear.
-  /**
-   * Saves a tick and shows what the server then says, unless the team changed meanwhile; a
-   * refresh that started before it is dropped, so it can't put the old ticks back.
-   */
-  const tickPrep = useCallback(
-    async (save: () => Promise<Prep>) => {
-      const p = ++prepSeq.current;
-      const forGroup = group;
-      prepSaving.current++;
-      let failed: unknown = null;
-      try {
-        const v = await save();
-        if (p === prepSeq.current && groupNow.current === forGroup) setPrep(v);
-      } catch (err) {
-        failed = err;
-      } finally {
-        prepSaving.current--;
-      }
-      if (failed) {
-        // Out of date (the next ritual moved on, say): fetch it afresh.
-        load();
-        throw failed;
-      }
-    },
-    [group, load],
-  );
   return {
     unread,
     drafts: drafts ?? 0,
