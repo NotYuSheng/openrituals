@@ -38,6 +38,7 @@ import {
   type LaneCapacity,
   type LaneOff,
   localToday,
+  PersonControl,
   Roadmap,
   RoadmapList,
   StateControl,
@@ -53,9 +54,12 @@ import {
   type Roadmap as Layout,
   type RoadmapRange,
   rangeWindow,
+  roadmapPeople,
+  sameUser,
   shiftWindow,
   shownLanes,
   type TicketState,
+  ticketsOf,
   windowAtToday,
 } from "./roadmapLayout.js";
 import { openingSprint } from "./standupLayout.js";
@@ -362,6 +366,8 @@ export function readViewParams(search: string): {
   range: RoadmapRange;
   columns: ColumnChoice;
   state: TicketState;
+  /** Whose roadmap (#585), by username; empty for everyone. */
+  who: string;
 } {
   const q = new URLSearchParams(search);
   const by = q.get("by") as GroupBy | null;
@@ -374,6 +380,7 @@ export function readViewParams(search: string): {
     // What needs action is about incomplete tickets: with such a filter, Completed is empty.
     state:
       tickets === "open" ? "open" : tickets === "closed" && chosen === "all" ? "closed" : "all",
+    who: q.get("only") ?? "",
     range: readRange(q),
     columns: q.get("cols") === "days" ? "days" : q.get("cols") === "weeks" ? "weeks" : "auto",
   };
@@ -387,6 +394,7 @@ export function writeViewParams(
     range?: RoadmapRange;
     columns?: ColumnChoice;
     state?: TicketState;
+    who?: string;
   },
 ): string {
   const q = new URLSearchParams(search);
@@ -396,6 +404,9 @@ export function writeViewParams(
   else q.set("filter", view.filter);
   if (view.state && view.state !== "all") q.set("tickets", view.state);
   else q.delete("tickets");
+  // Not "who" or "person": the roster and links to a standup use those (#586 review).
+  if (view.who) q.set("only", view.who);
+  else q.delete("only");
   q.delete("range");
   q.delete("cols");
   if (view.columns && view.columns !== "auto") q.set("cols", view.columns);
@@ -738,7 +749,7 @@ export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">
 
 function RoadmapSection({
   group,
-  sprint,
+  sprint: everyones,
   syncedAt,
   statusLabels,
   notPeople,
@@ -771,14 +782,34 @@ function RoadmapSection({
     );
   };
   const today = localToday();
-  const full = buildRoadmap(sprint, today, {
+  const choices = roadmapPeople(everyones.items, people, notPeople);
+  // One person's roadmap (#585): all below is theirs. Someone not found (the team still loading, or
+  // a link to another team's) is shown by username, never as everyone (#586 review).
+  const only: Person | null = view.who
+    ? (choices.find((p) => sameUser(p.username, view.who)) ?? {
+        username: view.who,
+        name: `@${view.who}`,
+        avatarUrl: null,
+      })
+    : null;
+  const sprint = only
+    ? { ...everyones, items: ticketsOf(everyones.items, only.username) }
+    : everyones;
+  const options = {
     groupBy: view.groupBy,
     filter: view.filter,
     statusLabels,
     notPeople,
     dueDateMeans,
-    window: rangeWindow(view.range, sprint, today),
     columns: view.columns,
+  };
+  const window_ = rangeWindow(view.range, everyones, today);
+  // Fitted to everyone's tickets whoever is chosen, so the days don't move between people.
+  const fitted = only && !window_ ? buildRoadmap(everyones, today, options) : null;
+  const fittedFrom = fitted?.days[0]?.date;
+  const full = buildRoadmap(sprint, today, {
+    ...options,
+    window: fitted && fittedFrom ? { from: fittedFrom, to: fitted.lastDay } : window_,
   });
   // By GitLab's own state: an open ticket with the Done label is still incomplete.
   const layout: Layout = {
@@ -788,7 +819,7 @@ function RoadmapSection({
       state: view.state,
       groupBy: view.groupBy,
       filter: view.filter,
-      people,
+      people: only ? [only] : people,
       notPeople,
     }),
   };
@@ -809,8 +840,7 @@ function RoadmapSection({
           .slice(0, 10)
       : full.lastDay;
   // What the person chose (not snapped to whole weeks), for the date fields and ‹ ›.
-  const chosen =
-    rangeWindow(view.range, sprint, today) ?? (from ? { from, to: full.lastDay } : null);
+  const chosen = window_ ?? (from ? { from, to: full.lastDay } : null);
 
   // Time off for the lanes: an extra, so a failure just leaves it out.
   // syncedAt is a dependency only so a refresh from GitLab reloads it too.
@@ -840,8 +870,12 @@ function RoadmapSection({
   const person = view.groupBy === "person";
   /** Whose days are open (#575). */
   const [who, setWho] = useState<Person | null>(null);
+  // Only the rows shown, so the legend names no one else's time off.
+  const shownKeys = new Set(layout.lanes.map((l) => l.key));
   const offByLane =
-    person && showLeave && availability ? laneTimeOff(full, availability) : undefined;
+    person && showLeave && availability
+      ? new Map([...laneTimeOff(full, availability)].filter(([key]) => shownKeys.has(key)))
+      : undefined;
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
@@ -868,6 +902,11 @@ function RoadmapSection({
               <Toggle label="Time off" checked={false} onChange={() => undefined} />
             </div>
           )}
+          <PersonControl
+            people={only && !choices.includes(only) ? [only, ...choices] : choices}
+            value={only?.username ?? ""}
+            onChange={(who) => update({ who })}
+          />
           <StateControl
             value={view.state}
             onChange={(state) => update({ state, ...(state === "closed" && { filter: "all" }) })}
@@ -896,6 +935,7 @@ function RoadmapSection({
         hiddenClosed={hiddenClosed}
         offByLane={offByLane}
         onPerson={setWho}
+        only={only}
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
       <RoadmapList
@@ -905,6 +945,7 @@ function RoadmapSection({
         state={view.state}
         offByLane={offByLane}
         onPerson={setWho}
+        only={only}
         hiddenClosed={hiddenClosed}
       />
       <div className="flex flex-wrap items-start gap-3">
@@ -918,11 +959,12 @@ function RoadmapSection({
             notPeople,
             dueDateMeans,
           )}
-          filtered={view.filter !== "all"}
+          filtered={view.filter !== "all" || only !== null}
         />
       </div>
       {view.state !== "closed" && view.filter === "all" && (
         <StillToCome
+          only={only}
           groups={stillToCome(sprint.items, statusLabels, notPeople)}
           dueDateMeans={dueDateMeans}
         />
@@ -930,7 +972,7 @@ function RoadmapSection({
       {who && (
         <PersonDaysDialog
           group={group}
-          sprint={sprint}
+          sprint={everyones}
           person={who}
           statusLabels={statusLabels}
           dueDateMeans={dueDateMeans}

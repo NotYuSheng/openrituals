@@ -7,9 +7,11 @@ import {
   isOverdue,
   isRealDay,
   rangeWindow,
+  roadmapPeople,
   shiftWindow,
   shownLanes,
   statusOf,
+  ticketsOf,
   trayItems,
   windowAtToday,
 } from "./roadmapLayout.js";
@@ -553,5 +555,34 @@ describe("a row for everyone (#573)", () => {
         people: [jordan],
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("one person's roadmap (#585)", () => {
+  const jordan = { username: "jordan", name: "Jordan", avatarUrl: null };
+  const shared = item(1, { assignees: [alex, jordan] });
+  it("has their tickets, shared ones on their own row", () => {
+    const theirs = ticketsOf([shared, item(2, { assignees: [alex] })], jordan.username);
+    expect(theirs.map((i) => [i.iid, i.assignees[0]?.username])).toEqual([[1, "jordan"]]);
+    const lanes = shownLanes(buildRoadmap(sprint(theirs), "2026-11-20", {}), {
+      items: theirs,
+      state: "all",
+      groupBy: "person",
+      filter: "all",
+      people: [jordan],
+    });
+    expect(lanes.map((l) => [l.title, l.bars.length])).toEqual([["Jordan", 1]]);
+  });
+  it("finds them whatever the case, under the spelling asked for", () => {
+    expect(ticketsOf([shared], "Jordan")[0]?.assignees[0]?.username).toBe("Jordan");
+  });
+  it("can be picked for the team and anyone with a ticket, but not accounts left out", () => {
+    const bot = { username: "renovate", name: "Renovate", avatarUrl: null };
+    const names = roadmapPeople(
+      [shared, item(3, { assignees: [bot] })],
+      [jordan, sam],
+      ["Renovate"],
+    );
+    expect(names.map((p) => p.name)).toEqual(["Alex", "Jordan", "Sam"]);
   });
 });

@@ -54,8 +54,11 @@ function TicketLink({ item, means }: { item: SprintItem; means: DueDateMeans }) 
 export function StillToCome({
   groups,
   dueDateMeans,
+  only = null,
 }: {
   groups: readonly ToCome[];
+  /** Whose roadmap it is, when it's one person's (#585). */
+  only?: Person | null;
   dueDateMeans: DueDateMeans;
 }) {
   const n = groups.reduce((sum, g) => sum + g.items.length, 0);
@@ -70,7 +73,9 @@ export function StillToCome({
         </h3>
         <span className="text-muted-foreground">
           {n === 0
-            ? "Every open ticket in this sprint has been started."
+            ? only
+              ? `${only.name} has no open tickets waiting to be started.`
+              : "Every open ticket in this sprint has been started."
             : `${n} open ticket${n === 1 ? "" : "s"} nobody has started.`}
         </span>
       </div>
