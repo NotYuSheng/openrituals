@@ -62,10 +62,11 @@ describe("view params in the URL", () => {
     );
   });
 
-  it("keeps whose roadmap it is (#585)", () => {
+  it("keeps whose roadmap it is (#585), apart from the roster's own who", () => {
     const view = { groupBy: "person", filter: "all", who: "sam" } as const;
-    expect(writeViewParams("?group=my-team", view)).toContain("who=sam");
-    expect(readViewParams("?who=sam").who).toBe("sam");
-    expect(writeViewParams("?who=sam", { ...view, who: "" })).not.toContain("who");
+    expect(writeViewParams("?who=alex", view)).toBe("?who=alex&only=sam");
+    expect(readViewParams("?only=sam").who).toBe("sam");
+    expect(readViewParams("?who=alex").who).toBe("");
+    expect(writeViewParams("?only=sam", { ...view, who: "" })).not.toContain("only");
   });
 });

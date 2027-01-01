@@ -255,6 +255,8 @@ export function setGroupInUrl(group: string) {
   const q = new URLSearchParams(window.location.search);
   if (group) q.set("group", group);
   else q.delete("group");
+  // Someone's roadmap (#585) is one team's: it doesn't follow to another.
+  q.delete("only");
   const search = q.toString();
   window.history.replaceState(
     null,

@@ -573,6 +573,9 @@ describe("one person's roadmap (#585)", () => {
     });
     expect(lanes.map((l) => [l.title, l.bars.length])).toEqual([["Jordan", 1]]);
   });
+  it("finds them whatever the case, under the spelling asked for", () => {
+    expect(ticketsOf([shared], "Jordan")[0]?.assignees[0]?.username).toBe("Jordan");
+  });
   it("can be picked for the team and anyone with a ticket, but not accounts left out", () => {
     const bot = { username: "renovate", name: "Renovate", avatarUrl: null };
     const names = roadmapPeople(

@@ -261,6 +261,9 @@ export function personOf(
 export const hiddenSet = (notPeople: readonly string[] = []) =>
   new Set(notPeople.map((u) => u.toLowerCase()));
 
+/** GitLab usernames ignore case. */
+export const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** Who can be picked for a roadmap of their own (#585): the team, and anyone with a ticket. */
 export function roadmapPeople(
   items: readonly SprintItem[],
@@ -279,8 +282,10 @@ export function roadmapPeople(
 /** One person's tickets (#585), shared ones too: theirs first, so they're on this person's row. */
 export const ticketsOf = (items: readonly SprintItem[], username: string): SprintItem[] =>
   items.flatMap((i) => {
-    const me = i.assignees.find((a) => a.username === username);
-    return me ? [{ ...i, assignees: [me, ...i.assignees.filter((a) => a !== me)] }] : [];
+    const me = i.assignees.find((a) => sameUser(a.username, username));
+    return me
+      ? [{ ...i, assignees: [{ ...me, username }, ...i.assignees.filter((a) => a !== me)] }]
+      : [];
   });
 
 /** Open tickets missing a start date, due date or assignee. Closed work isn't a planning gap. */

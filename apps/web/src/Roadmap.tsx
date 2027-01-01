@@ -46,15 +46,18 @@ const BAR: Record<Status, string> = {
   not_started: "border border-l-4 border-dashed border-line-stronger bg-card text-ink-2",
   blocked: "border border-l-4 border-warn bg-warn-soft text-warn-ink",
   // Darker than Blocked's fill (#273), so the two differ in lightness, not only hue.
-  waiting: "border border-l-4 border-dotted border-amber-ink bg-amber-fill text-amber-ink",
+  waiting:
+    "border border-l-4 border-dotted [border-left-style:solid] border-amber-ink bg-amber-fill text-amber-ink",
   done: "border border-l-4 border-ok-mark bg-ok-soft text-ok-ink",
 };
 /** Done and Blocked are both pale: a mark tells them apart without colour. */
 const MARK: Partial<Record<Status, typeof Check>> = { done: Check, blocked: TriangleAlert };
 
-function BarMark({ status }: { status: Status }) {
+function BarMark({ status, className }: { status: Status; className?: string }) {
   const Mark = MARK[status];
-  return Mark ? <Mark aria-hidden="true" strokeWidth={3} className="size-3 shrink-0" /> : null;
+  return Mark ? (
+    <Mark aria-hidden="true" strokeWidth={3} className={cn("size-3 shrink-0", className)} />
+  ) : null;
 }
 
 const CHIP: Record<Status, string> = {
@@ -181,7 +184,10 @@ export function Roadmap({
   capacityByLane,
   onPerson,
   hiddenClosed = 0,
+  only = null,
 }: {
+  /** Whose roadmap it is, when it's one person's (#585). */
+  only?: Person | null;
   /** Opens someone's days (#575). */
   onPerson?: (p: Person) => void;
   sprint: Sprint;
@@ -322,6 +328,9 @@ export function Roadmap({
                   key={d.date}
                   className={cn(
                     "row-start-2 py-1 text-center text-[11px] leading-tight",
+                    // As wide as its number where the column is narrower, over its neighbours.
+                    d.today && "z-10 w-max min-w-full",
+                    d.today && (i === n - 1 ? "justify-self-end" : "justify-self-center"),
                     d.today
                       ? // Marked on its date, as calendars do (#585).
                         "rounded-t-[3px] bg-primary font-bold text-primary-foreground"
@@ -360,7 +369,13 @@ export function Roadmap({
           )}
         </div>
 
-        <EmptyNotes layout={r} filter={filter} state={state} hiddenClosed={hiddenClosed} />
+        <EmptyNotes
+          layout={r}
+          filter={filter}
+          state={state}
+          hiddenClosed={hiddenClosed}
+          only={only}
+        />
 
         {r.lanes.map((lane) => {
           const off = offByLane?.get(lane.key) ?? [];
@@ -426,6 +441,8 @@ export function Roadmap({
                 {lane.bars.map((bar) => {
                   const meta = barMeta(bar);
                   const text = barText(bar);
+                  // At the chart's narrowest: room for the mark alone, if that.
+                  const slim = ((960 - LABEL_W) / n) * (bar.endCol - bar.startCol) < 32;
                   return (
                     <li key={bar.item.ref} className="flex border-b border-line-soft">
                       <div
@@ -481,6 +498,7 @@ export function Roadmap({
                           className={cn(
                             "row-start-1 flex h-7 items-center gap-1 overflow-hidden rounded-[3px] px-1.5 text-xs font-semibold whitespace-nowrap",
                             BAR[bar.status],
+                            slim && MARK[bar.status] && "justify-center px-0",
                             bar.clippedStart && "rounded-l-none",
                             bar.clippedEnd && "rounded-r-none",
                             bar.tail && "rounded-r-none",
@@ -492,7 +510,13 @@ export function Roadmap({
                           }}
                         >
                           {!bar.offRange && <BarMark status={bar.status} />}
-                          {bar.offRange === "before" ? "◂" : bar.offRange === "after" ? "▸" : text}
+                          {bar.offRange === "before"
+                            ? "◂"
+                            : bar.offRange === "after"
+                              ? "▸"
+                              : slim && MARK[bar.status]
+                                ? ""
+                                : text}
                         </div>
                       </div>
                     </li>
@@ -651,6 +675,7 @@ export function PersonControl({
   value: string;
   onChange: (username: string) => void;
 }) {
+  const repeated = (p: Person) => people.some((o) => o !== p && o.name === p.name);
   return (
     <select
       aria-label="Person"
@@ -666,7 +691,7 @@ export function PersonControl({
       <option value="">Everyone</option>
       {people.map((p) => (
         <option key={p.username} value={p.username}>
-          {p.name}
+          {repeated(p) ? `${p.name} (@${p.username})` : p.name}
         </option>
       ))}
     </select>
@@ -892,7 +917,10 @@ export function RoadmapList({
   offByLane,
   onPerson,
   hiddenClosed = 0,
+  only = null,
 }: {
+  /** Whose roadmap it is, when it's one person's (#585). */
+  only?: Person | null;
   onPerson?: (p: Person) => void;
   layout: RoadmapLayout;
   milestoneTitle: string;
@@ -907,7 +935,13 @@ export function RoadmapList({
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
     <section aria-label={`Roadmap for ${milestoneTitle}`} className="flex flex-col gap-2 sm:hidden">
-      <EmptyNotes layout={layout} filter={filter} state={state} hiddenClosed={hiddenClosed} />
+      <EmptyNotes
+        layout={layout}
+        filter={filter}
+        state={state}
+        hiddenClosed={hiddenClosed}
+        only={only}
+      />
       {layout.lanes.map((lane) => (
         <section key={lane.key || "~unassigned"} aria-label={lane.title}>
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
@@ -979,12 +1013,17 @@ export function RoadmapList({
                       />
                     )}
                     <span
-                      className={cn("absolute inset-y-0 rounded-[3px]", BAR[bar.status])}
+                      className={cn(
+                        "absolute inset-y-0 flex items-center justify-center overflow-hidden rounded-[3px]",
+                        BAR[bar.status],
+                      )}
                       style={{
                         left: pct(bar.startCol),
                         width: `${((bar.endCol - bar.startCol) / n) * 100}%`,
                       }}
-                    />
+                    >
+                      <BarMark status={bar.status} className="size-2.5" />
+                    </span>
                     {todayLeft && (
                       <span
                         className="absolute -inset-y-1 w-0.5 bg-primary"
@@ -1008,12 +1047,15 @@ function EmptyNotes({
   filter,
   state,
   hiddenClosed,
+  only,
 }: {
+  only: Person | null;
   layout: RoadmapLayout;
   filter: Filter;
   state: TicketState;
   hiddenClosed: number;
 }) {
+  const theirs = only ? ` for ${only.name}` : "";
   return (
     <>
       {/* Rows for people with nothing to draw (#573) don't count. */}
@@ -1022,9 +1064,9 @@ function EmptyNotes({
           {hiddenClosed > 0
             ? `Nothing incomplete to draw here. ${hiddenClosed} completed ticket${hiddenClosed === 1 ? " is" : "s are"} not shown; choose Completed or All.`
             : state === "closed"
-              ? "Nothing completed to draw in this milestone yet."
+              ? `Nothing completed to draw${theirs} in this milestone yet.`
               : filter === "all"
-                ? "No tickets with dates in this milestone yet."
+                ? `No tickets with dates${theirs} in this milestone yet.`
                 : "No tickets on the timeline match this filter."}
         </p>
       )}
