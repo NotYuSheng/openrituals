@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readViewParams, writeViewParams } from "./SprintPanel.js";
+import { readViewParams, viewOnReturn, writeViewParams } from "./SprintPanel.js";
 
 describe("view params in the URL", () => {
   it("reads valid values and ignores junk", () => {
@@ -68,5 +68,24 @@ describe("view params in the URL", () => {
     expect(readViewParams("?only=sam").who).toBe("sam");
     expect(readViewParams("?who=alex").who).toBe("");
     expect(writeViewParams("?only=sam", { ...view, who: "" })).not.toContain("only");
+  });
+
+  it("goes back in the address on return, unless the address asks for a view (#587)", () => {
+    const view = readViewParams("?by=project&only=sam&range=4w");
+    const back = viewOnReturn("?group=my-team", view);
+    expect(back.view).toEqual(view);
+    expect(readViewParams(back.search)).toEqual(view);
+    expect(back.search).toContain("group=my-team");
+    expect(viewOnReturn("?group=my-team&filter=overdue", view)).toEqual({
+      view: readViewParams("?filter=overdue"),
+      search: "?group=my-team&filter=overdue",
+    });
+  });
+
+  it("doesn't take one team's person to another (#588 review)", () => {
+    const view = readViewParams("?by=project&only=sam");
+    const back = viewOnReturn("?group=other", view, false);
+    expect(back.view).toEqual({ ...view, who: "" });
+    expect(back.search).toBe("?group=other&by=project");
   });
 });

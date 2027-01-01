@@ -312,6 +312,7 @@ export function SprintPanel({
       {group && view === "plan" && <PlanView key={group} group={group} />}
       {view === "roadmap" && (
         <RoadmapPage
+          active={active}
           group={group}
           milestones={milestones}
           milestone={milestone}
@@ -421,6 +422,58 @@ export function writeViewParams(
   }
   const out = q.toString();
   return out ? `?${out}` : "";
+}
+
+const VIEW_PARAMS = ["by", "filter", "tickets", "only", "range", "cols", "from", "to"];
+
+type RoadmapView = ReturnType<typeof readViewParams>;
+
+/**
+ * Coming back to the Roadmap (#587): an address that asks for a view wins; without one, the view
+ * still on screen goes back in the address, so a copied link opens it. Under another team, not
+ * the person: they're the first team's.
+ */
+export function viewOnReturn(
+  search: string,
+  view: RoadmapView,
+  sameTeam = true,
+): { view: RoadmapView; search: string } {
+  const q = new URLSearchParams(search);
+  if (VIEW_PARAMS.some((p) => q.has(p))) return { view: readViewParams(search), search };
+  const kept = sameTeam ? view : { ...view, who: "" };
+  return { view: kept, search: writeViewParams(search, kept) };
+}
+
+/**
+ * The Roadmap's view, in step with the address. Held by the page, not the chart, which goes away
+ * while a sprint loads.
+ */
+function useRoadmapView(active: boolean, group: string) {
+  const [view, setView] = useState(() => readViewParams(window.location.search));
+  const show = useCallback((next: RoadmapView, search: string) => {
+    setView(next);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${search}${window.location.hash}`,
+    );
+  }, []);
+  const was = useRef({ active, group });
+  useEffect(() => {
+    const before = was.current;
+    was.current = { active, group };
+    // Back and Forward can change the team too; the first one chosen isn't a change.
+    const sameTeam = !before.group || before.group === group;
+    if (active && !(before.active && sameTeam)) {
+      const now = viewOnReturn(window.location.search, view, sameTeam);
+      show(now.view, now.search);
+    } else if (!sameTeam) setView({ ...view, who: "" });
+  }, [active, group, view, show]);
+  const update = (next: Partial<RoadmapView>) => {
+    const merged = { ...view, ...next };
+    show(merged, writeViewParams(window.location.search, merged));
+  };
+  return [view, update] as const;
 }
 
 const RANGE_CHOICES: { value: string; label: string; range: RoadmapRange }[] = [
@@ -553,6 +606,7 @@ function RangeControl({
 }
 
 function RoadmapPage({
+  active,
   group,
   milestones,
   milestone,
@@ -565,6 +619,8 @@ function RoadmapPage({
   dueDateMeans,
   onSprintCreated,
 }: {
+  /** Whether the page is the one shown. */
+  active: boolean;
   group: string;
   milestones: Load<MilestonesResponse>;
   milestone: string;
@@ -578,6 +634,7 @@ function RoadmapPage({
   onSprintCreated: (m: Milestone) => void;
 }) {
   const id = useId();
+  const [view, update] = useRoadmapView(active, group);
   const [capacity, setCapacity] = useState<CapacityResponse | null>(null);
   const s = sprint.kind === "ok" ? sprint.value.sprint : null;
   const span = s ? sprintSpan(s.milestone.startDate, s.milestone.dueDate) : null;
@@ -664,6 +721,8 @@ function RoadmapPage({
             </p>
           )}
           <RoadmapSection
+            view={view}
+            update={update}
             group={group}
             sprint={sprint.value.sprint}
             syncedAt={sprint.value.sync.syncedAt}
@@ -748,6 +807,8 @@ export function laneCapacity(c: Pick<CapacityResponse, "people" | "hoursPerDay">
 }
 
 function RoadmapSection({
+  view,
+  update,
   group,
   sprint: everyones,
   syncedAt,
@@ -756,6 +817,8 @@ function RoadmapSection({
   dueDateMeans,
   capacity,
 }: {
+  view: RoadmapView;
+  update: (next: Partial<RoadmapView>) => void;
   group: string;
   sprint: Parameters<typeof Roadmap>[0]["sprint"];
   /** A refresh from GitLab reloads time off too. */
@@ -766,21 +829,10 @@ function RoadmapSection({
   /** From the capacity table below, loaded once for both. */
   capacity: CapacityResponse | null;
 }) {
-  const [view, setView] = useState(() => readViewParams(window.location.search));
   const [showLeave, setShowLeave] = useState(true);
   // Kept while another range's time off loads, so rows don't come and go (#573).
   const [people, setPeople] = useState<AvailabilityResponse["people"]>([]);
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
-  const update = (next: Partial<typeof view>) => {
-    const merged = { ...view, ...next };
-    setView(merged);
-    const search = writeViewParams(window.location.search, merged);
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${search}${window.location.hash}`,
-    );
-  };
   const today = localToday();
   const choices = roadmapPeople(everyones.items, people, notPeople);
   // One person's roadmap (#585): all below is theirs. Someone not found (the team still loading, or
