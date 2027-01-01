@@ -56,13 +56,13 @@ export async function loadSprintInput(
   availability: AvailabilityDeps,
   sprints: SprintService,
   session: Session,
-  q: { group: string; milestone: string; today: string; fresh?: boolean },
+  q: { group: string; milestone: string; today: string; fresh?: boolean; refresh?: boolean },
 ) {
   // Membership first: a refused request mustn't fetch (and keep refreshing) the sprint.
   const { team, me } = await availability.directory.team(session, q.group);
   const { data: sprint, sync } = q.fresh
     ? await sprints.sprintFresh(session, q.group, q.milestone)
-    : await sprints.sprint(session, q.group, q.milestone);
+    : await sprints.sprint(session, q.group, q.milestone, q.refresh);
   const { startDate: from, dueDate: to } = sprint.milestone;
   // Milestones longer than a sprint (a release, a year) still get their work totals; only
   // the day counts are left out, as for a milestone without dates.

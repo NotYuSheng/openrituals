@@ -254,9 +254,11 @@ export function App() {
       case "today":
         return <TodayPage key={reload} group={group} myId={myId} page={page} />;
       case "roadmap":
-        return <SprintPanel key={reload} group={group} view="roadmap" />;
+        return (
+          <SprintPanel key={reload} group={group} view="roadmap" active={page === "roadmap"} />
+        );
       case "health":
-        return <HealthPage key={reload} group={group} myId={myId} />;
+        return <HealthPage key={reload} group={group} myId={myId} active={page === "health"} />;
       case "availability":
         return <TeamPage key={reload} group={group} view="availability" />;
       case "calendar":

@@ -1435,6 +1435,17 @@ describe("health API", () => {
   const url = (extra = "") =>
     `/api/v1/health?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1${extra}`;
 
+  it("reads the sprint as GitLab has it now when asked (#582)", async () => {
+    const { as, clock, milestones } = await setup();
+    const title = async (extra = "") =>
+      (await (await as("sam").get(url(`&today=2026-11-23${extra}`))).json()).milestone.title;
+    const before = await title();
+    milestones[0] = { ...milestones[0], title: "Renamed" } as never;
+    clock.t += 30_000;
+    expect(await title()).toBe(before);
+    expect(await title("&refresh=true")).toBe("Renamed");
+  });
+
   it("computes RAG per person, team and ticket under the team's settings", async () => {
     const { as } = await setup();
     // Sam: ticket 1 has 1.5 days left, ticket 2 a share of 0.5; 5 days left from Monday 23rd.

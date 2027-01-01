@@ -47,6 +47,9 @@ const healthRoute = createRoute({
       today: z.iso.date().optional().meta({
         description: "Today in your time zone. Defaults to the server's UTC date",
       }),
+      refresh: z.enum(["true", "false"]).optional().meta({
+        description: "Read the sprint from GitLab now, not a copy a few minutes old (#582)",
+      }),
     }),
   },
   responses: { 200: json(HealthResponseSchema, "Health"), ...errors },
@@ -190,12 +193,18 @@ export function registerHealthRoutes(
     const session = c.get("session");
     const { availability, sprints } = deps;
     if (!session || !availability || !sprints) return c.json(unauthenticated, 401);
-    const { group, milestone, today = clock().toISOString().slice(0, 10) } = c.req.valid("query");
+    const {
+      group,
+      milestone,
+      today = clock().toISOString().slice(0, 10),
+      refresh,
+    } = c.req.valid("query");
     try {
       const { team, sprint, sync, input } = await loadSprintInput(availability, sprints, session, {
         group,
         milestone,
         today,
+        refresh: refresh === "true",
       });
       const settings = await settingsOf(availability, team);
       const reports = await stored(availability.store.reports(team.group.id, sprint.milestone.id));
