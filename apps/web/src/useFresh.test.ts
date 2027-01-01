@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { freshIn } from "./usePrep.js";
+import { freshIn } from "./useFresh.js";
 
-describe("reading the checklist from GitLab again (#577)", () => {
+describe("reading from GitLab again (#577, #582)", () => {
   it("waits out the server's gap after a fresh read, and no longer", () => {
     expect(freshIn(undefined, 50_000)).toBe(0);
     expect(freshIn(50_000, 57_000)).toBe(3_500);

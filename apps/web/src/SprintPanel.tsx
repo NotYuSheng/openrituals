@@ -60,6 +60,7 @@ import {
 } from "./roadmapLayout.js";
 import { openingSprint } from "./standupLayout.js";
 import { useCatchUp } from "./sync.js";
+import { useFresh } from "./useFresh.js";
 
 type Load<T> =
   | { kind: "idle" }
@@ -121,7 +122,16 @@ export function sprintSpan(start: string | null, due: string | null): string | n
   return `${d(start)} – ${d(due)} · ${weeks} week${weeks === 1 ? "" : "s"}`;
 }
 
-export function SprintPanel({ group, view: fixed }: { group: string; view?: "roadmap" | "plan" }) {
+export function SprintPanel({
+  group,
+  view: fixed,
+  active = true,
+}: {
+  group: string;
+  view?: "roadmap" | "plan";
+  /** Whether the page is the one shown: pages stay mounted, and a hidden one reads nothing. */
+  active?: boolean;
+}) {
   /** Request counters: a response is only applied if no newer request was made since. */
   const milestonesSeq = useRef(0);
   const sprintSeq = useRef(0);
@@ -180,13 +190,14 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     wantedDone();
   }, [wanted, wantedDone, milestones]);
 
-  const loadMilestones = useCallback((g: string, quiet = false) => {
+  const loadMilestones = useCallback(async (g: string, quiet = false, refresh = false) => {
     if (!g) return;
     const seq = ++milestonesSeq.current;
     if (!quiet) setMilestones({ kind: "loading" });
-    fetchParsed(`/api/v1/milestones?group=${encodeURIComponent(g)}`, (v) =>
-      MilestonesResponseSchema.parse(v),
-    )
+    const q = new URLSearchParams({ group: g, ...(refresh && { refresh: "true" }) });
+    await fetchParsed(`/api/v1/milestones?${q}`, (v) => MilestonesResponseSchema.parse(v), {
+      live: quiet,
+    })
       .then((value) => {
         if (seq !== milestonesSeq.current) return;
         setMilestones({ kind: "ok", value });
@@ -203,15 +214,19 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
   }, []);
 
   const loadSprint = useCallback(
-    (refresh = false, quiet = false) => {
-      if (!group || !milestone) return;
+    async (refresh = false, quiet = false): Promise<boolean> => {
+      if (!group || !milestone) return false;
       const seq = ++sprintSeq.current;
-      if (refresh) setRefreshing(true);
+      let ok = false;
+      if (refresh && !quiet) setRefreshing(true);
       else if (!quiet) setSprint({ kind: "loading" });
       const q = new URLSearchParams({ group, milestone, ...(refresh && { refresh: "true" }) });
       // `milestone` holds the milestone's global ID, which is unique even across parent groups.
-      fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v))
+      await fetchParsed(`/api/v1/sprint?${q}`, (v) => SprintResponseSchema.parse(v), {
+        live: quiet,
+      })
         .then((value) => {
+          ok = true;
           if (seq === sprintSeq.current) setSprint({ kind: "ok", value });
         })
         .catch((err: Error) => {
@@ -221,6 +236,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
         .finally(() => {
           if (seq === sprintSeq.current) setRefreshing(false);
         });
+      return ok;
     },
     [group, milestone],
   );
@@ -232,15 +248,26 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
     setMilestone("");
     setSprint({ kind: "idle" });
     setMilestones({ kind: "idle" });
-    loadMilestones(group);
+    void loadMilestones(group);
   }, [group, loadMilestones]);
-  useEffect(() => loadSprint(), [loadSprint]);
+  useEffect(() => void loadSprint(), [loadSprint]);
   // Catching up with GitLab (#486): quietly, the sprint chosen kept.
   useCatchUp(() => {
     // Not over a read or a Refresh still going (#486 review): it would drop its answer.
     if (milestones.kind !== "ok" || sprint.kind !== "ok" || refreshing) return;
-    loadMilestones(group, true);
-    loadSprint(false, true);
+    void loadMilestones(group, true);
+    void loadSprint(false, true);
+  });
+  // As GitLab has it now (#582), once the kept copy shows and on coming back.
+  const showing =
+    sprint.kind === "ok" &&
+    milestones.kind === "ok" &&
+    sprint.value.sprint.milestone.id === milestone;
+  useFresh(active && showing ? `${group}\n${milestone}` : null, async () => {
+    // A Refresh still going reads it anyway.
+    if (refreshing) return false;
+    const [ok] = await Promise.all([loadSprint(true, true), loadMilestones(group, true, true)]);
+    return ok;
   });
 
   return (
@@ -279,7 +306,7 @@ export function SprintPanel({ group, view: fixed }: { group: string; view?: "roa
           setMilestone={setMilestone}
           sprint={sprint}
           refreshing={refreshing}
-          onRefresh={() => loadSprint(true)}
+          onRefresh={() => void loadSprint(true)}
           statusLabels={statusLabels}
           notPeople={notPeople}
           dueDateMeans={dueDateMeans}

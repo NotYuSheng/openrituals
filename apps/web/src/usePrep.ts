@@ -1,15 +1,10 @@
 import { type Prep, PrepSchema } from "@openrituals/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchParsed } from "./api.js";
+import { freshIn } from "./useFresh.js";
 
-/** The server asks GitLab again at most this often for someone; sooner, it gives its copy. */
-const GAP_MS = 10_500;
 /** When each team's checklist was last read from GitLab, whichever page asked. */
 const lastFresh = new Map<string, number>();
-
-/** How long to wait before GitLab would really be asked again: 0 when it can be now. */
-export const freshIn = (last: number | undefined, now: number): number =>
-  last === undefined ? 0 : Math.max(0, last + GAP_MS - now);
 
 /**
  * Your checklist for the next ritual, for Today and Get ready (#577): what's known at once, then

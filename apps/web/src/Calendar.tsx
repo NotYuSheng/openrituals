@@ -58,7 +58,7 @@ import { localToday } from "./Roadmap.js";
 import { TimeOffDialog } from "./Team.js";
 import { TeamEventDialog } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch, typeStyle } from "./timeOffLook.js";
-import { freshIn } from "./usePrep.js";
+import { freshIn } from "./useFresh.js";
 
 /**
  * Sprint → Calendar (#22, rebuilt on the kit in #78): the month at a glance, with starts, due
