@@ -922,7 +922,7 @@ The suggested items, so anything that can be done alone is done beforehand:
   comment, never done) and time logged on work that has started (a waiting ticket is up to
   date until it needs a follow-up, #273); done tickets' acceptance criteria ticked, deployed
   where they'll be shown, deviations noted; unfinished tickets commented with where they stand,
-  the blocker and what's left; retro notes written; last retro's own actions checked; the
+  the blocker and what's left; retro notes written; last retro's actions answered for; the
   technical tickets the next sprint needs added (#297); next sprint's likely tickets commented
   and roughly estimated; availability updated;
 - leads: the next sprint's likely tickets put in order, first (#297); the review prepared (delivery
@@ -938,7 +938,7 @@ The built-in items are also checked from the sprint's data (#254, `check` on eac
 links: your tickets in the sprint open past their due date, open with no status label, or
 estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
 all ticked, or that have none; your unfinished tickets, to comment on; the cards you've written
-in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); your actions from the last retro whose issues are still open, and yours and the team's with no issue, to look at yourself (#366);
+in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); every action agreed at the last retro, to answer done, partly, not done or not sure with a note (`PUT /api/v1/prep/last-actions/{id}`, #594), which ticks the item once all are answered and shows by name at the retro;
 your tickets in the next sprint not started yet that miss any of the team's ready checks (why,
 criteria, your own estimate, priority, #390); whether your working pattern is entered, and
 your time off in the next sprint; and for the backlog's owner (leads, or a product owner), the

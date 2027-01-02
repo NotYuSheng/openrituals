@@ -3692,7 +3692,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(res.status).toBe(200);
     const saved = (await res.json()).settings.prep.items;
     expect(saved[0].text).toBe(
-      "Be ready to say how your actions from the last retro went: the team goes through them together",
+      "Did the actions from the last retro get done? The team goes through them together at the start of the retro, so say how each one went",
     );
   });
 
@@ -3842,7 +3842,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await unfinished()).toEqual(now);
   });
 
-  it("lists last retro's actions that have no issue, yours and the team's (#366)", async () => {
+  it("asks everyone how each of last retro's actions went, and shows the retro who said what (#594)", async () => {
     const { as, milestones, retroStore, gl } = await setup();
     milestones.push({
       ...milestones[0],
@@ -3880,41 +3880,126 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         project: "my-team/core",
       });
     }
-    const check = async (who: "sam" | "alex") =>
-      (
-        (await (await as(who).get(`/api/v1/prep?${G}&today=2026-11-25`)).json()) as {
-          items: { id: string; check: { state: string; summary: string; items: unknown[] } }[];
-        }
-      ).items.find((i) => i.id === "retro-actions")?.check;
-    // Sam: the issues still open (theirs and the team's), then the two without one (not
-    // Jordan's).
-    expect(await check("sam")).toEqual({
+    type Item = {
+      id: string;
+      done: boolean;
+      ticked: boolean;
+      check: {
+        state: string;
+        summary: string;
+        actions: { id: string; text: string; answer: string | null; note: string }[];
+      };
+    };
+    const pick = (body: { items: Item[] }) => body.items.find((i) => i.id === "retro-actions");
+    const item = async (who: Who) =>
+      pick(await (await as(who).get(`/api/v1/prep?${G}&today=2026-11-25`)).json());
+    const M = milestones[0]?.id as string;
+    const say = (who: Who, id: string, body: object, milestone = M) =>
+      as(who).send("PUT", `/api/v1/prep/last-actions/${id}?${G}&today=2026-11-25`, {
+        milestone,
+        ...body,
+      });
+    // Everyone sees them all, with whose each is and where its issue stands.
+    const sam = await item("sam");
+    expect(sam?.check).toMatchObject({
       state: "todo",
-      summary: "2 actions from the last retro still open; 2 more to look at yourself",
-      items: [
-        expect.objectContaining({ title: "Sam's, with an issue", why: "still open" }),
-        expect.objectContaining({ title: "The team's, with an issue", why: "still open" }),
-        { ref: "Retro", title: "Sam's, brought in", url: "", why: "no issue: check it's done" },
-        {
-          ref: "Retro",
-          title: "The team's, brought in",
-          url: "",
-          why: "the team's, no issue: check it's done",
-        },
+      summary: "5 actions from Sprint 1's retro to answer",
+      actions: [
+        { text: "Sam's, brought in", mine: true, issue: null, answer: null },
+        { text: "The team's, brought in", owner: null, mine: false },
+        { text: "Jordan's, brought in", owner: { username: "jordan" }, mine: false },
+        { text: "Sam's, with an issue", mine: true, issue: { state: "open" } },
+        { text: "The team's, with an issue", owner: null, issue: { state: "open" } },
       ],
     });
-    // Alex has none of their own: the team's, still open and to look at.
-    expect(await check("alex")).toMatchObject({
-      state: "todo",
-      summary: "1 action from the last retro still open; 1 more to look at yourself",
-      items: [{ title: "The team's, with an issue" }, { title: "The team's, brought in" }],
-    });
-    // The team's issue is closed: done as far as the issues go, said, but not shown as done.
     gl.state.issueState = "closed";
-    expect(await check("alex")).toMatchObject({
-      state: "info",
-      summary: "Your actions from the last retro are done; 1 more to look at yourself",
+    const ids = sam?.check.actions.map((a) => a.id) ?? [];
+
+    // The retro being got ready for, open already.
+    const now = (
+      await (await as("jordan").send("POST", `/api/v1/retros?${G}`, { milestone: M })).json()
+    ).retro as { id: string; version: number };
+    // Answered one by one; the last answer ticks the item, taking one back unticks it.
+    const first = await say("sam", ids[0] as string, { answer: "partly", note: " Twice " });
+    expect(first.status).toBe(200);
+    expect(pick(await first.json())).toMatchObject({
+      done: false,
+      check: { state: "todo", summary: "4 of 5 actions from Sprint 1's retro to answer" },
     });
+    for (const id of ids.slice(1)) await say("sam", id, { answer: "done" });
+    expect(await item("sam")).toMatchObject({
+      done: true,
+      ticked: true,
+      check: { state: "done", summary: "You've answered for all 5 actions from Sprint 1's retro" },
+    });
+    await say("sam", ids[1] as string, { answer: null });
+    expect(await item("sam")).toMatchObject({ done: false, ticked: false });
+    // Somebody else's answers are their own; an answer can change.
+    expect((await item("jordan"))?.check.actions.every((a) => a.answer === null)).toBe(true);
+    await say("jordan", ids[0] as string, { answer: "done" });
+    await say("jordan", ids[0] as string, { answer: "not_done", note: "Never saw it" });
+
+    // At the retro: by name, the owner's first, in an anonymous one too.
+    await as("jordan").send("PATCH", `/api/v1/retros/${now.id}?${G}`, { hideAuthors: true });
+    const state = await (await as("alex").get(`/api/v1/retros/${now.id}?${G}`)).json();
+    expect(state.retro.version).toBeGreaterThan(now.version);
+    const shown = state.lastActions.find((a: { id: string }) => a.id === ids[0]);
+    expect(
+      shown.answers.map((x: { person: { username: string }; answer: string; note: string }) => [
+        x.person.username,
+        x.answer,
+        x.note,
+      ]),
+    ).toEqual([
+      ["sam", "partly", "Twice"],
+      ["jordan", "not_done", "Never saw it"],
+    ]);
+
+    // Only the checklist in hand, and its actions.
+    expect((await say("sam", ids[0] as string, { answer: "done" }, "nope")).status).toBe(404);
+    expect((await say("sam", crypto.randomUUID(), { answer: "done" })).status).toBe(404);
+    expect((await say("sam", ids[0] as string, { answer: "maybe" })).status).toBe(400);
+  });
+
+  it("says which of last retro's actions had been carried over already (#594)", async () => {
+    const { as, milestones, retroStore } = await setup();
+    const sprint = (n: number, startDate: string, dueDate: string) =>
+      milestones.push({
+        ...milestones[0],
+        id: `gid://gitlab/Milestone/9${n}`,
+        title: `Sprint ${n}`,
+        startDate,
+        dueDate,
+      } as never);
+    sprint(0, "2026-10-19", "2026-10-30");
+    sprint(1, "2026-11-02", "2026-11-13");
+    const G = "group=my-team";
+    const open = async (n: number) =>
+      (
+        await (
+          await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+            milestone: `gid://gitlab/Milestone/9${n}`,
+          })
+        ).json()
+      ).retro.id as string;
+    const [older, last] = [await open(0), await open(1)];
+    const old = await retroStore.addAction(
+      older,
+      { text: "Look at the board weekly", owner: null, cardId: null, dueDate: null },
+      4,
+    );
+    const copy = await retroStore.carryAction(
+      last,
+      { text: old.text, owner: null, dueDate: null, issue: null, carriedFrom: old.id },
+      4,
+    );
+    await retroStore.claimAction(last, copy?.id as string);
+    await retroStore.approveAction(last, copy?.id as string, null);
+    const body = await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-25`)).json();
+    const found = body.items.find((i: { id: string }) => i.id === "retro-actions");
+    expect(found.check.actions).toMatchObject([
+      { text: "Look at the board weekly", carriedOverFrom: "Sprint 0" },
+    ]);
   });
 
   it("tells a lead to open the retro early when the team writes first (#374)", async () => {

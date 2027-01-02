@@ -379,6 +379,8 @@ export function registerRetroRoutes(
     review: a.review ?? null,
     decided: a.decided ?? null,
     carriedFrom: a.carriedFrom ?? null,
+    carriedOverFrom: null,
+    answers: [],
     from: null,
   });
 
@@ -485,14 +487,26 @@ export function registerRetroRoutes(
         ? await (async () => {
             // One read of them each time; their issues' states and the (finished) retro's cards
             // are kept the minute.
-            const now = await stored(d.retros.actions(previous.id));
-            const { withState, previousCards } = await remember(`last:${r.id}`, async () => ({
-              withState: await withIssueState(
-                session,
-                now.filter((a) => a.status === "approved"),
-              ),
-              previousCards: await stored(d.retros.cards(previous.id)),
-            }));
+            const [now, answers] = await stored(
+              Promise.all([d.retros.actions(previous.id), d.retros.answers(previous.id)]),
+            );
+            const { withState, previousCards, before } = await remember(
+              `last:${r.id}`,
+              async () => ({
+                withState: await withIssueState(
+                  session,
+                  now.filter((a) => a.status === "approved"),
+                ),
+                previousCards: await stored(d.retros.cards(previous.id)),
+                // The retro before it, for what had been carried over already (#594).
+                before: await (async () => {
+                  const b = await stored(d.retros.previous(team.group.id, previous));
+                  if (!b) return null;
+                  const ids = (await stored(d.retros.actions(b.id))).map((a) => a.id);
+                  return { title: b.milestoneTitle, ids: new Set(ids) };
+                })(),
+              }),
+            );
             return withState.map((a) => {
               const card = a.cardId ? previousCards.find((x) => x.id === a.cardId) : undefined;
               return {
@@ -500,6 +514,27 @@ export function registerRetroRoutes(
                 review: now.find((x) => x.id === a.id)?.review ?? null,
                 decided: now.find((x) => x.id === a.id)?.decided ?? null,
                 from: card ? { column: card.column, title: firstLine(card.text) } : null,
+                carriedOverFrom:
+                  before && a.carriedFrom && before.ids.has(a.carriedFrom) ? before.title : null,
+                // By name in every retro (#594): what someone says of an action isn't a card.
+                answers: answers
+                  .filter((x) => x.actionId === a.id)
+                  .map(({ userId, answer, note }) => {
+                    const m = team.everyone.find((x) => x.gitlabUserId === userId);
+                    return {
+                      person: m
+                        ? { username: m.username, name: m.name, avatarUrl: m.avatarUrl }
+                        : null,
+                      answer,
+                      note,
+                    };
+                  })
+                  // Its owner's first.
+                  .sort(
+                    (x, y) =>
+                      Number(y.person?.username === a.owner && a.owner !== null) -
+                      Number(x.person?.username === a.owner && a.owner !== null),
+                  ),
               };
             });
           })()

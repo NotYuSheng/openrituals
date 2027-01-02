@@ -1428,6 +1428,23 @@ describe.skipIf(!url)("Postgres", () => {
       named: true,
     });
     expect((await store.cards(r.id)).map((c) => c.named)).toEqual([false, true]);
+    // What people say of an action before the next retro (#594): one answer each, last wins.
+    const said = await store.addAction(
+      r.id,
+      { text: "Shorter standups", owner: null, cardId: null, dueDate: null },
+      4,
+    );
+    await store.answerAction(said.id, 3, { answer: "done", note: "" });
+    await store.answerAction(said.id, 2, { answer: "not_sure", note: "" });
+    await store.answerAction(said.id, 3, { answer: "partly", note: "Mostly" });
+    expect(await store.answers(r.id)).toEqual([
+      { actionId: said.id, userId: 3, answer: "partly", note: "Mostly" },
+      { actionId: said.id, userId: 2, answer: "not_sure", note: "" },
+    ]);
+    await store.answerAction(said.id, 2, null);
+    expect(await store.answers(r.id)).toHaveLength(1);
+    expect(await store.deleteAction(r.id, said.id)).toBe(true);
+    expect(await store.answers(r.id)).toEqual([]);
     // Opened without a choice, authors show (#279); a team that hides them opens hidden.
     expect(r.hideAuthors).toBe(false);
     expect((await store.update(r.id, { hideAuthors: true })).hideAuthors).toBe(true);

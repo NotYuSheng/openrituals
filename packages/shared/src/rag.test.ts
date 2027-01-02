@@ -401,7 +401,7 @@ describe("sprintHealth", () => {
       },
     }).settings.prep.items;
     expect(saved.map((i) => i.text)).toEqual([
-      "Be ready to say how your actions from the last retro went: the team goes through them together",
+      "Did the actions from the last retro get done? The team goes through them together at the start of the retro, so say how each one went",
       // Another item with that text is the team's own: left alone.
       "Check the actions you took on at the last retro are done",
       "Our own wording",

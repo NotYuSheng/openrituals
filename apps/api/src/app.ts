@@ -323,7 +323,12 @@ export function createApp(deps: AppDeps) {
   registerCadenceRoutes(app, { ...teamDeps, retros: deps.retros?.store ?? null }, deps.now);
   registerPrepRoutes(
     app,
-    { ...teamDeps, retros: deps.retros?.store ?? null, gitlab: deps.gitlab ?? null },
+    {
+      ...teamDeps,
+      retros: deps.retros?.store ?? null,
+      bus: deps.retros?.bus ?? null,
+      gitlab: deps.gitlab ?? null,
+    },
     deps.now,
   );
   registerWaitingRoutes(app, teamDeps, deps.now);

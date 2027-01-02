@@ -1,4 +1,5 @@
 import {
+  type ActionAnswer,
   type RetroColumn,
   type RetroOrder,
   type RetroPhase,
@@ -78,6 +79,14 @@ export type RetroUpdate = {
 };
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
+/** What someone said about an action before the next retro (#594). */
+export interface AnswerRow {
+  actionId: string;
+  userId: number;
+  answer: ActionAnswer;
+  note: string;
+}
+
 export interface RetroStore {
   /** Opens a milestone's retro, or returns the one there is; a new one hides authors if asked. */
   open(
@@ -174,6 +183,14 @@ export interface RetroStore {
     change: Partial<Pick<ActionRow, "text" | "owner" | "dueDate">>,
   ): Promise<boolean>;
   deleteAction(retroId: string, actionId: string): Promise<boolean>;
+  /** What people said about a retro's actions (#594), first answered first. */
+  answers(retroId: string): Promise<AnswerRow[]>;
+  /** Sets someone's answer on an action; null takes it back. */
+  answerAction(
+    actionId: string,
+    userId: number,
+    answer: { answer: ActionAnswer; note: string } | null,
+  ): Promise<void>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -509,6 +526,41 @@ export class PgRetroStore implements RetroStore {
     return res.count > 0;
   }
 
+  async answers(retroId: string) {
+    const rows = await this.sql<
+      { action_id: string; gitlab_user_id: string; answer: ActionAnswer; note: string }[]
+    >`
+      select x.action_id, x.gitlab_user_id, x.answer, x.note
+      from retro_action_answers x join retro_actions a on a.id = x.action_id
+      where a.retro_id = ${retroId}::uuid
+      order by x.answered_at, x.gitlab_user_id`;
+    return rows.map((r) => ({
+      actionId: r.action_id,
+      userId: Number(r.gitlab_user_id),
+      answer: r.answer,
+      note: r.note,
+    }));
+  }
+
+  async answerAction(
+    actionId: string,
+    userId: number,
+    answer: { answer: ActionAnswer; note: string } | null,
+  ) {
+    if (!UUID.test(actionId)) return;
+    if (!answer) {
+      await this.sql`
+        delete from retro_action_answers
+        where action_id = ${actionId}::uuid and gitlab_user_id = ${userId}`;
+      return;
+    }
+    await this.sql`
+      insert into retro_action_answers (action_id, gitlab_user_id, answer, note)
+      values (${actionId}::uuid, ${userId}, ${answer.answer}, ${answer.note})
+      on conflict (action_id, gitlab_user_id)
+      do update set answer = excluded.answer, note = excluded.note`;
+  }
+
   async reviewAction(
     retroId: string,
     actionId: string,
@@ -578,6 +630,7 @@ export class MemoryRetroStore implements RetroStore {
   readonly #cards = new Map<string, CardRow & { retroId: string }>();
   readonly #votes = new Map<string, VoteRow>();
   readonly #actions = new Map<string, ActionRow & { retroId: string }>();
+  readonly #answers = new Map<string, AnswerRow>();
   #clock = 0;
 
   async open(
@@ -778,6 +831,20 @@ export class MemoryRetroStore implements RetroStore {
       (x) => x.retroId === retroId && x.carriedFrom === carriedFrom,
     );
     return copy ? this.#actions.delete(copy.id) : false;
+  }
+  async answers(retroId: string) {
+    return [...this.#answers.values()].filter(
+      (x) => this.#actions.get(x.actionId)?.retroId === retroId,
+    );
+  }
+  async answerAction(
+    actionId: string,
+    userId: number,
+    answer: { answer: ActionAnswer; note: string } | null,
+  ) {
+    const key = `${actionId}:${userId}`;
+    if (answer) this.#answers.set(key, { actionId, userId, ...answer });
+    else this.#answers.delete(key);
   }
   async reviewAction(
     retroId: string,

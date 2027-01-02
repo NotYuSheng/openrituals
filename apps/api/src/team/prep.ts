@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  ActionAnswerChangeSchema,
   addDays,
   DEFAULT_PREP_ITEMS,
   ownWorkingDaysBefore,
@@ -21,6 +22,7 @@ import { nextRituals } from "./cadence.js";
 import type { Member, Team } from "./directory.js";
 import { settingsOf } from "./health.js";
 import { prepChecks } from "./prep-checks.js";
+import type { RetroBus } from "./retro-bus.js";
 import type { RetroStore } from "./retro-store.js";
 import {
   type AvailabilityDeps,
@@ -91,12 +93,36 @@ const tickRoute = createRoute({
   responses: { 200: json(PrepSchema, "The checklist as it is now"), ...errors },
 });
 
+const answerRoute = createRoute({
+  method: "put",
+  path: "/api/v1/prep/last-actions/{actionId}",
+  tags: ["rituals"],
+  summary:
+    "Say how one of the last retro's actions went, before the next retro (#594): done, partly, not done or not sure",
+  description:
+    "The actions are on your checklist's `retro-actions` item, under `check.actions`, once it " +
+    "shows. The retro shows who answered what. Answering them all ticks the item.",
+  request: {
+    params: z.object({ actionId: z.string().min(1) }),
+    query: z.object({ group: groupParam, today, timeZone }),
+    body: {
+      required: true,
+      content: { "application/json": { schema: ActionAnswerChangeSchema } },
+    },
+  },
+  responses: { 200: json(PrepSchema, "Your checklist as it is now"), ...errors },
+});
+
+const LAST_ACTIONS = "retro-actions";
+
 export function registerPrepRoutes(
   app: OpenAPIHono<{ Variables: AuthVariables }>,
   deps: {
     availability: AvailabilityDeps | null;
     sprints: SprintService | null;
     retros: RetroStore | null;
+    /** Tells an open retro that an answer changed (#594). */
+    bus?: RetroBus | null;
     /** For reading tickets' acceptance criteria and retro actions' issues (#254). */
     gitlab?: GitLabClient | null;
   },
@@ -365,6 +391,67 @@ export function registerPrepRoutes(
       c.set("auditGroup", team.group.path);
       c.set("auditDetail", `prep ${body.item} ${body.done ? "ticked" : "unticked"}`);
       // The checklist as the next read gives it: ticks and checks together.
+      return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(answerRoute, async (c) => {
+    const session = c.get("session");
+    const { availability, sprints, retros } = deps;
+    if (!session || !availability || !sprints || !retros) return c.json(unauthenticated, 401);
+    const { actionId } = c.req.valid("param");
+    const q = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await availability.directory.team(session, q.group);
+      const day = q.today ?? clock().toISOString().slice(0, 10);
+      const now = await prepFor(availability, sprints, session, team, me, day, q.timeZone);
+      const item = now.items.find((i) => i.id === LAST_ACTIONS);
+      const actions = item?.check?.actions ?? [];
+      // Only the checklist in hand, and an action on it.
+      if (
+        !now.ritual ||
+        now.ritual.milestone.id !== body.milestone ||
+        !item ||
+        !actions.some((a) => a.id === actionId)
+      ) {
+        return c.json(
+          { error: "not_found", message: "That action isn't on your checklist just now" },
+          404,
+        );
+      }
+      const { answer } = body;
+      const note = answer ? body.note : "";
+      await stored(
+        retros.answerAction(actionId, me.gitlabUserId, answer ? { answer, note } : null),
+      );
+      const milestone = now.ritual.milestone.id;
+      const all = actions.every((a) => (a.id === actionId ? answer : a.answer));
+      // Ticked with the last answer, so the team's readiness counts it; not while one is missing.
+      if (all !== item.ticked) {
+        await stored(
+          availability.store.setPrepTick(
+            team.group.id,
+            milestone,
+            me.gitlabUserId,
+            LAST_ACTIONS,
+            all,
+          ),
+        );
+      }
+      // A retro already on screen shows it at once.
+      const retro = (await stored(retros.list(team.group.id))).find(
+        (r) => r.milestoneId === milestone && r.phase !== "done",
+      );
+      if (retro) {
+        const after = await stored(retros.touch(retro.id));
+        await deps.bus?.publish(retro.id, after.version).catch(() => undefined);
+      }
+      c.set("auditGroup", team.group.path);
+      c.set("auditDetail", `last retro's action: ${answer ?? "answer taken back"}`);
       return c.json(await prepFor(availability, sprints, session, team, me, day, q.timeZone), 200);
     } catch (err) {
       const f = plainFail(err);

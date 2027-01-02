@@ -64,6 +64,7 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
+import { WhatPeopleSaid } from "./LastActionAnswers.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { pageHref, SETTINGS_CHANGED, useUrlRequest } from "./nav.js";
@@ -800,8 +801,9 @@ function LastActions({ s, act, busy }: { s: RetroState; act: Act; busy: boolean 
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            Go through each one: was it done? Bring forward what wasn't and still matters; drop what
-            doesn't. {reviewed} of {s.lastActions.length} gone through.
+            What people said before the retro is on each one. Talk about it, then bring forward what
+            isn't done and still matters, and drop what doesn't. {reviewed} of{" "}
+            {s.lastActions.length} gone through.
           </p>
           <ul className="grid gap-3 min-[720px]:grid-cols-2">
             {s.lastActions.map((a) => (
@@ -881,7 +883,11 @@ function LastAction({
             {issueState && ` ${issueState}`}
           </span>
         )}
+        {a.carriedOverFrom && (
+          <span className="text-muted-foreground">· carried over from {a.carriedOverFrom}</span>
+        )}
       </div>
+      <WhatPeopleSaid answers={a.answers} />
       {s.lead ? (
         <div className="flex flex-wrap gap-1.5 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
           {ACTION_REVIEWS.map((r) => {

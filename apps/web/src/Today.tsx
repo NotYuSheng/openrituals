@@ -100,6 +100,7 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
+import { LastActionAnswers } from "./LastActionAnswers.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
@@ -1301,7 +1302,17 @@ export function PrepCard({
         )}
       </div>
       {/* Always: what's still flagged after a tick, or why a check found it done. */}
-      {i.check && <PrepFindings check={i.check} />}
+      {i.check?.actions?.length ? (
+        <LastActionAnswers
+          check={i.check}
+          milestone={ritual.milestone.id}
+          group={group}
+          today={today}
+          tickPrep={tickPrep}
+        />
+      ) : (
+        i.check && <PrepFindings check={i.check} />
+      )}
     </li>
   );
   const list = (
