@@ -8500,7 +8500,7 @@
             "items": {
               "$ref": "#/components/schemas/CheckedTicket"
             },
-            "description": "Open tickets in no sprint whose status doesn't fit; none for a closed sprint"
+            "description": "Tickets in no sprint whose status doesn't fit: open ones, and ones closed since the sprint started with nothing saying why; none for a closed sprint"
           },
           "truncated": {
             "type": "boolean",

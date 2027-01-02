@@ -72,7 +72,8 @@ to do. It points out an issue that's:
 - an epic In Progress with nobody assigned (the other checks don't apply to epics)
 
 It's advice: nothing is changed in GitLab. Agents get the same list from the `ticket_checks` tool.
-It sees whether a Closed issue in the sprint has a comment, not what the comment says.
+For Closed issues it looks at the sprint's, and at those in no sprint closed since the sprint started. It
+sees whether there's a comment, not what the comment says.
 
 ## Setting it up
 

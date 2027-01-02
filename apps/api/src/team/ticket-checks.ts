@@ -46,36 +46,43 @@ export function registerTicketCheckRoutes(
         return c.json({ checking: false, sprint: [], outside: [], truncated: false }, 200);
       }
       const sprint = await sprints.sprint(session, team.group.path, q.milestone);
-      // What's in no sprint now says nothing about one that's over.
-      const backlog =
-        sprint.data.milestone.state === "active"
-          ? await sprints.backlog(session, team.group.path)
-          : { items: [], truncated: false };
-      // Only when one was closed as not needed: a read of its own. An extra, so the rest of the
-      // checks don't wait on it working.
-      const dropped =
-        rules.planning.closedNeedsComment &&
-        sprint.data.items.some(
-          (i) => i.state === "closed" && ticketStage(i, rules).stage === "closed",
-        );
-      const closings = dropped
-        ? await sprints
-            .unexplainedClosings(session, team.group.path, sprint.data.milestone.title)
-            .catch(() => null)
-        : null;
+      const { milestone } = sprint.data;
+      const active = milestone.state === "active";
+      const dropped = (i: SprintItem) =>
+        i.state === "closed" && ticketStage(i, rules).stage === "closed";
+      // Closed with nothing saying why: reads of their own, and an extra, so the other checks
+      // don't need them to work.
+      const closings = async (where: Parameters<SprintService["unexplainedClosings"]>[2]) =>
+        rules.planning.closedNeedsComment
+          ? sprints.unexplainedClosings(session, team.group.path, where).catch(() => [])
+          : [];
+      const [backlog, here, elsewhere] = await Promise.all([
+        // What's in no sprint now says nothing about one that's over.
+        active
+          ? sprints.backlog(session, team.group.path)
+          : { items: [] as SprintItem[], truncated: false },
+        // Only when one in the sprint was closed as not needed.
+        sprint.data.items.some(dropped) ? closings({ milestoneTitle: milestone.title }) : [],
+        // Dropped from the backlog during this sprint.
+        active && milestone.startDate ? closings({ noMilestoneSince: milestone.startDate }) : [],
+      ]);
+      const by = new Map([...here, ...elsewhere].map((c) => [c.item.ref, { by: c.by }]));
       const check = (items: readonly SprintItem[], inSprint: boolean): CheckedTicket[] =>
         items.flatMap((i) => {
-          const { stage } = ticketStage(i, rules);
-          const unexplained =
-            (i.state === "closed" && stage === "closed" && closings?.get(i.ref)) || null;
+          const unexplained = (dropped(i) && by.get(i.ref)) || null;
           const advice = stageAdvice(i, rules, inSprint, unexplained);
-          return advice.length ? [{ ...i, stage, advice, unexplained }] : [];
+          return advice.length
+            ? [{ ...i, stage: ticketStage(i, rules).stage, advice, unexplained }]
+            : [];
         });
       return c.json(
         {
           checking: true,
           sprint: check(sprint.data.items, true),
-          outside: check(backlog.items, false),
+          outside: check(
+            [...backlog.items, ...elsewhere.map((c) => c.item).filter(dropped)],
+            false,
+          ),
           truncated: sprint.data.truncated || backlog.truncated,
         },
         200,

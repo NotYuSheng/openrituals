@@ -65,6 +65,13 @@ function fakeGitLab() {
     if (url.pathname === "/api/v4/groups/my-team/issues") {
       state.issueQuery = url.search;
       const issue = (iid: number, over: object = {}) => ({
+        iid,
+        title: `Issue ${iid}`,
+        web_url: `${PUBLIC_GITLAB}/my-team/core/-/issues/${iid}`,
+        labels: ["status::Closed"],
+        assignees: [],
+        issue_type: "issue",
+        closed_at: "2026-11-20T10:00:00.000Z",
         references: { full: `my-team/core#${iid}` },
         user_notes_count: 0,
         moved_to_id: null,
@@ -78,6 +85,9 @@ function fakeGitLab() {
         issue(3, { moved_to_id: 77 }),
         issue(4, { _links: { closed_as_duplicate_of: `${GITLAB}/api/v4/projects/1/issues/9` } }),
         issue(5, { closed_by: null }),
+        // Imported: no closing date.
+        issue(6, { closed_by: null, closed_at: null }),
+        issue(7, { closed_at: "2026-11-02T10:00:00.000Z" }),
       ]);
     }
     if (url.pathname !== "/api/graphql") return new Response("nope", { status: 404 });
@@ -252,15 +262,26 @@ describe("GitLab sprint source", () => {
 
   it("finds tickets closed with nothing saying why, and who closed them", async () => {
     const { source, gl } = setup();
-    const found = await source.unexplainedClosings(session(), "my-team", "Sprint 2");
-    expect([...found]).toEqual([
-      [
-        "my-team/core#1",
-        { by: { username: "alex", name: "Alex", avatarUrl: `${PUBLIC_GITLAB}/uploads/alex.png` } },
-      ],
-      ["my-team/core#5", { by: null }],
+    const inSprint = await source.unexplainedClosings(session(), "my-team", {
+      milestoneTitle: "Sprint 2",
+    });
+    expect(inSprint.map((c) => [c.item.iid, c.by?.username ?? null])).toEqual([
+      [1, "alex"],
+      [5, null],
+      [6, null],
+      [7, "alex"],
     ]);
+    expect(inSprint[0]).toMatchObject({
+      by: { name: "Alex", avatarUrl: `${PUBLIC_GITLAB}/uploads/alex.png` },
+      item: { ref: "my-team/core#1", projectPath: "my-team/core", type: "Issue", state: "closed" },
+    });
     expect(gl.state.issueQuery).toContain("milestone=Sprint+2&state=closed");
+    // In no sprint: only those closed since a day, so not ones with no closing date.
+    const dropped = await source.unexplainedClosings(session(), "my-team", {
+      noMilestoneSince: "2026-11-11",
+    });
+    expect(dropped.map((c) => c.item.iid)).toEqual([1, 5]);
+    expect(gl.state.issueQuery).toContain("milestone_id=None&updated_after=2026-11-11");
   });
 
   it("reports an unknown or invisible group as not found", async () => {

@@ -95,6 +95,31 @@ const START_DATES = `query StartDates($project: ID!, $iids: [String!]) {
 /** Tickets looked up one by one at most per request. */
 const MAX_BY_REF = 30;
 
+interface RestUser {
+  username: string;
+  name: string;
+  avatar_url: string | null;
+}
+
+/** An issue as REST gives it; only what's read here. */
+interface RestIssue {
+  iid: number;
+  title: string;
+  web_url: string;
+  references: { full: string };
+  labels: string[];
+  assignees: RestUser[];
+  issue_type?: string;
+  due_date?: string | null;
+  closed_at: string | null;
+  closed_by?: RestUser | null;
+  user_notes_count: number;
+  moved_to_id?: number | null;
+  time_stats?: { time_estimate: number; total_time_spent: number };
+  task_completion_status?: { count: number; completed_count: number };
+  _links?: { closed_as_duplicate_of?: string | null };
+}
+
 /** Backlog tickets read at most, for a planning screen. */
 const MAX_BACKLOG_PAGES = 3;
 
@@ -254,19 +279,27 @@ export class GitLabSprintSource {
   }
 
   /**
-   * A milestone's tickets closed with nothing on them saying why, by ref, with who closed each.
-   * GitLab itself says why for one moved to another project or closed as a duplicate. REST:
-   * GraphQL doesn't say who closed it. Read fresh, at most a few pages.
+   * Tickets closed with nothing on them saying why, and who closed each: a milestone's, or those
+   * in no milestone closed since a day. GitLab itself says why for one moved to another project or
+   * closed as a duplicate. REST: GraphQL doesn't say who closed it. Read fresh, at most a few pages.
    */
   async unexplainedClosings(
     session: Session,
     group: string,
-    milestoneTitle: string,
-  ): Promise<Map<string, { by: Person | null }>> {
-    const found = new Map<string, { by: Person | null }>();
+    where: { milestoneTitle: string } | { noMilestoneSince: string },
+  ): Promise<{ item: SprintItem; by: Person | null }[]> {
+    const since = "noMilestoneSince" in where ? where.noMilestoneSince : null;
+    const found: { item: SprintItem; by: Person | null }[] = [];
+    const person = (u: RestUser): Person => ({
+      username: u.username,
+      name: u.name,
+      avatarUrl: u.avatar_url ? this.#absolute(u.avatar_url) : null,
+    });
     for (let page = 1; page <= MAX_BACKLOG_PAGES; page++) {
       const q = new URLSearchParams({
-        milestone: milestoneTitle,
+        ...("milestoneTitle" in where
+          ? { milestone: where.milestoneTitle }
+          : { milestone_id: "None", updated_after: `${where.noMilestoneSince}T00:00:00Z` }),
         state: "closed",
         per_page: "100",
         page: String(page),
@@ -276,24 +309,37 @@ export class GitLabSprintSource {
         `/api/v4/groups/${encodeURIComponent(group)}/issues?${q}`,
       );
       if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
-      const issues = (await res.json()) as {
-        references: { full: string };
-        user_notes_count: number;
-        moved_to_id?: number | null;
-        closed_by?: { username: string; name: string; avatar_url: string | null } | null;
-        _links?: { closed_as_duplicate_of?: string | null };
-      }[];
+      const issues = (await res.json()) as RestIssue[];
       for (const i of issues) {
         if (i.user_notes_count > 0 || i.moved_to_id || i._links?.closed_as_duplicate_of) continue;
-        const by = i.closed_by;
-        found.set(i.references.full, {
-          by: by
-            ? {
-                username: by.username,
-                name: by.name,
-                avatarUrl: by.avatar_url ? this.#absolute(by.avatar_url) : null,
-              }
-            : null,
+        // Imported ones may have no closing date: nobody to ask about those.
+        if (since && (!i.closed_at || i.closed_at < since)) continue;
+        const ref = i.references.full;
+        const type = i.issue_type ?? "issue";
+        found.push({
+          by: i.closed_by ? person(i.closed_by) : null,
+          item: {
+            ref,
+            iid: i.iid,
+            projectPath: ref.replace(/#\d+$/, ""),
+            title: i.title,
+            type: type.charAt(0).toUpperCase() + type.slice(1),
+            state: "closed",
+            webUrl: i.web_url,
+            assignees: i.assignees.map(person),
+            labels: i.labels,
+            startDate: null,
+            dueDate: i.due_date ?? null,
+            timeEstimate: i.time_stats?.time_estimate ?? 0,
+            timeSpent: i.time_stats?.total_time_spent ?? 0,
+            closedAt: i.closed_at,
+            ...(i.task_completion_status && {
+              tasks: {
+                done: i.task_completion_status.completed_count,
+                total: i.task_completion_status.count,
+              },
+            }),
+          },
         });
       }
       if (issues.length < 100) break;

@@ -200,9 +200,9 @@ marked `[~]` aren't in it). `GET /api/v1/ticket-checks` gives the same for agent
 sprint. It's advice: nothing is written. `checkStatuses` turns it off, and
 `backlogUnassigned` is whether a backlog ticket should have nobody assigned. Epics (the type, or an
 `uncheckedLabels` label) are only checked for somebody assigned while in progress (`epicsAssigned`).
-A sprint ticket closed with the Closed status and no comment is listed with who closed it
-(`closedNeedsComment`): one REST read of the milestone's closed issues, made only when there is such a
-ticket, skipping those GitLab says were moved or are duplicates. If that read fails, the other checks
+A ticket closed with the Closed status and no comment is listed with who closed it
+(`closedNeedsComment`): the sprint's, and those in no sprint closed since it started. That's up to two
+REST reads, skipping issues GitLab says were moved or are duplicates; if one fails, the other checks
 still answer.
 
 **Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team

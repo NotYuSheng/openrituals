@@ -135,7 +135,14 @@ export function StatusFixes({
 
   if (!on) return null;
   const theirs = (xs: readonly CheckedTicket[]) =>
-    only ? xs.filter((i) => i.assignees.some((a) => sameUser(a.username, only.username))) : xs;
+    only
+      ? xs.filter((i) =>
+          // A missing comment is for whoever closed it.
+          (i.unexplained?.by ? [i.unexplained.by] : i.assignees).some((a) =>
+            sameUser(a.username, only.username),
+          ),
+        )
+      : xs;
   const shown = found?.key === key ? found.value : null;
   const inSprint = sprintFixes(items, shown?.sprint ?? [], rules, only);
   // One just moved into the sprint is there already.

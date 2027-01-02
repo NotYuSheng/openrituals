@@ -57,9 +57,13 @@ export class SprintService {
     return this.source.backlog(session, group);
   }
 
-  /** A milestone's tickets closed with nothing saying why, with who closed each, read fresh. */
-  unexplainedClosings(session: Session, group: string, milestoneTitle: string) {
-    return this.source.unexplainedClosings(session, group, milestoneTitle);
+  /** Tickets closed with nothing saying why, with who closed each, read fresh. */
+  unexplainedClosings(
+    session: Session,
+    group: string,
+    where: Parameters<GitLabSprintSource["unexplainedClosings"]>[2],
+  ) {
+    return this.source.unexplainedClosings(session, group, where);
   }
 
   /** A person's open tickets across the group, in a sprint or not (#273), read fresh. */

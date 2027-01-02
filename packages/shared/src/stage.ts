@@ -345,7 +345,8 @@ export const TicketChecksSchema = z
       .array(CheckedTicketSchema)
       .meta({ description: "Tickets in the sprint whose status doesn't fit" }),
     outside: z.array(CheckedTicketSchema).meta({
-      description: "Open tickets in no sprint whose status doesn't fit; none for a closed sprint",
+      description:
+        "Tickets in no sprint whose status doesn't fit: open ones, and ones closed since the sprint started with nothing saying why; none for a closed sprint",
     }),
     truncated: z
       .boolean()
