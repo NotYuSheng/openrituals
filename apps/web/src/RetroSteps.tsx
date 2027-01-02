@@ -28,7 +28,8 @@ export function dayText(date: string, weekday = true) {
 /**
  * What a lead is asked before moving a write-first retro (#374) from writing into the
  * session's steps ahead of the retro's day (#376); null when there's nothing to ask. Asked
- * once: moving between the session's steps, or back to writing, isn't.
+ * once: moving between the session's steps, or back to writing, isn't. Any move from a finished
+ * retro is asked about: a press on a step to look at it would reopen it.
  */
 export function earlyMoveQuestion(m: {
   from: RetroPhase;
@@ -38,6 +39,9 @@ export function earlyMoveQuestion(m: {
   due: string | null;
   today: string;
 }): string | null {
+  if (m.from === "done" && m.to !== "done") {
+    return `This retro is finished. Reopen it at ${phaseName(m.to, m.voting)}? It stays open until you finish it again.`;
+  }
   if (m.order !== "write_first" || !m.due || m.today >= m.due) return null;
   if (phaseWhen(m.from, m.order) !== "before" || phaseWhen(m.to, m.order) !== "session") {
     return null;

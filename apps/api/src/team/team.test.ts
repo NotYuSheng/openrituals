@@ -6212,7 +6212,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(await authorOf(true, true)).toBeNull();
 
     // Once the retro is finished, no more cards.
-    await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, { phase: "done" });
+    const move = (body: object) =>
+      as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, body);
+    await move({ phase: "done" });
+    // Reopened only on purpose (#607): a step alone is refused, and it stays finished.
+    expect((await move({ phase: "write" })).status).toBe(409);
+    expect((await (await move({ phase: "write", reopen: true })).json()).retro.phase).toBe("write");
+    await move({ phase: "done" });
     expect((await call(tok, "add_retro_card", { group, id, body })).error).toBe(true);
   });
 

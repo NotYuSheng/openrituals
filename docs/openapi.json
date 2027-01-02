@@ -9800,6 +9800,10 @@
           "phase": {
             "$ref": "#/components/schemas/RetroPhase"
           },
+          "reopen": {
+            "type": "boolean",
+            "description": "Needed, as true, to move a finished retro back to a step (#607); otherwise that's refused (409 `finished`)"
+          },
           "timerMinutes": {
             "type": "integer",
             "minimum": 0,

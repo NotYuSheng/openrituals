@@ -19,6 +19,20 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-working-days",
+    date: "2027-01-02",
+    title: "Working days beside each name on Availability",
+    text: "Who's in now has each person's working days for the sprint right after their name, and both stay in view as you scroll across the days.",
+    area: "Availability",
+  },
+  {
+    id: "2027-01-02-needs-you",
+    date: "2027-01-02",
+    title: "What needs you stands out on Today",
+    text: "Today now opens with a banner that says how many things need you and what they are. It's red when something is late. The Get ready card folds from its heading, and says when the session is and when to finish by.",
+    area: "Today",
+  },
+  {
     id: "2027-01-02-event-halves",
     date: "2027-01-02",
     title: "Team events for half a day, and ones nobody works during",

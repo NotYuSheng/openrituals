@@ -822,6 +822,11 @@ export function registerRetroRoutes(
         if (body.phase && !retroPhases(r.order, r.voting).includes(body.phase)) {
           throw new Refusal(400, "wrong_phase", `This retro has no ${body.phase} step`);
         }
+        // Only on purpose (#607): a press on a step, or a page that hasn't heard it's finished,
+        // would otherwise reopen it with nobody told.
+        if (r.phase === "done" && body.phase && body.phase !== "done" && !body.reopen) {
+          throw new Refusal(409, "finished", "This retro is finished; say so to reopen it");
+        }
         // Done only once its actions are committed (#398), or dropped: otherwise they'd never
         // come back at the next retro.
         if (body.phase === "done" && body.phase !== r.phase) {

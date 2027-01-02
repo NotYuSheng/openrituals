@@ -66,6 +66,11 @@ describe("before the session and in it (#376)", () => {
     expect(earlyMoveQuestion({ ...base, from: "vote", to: "write" })).toBeNull();
     expect(earlyMoveQuestion({ ...base, today: "2026-12-08" })).toBeNull();
     expect(earlyMoveQuestion({ ...base, due: null })).toBeNull();
+    // A finished retro, whatever the day or order: a press on a step would reopen it.
+    expect(earlyMoveQuestion({ ...base, from: "done", to: "write", due: null })).toMatch(
+      /^This retro is finished\. Reopen it at /,
+    );
+    expect(earlyMoveQuestion({ ...base, from: "done", to: "done" })).toBeNull();
     expect(
       earlyMoveQuestion({
         ...base,

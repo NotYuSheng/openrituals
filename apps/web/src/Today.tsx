@@ -6,6 +6,7 @@ import {
   DEFAULT_TEAM_SETTINGS,
   DraftsResponseSchema,
   type DueDateMeans,
+  daysBetween,
   describeDays,
   type HealthPerson,
   HealthResponseSchema,
@@ -104,6 +105,7 @@ import { LastActionAnswers } from "./LastActionAnswers.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
+import { needsYou } from "./needsYou.js";
 import { ReminderOffer, suggestedReminder } from "./Reminders.js";
 import { ReviewsCard } from "./ReviewsCard.js";
 import { localToday } from "./Roadmap.js";
@@ -663,16 +665,21 @@ export function TodayPage({
   );
   // The checklist for the next ritual counts until everything on it is ticked (#204).
   const prepLeft = Boolean(extras.prep?.shown && extras.prep.items.some((i) => !i.done));
-  const left =
-    (prepLeft ? 1 : 0) +
-    (standupState === "due" ? 1 : 0) +
-    asksLeft.length +
-    unreadCount +
-    extras.drafts +
-    overdue.length +
-    noEstimate.length +
-    followUps +
-    toReview;
+  const needs = needsYou({
+    standup: standupState === "due",
+    standupLate: Boolean(late),
+    overdue: overdue.length,
+    asks: asksLeft.length,
+    reviews: toReview,
+    checklist: prepLeft,
+    // Not pressing once you've said you're ready (#608 review), as in the banner below it.
+    checklistToday:
+      !extras.prep?.readyAt && extras.prep?.ritual?.date === today ? extras.prep.ritual.name : null,
+    drafts: extras.drafts,
+    followUps,
+    noEstimate: noEstimate.length,
+    unread: unreadCount,
+  });
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
@@ -819,15 +826,7 @@ export function TodayPage({
                 <h3 id="todo-h" className="sr-only">
                   What needs you
                 </h3>
-                <p role="status" className="font-semibold">
-                  {extras.failed
-                    ? "Some of what needs you couldn't be checked just now."
-                    : !extras.loaded
-                      ? "Checking what needs you…"
-                      : left === 0
-                        ? "All clear: nothing needs you right now."
-                        : `${left} ${left === 1 ? "thing needs" : "things need"} you`}
-                </p>
+                <NeedsYouBanner needs={needs} failed={extras.failed} loaded={extras.loaded} />
               </>
             )}
             {todo && extras.prep && <PrepBanner prep={extras.prep} group={group} today={today} />}
@@ -1060,14 +1059,15 @@ export function TodayPage({
             )}
             {todo && extras.prep?.shown && (
               <PrepCard
-                key={extras.prep.ritual?.milestone.id ?? ""}
+                key={`${extras.prep.ritual?.milestone.id}:${extras.prep.ritual?.name}`}
                 prep={extras.prep}
                 group={group}
                 today={today}
                 tickPrep={extras.tickPrep}
+                rememberFold
               />
             )}
-            {todo && extras.loaded && !extras.failed && left === 0 && (
+            {todo && extras.loaded && !extras.failed && needs.count === 0 && (
               <div className="rounded-xl border border-border bg-card px-4 py-5 text-center">
                 <p className="text-lg font-semibold">All clear</p>
                 <p className="text-muted-foreground">
@@ -1145,6 +1145,58 @@ const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
 };
 
 /**
+ * What needs you, at the top of Today (#603): amber, or red when some of it is late, with the
+ * icon and the words saying so too. Nothing to do, checking and a failed check are quiet. One
+ * status region throughout, so screen readers hear it change.
+ */
+function NeedsYouBanner({
+  needs,
+  failed,
+  loaded,
+}: {
+  needs: ReturnType<typeof needsYou>;
+  failed: boolean;
+  loaded: boolean;
+}) {
+  const { count, parts, late } = needs;
+  const alert = loaded && !failed && count > 0;
+  const clear = loaded && !failed && count === 0;
+  const Icon = !alert ? (clear ? Check : Info) : late ? OctagonAlert : TriangleAlert;
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-3 rounded-xl px-4",
+        alert
+          ? cn(
+              "border-2 border-l-8 py-4",
+              late
+                ? "border-warn bg-danger-soft text-warn-ink"
+                : "border-amber bg-amber-soft text-amber-ink",
+            )
+          : clear
+            ? "bg-ok-soft py-3 text-ok-ink"
+            : "border border-border bg-card py-3",
+      )}
+    >
+      <Icon aria-hidden="true" className={cn("shrink-0", alert ? "size-8" : "size-5")} />
+      <div className="min-w-0">
+        <p role="status" className={alert ? "text-xl font-bold" : "font-semibold"}>
+          {failed
+            ? "Some of what needs you couldn't be checked just now."
+            : !loaded
+              ? "Checking what needs you…"
+              : clear
+                ? "All clear: nothing needs you right now."
+                : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
+        </p>
+        {/* Outside the status line: it would be read out again at every change. */}
+        {alert && <p>{parts.join(" · ")}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The session is close and your checklist isn't done (#581): yellow on your last working day
  * before it, red on the day. The words and the icon say which, not only the colour.
  */
@@ -1196,16 +1248,42 @@ export function PrepBanner({ prep, group, today }: { prep: Prep; group: string; 
   );
 }
 
+/** "today", "tomorrow", "in 4 days". */
+function howFar(date: string, today: string): string {
+  const n = daysBetween(today, date);
+  return n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 ? `in ${n} days` : "past";
+}
+
+/**
+ * When to finish the checklist by (#605): your last working day before the session, or, once
+ * that's gone, before the session itself. `now` when that's today.
+ */
+export function prepDeadline(
+  prep: Pick<Prep, "ritual" | "lastDay">,
+  today: string,
+): { text: string; now: boolean } | null {
+  if (!prep.ritual || today > prep.ritual.date) return null;
+  if (today === prep.ritual.date) return { text: "Today, before it starts", now: true };
+  if (prep.lastDay === today) return { text: "Today, your last working day before it", now: true };
+  if (prep.lastDay && prep.lastDay > today)
+    return { text: `${longDay(prep.lastDay)}, your last working day before it`, now: false };
+  return { text: `${longDay(prep.ritual.date)}, before it starts`, now: false };
+}
+
 /**
  * Getting ready for the next retro or sprint session (#204): a checklist each person ticks off
- * in the days before it. Done, it folds to one line; the list is still there to look at.
+ * in the days before it. The whole card folds from its heading (#605), still saying when it's due
+ * and how much is done.
  */
 export function PrepCard({
   prep,
   group,
   today,
   tickPrep,
+  rememberFold = false,
 }: {
+  /** On Today: folded by hand, it stays folded for this session in this browser. */
+  rememberFold?: boolean;
   prep: Prep;
   group: string;
   today: string;
@@ -1224,16 +1302,35 @@ export function PrepCard({
           .map((g) => g.title),
       ),
   );
-  // Likewise the whole checklist: folded only if it was all done when the card appeared, so the
-  // last tick (or an untick) never swaps the layout under you.
-  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
   const ritual = prep.ritual;
+  const foldKey = `openrituals-prep-folded:${ritual?.milestone.id}:${ritual?.name}`;
+  // Likewise the whole checklist: folded if it was all done when the card appeared, so the last
+  // tick (or an untick) never folds it under you; or as you left it on Today.
+  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
+  const [open, setOpen] = useState(() => {
+    if (allAtStart || !rememberFold) return !allAtStart;
+    try {
+      return localStorage.getItem(foldKey) === null;
+    } catch {
+      return true;
+    }
+  });
+  const fold = () => {
+    setOpen(!open);
+    if (!rememberFold) return;
+    try {
+      if (open) localStorage.setItem(foldKey, "1");
+      else localStorage.removeItem(foldKey);
+    } catch {
+      // A private window: the choice lasts this visit.
+    }
+  };
   // No items: the checklist is off, nothing to show.
   if (!ritual || prep.items.length === 0) return null;
   const total = prep.items.length;
   const done = prep.items.filter((i) => i.done).length;
   const all = done === total;
-  const when = ritual.date === today ? "Today" : longDay(ritual.date);
+  const by = all ? null : prepDeadline(prep, today);
   const tick = async (item: string, value: boolean) => {
     setBusy(item);
     setError(null);
@@ -1365,18 +1462,55 @@ export function PrepCard({
           {all ? <Check className="size-5" /> : <ListChecks className="size-5" />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <h3 id={id} className="font-bold">
-            {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
+          <h3 className="text-lg font-bold">
+            {/* The whole heading row folds the card; stretched over it, so it's easy to hit. */}
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`${id}-list`}
+              onClick={fold}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left"
+            >
+              <span id={id}>
+                {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
+              </span>
+              <span className="flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">
+                {done}/{total}
+                <span className="sr-only"> done</span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn("size-5 transition-transform", open && "rotate-90")}
+                />
+              </span>
+            </button>
           </h3>
-          <p className="text-sm text-muted-foreground">
-            {when} · {ritual.milestone.title}
-            {all ? "" : " · prep done beforehand keeps the session short"}
-          </p>
+          <dl className="flex flex-wrap gap-x-8 gap-y-2">
+            <div>
+              <dt className="text-sm text-muted-foreground">
+                {ritual.name}, {ritual.milestone.title}
+              </dt>
+              <dd className="text-lg font-bold">
+                {longDay(ritual.date)}{" "}
+                <span className="text-base font-semibold text-ink-2">
+                  ({howFar(ritual.date, today)})
+                </span>
+              </dd>
+            </div>
+            {by && (
+              <div>
+                <dt className="text-sm text-muted-foreground">Finish this by</dt>
+                <dd
+                  className={cn(
+                    "text-lg font-bold",
+                    by.now && "rounded-md bg-amber-soft px-2 text-amber-ink",
+                  )}
+                >
+                  {by.text}
+                </dd>
+              </div>
+            )}
+          </dl>
         </div>
-        <span className="pt-0.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">
-          {done}/{total}
-          <span className="sr-only"> done</span>
-        </span>
       </div>
       <div
         role="progressbar"
@@ -1395,20 +1529,9 @@ export function PrepCard({
       <p className="sr-only" aria-live="polite">
         {done} of {total} done
       </p>
-      {allAtStart ? (
-        <details className="group">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-primary">
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 transition-transform group-open:rotate-90"
-            />
-            Show the checklist
-          </summary>
-          {list}
-        </details>
-      ) : (
-        list
-      )}
+      <div id={`${id}-list`} hidden={!open}>
+        {list}
+      </div>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
           {error}
