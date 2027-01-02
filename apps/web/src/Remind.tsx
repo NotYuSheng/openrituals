@@ -153,7 +153,19 @@ export function RemindMe({
       setBusy(false);
     }
   };
-  if (reminders === null) return null;
+  // In a menu it keeps its line while they're read (#615 review): nothing moves under a click.
+  if (reminders === null)
+    return text ? (
+      <Button
+        type="button"
+        variant="ghost"
+        className="min-h-11 w-full justify-start gap-2.5 px-3 font-normal"
+        disabled
+      >
+        <BellPlus aria-hidden="true" />
+        {text}
+      </Button>
+    ) : null;
   const label = mine
     ? `Reminder about ${what}: ${reminderWhen(mine.dueAt)}`
     : `Remind me about ${what}`;
@@ -182,7 +194,7 @@ export function RemindMe({
           title={label}
         >
           {mine ? <BellRing aria-hidden="true" /> : <BellPlus aria-hidden="true" />}
-          {text && <span className="text-foreground">{text}</span>}
+          {text && <span className="text-foreground">{mine ? "Reminder" : text}</span>}
           {mine && <span className="text-xs font-semibold">{reminderWhen(mine.dueAt)}</span>}
         </Button>
       </PopoverTrigger>

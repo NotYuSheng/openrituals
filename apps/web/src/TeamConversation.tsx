@@ -1,4 +1,5 @@
 import {
+  reminderFor,
   TEAM_MESSAGE_MAX,
   type TeamConversation,
   TeamConversationSchema,
@@ -6,6 +7,7 @@ import {
 } from "@openrituals/shared";
 import {
   ArrowDown,
+  BellRing,
   Ellipsis,
   type LucideIcon,
   Pencil,
@@ -42,7 +44,7 @@ import {
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
 import { PinnedStrip } from "./Pinned.js";
-import { RemindMe } from "./Remind.js";
+import { RemindMe, reminderWhen, useReminders } from "./Remind.js";
 import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
 import { Edited } from "./StandupThread.js";
@@ -399,9 +401,14 @@ export function TeamConversationPanel({
   const ctx = refContext(refTeam, []);
   // The first thread someone else started since your last visit: the line goes above it.
   const firstNew = othersSince(top, leftOff, me)[0];
+  // Read here, once, and kept fresh for every message and its menu (#615 review).
+  const reminders = useReminders();
   const message = (m: TeamMessage, before?: TeamMessage, answer = false) => (
     <Message
       m={m}
+      remindAt={
+        reminders?.find((r) => reminderFor(r, group, { kind: "message", id: m.id }))?.dueAt ?? null
+      }
       // With its day where no divider above says it.
       dated={answer}
       carriesOn={carriesOn(before, m)}
@@ -710,7 +717,7 @@ function Answers({
           {open ? "Hide" : "Show"} {folded.length} earlier answers
         </Button>
       )}
-      <ol aria-label="Answers" className="flex flex-col gap-1">
+      <ol aria-label="Answers" className="flex flex-col gap-1 [@media(hover:none)]:gap-2">
         {/* Folded ones are only hidden, and not while one has a form open: what's typed in it stays
             when others' answers fold it (#542 review). */}
         {[...folded, ...shown].map((a, i) => (
@@ -729,6 +736,7 @@ function Answers({
  */
 function Message({
   m,
+  remindAt,
   dated,
   carriesOn: runs,
   group,
@@ -745,6 +753,8 @@ function Message({
   onReply,
 }: {
   m: TeamMessage;
+  /** When your reminder about it comes; null with none. */
+  remindAt: string | null;
   /** Its time with the day. */
   dated: boolean;
   /** It follows one of the same person's: no name or picture again. */
@@ -794,7 +804,7 @@ function Message({
       setBusy(false);
     }
   };
-  // As the standup thread (#223): editing focuses the box; done, focus goes back to Edit.
+  // As the standup thread (#223): writing focuses the box; done, focus goes back to the menu.
   const card = useRef<HTMLElement>(null);
   const was = useRef(mode);
   useEffect(() => {
@@ -806,7 +816,7 @@ function Message({
         el?.querySelector("textarea")?.focus({ preventScroll: true });
       });
     }
-    if (mode === "read" && was.current === "edit") {
+    if (mode === "read" && was.current !== "read") {
       requestAnimationFrame(() =>
         el?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(m.id)}"]`)?.focus(),
       );
@@ -939,6 +949,13 @@ function Message({
               className="max-w-[68ch] min-w-0 flex-[0_1_auto] gap-2 [&_blockquote]:leading-normal [&_li]:leading-normal [&_p]:leading-normal"
             />
             <span className="ml-auto inline-flex items-center gap-1 text-xs whitespace-nowrap text-ink-2">
+              {remindAt && (
+                <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                  <BellRing aria-hidden="true" className="size-3" />
+                  <span className="sr-only">Your reminder:</span>
+                  {reminderWhen(remindAt)}
+                </span>
+              )}
               {m.pinned && (
                 <>
                   <Pin aria-hidden="true" className="size-3" />
@@ -1033,7 +1050,7 @@ function Message({
             </PopoverTrigger>
             <PopoverContent
               align={mine ? "end" : "start"}
-              className="w-auto max-w-[17.5rem] min-w-60 p-1.5"
+              className="max-h-(--radix-popover-content-available-height) w-auto max-w-[17.5rem] min-w-60 overflow-y-auto p-1.5"
               aria-label={`What you can do with ${what}`}
               // To a form that just opened, if one did; else back to the button.
               onCloseAutoFocus={(e) => {
