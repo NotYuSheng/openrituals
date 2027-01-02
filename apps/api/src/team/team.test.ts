@@ -5851,6 +5851,10 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const reader = await token(["read"]);
     expect((await call(reader, "list_retros", { group })).text).toContain(id);
     expect((await call(reader, "add_retro_card", { group, id, body })).error).toBe(true);
+    const samsId = (await sams.json()).cards[0].id as string;
+    expect((await call(reader, "remove_retro_card", { group, id, cardId: samsId })).error).toBe(
+      true,
+    );
 
     const tok = await token(["write:drafts"]);
     const added = await call(tok, "add_retro_card", { group, id, body });
@@ -5863,10 +5867,31 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       .cards as { id: string; text: string; mine: boolean }[];
     const card = mine.find((c) => c.text === body.text);
     expect(card?.mine).toBe(true);
+    // Nor can it take back somebody else's.
+    expect((await call(tok, "remove_retro_card", { group, id, cardId: samsId })).error).toBe(true);
 
     const removed = await call(tok, "remove_retro_card", { group, id, cardId: card?.id });
     expect(removed.error).toBe(false);
     expect((await call(tok, "get_retro", { group, id })).text).not.toContain("Reviews waited");
+
+    // A name only when asked for, and only where the retro shows authors.
+    const authorOf = async (hideAuthors: boolean, named: boolean) => {
+      await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, { hideAuthors });
+      const text = `Named ${named}, hidden ${hideAuthors}`;
+      await call(tok, "add_retro_card", { group, id, body: { ...body, text, named } });
+      // As a teammate sees it, with authors shown again.
+      await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, {
+        hideAuthors: false,
+        cardsWhileWriting: "shown",
+      });
+      const { cards } = await (await as("sam").get(`/api/v1/retros/${id}?group=my-team`)).json();
+      const found = cards.find((c: { text: string }) => c.text === text);
+      expect(found).toBeTruthy();
+      return found.author as string | null;
+    };
+    expect(await authorOf(false, true)).toMatch(/^Jordan/);
+    expect(await authorOf(false, false)).toBeNull();
+    expect(await authorOf(true, true)).toBeNull();
 
     // Once the retro is finished, no more cards.
     await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, { phase: "done" });
