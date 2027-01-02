@@ -8,6 +8,7 @@ import { MemorySessionStore, type Session } from "../auth/sessions.js";
 import { MemoryTokenStore } from "../auth/tokens.js";
 import { GitLabClient } from "../gitlab/client.js";
 import { GitLabError, GitLabOAuth } from "../gitlab/oauth.js";
+import { buildTools } from "../mcp.js";
 import { MemoryGitLabCache } from "../sprints/cache.js";
 import type { GitLabSprintSource } from "../sprints/gitlab-source.js";
 import { SprintService } from "../sprints/service.js";
@@ -6129,6 +6130,77 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       next: "More",
     });
     expect((await log("jordan", "&person=sam")).map((e) => e.username)).toEqual(["sam"]);
+  });
+
+  it("lets an agent add, change and remove team events as its person (#604)", async () => {
+    const { app, as, token } = await agentSetup();
+    const call = async (name: string, args: unknown) => {
+      const res = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tok}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const { result } = (await res.json()) as Record<string, any>;
+      return { error: result.isError as boolean, text: result.content[0].text as string };
+    };
+    const tok = await token(["read", "write:drafts"]);
+    const group = "my-team";
+    const body = { title: "Demo", startDate: "2026-11-20", endDate: "2026-11-20", portion: "pm" };
+    const shown = async () =>
+      (
+        await (
+          await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30")
+        ).json()
+      ).teamEvents as { id: string; title: string; portion: string }[];
+
+    expect((await call("add_team_event", { group, body })).error).toBe(false);
+    const [ev] = await shown();
+    expect(ev).toMatchObject({ title: "Demo", portion: "pm" });
+    const id = ev?.id as string;
+    const named = { ...body, title: "Demo day" };
+    expect((await call("change_team_event", { group, id, body: named })).error).toBe(false);
+    expect((await shown())[0]?.title).toBe("Demo day");
+    // A day off for everyone is a lead's to set in a browser, whoever the token acts as.
+    const off = { ...body, nobodyWorks: true };
+    for (const r of [
+      await call("add_team_event", { group, body: off }),
+      await call("change_team_event", { group, id, body: off }),
+    ]) {
+      expect(r.error).toBe(true);
+      expect(r.text).toMatch(/browser_only|Maintainer/);
+    }
+    expect((await call("remove_team_event", { group, id })).error).toBe(false);
+    expect(await shown()).toEqual([]);
+    // Nor does a token touch one a lead made that way.
+    const made = await as("jordan").send("POST", "/api/v1/calendar/events?group=my-team", off);
+    const offId = (await made.json()).id as string;
+    for (const r of [
+      await call("change_team_event", { group, id: offId, body: named }),
+      await call("remove_team_event", { group, id: offId }),
+    ])
+      expect(r.error).toBe(true);
+    expect(await shown()).toHaveLength(1);
+  });
+
+  it("gives agents the last actions' answers with what the route needs (#604)", async () => {
+    const { app } = await agentSetup();
+    const spec = (await (await app.request("/openapi.json")).json()) as Record<string, unknown>;
+    const tool = (name: string) => buildTools(spec).find((t) => t.def.name === name);
+    expect(tool("answer_last_action")?.inputSchema).toMatchObject({
+      required: expect.arrayContaining(["actionId", "group", "body"]),
+      properties: { body: { required: expect.arrayContaining(["milestone", "answer"]) } },
+    });
+    expect(tool("add_team_event")?.inputSchema.required).toContain("body");
+    expect(tool("change_team_event")?.inputSchema.required).toContain("body");
   });
 
   it("lets an agent add and take back its person's retro cards (#591)", async () => {

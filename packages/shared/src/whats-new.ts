@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-agent-tools",
+    date: "2027-01-02",
+    title: "Agents can do two more things for you",
+    text: "Your agent can tell the team how the last retro's actions went, once you've told it, and add, change or remove team events on the Calendar.",
+    area: "Agents",
+  },
+  {
     id: "2027-01-02-working-days",
     date: "2027-01-02",
     title: "Working days beside each name on Availability",

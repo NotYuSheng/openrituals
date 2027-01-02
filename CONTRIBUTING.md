@@ -54,6 +54,9 @@ The PR description says what changed and why, how it was tested, and which issue
 closes (`Closes #17`). Before opening it, run `pnpm check`; after changing an API route or
 schema, run `pnpm openapi` and commit `docs/openapi.json`.
 
+A new route is also a choice about agents (#604): make it a tool in `apps/api/src/mcp.ts`, or list
+it in `apps/api/src/not-tools.ts` under the reason it isn't one. A test fails until you do.
+
 ## What's new
 
 A change people using the app would notice adds an entry at the top of `WHATS_NEW` in
