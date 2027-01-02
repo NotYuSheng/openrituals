@@ -110,8 +110,6 @@ const onUnsent = (l: () => void) => {
 /** What's being answered (#623), kept beside the unsent message: who wrote it and how it starts. */
 interface Replying {
   id: string;
-  /** The sprint shown when it was chosen: only there is it being answered. */
-  sprint: string | null;
   name: string;
   text: string;
 }
@@ -131,6 +129,7 @@ export function TeamConversationPanel({
   milestone,
   current = milestone,
   title = null,
+  onShown,
   me,
   lead,
   refTeam,
@@ -160,6 +159,8 @@ export function TeamConversationPanel({
   current?: string | null;
   /** The shown sprint's name, when it isn't the current one. */
   title?: string | null;
+  /** It went to another sprint by itself (a linked or pinned message, one just posted): the picker follows. */
+  onShown?: (sprint: string | null) => void;
   me: number;
   lead: boolean;
   refTeam: RefTeam;
@@ -169,32 +170,52 @@ export function TeamConversationPanel({
   const [error, setError] = useState<string | null>(null);
   // The sprint shown: this one, or the linked message's.
   const [shown, setShown] = useState<string | null>(milestone);
-  // An earlier sprint's answer is kept apart (#624 review), never left in the box for everyone.
-  const unsentKey = `${group}:${me}${shown === current ? "" : `:${shown}`}`;
-  const unsentNow = () => unsent.get(unsentKey) ?? "";
+  // What's answered, per sprint (#624 review), kept with the unsent text so the page and the
+  // pop-up agree. An answer's text is its own (#627): switching sprint carries a message to
+  // everyone along, never a half-written answer.
+  const plainKey = `${group}:${me}`;
+  const replyKey = `${plainKey}:${shown}:reply`;
+  const answerKey = `${replyKey}:text`;
+  const replyNow = () => unsent.get(replyKey) ?? "";
+  const replyKept = useSyncExternalStore(onUnsent, replyNow, replyNow);
+  const replying = useMemo(
+    () => (replyKept ? (JSON.parse(replyKept) as Replying) : null),
+    [replyKept],
+  );
+  const unsentNow = () => unsent.get(unsent.get(replyKey) ? answerKey : plainKey) ?? "";
   const draft = useSyncExternalStore(onUnsent, unsentNow, unsentNow);
   // Written to the shared copy at once, not in a state updater: an upload finishing after the
   // pop-up closed still lands in it (#558 review).
   const setDraft = useCallback(
-    (next: string | ((was: string) => string)) =>
-      setUnsent(unsentKey, typeof next === "function" ? next(unsent.get(unsentKey) ?? "") : next),
-    [unsentKey],
+    (next: string | ((was: string) => string)) => {
+      const key = unsent.get(replyKey) ? answerKey : plainKey;
+      setUnsent(key, typeof next === "function" ? next(unsent.get(key) ?? "") : next);
+    },
+    [replyKey, answerKey, plainKey],
   );
-  // The message being answered, with the unsent one, so the page and the pop-up agree.
-  const replyKey = `${unsentKey}:reply`;
-  const replyNow = () => unsent.get(replyKey) ?? "";
-  const replyKept = useSyncExternalStore(onUnsent, replyNow, replyNow);
+  /**
+   * Answers a message, or none: what's in the box stays in it. Not over other text kept there, and
+   * a message to everyone isn't taken for an answer in an earlier sprint (#628 review).
+   */
   const setReplying = useCallback(
-    (r: Replying | null) => setUnsent(replyKey, r ? JSON.stringify(r) : ""),
-    [replyKey],
+    (r: Replying | null) => {
+      if (Boolean(unsent.get(replyKey)) !== Boolean(r)) {
+        const [from, to] = r ? [plainKey, answerKey] : [answerKey, plainKey];
+        const text = unsent.get(from);
+        if (text && !unsent.get(to) && (!r || shown === current)) {
+          setUnsent(from, "");
+          setUnsent(to, text);
+        }
+      }
+      setUnsent(replyKey, r ? JSON.stringify(r) : "");
+    },
+    [replyKey, answerKey, plainKey, shown, current],
   );
   const form = useRef<HTMLFormElement>(null);
   const writeNow = () =>
-    requestAnimationFrame(() => {
-      // An earlier sprint's box goes with its reply: the keyboard stays in the messages.
-      const to = form.current?.querySelector("textarea") ?? box.current;
-      to?.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() =>
+      form.current?.querySelector("textarea")?.focus({ preventScroll: true }),
+    );
   // Files on a new message (#506).
   const attachNew = useAttach({
     group,
@@ -210,10 +231,6 @@ export function TeamConversationPanel({
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
   const [target, setTarget] = useState(linkedMessage);
-  const replying = useMemo(() => {
-    const r = replyKept ? (JSON.parse(replyKept) as Replying) : null;
-    return r?.sprint === shown ? r : null;
-  }, [replyKept, shown]);
   // The messages scroll in a box of their own (#538), opened at the newest.
   const box = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -227,6 +244,8 @@ export function TeamConversationPanel({
   // The sprint shown now: a reply for one shown before is dropped (#484 review).
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  const tellShown = useRef(onShown);
+  tellShown.current = onShown;
   // Others' messages since you were last at the end, and since your last visit.
   const [seen, setSeen] = useState<string | null>(null);
   const [leftOff, setLeftOff] = useState<string | null>(null);
@@ -250,6 +269,8 @@ export function TeamConversationPanel({
   useEffect(() => {
     if (was.current === milestone) return;
     was.current = milestone;
+    // The picker following what's shown already (#627): the message gone to is still wanted.
+    if (milestone === shownNow.current) return;
     reach.current = null;
     setTarget(null);
     show(milestone);
@@ -285,6 +306,7 @@ export function TeamConversationPanel({
         if (message && v.milestone && v.milestone !== shown) {
           show(v.milestone);
           reach.current = message;
+          tellShown.current?.(v.milestone);
           return;
         }
         start.current = v.start;
@@ -295,6 +317,9 @@ export function TeamConversationPanel({
       });
   }, [group, shown, show]);
   useEffect(load, [load]);
+  // After a write, the sprint shown by then is read again.
+  const loadNow = useRef(load);
+  loadNow.current = load;
   const loadOlder = async () => {
     const before = start.current;
     if (!before || olderBusy) return;
@@ -415,17 +440,34 @@ export function TeamConversationPanel({
     try {
       await send("POST", `/api/v1/team-conversation/messages?group=${encodeURIComponent(group)}`, {
         text,
-        milestone: shown,
+        milestone: replyTo ? shown : current,
         replyTo,
       });
+      const here = shownNow.current === shown;
+      // Written while reading an earlier sprint: shown where it went, unless you've since moved
+      // on, or are answering or editing there (#628 review).
+      if (here && !replyTo && shown !== current) {
+        const editing = [
+          ...(list.current?.querySelectorAll<HTMLTextAreaElement>("article textarea") ?? []),
+        ].some((t) => t.value.trim());
+        if (editing || replyNow()) {
+          setStatus("Posted in the current sprint's conversation.");
+          return true;
+        }
+        reach.current = null;
+        setTarget(null);
+        show(current);
+        tellShown.current?.(current);
+        return true;
+      }
       // Your own message is shown, wherever you'd scrolled to.
-      toEnd();
-      load();
+      if (here) toEnd();
+      loadNow.current();
       return true;
     } catch (err) {
       setStatus((err as Error).message);
       // What it answers may have been deleted: shown as it is now.
-      if (replyTo) load();
+      if (replyTo) loadNow.current();
       return false;
     } finally {
       setBusy(false);
@@ -442,7 +484,10 @@ export function TeamConversationPanel({
   /** To a message, pinned or quoted: in its own sprint, and further back than what's loaded. */
   const goTo = (m: Pick<TeamMessage, "id" | "milestone">) => {
     const elsewhere = m.milestone && m.milestone !== shown;
-    if (elsewhere) show(m.milestone);
+    if (elsewhere) {
+      show(m.milestone);
+      onShown?.(m.milestone);
+    }
     if (elsewhere || !messages.some((x) => x.id === m.id)) {
       reach.current = m.id;
       // Another sprint is read by being shown.
@@ -474,7 +519,6 @@ export function TeamConversationPanel({
       onReply={() => {
         setReplying({
           id: m.id,
-          sprint: shown,
           name: m.author === me ? "yourself" : (person(m.author)?.name ?? "someone who's left"),
           text: reminderExcerpt(m.text) || "(no text)",
         });
@@ -535,8 +579,8 @@ export function TeamConversationPanel({
       )}
       {shown === milestone && milestone !== current && (
         <p className="text-sm text-muted-foreground">
-          {title ?? "An earlier sprint"}'s conversation, from the day shown. You can answer and
-          react here; a new message goes to the current sprint's conversation.
+          {title ?? "An earlier sprint"}'s conversation. You can answer and react here; a new
+          message goes to the current sprint's.
         </p>
       )}
       {shown !== milestone && (
@@ -652,111 +696,120 @@ export function TeamConversationPanel({
           )}
         </div>
       </div>
-      {/* New messages are the current sprint's (#484); an earlier one is answered, not added to. */}
-      {(shown === current || replying) && (
-        <form
-          ref={form}
-          data-replying={replying ? "" : undefined}
-          className="flex flex-col gap-2"
-          onKeyDown={(e) => {
-            // Escape drops the reply, not the pop-up; first it closes a # ! @ list.
-            if (e.key !== "Escape" || !replying) return;
-            if (document.activeElement?.getAttribute("aria-expanded") === "true") return;
-            e.preventDefault();
-            e.stopPropagation();
-            setReplying(null);
-            writeNow();
-          }}
-          onSubmit={async (e) => {
-            e.preventDefault();
-            // Not while a file is still uploading (#515 review): its link isn't in yet.
-            if (attachNew.busy) return;
-            const sent = draft;
-            const answered = replyKept;
-            const within = e.currentTarget;
-            if (!sent.trim() || !(await post(sent.trim(), replying?.id ?? null))) return;
-            // Only what was sent (#624 review): another reply may have been started meanwhile.
-            if (unsentNow() === sent) setDraft("");
-            if (replyNow() === answered) setReplying(null);
-            const at = document.activeElement;
-            if (!at || at === document.body || within.contains(at)) writeNow();
-          }}
-        >
-          {replying && (
-            <div className="-mb-1 flex items-center gap-2 rounded-lg bg-accent pl-2">
-              <Reply aria-hidden="true" className="size-4 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1 border-l-2 border-primary py-1 pl-2 text-sm">
-                <p className="truncate font-semibold text-accent-foreground">
-                  Reply to {replying.name}
-                </p>
-                <p className="truncate text-ink-2">{replying.text}</p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                className="size-11 shrink-0"
-                aria-label="Don't reply: write to the team"
-                title="Don't reply"
-                onClick={() => {
-                  setReplying(null);
-                  writeNow();
-                }}
-              >
-                <X aria-hidden="true" />
-              </Button>
+      {/* New messages are the current sprint's (#484), whichever is shown (#627). */}
+      <form
+        ref={form}
+        data-replying={replying ? "" : undefined}
+        className="flex flex-col gap-2"
+        onKeyDown={(e) => {
+          // Escape drops the reply, not the pop-up; first it closes a # ! @ list.
+          if (e.key !== "Escape" || !replying) return;
+          if (document.activeElement?.getAttribute("aria-expanded") === "true") return;
+          e.preventDefault();
+          e.stopPropagation();
+          setReplying(null);
+          writeNow();
+        }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          // Not while a file is still uploading (#515 review): its link isn't in yet.
+          if (attachNew.busy) return;
+          const sent = draft;
+          if (!sent.trim() || busy) return;
+          const kept = replyKept;
+          // Out of the box at once (#628 review): what's written or chosen meanwhile is another
+          // message. Back in it if this one fails.
+          setDraft("");
+          setUnsent(replyKey, "");
+          writeNow();
+          if (await post(sent.trim(), replying?.id ?? null)) return;
+          const key = kept ? answerKey : plainKey;
+          setUnsent(key, [sent, unsent.get(key)].filter(Boolean).join("\n\n"));
+          if (kept && !unsent.get(replyKey)) setUnsent(replyKey, kept);
+        }}
+      >
+        {replying && (
+          <div className="-mb-1 flex items-center gap-2 rounded-lg bg-accent pl-2">
+            <Reply aria-hidden="true" className="size-4 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1 border-l-2 border-primary py-1 pl-2 text-sm">
+              <p className="truncate font-semibold text-accent-foreground">
+                Reply to {replying.name}
+              </p>
+              <p className="truncate text-ink-2">{replying.text}</p>
             </div>
-          )}
-          <label htmlFor={`${id}-new`} className="sr-only">
-            {replying ? `Reply to ${replying.name}: ${replying.text}` : "Write to the team"}
-          </label>
-          <RefTextarea
-            id={`${id}-new`}
-            value={draft}
-            onChange={setDraft}
-            choices={refTeam.myChoices}
-            people={refTeam.peopleChoices}
-            groupPath={group}
-            maxLength={TEAM_MESSAGE_MAX}
-            placeholder="A note for everyone: Markdown works, @name tells them"
-            // Where room is short, a smaller box to write in, its lists opening upwards (#561).
-            compact={tall}
-            docked={tall}
-            onFiles={attachNew.onFiles}
-          />
-          {/* Where room is short (#561): Attach, Refine, then Post at the end of one row, as in a
-              chat app; what Refine suggests (or an error) goes on a line below (#562 review). */}
-          <div
-            className={cn(
-              "flex flex-wrap items-start gap-2",
-              tall && "relative items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
-            )}
-          >
-            {/* Together, so they stay at the end when the row wraps (#617 review). */}
-            <div className={cn("flex items-center gap-2", tall && "!order-3 ml-auto")}>
-              {tall && (
-                <CharsLeft id={`${id}-new-count`} length={draft.length} max={TEAM_MESSAGE_MAX} />
-              )}
-              <Button
-                type="submit"
-                className="min-h-11"
-                disabled={busy || attachNew.busy || !draft.trim()}
-              >
-                {busy ? (
-                  "Posting…"
-                ) : tall ? (
-                  <>
-                    Post<span className="sr-only"> to the team</span>
-                  </>
-                ) : (
-                  "Post to the team"
-                )}
-              </Button>
-            </div>
-            {attachNew.button}
-            <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
+            <Button
+              type="button"
+              variant="ghost"
+              className="size-11 shrink-0"
+              aria-label="Don't reply: write to the team"
+              title="Don't reply"
+              onClick={() => {
+                setReplying(null);
+                writeNow();
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
           </div>
-        </form>
-      )}
+        )}
+        <label htmlFor={`${id}-new`} className="sr-only">
+          {replying
+            ? `Reply to ${replying.name}: ${replying.text}`
+            : shown === current
+              ? "Write to the team"
+              : "Write to the team, in the current sprint"}
+        </label>
+        <RefTextarea
+          id={`${id}-new`}
+          value={draft}
+          onChange={setDraft}
+          choices={refTeam.myChoices}
+          people={refTeam.peopleChoices}
+          groupPath={group}
+          maxLength={TEAM_MESSAGE_MAX}
+          placeholder={
+            shown === current || replying
+              ? "A note for everyone: Markdown works, @name tells them"
+              : "A note for everyone, in the current sprint"
+          }
+          // Where room is short, a smaller box to write in, its lists opening upwards (#561).
+          compact={tall}
+          docked={tall}
+          onFiles={attachNew.onFiles}
+        />
+        {/* Where room is short (#561): Attach, Refine, then Post at the end of one row, as in a
+              chat app; what Refine suggests (or an error) goes on a line below (#562 review). */}
+        <div
+          className={cn(
+            "flex flex-wrap items-start gap-2",
+            tall && "relative items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
+          )}
+        >
+          {/* Together, so they stay at the end when the row wraps (#617 review). */}
+          <div className={cn("flex items-center gap-2", tall && "!order-3 ml-auto")}>
+            {tall && (
+              <CharsLeft id={`${id}-new-count`} length={draft.length} max={TEAM_MESSAGE_MAX} />
+            )}
+            <Button
+              type="submit"
+              className="min-h-11"
+              disabled={busy || attachNew.busy || !draft.trim()}
+            >
+              {busy ? (
+                "Posting…"
+              ) : tall ? (
+                <>
+                  Post<span className="sr-only"> to the team</span>
+                </>
+              ) : (
+                "Post to the team"
+              )}
+            </Button>
+          </div>
+          {attachNew.button}
+          <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
+        </div>
+      </form>
       {/* Outside the form (#484 review): an answer's error on an earlier sprint is said too. */}
       <p aria-live="polite" className="text-sm text-warn-ink empty:hidden">
         {status}

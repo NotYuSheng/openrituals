@@ -276,7 +276,8 @@ the days before; from then on everyone counts, including someone who has never p
 on their own page, Sprint → Team conversation (`/conversation`, #557), and in a pop-up from a
 round button at the bottom right of every other page, which counts others' messages since you
 last read the current sprint's (checked every 30 seconds while the tab is shown, and when it comes back), shown on the sidebar's item too; a message from someone else that arrives meanwhile is announced in a notice (who, how it starts, Open; #559). A
-half-written message is kept while the app is open. Links to a message (`?message=`) open the
+half-written message is kept while the app is open. The box to write in is there whichever sprint is
+shown (#627): a new message goes to the current one, which is then shown. Links to a message (`?message=`) open the
 page; old ones to Today or Standup are sent there:
 `GET /api/v1/team-conversation` (`milestone` for one sprint), `POST …/messages` (Markdown up to
 10000 characters, `replyTo` to answer; threads have one level, so an answer to an answer is in the first's thread,
