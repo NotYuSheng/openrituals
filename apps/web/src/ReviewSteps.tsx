@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CharLimit, NEAR_LIMIT } from "@/components/ui/char-limit";
 import { cn } from "@/lib/utils";
+import { MyNotes } from "./PresentNotes.js";
 import { TicketExtras, useTicketExtras } from "./TicketExtras.js";
 import { TicketHelper } from "./TicketHelper.js";
 
@@ -138,13 +139,13 @@ export function ReviewStepTabs({
 /** What each step is for, and when (#417), under the tabs. */
 const GUIDE: Record<ReviewStep, { what: string; lead?: string }> = {
   yours: {
-    what: "Your tickets in this sprint: the done ones you'll show, and for each unfinished one, what you recommend (move it on, back to the backlog, or close it) and why. The team goes through your recommendations together.",
+    what: "Your tickets in this sprint: the done ones you'll show, and for each unfinished one, what you recommend (move it on, back to the backlog, or close it) and why. Add notes and files for your turn. The team goes through your recommendations together.",
   },
   refine: {
     what: "The next sprint's tickets: fix what each is missing (why, acceptance criteria, an estimate, a priority), estimate your own, confirm estimates others set on yours, and create the ones that don't exist yet. Everything is saved to GitLab as you.",
   },
   people: {
-    what: "One person at a time, everything of theirs together: they show each done ticket against its acceptance criteria, then say where each unfinished one stands and what they recommend.",
+    what: "One person at a time, everything of theirs together: their notes and files first, if they wrote any. They show each done ticket against its acceptance criteria, then say where each unfinished one stands and what they recommend.",
     lead: "Note any deviation and flag what needs refining; decide each unfinished ticket, using the recommendation with one press or all of them at once; choose the next sprint for moved tickets.",
   },
   new: {
@@ -250,6 +251,7 @@ export function YourTickets({
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
           No tickets of yours in {s.milestone.title}.
         </p>
+        {s.me && <MyNotes s={s} q={q} onPost={onPost} />}
         {s.me && <Propose s={s} q={q} busy={busy} onPost={onPost} />}
       </div>
     );
@@ -305,6 +307,7 @@ export function YourTickets({
           </ul>
         )}
       </section>
+      <MyNotes s={s} q={q} onPost={onPost} />
       <Propose s={s} q={q} busy={busy} onPost={onPost} />
     </div>
   );

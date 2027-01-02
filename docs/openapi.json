@@ -5947,7 +5947,8 @@
               "followups": [],
               "recommendations": {},
               "proposals": [],
-              "goalParts": {}
+              "goalParts": {},
+              "presenting": {}
             }
           },
           "people": {
@@ -6157,6 +6158,14 @@
             },
             "default": {},
             "description": "Each goal part's outcome and what's left, by its text (#480)"
+          },
+          "presenting": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PresentNotes"
+            },
+            "default": {},
+            "description": "Each person's notes to present, by GitLab user ID"
           }
         },
         "required": [
@@ -6370,6 +6379,39 @@
           "at"
         ]
       },
+      "PresentNotes": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Markdown; files are linked from it as in updates and messages"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "avatarUrl",
+          "text",
+          "at"
+        ]
+      },
       "Delivery": {
         "type": "object",
         "properties": {
@@ -6556,6 +6598,27 @@
         "required": [
           "title",
           "project"
+        ]
+      },
+      "PresentNotesInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Empty removes them"
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The `at` of the notes these were written from, null for none: refused with 409 if they've changed since. Leave it out to replace whatever is there"
+          }
+        },
+        "required": [
+          "text"
         ]
       },
       "RecommendInput": {
@@ -19228,7 +19291,8 @@
                         "followups": [],
                         "recommendations": {},
                         "proposals": [],
-                        "goalParts": {}
+                        "goalParts": {},
+                        "presenting": {}
                       }
                     },
                     "people": {
@@ -19608,6 +19672,166 @@
         }
       }
     },
+    "/api/v1/sessions/review/notes": {
+      "post": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Your own notes to present on your turn at the Review, replacing what was there; empty removes them. Kept with the session for the team to read, nothing written to GitLab",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The milestone the session is for (global ID)",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The milestone the session is for (global ID)",
+            "name": "milestone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "For dates such as 'went past due' (default UTC)",
+              "example": "Asia/Singapore"
+            },
+            "required": false,
+            "description": "For dates such as 'went past due' (default UTC)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentNotesInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, with your notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Your notes changed since `replaces`; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/review/recommend": {
       "post": {
         "tags": [
@@ -19909,7 +20133,8 @@
                         "followups": [],
                         "recommendations": {},
                         "proposals": [],
-                        "goalParts": {}
+                        "goalParts": {},
+                        "presenting": {}
                       }
                     },
                     "people": {

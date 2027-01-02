@@ -358,6 +358,33 @@ export const RecommendInputSchema = z
   })
   .meta({ id: "RecommendInput" });
 
+/** The longest a person's notes to present can be. */
+export const PRESENT_NOTES_MAX = 10_000;
+
+/** What someone wants to say and show on their turn at the Review, written before it. */
+export const PresentNotesSchema = z
+  .object({
+    username: z.string(),
+    name: z.string(),
+    avatarUrl: z.string().nullable(),
+    text: z.string().max(PRESENT_NOTES_MAX).meta({
+      description: "Markdown; files are linked from it as in updates and messages",
+    }),
+    at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "PresentNotes" });
+export type PresentNotes = z.infer<typeof PresentNotesSchema>;
+
+export const PresentNotesInputSchema = z
+  .object({
+    text: z.string().trim().max(PRESENT_NOTES_MAX).meta({ description: "Empty removes them" }),
+    replaces: z.iso.datetime({ offset: true }).nullable().optional().meta({
+      description:
+        "The `at` of the notes these were written from, null for none: refused with 409 if they've changed since. Leave it out to replace whatever is there",
+    }),
+  })
+  .meta({ id: "PresentNotesInput" });
+
 /** What the Sprint Review records (#236), kept with the session. */
 export const ReviewSchema = z
   .object({
@@ -379,6 +406,10 @@ export const ReviewSchema = z
       .record(z.string(), z.object({ outcome: GoalOutcomeSchema.nullable(), left: z.string() }))
       .default({})
       .meta({ description: "Each goal part's outcome and what's left, by its text (#480)" }),
+    presenting: z
+      .record(z.string(), PresentNotesSchema)
+      .default({})
+      .meta({ description: "Each person's notes to present, by GitLab user ID" }),
   })
   .meta({ id: "Review" });
 export type Review = z.infer<typeof ReviewSchema>;
@@ -458,6 +489,7 @@ export const SessionStateSchema = z
         recommendations: {},
         proposals: [],
         goalParts: {},
+        presenting: {},
       }),
     people: z
       .array(z.object({ username: z.string(), name: z.string() }))
@@ -698,6 +730,13 @@ export interface ReviewChange {
   recommend?: { ref: string; value: Recommendation | null };
   /** A proposal added or changed (by id), or taken back (#424). */
   proposal?: ReviewProposal | { id: string; remove: true };
+  /** Someone's notes to present, by their GitLab user ID; null takes them away. */
+  present?: {
+    userId: number;
+    value: PresentNotes | null;
+    /** Only over the notes written at this time (null: over none); otherwise nothing changes. */
+    replaces?: string | null | undefined;
+  };
   /** A goal part's outcome or what's left (#480), by its text. */
   goalPart?: { text: string; outcome?: GoalOutcome | null | undefined; left?: string | undefined };
   /**
@@ -750,6 +789,7 @@ export const EMPTY_REVIEW: Review = {
   recommendations: {},
   proposals: [],
   goalParts: {},
+  presenting: {},
 };
 
 /** The review's record with one change made; pure, so a store can apply it under its lock. */
@@ -764,7 +804,14 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     proposals: [...(r?.proposals ?? [])],
     // Older records have none (#480).
     goalParts: { ...(r?.goalParts ?? {}) },
+    // Older records have none.
+    presenting: { ...(r?.presenting ?? {}) },
   };
+  const there = c.present && (out.presenting[c.present.userId]?.at ?? null);
+  if (c.present && (c.present.replaces === undefined || c.present.replaces === there)) {
+    if (c.present.value) out.presenting[c.present.userId] = c.present.value;
+    else delete out.presenting[c.present.userId];
+  }
   if (c.goalPart) {
     const g = c.goalPart;
     // Own keys only (#480 review): a part called "constructor" or "__proto__" is a part too.

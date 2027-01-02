@@ -4,6 +4,7 @@ import {
   DECISIONS,
   type Decision,
   type Milestone,
+  type PresentNotes,
   type SessionState,
   type SessionTicket,
 } from "@openrituals/shared";
@@ -15,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { fetchParsed } from "./api.js";
+import { PersonNotes } from "./PresentNotes.js";
 import { RecommendationLine } from "./ReviewSteps.js";
 import { days, decisionLabel, OUTCOME_LOOK, SELECT, shownDecision, Tag } from "./Session.js";
 
@@ -41,7 +43,11 @@ const RANK: Record<SessionTicket["outcome"], number> = { done: 0, partly: 1, not
  * tickets together (a ticket with two assignees is under both), ordered by name, with the
  * unassigned ones last. Tickets taken out of the sprint come after the rest.
  */
-export function workByPerson(tickets: readonly SessionTicket[]): PersonWork[] {
+export function workByPerson(
+  tickets: readonly SessionTicket[],
+  /** People with notes to present get a turn, tickets or not. */
+  presenting: readonly PresentNotes[] = [],
+): PersonWork[] {
   const shown = tickets.filter((t) => t.inMilestone || t.planned);
   const people = new Map<string, PersonWork>();
   const nobody: PersonWork = {
@@ -63,6 +69,10 @@ export function workByPerson(tickets: readonly SessionTicket[]): PersonWork[] {
       p.tickets.push(t);
       people.set(key, p);
     }
+  }
+  for (const { username, name, avatarUrl } of presenting) {
+    const key = username.toLowerCase();
+    if (!people.has(key)) people.set(key, { username, name, avatarUrl, tickets: [] });
   }
   const order = (list: SessionTicket[]) =>
     [...list].sort(
@@ -113,7 +123,8 @@ export function PeopleWork({
   onPost: OnPost;
 }) {
   const id = useId();
-  const people = workByPerson(s.tickets);
+  const notes = Object.values(s.review.presenting);
+  const people = workByPerson(s.tickets, notes);
   const [picked, setPicked] = useState<string | null>(null);
   const key = (p: PersonWork) => p.username ?? "";
   // The one picked; if they've no tickets left after a refresh, the one now in their place
@@ -123,6 +134,11 @@ export function PeopleWork({
   const at = found >= 0 ? found : Math.max(0, Math.min(lastAt.current, people.length - 1));
   lastAt.current = at;
   const person = people[at];
+  // Whoever is shown first stays shown: someone writing notes now mustn't take their place.
+  const shown = person && key(person);
+  useEffect(() => {
+    if (picked === null && shown !== undefined) setPicked(shown);
+  }, [picked, shown]);
   const heading = useRef<HTMLHeadingElement>(null);
   const go = (i: number) => {
     const p = people[i];
@@ -212,19 +228,24 @@ export function PeopleWork({
             )
           }
         >
-          {p.tickets.map((t) => (
-            <TicketWork
-              key={t.ref}
-              s={s}
-              t={t}
-              q={q}
-              milestones={milestones}
-              busy={busy}
-              present={present}
-              onChange={onChange}
-              onPost={onPost}
-            />
-          ))}
+          {p.username && (
+            <PersonNotes s={s} q={q} username={p.username} present={present} onPost={onPost} />
+          )}
+          <ul className="flex flex-col gap-2.5">
+            {p.tickets.map((t) => (
+              <TicketWork
+                key={t.ref}
+                s={s}
+                t={t}
+                q={q}
+                milestones={milestones}
+                busy={busy}
+                present={present}
+                onChange={onChange}
+                onPost={onPost}
+              />
+            ))}
+          </ul>
         </PersonPanel>
       ))}
     </section>
@@ -266,7 +287,7 @@ function PersonPanel({
         </div>
         {nav}
       </div>
-      <ul className="flex flex-col gap-2.5">{children}</ul>
+      {children}
     </article>
   );
 }

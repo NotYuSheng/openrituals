@@ -18,6 +18,7 @@ import {
   isWaiting,
   type Milestone,
   moveTargets,
+  PresentNotesInputSchema,
   ProposeInputSchema,
   parseFullRef,
   placeOf,
@@ -53,6 +54,7 @@ import {
   withoutRetiredSteps,
   withSummary,
 } from "@openrituals/shared";
+import { tooManyFiles } from "../attachments.js";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -170,6 +172,26 @@ const recommendRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: RecommendInputSchema } } },
   },
   responses: { 200: json(SessionStateSchema, "The session, with the recommendation"), ...errors },
+});
+
+const presentRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/notes",
+  tags: ["rituals"],
+  summary:
+    "Your own notes to present on your turn at the Review, replacing what was there; empty removes them. Kept with the session for the team to read, nothing written to GitLab",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: PresentNotesInputSchema } } },
+  },
+  responses: {
+    200: json(SessionStateSchema, "The session, with your notes"),
+    409: json(
+      z.object({ error: z.string(), message: z.string() }),
+      "Your notes changed since `replaces`; nothing was saved",
+    ),
+    ...errors,
+  },
 });
 
 const closeMilestoneRoute = createRoute({
@@ -582,7 +604,20 @@ export function registerSessionRoutes(
       unfinished,
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
-      review: { ...EMPTY_REVIEW, ...saved?.review },
+      review: {
+        ...EMPTY_REVIEW,
+        ...saved?.review,
+        // Kept by user ID; the name and username are today's, in case they changed.
+        presenting: Object.fromEntries(
+          Object.entries(saved?.review?.presenting ?? {}).map(([userId, n]) => {
+            const who = team.members.find((p) => p.gitlabUserId === Number(userId));
+            return [
+              userId,
+              who ? { ...n, username: who.username, name: who.name, avatarUrl: who.avatarUrl } : n,
+            ];
+          }),
+        ),
+      },
       me: me.username,
       people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
@@ -1023,6 +1058,67 @@ export function registerSessionRoutes(
       // Read afresh: your pages move on at once; teammates' when their list next refreshes.
       await d.sprints.milestonesFresh(session, team.group.path).catch(() => undefined);
       return c.json({ closed: true as const }, 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(presentRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const { text, replaces } = c.req.valid("json");
+    try {
+      const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const { attachments } = await settingsOf(d.availability, team);
+      if (tooManyFiles([text], attachments.maxPerItem)) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `At most ${attachments.maxPerItem} files in your notes`,
+        );
+      }
+      const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+      const now = saved ? null : await load(d, session, team, me, m, false, timeZone);
+      const after = await stored(
+        d.availability.store.saveSession(
+          team.group.id,
+          m.id,
+          {
+            ...(now && { agendaIfNew: now.agenda }),
+            reviewChange: {
+              present: {
+                userId: me.gitlabUserId,
+                replaces,
+                value: text
+                  ? {
+                      username: me.username,
+                      name: me.name,
+                      avatarUrl: me.avatarUrl,
+                      text,
+                      at: clock().toISOString(),
+                    }
+                  : null,
+              },
+            },
+          },
+          me.gitlabUserId,
+        ),
+      );
+      if ((after.review.presenting[me.gitlabUserId]?.text ?? "") !== text) {
+        return c.json(
+          {
+            error: "conflict",
+            message:
+              "Your notes were changed somewhere else since you opened them, so these weren't saved",
+          },
+          409,
+        );
+      }
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

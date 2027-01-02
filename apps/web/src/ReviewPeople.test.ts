@@ -53,6 +53,21 @@ describe("each person's work (#456)", () => {
     expect(people[0]?.tickets.map((x) => x.ref)).toEqual(["core#2", "core#1"]);
   });
 
+  it("gives someone with notes to present and no tickets a turn", () => {
+    const notes = (username: string, name: string) => ({
+      username,
+      name,
+      avatarUrl: null,
+      text: "Hello",
+      at: "2026-11-27T09:00:00Z",
+    });
+    const people = workByPerson([], [notes("sam", "Sam"), notes("alex", "Alex")]);
+    expect(people.map((p) => [p.username, p.tickets.length])).toEqual([
+      ["alex", 0],
+      ["sam", 0],
+    ]);
+  });
+
   it("says how far each person's tickets got, leaving out what there's none of", () => {
     expect(
       workCounts([

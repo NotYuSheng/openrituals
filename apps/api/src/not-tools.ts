@@ -101,6 +101,7 @@ export const NOT_TOOLS = {
     "GET /api/v1/sessions/criteria",
     "POST /api/v1/sessions/feedback",
     "POST /api/v1/sessions/review/recommend",
+    "POST /api/v1/sessions/review/notes",
     "POST /api/v1/sessions/review/proposals",
     "DELETE /api/v1/sessions/review/proposals/{id}",
     "GET /api/v1/sessions/refinement",

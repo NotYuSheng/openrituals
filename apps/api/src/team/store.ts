@@ -940,6 +940,8 @@ export type SessionChange = Partial<StoredSession> & {
   stepChanges?: Record<string, boolean>;
   /** One change to the review's record (#236), applied under the lock. */
   reviewChange?: ReviewChange;
+  /** The agenda a session saved for the first time gets; one already saved keeps its own. */
+  agendaIfNew?: AgendaItem[];
   /** Only while the session hasn't started (#240): checked under the lock. */
   ifNotStarted?: boolean;
 };
@@ -1369,9 +1371,18 @@ export class PgAvailabilityStore implements AvailabilityStore {
       const [row] = await q<SessionRow[]>`
         select ${q.unsafe(SESSION_COLUMNS)} from sprint_sessions
         where group_id = ${groupId} and milestone_id = ${milestoneId} for update`;
-      const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ifNotStarted, ...rest } =
-        change;
-      const base = row ? fromSessionRow(row) : NEW_SESSION;
+      const {
+        decisionChanges,
+        sendBackChanges,
+        stepChanges,
+        reviewChange,
+        ifNotStarted,
+        agendaIfNew,
+        ...rest
+      } = change;
+      const base = row
+        ? fromSessionRow(row)
+        : { ...NEW_SESSION, ...(agendaIfNew && { agenda: agendaIfNew }) };
       if (ifNotStarted && base.current >= 0) {
         throw new SessionStartedError("The session has started");
       }
@@ -1778,6 +1789,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
           and r.text ilike '%' || a.id::text || '%')
         or exists (select 1 from team_messages m where m.group_id = a.group_id
           and m.text ilike '%' || a.id::text || '%')
+        or exists (select 1 from sprint_sessions v where v.group_id = a.group_id
+          and (v.review->'presenting')::text ilike '%' || a.id::text || '%')
       ) as linked
       from attachments a where a.expired_at is null
         ${ids ? this.sql`and a.id = any(${ids as string[]}::uuid[])` : this.sql``}`;
@@ -3047,9 +3060,19 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async saveSession(groupId: number, milestoneId: string, change: SessionChange) {
     const key = `${groupId}\n${milestoneId}`;
-    const { decisionChanges, sendBackChanges, stepChanges, reviewChange, ifNotStarted, ...rest } =
-      structuredClone(change);
-    const base = this.#sessions.get(key) ?? NEW_SESSION;
+    const {
+      decisionChanges,
+      sendBackChanges,
+      stepChanges,
+      reviewChange,
+      ifNotStarted,
+      agendaIfNew,
+      ...rest
+    } = structuredClone(change);
+    const base = this.#sessions.get(key) ?? {
+      ...NEW_SESSION,
+      ...(agendaIfNew && { agenda: agendaIfNew }),
+    };
     if (ifNotStarted && base.current >= 0) throw new SessionStartedError("The session has started");
     const next = {
       ...base,
@@ -3353,6 +3376,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         .map(([, v]) => JSON.stringify(v.body)),
       ...this.#responses.filter((x) => x.groupId === groupId).map((x) => x.text),
       ...this.#teamMessages.filter((x) => x.groupId === groupId).map((x) => x.text),
+      ...[...this.#sessions.entries()]
+        .filter(([k]) => k.startsWith(`${groupId}\n`))
+        .map(([, v]) => JSON.stringify(v.review?.presenting ?? {})),
     ];
     return [...this.#attachments.values()]
       .filter((a) => !a.expiredAt && (!ids || ids.includes(a.id)))

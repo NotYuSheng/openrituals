@@ -159,6 +159,8 @@ export function SessionSection({
   const [present, setPresent] = useState(false);
   const [now, setNow] = useState(Date.now());
   const seq = useRef(0);
+  /** The newest write: its answer is shown even if a poll started meanwhile. */
+  const lastWrite = useRef(0);
   const id = useId();
   const g = encodeURIComponent(group);
 
@@ -216,6 +218,8 @@ export function SessionSection({
   // The browser's time zone, so "went past due" uses the team's own dates.
   const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const q = `group=${g}&milestone=${encodeURIComponent(milestone)}&timeZone=${tz}`;
+  const milestoneShown = useRef(q);
+  milestoneShown.current = q;
   const reload = useCallback(() => {
     if (!milestone) return;
     const n = ++seq.current;
@@ -247,6 +251,7 @@ export function SessionSection({
     setSessionError(null);
     try {
       const n = ++seq.current;
+      lastWrite.current = n;
       const v = SessionStateSchema.parse(await send("PATCH", `/api/v1/sessions?${q}`, body));
       if (n === seq.current) setS(v);
       return true;
@@ -263,9 +268,15 @@ export function SessionSection({
     setBusy(true);
     try {
       const n = ++seq.current;
+      lastWrite.current = n;
+      const shown = milestoneShown.current;
       const raw = await send(method, path, body);
       const v = SessionStateSchema.parse(raw);
-      if (n === seq.current) setS(v);
+      if (n === lastWrite.current && shown === milestoneShown.current) {
+        // A poll still on its way may have read from before this write: dropped.
+        seq.current++;
+        setS(v);
+      }
       return raw as { notice?: string | null };
     } finally {
       setBusy(false);
