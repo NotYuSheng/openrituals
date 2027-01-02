@@ -104,8 +104,11 @@ export function RemindMe({
   group,
   item,
   what,
+  text,
 }: {
   group: string;
+  /** As a line in a menu, with these words beside the icon. */
+  text?: string;
   item: ReminderItem;
   /** What it's about, for screen readers: "Sam's update", "Alex's message". */
   what: string;
@@ -150,7 +153,19 @@ export function RemindMe({
       setBusy(false);
     }
   };
-  if (reminders === null) return null;
+  // In a menu it keeps its line while they're read (#615 review): nothing moves under a click.
+  if (reminders === null)
+    return text ? (
+      <Button
+        type="button"
+        variant="ghost"
+        className="min-h-11 w-full justify-start gap-2.5 px-3 font-normal"
+        disabled
+      >
+        <BellPlus aria-hidden="true" />
+        {text}
+      </Button>
+    ) : null;
   const label = mine
     ? `Reminder about ${what}: ${reminderWhen(mine.dueAt)}`
     : `Remind me about ${what}`;
@@ -173,11 +188,13 @@ export function RemindMe({
           className={cn(
             "h-auto min-h-11 rounded-full px-2.5",
             mine ? "text-primary" : "min-w-11 text-muted-foreground",
+            text && "w-full justify-start gap-2.5 rounded-md px-3 font-normal",
           )}
           aria-label={label}
           title={label}
         >
           {mine ? <BellRing aria-hidden="true" /> : <BellPlus aria-hidden="true" />}
+          {text && <span className="text-foreground">{mine ? "Reminder" : text}</span>}
           {mine && <span className="text-xs font-semibold">{reminderWhen(mine.dueAt)}</span>}
         </Button>
       </PopoverTrigger>

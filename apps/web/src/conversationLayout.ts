@@ -41,3 +41,20 @@ export const othersSince = (messages: readonly TeamMessage[], since: string | nu
     : messages
         .filter((m) => m.author !== me && m.createdAt > since)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+/** Messages in a row count as one run up to this far apart. */
+const RUN_MS = 5 * 60_000;
+
+/**
+ * Whether a message carries on the one before it (#614): the same person, within five minutes,
+ * the same day, so the name and picture aren't said again.
+ */
+export function carriesOn(
+  before: Pick<TeamMessage, "author" | "createdAt"> | undefined,
+  m: Pick<TeamMessage, "author" | "createdAt">,
+): boolean {
+  if (!before || before.author !== m.author) return false;
+  const [a, b] = [new Date(before.createdAt), new Date(m.createdAt)];
+  const gap = b.getTime() - a.getTime();
+  return gap >= 0 && gap <= RUN_MS && a.toDateString() === b.toDateString();
+}

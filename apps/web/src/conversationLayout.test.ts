@@ -63,3 +63,15 @@ describe("the team conversation's layout (#538)", () => {
     expect(othersSince(all, null, 4)).toEqual([]);
   });
 });
+
+describe("messages in a row (#614)", () => {
+  const m = (author: number, at: string) => ({ author, createdAt: `2026-11-23T${at}:00` });
+  it("carry on for the same person within five minutes", async () => {
+    const { carriesOn } = await import("./conversationLayout.js");
+    expect(carriesOn(m(2, "09:00"), m(2, "09:05"))).toBe(true);
+    expect(carriesOn(m(2, "09:00"), m(2, "09:06"))).toBe(false);
+    expect(carriesOn(m(2, "09:00"), m(3, "09:01"))).toBe(false);
+    expect(carriesOn(undefined, m(2, "09:00"))).toBe(false);
+    expect(carriesOn(m(2, "23:58"), { author: 2, createdAt: "2026-11-24T00:01:00" })).toBe(false);
+  });
+});

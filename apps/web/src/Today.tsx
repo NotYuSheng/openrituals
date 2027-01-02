@@ -826,7 +826,7 @@ export function TodayPage({
                 <h3 id="todo-h" className="sr-only">
                   What needs you
                 </h3>
-                <NeedsYouBanner needs={needs} failed={extras.failed} loaded={extras.loaded} />
+                <NeedsYou needs={needs} failed={extras.failed} loaded={extras.loaded} />
               </>
             )}
             {todo && extras.prep && <PrepBanner prep={extras.prep} group={group} today={today} />}
@@ -1145,11 +1145,11 @@ const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
 };
 
 /**
- * What needs you, at the top of Today (#603): amber, or red when some of it is late, with the
- * icon and the words saying so too. Nothing to do, checking and a failed check are quiet. One
- * status region throughout, so screen readers hear it change.
+ * What needs you, at the top of Today (#603): a plain line with the count and what the things
+ * are; the alert is the checklist's deadline under it (#614). One status region throughout, so
+ * screen readers hear the count change.
  */
-function NeedsYouBanner({
+function NeedsYou({
   needs,
   failed,
   loaded,
@@ -1159,78 +1159,68 @@ function NeedsYouBanner({
   loaded: boolean;
 }) {
   const { count, parts, late } = needs;
-  const alert = loaded && !failed && count > 0;
-  const clear = loaded && !failed && count === 0;
-  const Icon = !alert ? (clear ? Check : Info) : late ? OctagonAlert : TriangleAlert;
+  const some = loaded && !failed && count > 0;
   return (
-    <div
-      className={cn(
-        "flex items-center gap-3 rounded-xl px-4",
-        alert
-          ? cn(
-              "border-2 border-l-8 py-4",
-              late
-                ? "border-warn bg-danger-soft text-warn-ink"
-                : "border-amber bg-amber-soft text-amber-ink",
-            )
-          : clear
-            ? "bg-ok-soft py-3 text-ok-ink"
-            : "border border-border bg-card py-3",
-      )}
-    >
-      <Icon aria-hidden="true" className={cn("shrink-0", alert ? "size-8" : "size-5")} />
-      <div className="min-w-0">
-        <p role="status" className={alert ? "text-xl font-bold" : "font-semibold"}>
-          {failed
-            ? "Some of what needs you couldn't be checked just now."
-            : !loaded
-              ? "Checking what needs you…"
-              : clear
-                ? "All clear: nothing needs you right now."
-                : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
-        </p>
-        {/* Outside the status line: it would be read out again at every change. */}
-        {alert && <p>{parts.join(" · ")}</p>}
-      </div>
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <p role="status" className={cn("font-semibold", some && late && "text-warn-ink")}>
+        {failed
+          ? "Some of what needs you couldn't be checked just now."
+          : !loaded
+            ? "Checking what needs you…"
+            : count === 0
+              ? "All clear: nothing needs you right now."
+              : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
+      </p>
+      {/* Outside the status line: it would be read out again at every change. */}
+      {some && <p className="text-ink-2">{parts.join(" · ")}</p>}
     </div>
   );
 }
 
 /**
- * The session is close and your checklist isn't done (#581): yellow on your last working day
- * before it, red on the day. The words and the icon say which, not only the colour.
+ * When to finish your checklist by (#581, #614), from the day it shows until it's done or you say
+ * you're ready: blue, yellow on your last working day before the session, red on its day. The
+ * words and the icon say which, not only the colour.
  */
 export function PrepBanner({ prep, group, today }: { prep: Prep; group: string; today: string }) {
-  const warning = prepWarning(prep, today);
-  if (!warning || !prep.ritual) return null;
-  const { level, left, total } = warning;
-  const now = level === "today";
-  const Icon = now ? OctagonAlert : TriangleAlert;
+  const by = prepDeadline(prep, today);
+  const total = prep.items.length;
+  const left = prep.items.filter((i) => !i.done).length;
+  if (!by || !prep.ritual || !prep.shown || prep.readyAt || left === 0) return null;
+  const level = prepWarning(prep, today)?.level ?? "early";
+  const Icon = level === "today" ? OctagonAlert : level === "soon" ? TriangleAlert : CalendarClock;
   const { name, date } = prep.ritual;
-  const when = now
-    ? "today"
-    : date === addDays(today, 1)
-      ? "tomorrow"
-      : `on ${longDay(date)}${today === prep.lastDay ? ", and this is your last working day before it" : ""}`;
+  const the = `the ${name.toLowerCase()}`;
+  const todo =
+    left === total
+      ? `You haven't started: ${total} ${total === 1 ? "item" : "items"} to do.`
+      : `${left} of ${total} items still to do.`;
+  const session = `${longDay(date)} (${howFar(date, today)})`;
   return (
     <section
       aria-label="Your checklist isn't done"
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 px-4 py-3",
-        now
+        "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 border-l-8 px-4 py-4",
+        level === "today"
           ? "border-warn bg-danger-soft text-warn-ink"
-          : "border-amber bg-amber-soft text-amber-ink",
+          : level === "soon"
+            ? "border-amber bg-amber-soft text-amber-ink"
+            : "border-primary bg-accent text-accent-foreground",
       )}
     >
-      <Icon aria-hidden="true" className="size-6 shrink-0" />
+      <Icon aria-hidden="true" className="size-8 shrink-0" />
       <div className="min-w-0 flex-[1_1_240px]">
-        <p className="text-lg font-bold">
-          {name} is {when}
+        <p className="text-xl font-bold">
+          {level === "today"
+            ? `${name} is today: finish your checklist before it starts`
+            : `Finish your checklist ${prep.lastDay === today ? "today" : `by ${by.day}`}`}
         </p>
         <p>
-          {left === total
-            ? `You haven't started your checklist: ${total} ${total === 1 ? "item" : "items"} to do.`
-            : `${left} of ${total} items on your checklist ${left === 1 ? "is" : "are"} still to do.`}
+          {level !== "today" &&
+            (by.lastDay
+              ? `${prep.lastDay === today ? "It's your" : "Your"} last working day before ${the} on ${session}. `
+              : `Before ${the} on ${session}. `)}
+          {todo}
         </p>
       </div>
       <a
@@ -1261,13 +1251,19 @@ function howFar(date: string, today: string): string {
 export function prepDeadline(
   prep: Pick<Prep, "ritual" | "lastDay">,
   today: string,
-): { text: string; now: boolean } | null {
+): { text: string; day: string; lastDay: boolean; now: boolean } | null {
   if (!prep.ritual || today > prep.ritual.date) return null;
-  if (today === prep.ritual.date) return { text: "Today, before it starts", now: true };
-  if (prep.lastDay === today) return { text: "Today, your last working day before it", now: true };
-  if (prep.lastDay && prep.lastDay > today)
-    return { text: `${longDay(prep.lastDay)}, your last working day before it`, now: false };
-  return { text: `${longDay(prep.ritual.date)}, before it starts`, now: false };
+  // Its last working day, unless that's gone: then the session's own day.
+  const lastDay = Boolean(prep.lastDay && prep.lastDay >= today && today < prep.ritual.date);
+  const date = lastDay ? (prep.lastDay as string) : prep.ritual.date;
+  const now = date === today;
+  const day = longDay(date);
+  return {
+    text: `${now ? "Today" : day}, ${lastDay ? "your last working day before it" : "before it starts"}`,
+    day,
+    lastDay,
+    now,
+  };
 }
 
 /**
@@ -1501,8 +1497,8 @@ export function PrepCard({
                 <dt className="text-sm text-muted-foreground">Finish this by</dt>
                 <dd
                   className={cn(
-                    "text-lg font-bold",
-                    by.now && "rounded-md bg-amber-soft px-2 text-amber-ink",
+                    "rounded-md px-2 text-lg font-bold",
+                    by.now ? "bg-amber-soft text-amber-ink" : "bg-accent text-accent-foreground",
                   )}
                 >
                   {by.text}

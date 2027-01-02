@@ -1,10 +1,21 @@
 import {
+  reminderFor,
   TEAM_MESSAGE_MAX,
   type TeamConversation,
   TeamConversationSchema,
   type TeamMessage,
 } from "@openrituals/shared";
-import { ArrowDown, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  BellRing,
+  Ellipsis,
+  type LucideIcon,
+  Pencil,
+  Pin,
+  PinOff,
+  Reply,
+  Trash2,
+} from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -16,11 +27,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
 import { useAttach, withLine } from "./Attach.js";
+import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import {
+  carriesOn,
   foldAnswers,
   newestOf,
   othersSince,
@@ -30,10 +44,10 @@ import {
 import { IconAction } from "./IconAction.js";
 import { Markdown } from "./Markdown.js";
 import { PinnedStrip } from "./Pinned.js";
-import { RemindMe } from "./Remind.js";
+import { RemindMe, reminderWhen, useReminders } from "./Remind.js";
 import { type ReactionGroup, Reactions } from "./StandupReactions.js";
 import { type PersonChoice, type RefChoice, RefTextarea, refContext } from "./StandupRefs.js";
-import { Edited, ThreadCard } from "./StandupThread.js";
+import { Edited } from "./StandupThread.js";
 import { useCatchUp } from "./sync.js";
 import { useMessageScroll } from "./useMessageScroll.js";
 
@@ -51,6 +65,10 @@ const when = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+/** "09:41" in your time. */
+const timeOf = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** "Mon 23 Nov" in your time. */
 const dayOf = (iso: string) =>
@@ -383,9 +401,17 @@ export function TeamConversationPanel({
   const ctx = refContext(refTeam, []);
   // The first thread someone else started since your last visit: the line goes above it.
   const firstNew = othersSince(top, leftOff, me)[0];
-  const message = (m: TeamMessage) => (
+  // Read here, once, and kept fresh for every message and its menu (#615 review).
+  const reminders = useReminders();
+  const message = (m: TeamMessage, before?: TeamMessage, answer = false) => (
     <Message
       m={m}
+      remindAt={
+        reminders?.find((r) => reminderFor(r, group, { kind: "message", id: m.id }))?.dueAt ?? null
+      }
+      // With its day where no divider above says it.
+      dated={answer}
+      carriesOn={carriesOn(before, m)}
       group={group}
       me={me}
       lead={lead}
@@ -499,7 +525,7 @@ export function TeamConversationPanel({
             // Never under 45% of the window (#612): past that the page or pop-up scrolls instead.
             // Sized apart from its messages, so that least height is all it asks for.
             tall
-              ? "min-h-[max(12rem,45dvh)] flex-1 p-1 [contain:size]"
+              ? "min-h-[max(12rem,45dvh)] flex-1 rounded-lg bg-muted/50 p-2 [contain:size]"
               : "max-h-[45dvh] rounded-lg border border-border p-3 sm:max-h-[min(36rem,60dvh)]",
           )}
         >
@@ -517,19 +543,31 @@ export function TeamConversationPanel({
                 {olderBusy ? "Loading…" : "Show older messages"}
               </Button>
             )}
-            <ol className="flex flex-col gap-3">
+            <ol className="flex flex-col">
               {top.map((m, i) => {
                 const before = top[i - 1];
                 const newDay = !before || dayOf(before.createdAt) !== dayOf(m.createdAt);
+                // Not past a thread's answers or the "new" line: the name is said again there.
+                const runs =
+                  Boolean(before) &&
+                  m.id !== firstNew?.id &&
+                  answers(before as TeamMessage).length === 0 &&
+                  carriesOn(before, m);
                 return (
-                  <li key={m.id} className="flex flex-col gap-2">
+                  <li
+                    key={m.id}
+                    className={cn(
+                      "flex flex-col gap-1.5",
+                      i > 0 && (runs ? "mt-1 [@media(hover:none)]:mt-2" : "mt-2.5"),
+                    )}
+                  >
                     {newDay && <Divider>{dayOf(m.createdAt)}</Divider>}
                     {m.id === firstNew?.id && (
                       <Divider strong>New since you were last here</Divider>
                     )}
-                    {message(m)}
+                    {message(m, runs ? before : undefined)}
                     <Answers answers={answers(m)} wanted={goal ?? target}>
-                      {message}
+                      {(a, prev) => message(a, prev, true)}
                     </Answers>
                   </li>
                 );
@@ -654,7 +692,7 @@ function Answers({
   answers: readonly TeamMessage[];
   /** A message linked or gone to: shown even when it would be folded. */
   wanted: string | null;
-  children: (m: TeamMessage) => ReactNode;
+  children: (m: TeamMessage, before: TeamMessage | undefined) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const { folded, shown } = foldAnswers(answers);
@@ -667,7 +705,7 @@ function Answers({
   }
   if (answers.length === 0) return null;
   return (
-    <div className="ml-6 flex flex-col gap-2 border-l-2 border-muted pl-3">
+    <div className="ml-4 flex flex-col gap-1 border-l-2 border-border pl-2 sm:ml-9">
       {folded.length > 0 && (
         <Button
           type="button"
@@ -679,12 +717,12 @@ function Answers({
           {open ? "Hide" : "Show"} {folded.length} earlier answers
         </Button>
       )}
-      <ol aria-label="Answers" className="flex flex-col gap-2">
+      <ol aria-label="Answers" className="flex flex-col gap-1 [@media(hover:none)]:gap-2">
         {/* Folded ones are only hidden, and not while one has a form open: what's typed in it stays
             when others' answers fold it (#542 review). */}
         {[...folded, ...shown].map((a, i) => (
           <li key={a.id} className={cn(i < folded.length && !open && "hidden has-[form]:block")}>
-            {children(a)}
+            {children(a, i === folded.length ? undefined : answers[i - 1])}
           </li>
         ))}
       </ol>
@@ -692,8 +730,15 @@ function Answers({
   );
 }
 
+/**
+ * One message as a chat bubble (#614): as big as its words, yours on the right, its time in the
+ * corner. What you can do with it is in one menu beside it; React and Reply show on hover too.
+ */
 function Message({
   m,
+  remindAt,
+  dated,
+  carriesOn: runs,
   group,
   me,
   lead,
@@ -708,6 +753,12 @@ function Message({
   onReply,
 }: {
   m: TeamMessage;
+  /** When your reminder about it comes; null with none. */
+  remindAt: string | null;
+  /** Its time with the day. */
+  dated: boolean;
+  /** It follows one of the same person's: no name or picture again. */
+  carriesOn: boolean;
   group: string;
   me: number;
   lead: boolean;
@@ -753,8 +804,8 @@ function Message({
       setBusy(false);
     }
   };
-  // As the standup thread (#223): editing focuses the box; done, focus goes back to Edit.
-  const card = useRef<HTMLDivElement>(null);
+  // As the standup thread (#223): writing focuses the box; done, focus goes back to the menu.
+  const card = useRef<HTMLElement>(null);
   const was = useRef(mode);
   useEffect(() => {
     const el = card.current;
@@ -765,7 +816,7 @@ function Message({
         el?.querySelector("textarea")?.focus({ preventScroll: true });
       });
     }
-    if (mode === "read" && was.current === "edit") {
+    if (mode === "read" && was.current !== "read") {
       requestAnimationFrame(() =>
         el?.querySelector<HTMLButtonElement>(`[data-edit-for="${CSS.escape(m.id)}"]`)?.focus(),
       );
@@ -797,82 +848,55 @@ function Message({
       inline={inline}
     />
   );
+  const [menu, setMenu] = useState(false);
+  /** An item in the menu: does it, and the menu closes. */
+  const item = (Icon: LucideIcon, text: string, label: string, run: () => void) => (
+    <Button
+      type="button"
+      variant="ghost"
+      className="min-h-11 w-full justify-start gap-2.5 px-3 font-normal"
+      aria-label={label}
+      disabled={busy}
+      onClick={() => {
+        setMenu(false);
+        run();
+      }}
+    >
+      <Icon aria-hidden="true" className="text-muted-foreground" />
+      {text}
+    </Button>
+  );
+  const reply = () => {
+    setText("");
+    setMode("reply");
+  };
   return (
-    <div
+    <article
       ref={card}
+      id={`msg-${m.id}`}
+      tabIndex={-1}
+      aria-label={`${mine ? "Your" : `${name}'s`} message, ${when(m.createdAt)}`}
       className={cn(
-        "rounded-lg",
-        marked && "ring-2 ring-primary/40 ring-offset-2 ring-offset-card",
+        "group/m flex items-end gap-1 rounded-2xl focus-visible:outline-none",
+        mine && "flex-row-reverse",
       )}
     >
-      <ThreadCard
-        domId={`msg-${m.id}`}
-        mine={mine}
-        person={{ gitlabUserId: m.author, name, avatarUrl: author?.avatarUrl ?? null }}
-        label={`${mine ? "Your" : `${name}'s`} message, ${when(m.createdAt)}`}
-        meta={
-          <>
-            <span title={new Date(m.createdAt).toLocaleString("en-GB")}>{when(m.createdAt)}</span>
-            <Edited at={m.editedAt} />
-            {m.pinned && (
-              <span className="ml-2 inline-flex items-center gap-1 text-muted-foreground">
-                <Pin aria-hidden="true" className="size-3.5" />
-                Pinned
-              </span>
-            )}
-          </>
-        }
-        actions={
-          mode !== "edit" && (
-            <>
-              {groups.length === 0 && reactionRow(true)}
-              <RemindMe group={group} item={{ kind: "message", id: m.id }} what={what} />
-              {canPin && (
-                <IconAction
-                  icon={m.pinned ? PinOff : Pin}
-                  label={`${m.pinned ? "Unpin" : "Pin"} ${what} for the team`}
-                  hint={m.pinned ? "Unpin" : "Pin for the team"}
-                  disabled={busy}
-                  onClick={() =>
-                    void act(() => send(m.pinned ? "DELETE" : "PUT", `${base}/pin${q}`))
-                  }
-                />
-              )}
-              <IconAction
-                icon={Reply}
-                label={`Reply to ${what}`}
-                onClick={() => {
-                  setText("");
-                  setMode("reply");
-                }}
-              />
-              {mine && (
-                <IconAction
-                  icon={Pencil}
-                  label="Edit your message"
-                  editFor={m.id}
-                  onClick={() => {
-                    setText(m.text);
-                    setMode("edit");
-                  }}
-                />
-              )}
-              {(mine || lead) && (
-                <IconAction
-                  icon={Trash2}
-                  label={mine ? "Delete your message" : `Delete ${name}'s message`}
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm("Delete this message? Answers to it stay."))
-                      void act(() => send("DELETE", `${base}${q}`));
-                  }}
-                />
-              )}
-            </>
-          )
-        }
-        footer={groups.length > 0 && reactionRow(false)}
+      {!mine && (
+        <span className="w-7 shrink-0 self-start pt-0.5 max-sm:hidden">
+          {!runs && <Avatar name={name} url={author?.avatarUrl ?? null} size={28} />}
+        </span>
+      )}
+      <div
+        className={cn(
+          "min-w-0 rounded-2xl border px-3 py-1.5 text-[0.9375rem] sm:text-sm",
+          mine ? "border-primary/30 bg-accent" : "border-border bg-card",
+          // A form takes the whole width.
+          mode !== "read" && "flex-1",
+          marked && "ring-2 ring-primary/40 ring-offset-1 ring-offset-card",
+          "group-focus-visible/m:outline-2 group-focus-visible/m:outline-ring",
+        )}
       >
+        {!mine && !runs && <p className="text-[0.8125rem] font-semibold text-primary">{name}</p>}
         {mode === "edit" ? (
           <form
             className="flex flex-col gap-2"
@@ -917,7 +941,39 @@ function Message({
             </div>
           </form>
         ) : (
-          <Markdown text={m.text} ctx={ctx} className="max-w-[60ch] text-ink-2" />
+          // Short: the time sits at the end of the line. Longer: under it, in the corner.
+          <div className="flex flex-wrap items-end gap-x-3">
+            <Markdown
+              text={m.text}
+              ctx={ctx}
+              className="max-w-[68ch] min-w-0 flex-[0_1_auto] gap-2 [&_blockquote]:leading-normal [&_li]:leading-normal [&_p]:leading-normal"
+            />
+            <span className="ml-auto inline-flex items-center gap-1 text-xs whitespace-nowrap text-ink-2">
+              {remindAt && (
+                <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                  <BellRing aria-hidden="true" className="size-3" />
+                  <span className="sr-only">Your reminder:</span>
+                  {reminderWhen(remindAt)}
+                </span>
+              )}
+              {m.pinned && (
+                <>
+                  <Pin aria-hidden="true" className="size-3" />
+                  <span className="sr-only">Pinned,</span>
+                </>
+              )}
+              <span title={new Date(m.createdAt).toLocaleString("en-GB")}>
+                {dated ? when(m.createdAt) : timeOf(m.createdAt)}
+                <Edited at={m.editedAt} />
+              </span>
+            </span>
+          </div>
+        )}
+        {groups.length > 0 && (
+          // Small to look at, 44 px to press.
+          <div className="mt-1.5 [&_button]:relative [&_button]:min-h-7 [&_button]:before:absolute [&_button]:before:inset-x-0 [&_button]:before:-inset-y-2">
+            {reactionRow(false)}
+          </div>
         )}
         {mode === "reply" && (
           <form
@@ -970,7 +1026,95 @@ function Message({
         <p aria-live="polite" className={cn("text-sm text-warn-ink", status && "mt-2")}>
           {status}
         </p>
-      </ThreadCard>
-    </div>
+      </div>
+      {mode === "read" && (
+        <span className="-my-1 flex shrink-0 items-center">
+          {/* With a mouse, the two used most, on hover or focus; touch has them in the menu. */}
+          <span className="hidden opacity-0 group-focus-within/m:opacity-100 group-hover/m:opacity-100 has-[[data-state=open]]:opacity-100 sm:[@media(hover:hover)]:flex">
+            {groups.length === 0 && reactionRow(true)}
+            <IconAction icon={Reply} label={`Reply to ${what}`} hint="Reply" onClick={reply} />
+          </span>
+          <Popover open={menu} onOpenChange={setMenu}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-edit-for={m.id}
+                aria-label={`More for ${what}`}
+                title="More"
+                className="h-auto min-h-11 min-w-11 rounded-full px-2.5 text-muted-foreground"
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align={mine ? "end" : "start"}
+              className="max-h-(--radix-popover-content-available-height) w-auto max-w-[17.5rem] min-w-60 overflow-y-auto p-1.5"
+              aria-label={`What you can do with ${what}`}
+              // To a form that just opened, if one did; else back to the button.
+              onCloseAutoFocus={(e) => {
+                if (was.current !== "read") e.preventDefault();
+              }}
+            >
+              {!off && (
+                <ul aria-label="React" className="flex flex-wrap">
+                  {reactions.map((emoji) => {
+                    const on = groups.some((g) => g.emoji === emoji && g.mine);
+                    return (
+                      <li key={emoji}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          aria-pressed={on}
+                          aria-label={on ? `Remove your ${emoji}` : `React with ${emoji}`}
+                          className={cn("size-11 text-xl", on && "bg-accent")}
+                          disabled={busy}
+                          onClick={() => {
+                            setMenu(false);
+                            react(emoji, !on);
+                          }}
+                        >
+                          <span aria-hidden="true">{emoji}</span>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {item(Reply, "Reply", `Reply to ${what}`, reply)}
+              <RemindMe
+                group={group}
+                item={{ kind: "message", id: m.id }}
+                what={what}
+                text="Remind me"
+              />
+              {canPin &&
+                item(
+                  m.pinned ? PinOff : Pin,
+                  m.pinned ? "Unpin" : "Pin for the team",
+                  `${m.pinned ? "Unpin" : "Pin"} ${what} for the team`,
+                  () => void act(() => send(m.pinned ? "DELETE" : "PUT", `${base}/pin${q}`)),
+                )}
+              {mine &&
+                item(Pencil, "Edit", "Edit your message", () => {
+                  setText(m.text);
+                  setMode("edit");
+                })}
+              {(mine || lead) &&
+                item(
+                  Trash2,
+                  "Delete",
+                  mine ? "Delete your message" : `Delete ${name}'s message`,
+                  () => {
+                    if (window.confirm("Delete this message? Answers to it stay."))
+                      void act(() => send("DELETE", `${base}${q}`));
+                  },
+                )}
+            </PopoverContent>
+          </Popover>
+        </span>
+      )}
+    </article>
   );
 }
