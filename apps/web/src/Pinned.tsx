@@ -29,7 +29,7 @@ export function PinnedStrip({
     // One line (#612): the room goes to the messages. Several show two at a time, and scroll.
     <section
       aria-label="Pinned messages"
-      className="flex shrink-0 items-start gap-2 rounded-lg border border-border bg-muted/40 pl-3"
+      className="flex min-w-0 flex-[1_1_9rem] sm:flex-[1_1_18rem] items-start gap-2 rounded-lg border border-border bg-muted/40 pl-3"
     >
       <h4 className="flex min-h-11 items-center gap-1.5 text-sm font-semibold">
         <Pin aria-hidden="true" className="size-4" />
@@ -64,14 +64,17 @@ export function PinnedStrip({
                 {by && <span className="text-muted-foreground"> · pinned by {by}</span>}
               </button>
               {canPin && (
-                <IconAction
-                  icon={PinOff}
-                  label={`Unpin ${author}'s message`}
-                  hint="Unpin"
-                  hintSide="left"
-                  disabled={Boolean(busy)}
-                  onClick={() => onUnpin(m)}
-                />
+                // On a phone the words need the room: Unpin is in the message's own menu there.
+                <span className="max-sm:hidden">
+                  <IconAction
+                    icon={PinOff}
+                    label={`Unpin ${author}'s message`}
+                    hint="Unpin"
+                    hintSide="left"
+                    disabled={Boolean(busy)}
+                    onClick={() => onUnpin(m)}
+                  />
+                </span>
               )}
             </li>
           );

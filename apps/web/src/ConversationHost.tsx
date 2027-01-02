@@ -131,6 +131,21 @@ export function ConversationPage({
   }, [asked, askedDone]);
   const shown = (chosen && sprints.find((x) => x.id === chosen)) || sprint || null;
   const earlier = shown && sprint && shown.id !== sprint.id;
+  const picker = sprints.length > 1 && (
+    <select
+      aria-label="Sprint"
+      className="min-h-11 max-w-full rounded-md border border-border bg-card px-2 text-sm font-semibold"
+      value={shown?.id ?? ""}
+      onChange={(e) => setChosen(e.target.value === sprint?.id ? null : e.target.value)}
+    >
+      {sprints.map((x) => (
+        <option key={x.id} value={x.id}>
+          {x.title}
+          {x.id === sprint?.id ? " (current)" : ""}
+        </option>
+      ))}
+    </select>
+  );
   return (
     // The window's height, less the top bar (phones) and the page's padding (#561).
     <section
@@ -138,23 +153,6 @@ export function ConversationPage({
       className="flex h-[calc(100dvh-11rem)] min-h-fit flex-col gap-2 md:h-[calc(100dvh-2rem)]"
     >
       <h2 className="sr-only">Team conversation</h2>
-      {sprints.length > 1 && (
-        <label className="flex flex-wrap items-center gap-2 self-start text-sm">
-          <span className="font-semibold">Sprint</span>
-          <select
-            className="min-h-11 rounded-md border border-border bg-card px-2"
-            value={shown?.id ?? ""}
-            onChange={(e) => setChosen(e.target.value === sprint?.id ? null : e.target.value)}
-          >
-            {sprints.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.title}
-                {x.id === sprint?.id ? " (current)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {sprint === undefined ? (
         <p className="text-muted-foreground">Loading…</p>
       ) : (
@@ -170,6 +168,7 @@ export function ConversationPage({
           // Each return to the page reads a link's ?message= again (#558 review).
           page={active ? "conversation" : "away"}
           active={active}
+          picker={picker}
           tall
         />
       )}
