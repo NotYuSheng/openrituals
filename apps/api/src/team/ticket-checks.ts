@@ -46,22 +46,59 @@ export function registerTicketCheckRoutes(
         return c.json({ checking: false, sprint: [], outside: [], truncated: false }, 200);
       }
       const sprint = await sprints.sprint(session, team.group.path, q.milestone);
-      // What's in no sprint now says nothing about one that's over.
-      const backlog =
-        sprint.data.milestone.state === "active"
-          ? await sprints.backlog(session, team.group.path)
-          : { items: [], truncated: false };
+      const { milestone } = sprint.data;
+      const active = milestone.state === "active";
+      const dropped = (i: SprintItem) =>
+        i.state === "closed" && ticketStage(i, rules).stage === "closed";
+      // Closed with nothing saying why: reads of their own, and an extra, so the other checks
+      // don't need them to work; `truncated` says some may be missing.
+      const none = { found: [], truncated: false };
+      const closings = async (where: Parameters<SprintService["unexplainedClosings"]>[2]) =>
+        rules.planning.closedNeedsComment
+          ? sprints
+              .unexplainedClosings(session, team.group.path, where)
+              .catch(() => ({ ...none, truncated: true }))
+          : none;
+      const [backlog, here, elsewhere] = await Promise.all([
+        // What's in no sprint now says nothing about one that's over.
+        active
+          ? sprints.backlog(session, team.group.path)
+          : { items: [] as SprintItem[], truncated: false },
+        // Only when one in the sprint was closed as not needed.
+        sprint.data.items.some(dropped) ? closings({ milestoneTitle: milestone.title }) : none,
+        // Dropped from the backlog during this sprint.
+        active && milestone.startDate
+          ? closings({
+              noMilestoneSince: milestone.startDate,
+              timeZone: rules.standup.timeZone ?? "UTC",
+            })
+          : none,
+      ]);
+      // A bot that closed one can't say why: then it's for whoever was assigned.
+      const notPeople = new Set(rules.members.notPeople.map((u) => u.toLowerCase()));
+      const by = new Map(
+        [...here.found, ...elsewhere.found].map((c) => [
+          c.item.ref,
+          { by: c.by && !notPeople.has(c.by.username.toLowerCase()) ? c.by : null },
+        ]),
+      );
       const check = (items: readonly SprintItem[], inSprint: boolean): CheckedTicket[] =>
         items.flatMap((i) => {
-          const advice = stageAdvice(i, rules, inSprint);
-          return advice.length ? [{ ...i, stage: ticketStage(i, rules).stage, advice }] : [];
+          const unexplained = (dropped(i) && by.get(i.ref)) || null;
+          const advice = stageAdvice(i, rules, inSprint, unexplained);
+          return advice.length
+            ? [{ ...i, stage: ticketStage(i, rules).stage, advice, unexplained }]
+            : [];
         });
       return c.json(
         {
           checking: true,
           sprint: check(sprint.data.items, true),
-          outside: check(backlog.items, false),
-          truncated: sprint.data.truncated || backlog.truncated,
+          outside: check(
+            [...backlog.items, ...elsewhere.found.map((c) => c.item).filter(dropped)],
+            false,
+          ),
+          truncated: [sprint.data, backlog, here, elsewhere].some((x) => x.truncated),
         },
         200,
       );

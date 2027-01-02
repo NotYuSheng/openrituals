@@ -147,7 +147,18 @@ const planningField = {
   uncheckedLabels: z
     .array(z.string().trim().min(1).max(255))
     .max(20)
-    .meta({ description: "Tickets with one of these labels are never checked", example: ["epic"] }),
+    .meta({
+      description:
+        "Epics and other tickets that run across sprints, by label: the status checks don't fit them, except `epicsAssigned`",
+      example: ["epic"],
+    }),
+  epicsAssigned: z.boolean().meta({
+    description:
+      "Whether an epic (or one with an `uncheckedLabels` label) in progress should have somebody assigned",
+  }),
+  closedNeedsComment: z.boolean().meta({
+    description: "Whether a ticket closed as not needed should have a comment saying why",
+  }),
   backlogUnassigned: z
     .boolean()
     .meta({ description: "Whether a ticket in the backlog should have nobody assigned" }),
@@ -172,6 +183,8 @@ export const PlanningSettingsSchema = z
     checkStatuses: planningField.checkStatuses.default(true),
     uncheckedLabels: planningField.uncheckedLabels.default(["epic"]),
     backlogUnassigned: planningField.backlogUnassigned.default(true),
+    epicsAssigned: planningField.epicsAssigned.default(true),
+    closedNeedsComment: planningField.closedNeedsComment.default(true),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;

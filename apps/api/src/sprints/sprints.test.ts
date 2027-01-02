@@ -58,9 +58,42 @@ function fakeGitLab() {
     mode: "ok" as "ok" | "down" | "ratelimit" | "nogroup",
     graphqlCalls: 0,
     auth: [] as string[],
+    issueQuery: "",
+    closedPages: "one" as "one" | "full",
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.pathname === "/api/v4/groups/my-team/issues") {
+      state.issueQuery = url.search;
+      const issue = (iid: number, over: object = {}) => ({
+        iid,
+        title: `Issue ${iid}`,
+        web_url: `${PUBLIC_GITLAB}/my-team/core/-/issues/${iid}`,
+        labels: ["status::Closed"],
+        assignees: [],
+        issue_type: "issue",
+        closed_at: "2026-11-20T10:00:00.000Z",
+        references: { full: `my-team/core#${iid}` },
+        user_notes_count: 0,
+        moved_to_id: null,
+        closed_by: { username: "alex", name: "Alex", avatar_url: "/uploads/alex.png" },
+        _links: { closed_as_duplicate_of: null },
+        ...over,
+      });
+      if (state.closedPages === "full") {
+        return Response.json(Array.from({ length: 100 }, (_, i) => issue(i + 1)));
+      }
+      return Response.json([
+        issue(1),
+        issue(2, { user_notes_count: 2 }),
+        issue(3, { moved_to_id: 77 }),
+        issue(4, { _links: { closed_as_duplicate_of: `${GITLAB}/api/v4/projects/1/issues/9` } }),
+        issue(5, { closed_by: null }),
+        // Imported: no closing date.
+        issue(6, { closed_by: null, closed_at: null }),
+        issue(7, { closed_at: "2026-11-02T10:00:00.000Z" }),
+      ]);
+    }
     if (url.pathname !== "/api/graphql") return new Response("nope", { status: 404 });
     state.graphqlCalls++;
     state.auth.push(new Headers(init?.headers).get("authorization") ?? "");
@@ -229,6 +262,40 @@ describe("GitLab sprint source", () => {
     const t = setup();
     await t.source.milestones(session({ accessToken: "sams-token" }), "my-team");
     expect(new Set(t.gl.state.auth)).toEqual(new Set(["Bearer sams-token"]));
+  });
+
+  it("finds tickets closed with nothing saying why, and who closed them", async () => {
+    const { source, gl } = setup();
+    const { found: inSprint, truncated } = await source.unexplainedClosings(session(), "my-team", {
+      milestoneTitle: "Sprint 2",
+    });
+    expect(truncated).toBe(false);
+    expect(inSprint.map((c) => [c.item.iid, c.by?.username ?? null])).toEqual([
+      [1, "alex"],
+      [5, null],
+      [6, null],
+      [7, "alex"],
+    ]);
+    expect(inSprint[0]).toMatchObject({
+      by: { name: "Alex", avatarUrl: `${PUBLIC_GITLAB}/uploads/alex.png` },
+      item: { ref: "my-team/core#1", projectPath: "my-team/core", type: "Issue", state: "closed" },
+    });
+    expect(gl.state.issueQuery).toContain("milestone=Sprint+2&state=closed");
+    // In no sprint: only those closed since a day, so not ones with no closing date.
+    const dropped = async (noMilestoneSince: string, timeZone: string) =>
+      (
+        await source.unexplainedClosings(session(), "my-team", { noMilestoneSince, timeZone })
+      ).found.map((c) => c.item.iid);
+    expect(await dropped("2026-11-11", "UTC")).toEqual([1, 5]);
+    expect(gl.state.issueQuery).toContain("milestone_id=None&updated_after=2026-11-10");
+    // #7 was closed at 10:00 UTC on 2 Nov: already the 3rd in Kiritimati.
+    expect(await dropped("2026-11-03", "UTC")).toEqual([1, 5]);
+    expect(await dropped("2026-11-03", "Pacific/Kiritimati")).toEqual([1, 5, 7]);
+    gl.state.closedPages = "full";
+    expect(
+      (await source.unexplainedClosings(session(), "my-team", { milestoneTitle: "Sprint 2" }))
+        .truncated,
+    ).toBe(true);
   });
 
   it("reports an unknown or invisible group as not found", async () => {

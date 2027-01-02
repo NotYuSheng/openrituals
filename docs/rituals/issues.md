@@ -49,7 +49,8 @@ it out of its count.
 **Moved an issue to another project?** GitLab closes the original and leaves its labels as they were.
 Change the original to Closed: the work was carried elsewhere.
 
-**Epics** span several sprints, so the sprint and assignee rules above don't fit them. Use Draft for
+**Epics** span several sprints, so the sprint rules above don't fit them. Assign
+whoever is leading the epic. Use Draft for
 one that's not started or is paused, In Progress while its issues are being worked on, and Done or
 Closed at the end.
 
@@ -66,9 +67,13 @@ to do. It points out an issue that's:
 - Done or Closed, but still open in GitLab
 - closed in GitLab, but still labelled as open work
 - Done or Closed, with boxes neither ticked nor marked as not needed
+- Closed as not needed, with no comment saying why. It names who closed it, and shows on that person's
+  roadmap. An issue moved to another project or closed as a duplicate isn't listed: GitLab says so itself
+- an epic In Progress with nobody assigned (the other checks don't apply to epics)
 
 It's advice: nothing is changed in GitLab. Agents get the same list from the `ticket_checks` tool.
-It doesn't read comments, so whether a Closed issue says why is for people to look at.
+For Closed issues it looks at the sprint's, and at those in no sprint closed since the sprint started. It
+sees whether there's a comment, not what the comment says.
 
 ## Setting it up
 
@@ -76,8 +81,8 @@ A lead creates the labels in the GitLab group (`status::Draft`, `status::Backlog
 OpenRituals which is which:
 
 - **Settings → Sprints:** the Backlog label, the "Not sorted yet" labels (Draft), and under **Status
-  checks** To Do, Closed, and the labels never checked (`epic` to begin with). The checks can be
-  turned off there.
+  checks** To Do, Closed, and the labels of epics (`epic` to begin with). The checks can be
+  turned off there, all of them or some.
 - **Settings → Health signals:** In progress, Review, Blocked, Waiting and Done.
 
 The names are the team's own: a team that says "New" or "In Refinement" sees those words.

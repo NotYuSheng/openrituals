@@ -160,8 +160,40 @@ describe("stageAdvice", () => {
     expect(said(ticket([], over))).toEqual([]);
   });
 
+  it("asks for somebody on an epic in progress, by label or type", () => {
+    const nobody = { assignees: [] };
+    const epic = ticket(["epic", "status::In Progress"], nobody);
+    expect(stageAdvice(epic, rules(), false)).toEqual([
+      { problem: "In progress, but nobody assigned", fix: "Assign whoever is leading it" },
+    ]);
+    expect(said(ticket(["status::In Progress"], { ...nobody, type: "Epic" }), false)).toHaveLength(
+      1,
+    );
+    expect(said({ ...epic, state: "closed" }, false)).toEqual([]);
+    expect(said(epic, false, rules({ epicsAssigned: false }))).toEqual([]);
+  });
+
+  it("asks whoever closed a ticket as not needed to say why, when nothing does", () => {
+    const closed = { state: "closed" as const };
+    const dropped = ticket(["status::Closed"], closed);
+    const advice = (i: SprintItem, by: typeof sam | null, r = rules()) =>
+      stageAdvice(i, r, true, { by });
+    expect(advice(dropped, { ...sam, name: "Alex" })).toEqual([
+      {
+        problem: "Closed, with no comment saying why",
+        fix: "For Alex, who closed it: add a comment saying why it isn't needed any more",
+      },
+    ]);
+    expect(advice(dropped, null)[0]?.fix).toBe("Add a comment saying why it isn't needed any more");
+    expect(said(dropped)).toEqual([]);
+    // Done says it all; and a team can turn this off.
+    expect(advice(ticket(["status::Done"], closed), sam)).toEqual([]);
+    expect(advice(dropped, sam, rules({ closedNeedsComment: false }))).toEqual([]);
+  });
+
   it("leaves out epics and merge requests, and everything when turned off", () => {
     expect(said(ticket(["epic", "status::In Progress"]), false)).toEqual([]);
+    expect(said(ticket(["epic", "status::Draft"], { assignees: [] }), false)).toEqual([]);
     expect(said(ticket([], { type: "MergeRequest" }))).toEqual([]);
     expect(said(ticket([]), true, rules({ checkStatuses: false }))).toEqual([]);
   });

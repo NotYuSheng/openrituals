@@ -2384,7 +2384,7 @@
             "default": [
               "epic"
             ],
-            "description": "Tickets with one of these labels are never checked",
+            "description": "Epics and other tickets that run across sprints, by label: the status checks don't fit them, except `epicsAssigned`",
             "example": [
               "epic"
             ]
@@ -2393,6 +2393,16 @@
             "type": "boolean",
             "default": true,
             "description": "Whether a ticket in the backlog should have nobody assigned"
+          },
+          "epicsAssigned": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether an epic (or one with an `uncheckedLabels` label) in progress should have somebody assigned"
+          },
+          "closedNeedsComment": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether a ticket closed as not needed should have a comment saying why"
           }
         },
         "default": {
@@ -2417,7 +2427,9 @@
           "uncheckedLabels": [
             "epic"
           ],
-          "backlogUnassigned": true
+          "backlogUnassigned": true,
+          "epicsAssigned": true,
+          "closedNeedsComment": true
         }
       },
       "DueDateMeans": {
@@ -4316,10 +4328,18 @@
                   "maxLength": 255
                 },
                 "maxItems": 20,
-                "description": "Tickets with one of these labels are never checked",
+                "description": "Epics and other tickets that run across sprints, by label: the status checks don't fit them, except `epicsAssigned`",
                 "example": [
                   "epic"
                 ]
+              },
+              "epicsAssigned": {
+                "type": "boolean",
+                "description": "Whether an epic (or one with an `uncheckedLabels` label) in progress should have somebody assigned"
+              },
+              "closedNeedsComment": {
+                "type": "boolean",
+                "description": "Whether a ticket closed as not needed should have a comment saying why"
               },
               "backlogUnassigned": {
                 "type": "boolean",
@@ -8480,11 +8500,11 @@
             "items": {
               "$ref": "#/components/schemas/CheckedTicket"
             },
-            "description": "Open tickets in no sprint whose status doesn't fit; none for a closed sprint"
+            "description": "Tickets in no sprint whose status doesn't fit: open ones, and ones closed since the sprint started with nothing saying why; none for a closed sprint"
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when there were more tickets than were read"
+            "description": "True when some may be missing: there were more tickets than were read, or a read failed"
           }
         },
         "required": [
@@ -8626,6 +8646,45 @@
               "$ref": "#/components/schemas/StageAdvice"
             },
             "description": "What doesn't fit, and what to do"
+          },
+          "unexplained": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "by": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "avatarUrl": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "username",
+                  "name",
+                  "avatarUrl"
+                ],
+                "description": "Who closed it, if GitLab says"
+              }
+            },
+            "default": null,
+            "required": [
+              "by"
+            ],
+            "description": "Set when it was closed as not needed with nothing saying why"
           }
         },
         "required": [

@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-epic-and-closing-checks",
+    date: "2027-01-02",
+    title: "Two more status checks on the Roadmap",
+    text: "The list above the chart now has epics in progress with nobody assigned, and tickets closed as not needed with no comment saying why, naming who closed them. Tickets with a label you'd set as never checked count as epics here; turn either check off in Settings, Sprints.",
+    area: "Roadmap",
+  },
+  {
     id: "2027-01-02-notes-to-present",
     date: "2027-01-02",
     title: "Notes and files for your turn at the session",

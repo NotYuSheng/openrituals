@@ -34,7 +34,8 @@ labels a new issue has before it's sorted. With a backlog label set, Planning li
 issues on their own, and sorting them writes these labels with the plan.
 
 Status checks (Sprints): the To Do and Closed labels, whether the Roadmap points out tickets whose
-status doesn't fit, whether a backlog ticket should have nobody assigned, and labels never checked. See
+status doesn't fit, whether a backlog ticket should have nobody assigned, an epic in
+progress somebody, and a ticket closed as not needed a comment; and the labels of epics. See
 [How to use issues](rituals/issues.md).
 A change to a working pattern applies from a date (today by default), so past sprints keep the
 pattern they had; choose "from the start" only to correct a mistake.
